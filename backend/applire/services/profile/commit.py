@@ -81,7 +81,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -93,6 +93,8 @@ from applire.schemas.profile import (
     MasterProfileData,
     PendingConfirmation,
     ProfileMetadata,
+    RefusedConflict,
+    RefusedDenial,
     RestatedReceipt,
 )
 from applire.services.profile.reconcile.apply import (
@@ -178,6 +180,13 @@ class TurnGrounding:
     question: str | None = None
     gap: str | None = None
     denials: list[str] = field(default_factory=list)
+    #: #853 shape 1 — the reconciler's denials of this text that were refused
+    #: (``ReconcileResult.refused_denials``): never recorded, written on the
+    #: turn's ``EnrichmentRecord.refused_denials`` so the refusal has a trace.
+    refused_denials: list[str] = field(default_factory=list)
+    #: #854 — the bullet conflicts of this text not parked because their
+    #: incoming bullet is the answer as spoken (``ReconcileResult.refused_conflicts``).
+    refused_conflicts: list[Any] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -819,6 +828,22 @@ async def commit_ops(
         # 783:L41 (ADR-021/ADR-063 amended 2026-10-20) — the import's
         # extraction review outcome; `None` for every non-import batch.
         extraction_review=applied.extraction_review,
+        # #853 shape 1 (GARH) — a refused denial leaves its trace on the turn.
+        refused_denials=[
+            RefusedDenial(concept=c.strip())
+            for c in dict.fromkeys(grounding.refused_denials if grounding is not None else ())
+            if isinstance(c, str) and c.strip()
+        ],
+        # #854 — a refused bullet conflict leaves its trace on the turn.
+        refused_conflicts=[
+            RefusedConflict(
+                entity_id=getattr(c, "target", None),
+                field=str(getattr(c, "field", "")),
+                existing=str(getattr(c, "existing", "") or ""),
+                incoming=str(getattr(c, "incoming", "") or ""),
+            )
+            for c in (grounding.refused_conflicts if grounding is not None else ())
+        ],
     )
     profile.metadata.enrichment_history.append(enrichment_record)
 

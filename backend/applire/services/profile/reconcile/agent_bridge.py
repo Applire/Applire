@@ -44,6 +44,7 @@ from applire.services.keyword_ledger import (
     assert_claimable_backed,
     upgrade_ledger_for_concepts,
 )
+from applire.services.interview.no_example import agent_follow_ups
 from applire.services.profile.commit import (
     CommitProvenance,
     TurnGrounding,
@@ -249,6 +250,8 @@ async def submit_agent_claims(
                     question=claim.question,
                     gap=claim.gap,
                     denials=list(rc.denials),
+                    refused_denials=list(getattr(rc, "refused_denials", None) or ()),
+                    refused_conflicts=list(getattr(rc, "refused_conflicts", None) or ()),
                 ),
                 ambiguities=list(rc.ambiguities),
                 snapshot=None,
@@ -397,6 +400,8 @@ async def submit_agent_claims(
             changes=receipt_changes,
             confirmations=confirmations,
             conflicts=committed.conflicts,
+            # #853 shape 2 — the one question owed per no-example item.
+            follow_up_questions=agent_follow_ups(list(getattr(rc, "no_example", None) or ()), lang),
         )
         result = result.model_copy(
             update={

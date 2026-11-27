@@ -104,6 +104,12 @@ class InterviewTurnResult:
     # chip; NF-12: also a denial- or dispute-only turn); None when it did not.
     # Carried to `profile_updated_at`.
     written_at: datetime | None = None
+    # #853 shape 1 — the reconciler's denials this turn did NOT record (the
+    # answer names neither the item nor a negation); on the turn's record too.
+    refused_denials: list[str] = field(default_factory=list)
+    # #853 shape 2 — the items the person only said they cannot give an example
+    # of (``ReconcileResult.no_example``): the session asks the one follow-up.
+    no_example: list[str] = field(default_factory=list)
 
 
 #: The `ImportNotApplied.reason` values `witness.compute_no_write` emits — the
@@ -176,6 +182,7 @@ async def reconcile_interview_turn(
     document_kind: str | None = None,
     document_id: str | None = None,
     propose_replace: bool = False,
+    answer_about: str | None = None,
 ) -> InterviewTurnResult:
     """Reconcile one interview answer into the vault. ONE write path.
 
@@ -244,6 +251,12 @@ async def reconcile_interview_turn(
     }
     if len(about) == 1:
         new_info["answer_about"] = next(iter(about))
+    # #853 shape 2 — the reply to the no-example follow-up ("Hast du damit
+    # gearbeitet, auch ohne konkretes Beispiel?") is about THAT item: "damit"
+    # names nothing, so the item travels structurally, exactly like a clicked
+    # opening's concept (rule 9's ``answer_about``).
+    if answer_about and answer_about.strip():
+        new_info["answer_about"] = answer_about.strip()
     result = await reconcile(before, new_info, _SOURCE, provider, lang)
     # D-17 (Hazelnut build 5, ADR-046 + ADR-063 amended) — the import's
     # restatement check on this door too: an answer that retells a held fact
@@ -284,7 +297,9 @@ async def reconcile_interview_turn(
         # no-write receipt says WHY instead of only THAT.
         empty_reason=result.empty_reason,
         grounding=TurnGrounding(
-            text=answer, question=question, gap=gap, denials=list(result.denials)
+            text=answer, question=question, gap=gap, denials=list(result.denials),
+            refused_denials=list(getattr(result, "refused_denials", None) or ()),
+            refused_conflicts=list(getattr(result, "refused_conflicts", None) or ()),
         ),
         ambiguities=list(result.ambiguities),
         # Ambiguities are parked DURABLY since #480 PR 5 built the matching
@@ -332,6 +347,8 @@ async def reconcile_interview_turn(
         denied_concepts=[d.strip() for d in result.denials if d and d.strip()],
         no_write_receipt=no_write_receipt_of(committed.enrichment_record.not_applied),
         replace_proposals=proposals,
+        refused_denials=list(getattr(result, "refused_denials", None) or ()),
+        no_example=list(getattr(result, "no_example", None) or ()),
         # NF-12 (adv/vault re-probe 2) — the row's basis whenever this turn
         # moved it: a denial or a parked dispute moves it too (tb t4).
         written_at=(

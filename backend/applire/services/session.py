@@ -79,6 +79,7 @@ from applire.services.ats_audit import _norm as ats_norm
 from applire.services.ats_audit import surface_present
 from applire.services.gap import analyze_gaps, has_clustering_input
 from applire.services.gap_coverage import AnswerScope
+from applire.services.interview import no_example as no_example_follow_up
 from applire.services.interview.budget import answered_question_count, derive_hard_ceiling
 from applire.services.interview.signals import is_termination_signal
 from applire.services.profile.reconcile.stance import (
@@ -4097,6 +4098,54 @@ async def _select_denial_probe_concept(
     return None
 
 
+async def _ask_no_example_follow_up(
+    record: InterviewSession,
+    state: InterviewState,
+    db: AsyncSession,
+    current_gap: str,
+    current_idx: int,
+    item: str,
+    turn,
+    lang: str,
+) -> SessionMessageResponse:
+    """#853 shape 2 — ask the ruled no-example line about ``item``, once.
+
+    No model call: the line is fixed copy (DE ruled, EN RULING I-1). Marked as
+    asked BEFORE it is shown, in the same commit as the question, so a retried
+    or abandoned turn cannot ask it twice. Counts against the cluster's per-gap
+    budget like any follow-up. The reply is reconciled with ``answer_about =
+    item`` (``take_pending`` at the top of the next turn)."""
+    no_example_follow_up.mark_asked(state, current_gap, item)
+    qpg = dict(state.get("questions_per_gap", {}))
+    qpg[current_gap] = int(qpg.get(current_gap, 1)) + 1
+    state["questions_per_gap"] = qpg
+    question = no_example_follow_up.follow_up_line(lang)
+    state["current_question"] = question
+    state["current_choices"] = None
+    state["messages"].append({"role": "assistant", "content": question})
+    record.state = state
+    record.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    logger.info("interview: no-example follow-up asked (#853 shape 2, session=%s)", record.id)
+    clog.debug("interview: no-example follow-up asked about %r (session=%s)", item, record.id)
+    gaps_remaining = _count_remaining(
+        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", [])),
+    )
+    return SessionMessageResponse(
+        complete=False,
+        question=question,
+        gaps_remaining=gaps_remaining,
+        pending_conflicts=turn.conflict_summaries if turn.conflict_summaries else None,
+        choices=None,
+        current_gap_id=_current_gap_id(state),
+        addressed_gap_ids=list(state.get("addressed_gaps", [])),
+        denial_recorded=turn.denial_recorded,
+        no_write_receipt=turn.no_write_receipt,
+        changes_applied=_turn_wrote(turn),
+        profile_updated_at=getattr(turn, "written_at", None),
+    )
+
+
 async def _ask_denial_probe(
     record: InterviewSession,
     state: InterviewState,
@@ -4530,6 +4579,11 @@ async def _send_message_turn(
         or (is_leadership_kind_cluster(current_cluster) and kind_option is None)
     )
 
+    # --- #853 shape 2: this message answers the no-example follow-up (one-shot,
+    # popped here like the ADR-064 probe markers): it is reconciled ABOUT that
+    # item, and it never raises a second follow-up. ---
+    no_example_reply_item = no_example_follow_up.take_pending(state, current_gap)
+
     # --- Reconcile this answer into the profile (US182a / ADR-046) ---
     profile_record = await _load_profile(state["profile_id"], db)
     # ADR-063 (#480 PR 2) — the bridge is the interview's intake adapter and
@@ -4577,6 +4631,8 @@ async def _send_message_turn(
             # WP-V — a reworded held bullet runs the bullet-replace loop; its
             # proposals are asked right after this cluster (below).
             propose_replace=True,
+            # #853 shape 2 — the follow-up's reply is about its item.
+            answer_about=no_example_reply_item,
         )
     except ReconcileFailedError:
         # R2-13 (P-1, Hazelnut build 4) — the reconcile call failed after its
@@ -4888,6 +4944,34 @@ async def _send_message_turn(
     # 1), so every `questions_for_gap < per_gap` gate below spends the shared
     # budget, not a per-session one.
     questions_for_gap = state.get("questions_per_gap", {}).get(current_gap, 1)
+
+    # --- #853 shape 2 (ruled): "Zu X kann ich kein konkretes Beispiel nennen"
+    # stored no denial (``ReconcileResult.no_example``); the interview asks ONE
+    # follow-up about X, once per item and session, never on the follow-up's own
+    # reply turn, never for a gap the person left open, never past the gap's
+    # budget (it counts against it like any follow-up). Precedence over the
+    # ADR-064 probe and the coverage follow-ups: it is the question this answer
+    # leaves open about X itself. ---
+    no_example_item = (
+        no_example_follow_up.next_item(state, list(getattr(turn, "no_example", None) or []))
+        if no_example_reply_item is None
+        and not left_open_now
+        and not resolving_confirmation
+        and not scope_turn
+        and (
+            gap_coverage.remaining_budget(recorded_cluster, INTERVIEW_MAX_QUESTIONS_PER_GAP) > 0
+            if recorded_cluster is not None
+            else questions_for_gap < INTERVIEW_MAX_QUESTIONS_PER_GAP
+        )
+        else None
+    )
+    if no_example_item is not None:
+        return _with_coverage(
+            await _ask_no_example_follow_up(
+                record, state, db, current_gap, current_idx, no_example_item, turn, lang,
+            ),
+            cluster_coverage,
+        )
 
     # --- ADR-064: the denial transfer probe. A DIRECT-level denial of a
     # JD-critical concept gets exactly ONE follow-up aimed at the broader

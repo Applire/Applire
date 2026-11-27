@@ -31,6 +31,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from applire.schemas.claims import NoExampleFollowUp
 from applire.schemas.profile import (
     Conflict,
     FieldChange,
@@ -181,3 +182,6 @@ class TestimonyResult(BaseModel):
     #: after its retry (``ReconcileFailedError``) and NOTHING was written —
     #: the same text can be submitted again unchanged. ``None`` otherwise.
     error_code: str | None = None
+    #: #853 shape 2 — additive: for each item the person only said they cannot
+    #: give an example of, the one question to ask them (nothing was stored).
+    follow_up_questions: list[NoExampleFollowUp] = Field(default_factory=list)

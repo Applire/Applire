@@ -28,6 +28,7 @@ import logging
 import re
 from typing import Any, Sequence
 
+from applire.services.profile.reconcile.negation import NEGATORS
 from applire.prompts.restatement import RESTATEMENT_SYSTEM_PROMPT, build_restatement_prompt
 from applire.providers.llm.base import LLMProvider
 from applire.providers.llm.debug_log import llm_log_stage
@@ -116,13 +117,8 @@ _CLAUSE_MARK = re.compile(r"[.;:!?,()\[\]\u2013\u2014]|\s-\s")
 #: Negation words (German, English) of ANY length. Lexical on purpose: it can
 #: only BLOCK a replace (MD-Q17 — a lexical blocker is acceptable because the
 #: failing side keeps both bullets).
-_NEGATORS = frozenset({
-    "nie", "niemals", "nicht", "nichts", "kein", "keine", "keinen", "keinem", "keiner",
-    "keines", "ohne", "weder", "niemand", "nirgends",
-    "no", "not", "never", "none", "nor", "neither", "without", "nothing", "nobody",
-    "cannot", "didn", "doesn", "don", "isn", "wasn", "aren", "weren", "hasn", "haven",
-    "hadn", "couldn", "wouldn", "shouldn",
-})
+#: One set for every reconcile guard (``negation.NEGATORS``, ADR-066).
+_NEGATORS = NEGATORS
 #: Number words that bind to the word after them like a figure does.
 _NUMBER_WORDS = frozenset({
     "ein", "eine", "einen", "einem", "einer", "zwei", "drei", "vier", "fünf", "sechs",

@@ -57,6 +57,7 @@ import re
 import unicodedata
 from typing import Any, Sequence
 
+from applire.services.profile.reconcile.negation import NEGATORS
 from applire.services.profile.reconcile.ops import UpsertSkill
 
 logger = logging.getLogger(__name__)
@@ -70,13 +71,8 @@ _WORD = re.compile(r"\w+")
 #: the end ("4.0" and "z.B." do not end one: no space after the dot).
 _SENTENCE_END = re.compile(r"[.!?;](?=\s|$)|\n")
 #: Negation words (German, English): a sentence holding one is a denial.
-_NEGATORS = frozenset({
-    "nie", "niemals", "nicht", "nichts", "kein", "keine", "keinen", "keinem", "keiner",
-    "keines", "ohne", "weder", "niemand", "nirgends",
-    "no", "not", "never", "none", "nor", "neither", "without", "nothing", "nobody",
-    "cannot", "didn", "doesn", "don", "isn", "wasn", "aren", "weren", "hasn", "haven",
-    "hadn", "couldn", "wouldn", "shouldn",
-})
+#: One set for every reconcile guard (``negation.NEGATORS``, ADR-066).
+_NEGATORS = NEGATORS
 #: Wish / hypothetical / plan words: a sentence holding one claims nothing yet.
 _WISH = frozenset({
     "würde", "würden", "möchte", "möchten", "gern", "gerne", "hätte", "hätten", "wäre",

@@ -1444,6 +1444,37 @@ def extraction_review_from_settle(path: str | None, rounds: int, open_blocking: 
     return ExtractionReview(status=status, path=path, rounds=rounds, open_blocking=open_blocking)
 
 
+class RefusedDenial(BaseModel):
+    """#853 shape 1 (ruled 2026-11-26) — a denial the reconciler emitted that was
+    NOT recorded, on the turn's durable record: the person's answer names
+    neither the item nor a negation (``reconcile.denial_grounding``). The
+    trace GARH asks for — never shown to the person (ruled), never a
+    :class:`FieldChange`: nothing in the vault changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    concept: str
+    reason: Literal["answer_names_neither_item_nor_negation"] = (
+        "answer_names_neither_item_nor_negation"
+    )
+
+
+class RefusedConflict(BaseModel):
+    """#854 (ruled 2026-11-26) — a bullet conflict NOT parked: its incoming
+    bullet is a verbatim span of the person's answer, i.e. their sentence as
+    spoken ("Kleine Korrektur: …"), which "Neu" would have written into the
+    profile (``reconcile.conflict_values.refuse_spoken_conflicts``). The held
+    bullet stays; this is the turn's trace of the refusal, never shown."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entity_id: str | None = None
+    field: str
+    existing: str
+    incoming: str
+    reason: Literal["incoming_is_the_answer_as_spoken"] = "incoming_is_the_answer_as_spoken"
+
+
 class EnrichmentRecord(BaseModel):
     # Stable id so a pre-merge snapshot (US168 / ADR-042) can key to the merge
     # this record represents, and undo can detect whether it is still the head.
@@ -1484,6 +1515,10 @@ class EnrichmentRecord(BaseModel):
     #: D-B3V6 (ruling V-3 = A) — second-source bullets held back as restatements.
     restated: list[RestatedReceipt] = Field(default_factory=list)
     kept_separate: list[KeptSeparateReceipt] = Field(default_factory=list)  # FS-6
+    #: #853 shape 1 — the denials this turn did NOT record (``RefusedDenial``).
+    refused_denials: list[RefusedDenial] = Field(default_factory=list)
+    #: #854 — the bullet conflicts this turn did NOT park (``RefusedConflict``).
+    refused_conflicts: list[RefusedConflict] = Field(default_factory=list)
     #: 783:L41 (ADR-021/ADR-063 amended 2026-10-20) — the extraction review
     #: outcome of the import this record receipts; ``None`` on every
     #: non-import record and on records persisted before the field existed.
