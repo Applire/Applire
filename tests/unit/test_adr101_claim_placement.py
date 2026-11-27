@@ -21,6 +21,7 @@ VAULT = {
     "work_experience": [
         {
             "id": "w-bb", "company": "Brückenbau Fintech GmbH", "role": "Senior Backend Engineer",
+            "location": "Leipzig, Deutschland",
             "start_date": "2020-04", "end_date": None, "is_current": True,
             "achievements": [
                 "Zahlungsdienste in Python und Go für 40 Partnerbanken entwickelt und betrieben",
@@ -82,25 +83,40 @@ def _keys(findings):
 
 @pytest.mark.parametrize("printed", [
     "Brückenbau Fintech", "BRUECKENBAU FINTECH", "Brückenbau  Fintech GmbH", "Brückenbau Fintech GmbH, Leipzig",
-    "Brückenbau Fintech (Deutschland)", "Brücken​bau Fintech GmbH", "Ｂrückenbau Fintech",
+    "Brückenbau Fintech (Deutschland)", "Brückenbau Fintech GmbH (Germany)", "Brücken\u200bbau Fintech GmbH",
+    "Ｂrückenbau Fintech",
 ])
-def test_the_employer_fold_reads_case_legal_form_place_and_spelling(printed):
-    assert cp.employer_fold(printed) == cp.employer_fold("Brückenbau Fintech GmbH") == "brueckenbau fintech"
+def test_the_employer_fold_reads_case_legal_form_recorded_place_and_spelling(printed):
+    assert [p[2]["id"] for p in cp.place_work_entry({"company": printed}, VAULT)] == ["w-bb"]
+
+
+@pytest.mark.parametrize("printed", [
+    "Brückenbau Fintech GmbH (a Stripe company)", "Brückenbau Fintech GmbH, Head of Payments Division",
+    "Brückenbau Fintech GmbH, Berlin", "Brückenbau Fintech (Stripe)", "Brückenbau Fintech GmbH – Stripe Group",
+])
+def test_a_tail_that_is_not_a_legal_form_or_a_recorded_place_does_not_place(printed):
+    assert cp.place_work_entry({"company": printed}, VAULT) == []
 
 
 @pytest.mark.parametrize("name,core", [
     ("Foo B.V.", "foo"), ("Foo S.A.", "foo"), ("Foo Sàrl", "foo"), ("Foo GesmbH", "foo"),
     ("Foo UG (haftungsbeschränkt)", "foo"), ("Foo e.K.", "foo"), ("Foo GmbH & Co. KG", "foo"),
     ("Foo KGaA", "foo"), ("Foo A/S", "foo"), ("Acme, Inc.", "acme"), ("Haag", "haag"),
-    ("Müller, Schmidt & Partner", "mueller, schmidt & partner"),
+    ("Müller, Schmidt & Partner", "mueller, schmidt & partner"), ("Foo GmbH (a Stripe company)", "foo gmbh (a stripe company)"),
 ])
 def test_the_legal_form_list_is_closed_and_word_bounded(name, core):
     assert cp.employer_fold(name) == core
 
 
+def test_a_tail_the_recorded_name_carries_places():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][0]["company_aliases"] = ["Brückenbau Fintech (Payments Division)"]
+    assert [p[2]["id"] for p in cp.place_work_entry({"company": "Brückenbau Fintech (Payments Division)"}, vault)] == ["w-bb"]
+
+
 @pytest.mark.parametrize("other", ["Brückenbau Fintech Deutschland GmbH", "Brückenbau", "Bruckenbau Fintech"])
 def test_a_subsidiary_or_a_shortened_name_is_another_employer(other):
-    assert cp.employer_fold(other) != cp.employer_fold("Brückenbau Fintech GmbH")
+    assert cp.place_work_entry({"company": other}, VAULT) == []
 
 
 # ── placement ─────────────────────────────────────────────────────────────────
@@ -138,6 +154,11 @@ def test_self_employment_and_volunteer_rows_are_placed():
 def test_a_language_is_placed_by_name_table_then_alias(printed, stored):
     hit = cp.place_language(printed, VAULT)
     assert hit is not None and hit[1]["language"] == stored
+
+
+@pytest.mark.parametrize("printed", ["English / Mandarin", "Englisch (Mandarin)", "Deutsch / English", "Englisch (C1)"])
+def test_a_language_name_in_parts_places_only_when_every_part_names_the_same_row(printed):
+    assert cp.place_language(printed, VAULT) is None
 
 
 def test_a_swapped_alias_never_moves_a_language_to_another_row():

@@ -59,8 +59,16 @@ _LEGAL_FORM = re.compile(
     r"|ltd\.?|limited|llc|inc\.?|incorporated|corp\.?|corporation|plc|llp|co\.?"
     r")\.?\s*$"
 )
-_PAREN_TAIL = re.compile(r"\s*\([^()]*\)\s*$")
-_COMMA_TAIL = re.compile(r"\s*,\s*[^,\s]+$")
+_PAREN_TAIL = re.compile(r"\s*\(([^()]*)\)\s*$")
+_COMMA_TAIL = re.compile(r"\s*,\s*([^,]+)$")
+#: Country names a printed employer may carry as a tail ("Foo GmbH (Schweiz)"): a
+#: closed source, like the entry's own recorded ``location``.
+_COUNTRIES = frozenset({
+    "deutschland", "germany", "oesterreich", "austria", "schweiz", "switzerland", "suisse", "svizzera",
+    "liechtenstein", "luxemburg", "luxembourg", "niederlande", "netherlands", "belgien", "belgium",
+    "frankreich", "france", "italien", "italy", "spanien", "spain", "polen", "poland", "uk",
+    "united kingdom", "grossbritannien", "irland", "ireland", "usa", "dach", "eu",
+})
 #: A printed self-employment, placed at a vault entry with no company or one of these.
 _SELF_EMPLOYED = frozenset({
     "selbststaendig", "selbstaendig", "freiberuflich", "freiberufler", "freiberuflerin",
@@ -101,20 +109,37 @@ def _base_fold(value: object) -> str:
     return _name_fold(value).translate(_UMLAUT)
 
 
-def employer_fold(value: object) -> str:
-    """The closed mechanical employer fold (ADR-101 cl. 2a). Nothing semantic: a
-    subsidiary, a group or a renamed company stays a different name."""
-    s = _base_fold(value)
-    for _ in range(4):
+def _strip_legal_forms(s: str) -> str:
+    for _ in range(3):
         before = s
-        s = _PAREN_TAIL.sub("", s)
-        s = _LEGAL_FORM.sub("", s)
-        if s == before:
-            s = _COMMA_TAIL.sub("", s) if "," in s else s
-        s = s.strip(" .,;:-–—")
+        s = _LEGAL_FORM.sub("", s).strip(" .,;:-–—")
         if s == before:
             break
+    return s
+
+
+def employer_fold(value: object, places: frozenset[str] = frozenset()) -> str:
+    """The closed mechanical employer fold (ADR-101 cl. 2a): NFKC, zero-width
+    characters, case, whitespace, umlauts, a trailing legal form, and a trailing
+    "(…)" or ", …" ONLY when it names a place of *places* or a country. Any other
+    tail stays part of the name ("(a Stripe company)" is a claim, not a place).
+    Nothing semantic: a subsidiary, a group or a renamed company stays a different
+    name."""
+    s = _strip_legal_forms(_base_fold(value))
+    for _ in range(3):
+        m = _PAREN_TAIL.search(s) or _COMMA_TAIL.search(s)
+        if not m or _base_fold(m.group(1)) not in (places | _COUNTRIES):
+            break
+        s = _strip_legal_forms(s[: m.start()].strip(" .,;:-–—"))
     return s or _base_fold(value)
+
+
+def _places(entry: dict) -> frozenset[str]:
+    """The places one vault entry records: each comma part of its ``location``."""
+    loc = entry.get("location")
+    if not isinstance(loc, str):
+        return frozenset()
+    return frozenset(p for p in (_base_fold(x) for x in loc.split(",")) if p)
 
 
 def _names(stored: object, aliases: object) -> list[str]:
@@ -134,14 +159,15 @@ def _employer_forms(section: str, entry: dict) -> set[str]:
         names = _names(entry.get("organization"), entry.get("organization_aliases"))
     else:
         names = _names(entry.get("company"), entry.get("company_aliases"))
-    forms = {employer_fold(n) for n in names} - {""}
+    places = _places(entry)
+    forms = {employer_fold(n, places) for n in names} - {""}
     if not forms or forms & _SELF_EMPLOYED:
         forms |= {"\x00self"}
     return forms
 
 
-def _printed_forms(company: str) -> set[str]:
-    f = employer_fold(company)
+def _printed_forms(company: str, entry: dict) -> set[str]:
+    f = employer_fold(company, _places(entry))
     return {f, "\x00self"} if f in _SELF_EMPLOYED else {f}
 
 
@@ -179,10 +205,10 @@ def place_work_entry(printed: dict, profile_json: dict) -> list[tuple[str, int, 
     PRINTED employer; several at that employer narrow by the printed id (only
     when it is one of them), then the start month, then a held title. A set of
     positions at one employer is a placement. The id never places on its own."""
-    forms = _printed_forms(str(printed.get("company") or ""))
-    if not forms - {""}:
+    company = str(printed.get("company") or "")
+    if not _base_fold(company):
         return []
-    hit = [p for p in _positions(profile_json) if _employer_forms(p[0], p[2]) & forms]
+    hit = [p for p in _positions(profile_json) if _employer_forms(p[0], p[2]) & _printed_forms(company, p[2])]
     pid = str(printed.get("id") or "")
     for narrow in (
         lambda p: bool(pid) and str(p[2].get("id") or "") == pid,
@@ -202,16 +228,14 @@ def place_language(printed_name: object, profile_json: dict) -> tuple[int, dict]
     """ADR-101 cl. 2c: the stored languages row a printed name stands for — the
     stored name, then the closed DE/EN name table, then the row's aliases (in that
     order: a vault's swapped alias must not move a name to another language). A
-    name written "Deutsch / German" or "Englisch (English)" is read by its parts."""
+    name written in parts ("Deutsch / German", "Englisch (English)") places only
+    when EVERY part names the same stored row; "English / Mandarin" does not."""
     from applire.services.profile.language_names import LANGUAGE_NAME_DE_EN
 
-    raw = str(printed_name or "")
-    parts = [raw] + [p for p in re.split(r"\s*/\s*|\s*[()]\s*", raw) if p.strip()]
-    rows = _language_rows(profile_json)
-    for part in parts:
+    def one(part: str) -> tuple[int, dict] | None:
         name = _name_fold(part)
         if not name:
-            continue
+            return None
         canon = LANGUAGE_NAME_DE_EN.get(name, name)
         for pick in (
             lambda r: _name_fold(r.get("language")) == name,
@@ -221,7 +245,20 @@ def place_language(printed_name: object, profile_json: dict) -> tuple[int, dict]
             for i, r in rows:
                 if pick(r):
                     return i, r
-    return None
+        return None
+
+    raw = str(printed_name or "")
+    rows = _language_rows(profile_json)
+    whole = one(raw)
+    if whole is not None:
+        return whole
+    parts = [p for p in re.split(r"\s*/\s*|\s*[()]\s*", raw) if p.strip()]
+    if len(parts) < 2:
+        return None
+    hits = [one(p) for p in parts]
+    if any(h is None for h in hits) or len({h[0] for h in hits}) != 1:
+        return None
+    return hits[0]
 
 
 def level_raised(printed: object, stored: object) -> bool:
