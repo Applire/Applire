@@ -500,15 +500,37 @@ async def test_a_dbapi_error_outside_classes_22_and_23_keeps_the_row(sink, exc):
 
 
 @pytest.mark.asyncio
-async def test_a_set_aside_row_with_an_absurd_token_count_counts_at_most_one_rows_worth(sink, caplog):
-    """A provider that reports an impossible figure: the row is set aside, its
-    tokens count as at most what one written row can hold (it still stops the
-    day's instance-paid work), and the daily total itself stays writable."""
+async def test_a_row_with_an_absurd_token_count_is_set_aside_and_counts_zero(sink, monkeypatch):
+    """GB-1 (ruling 2026-11-27, replaces "counts at most one row's worth"): a
+    provider that reports an impossible figure has its row set aside before it is
+    queued: it counts 0 toward the day's instance cap, never stops anyone's work,
+    and the write that follows is an ordinary one."""
+    _clock, sessions = sink
+    sessions.down = False
+    stored = []
+
+    async def _record(_db, notes):  # the instance_state write has its own seam test
+        stored.extend(notes)
+
+    monkeypatch.setattr("applire.services.admin.set_aside.record", _record)
+    await usage._persist({"payer": "instance", "total_tokens": 2**70, "prompt_tokens": 2**70})
+    assert usage.pending_instance_tokens() == 0
+    assert await usage.drain(timeout=5) == 0
+    assert sum(t for _, t, _ in _daily(sessions)) == 0
+    assert [n["figure"] for n in stored] == [2**70]
+    assert _ok() is True
+
+
+@pytest.mark.asyncio
+async def test_a_queued_row_the_database_still_rejects_for_its_figure_counts_at_most_one_rows_worth(sink, caplog):
+    """The writer's last-resort path (a row that reached the queue some other way
+    and is rejected for its own value): dropped with an ERROR, its tokens still
+    counted at most at what one written row can hold."""
     _clock, sessions = sink
     sessions.down = False
     sessions.reject = lambda r: r.get("total_tokens") == 2**70
     sessions.reject_with = _dbapi("22003")
-    await usage._persist({"payer": "instance", "total_tokens": 2**70})
+    usage._queue.append({"payer": "instance", "total_tokens": 2**70})
     assert await usage.drain(timeout=5) == 0
     assert [t for _, t, _ in _daily(sessions)] == [2**31 - 1]
     assert _ok() is True
