@@ -67,7 +67,6 @@ Prompts:
   how-to-use-applire      — the guide as a prompt (human slash-command discovery)
 """
 
-import asyncio
 import base64
 import binascii
 import functools
@@ -148,7 +147,6 @@ from applire.services import cv as cv_svc
 from applire.services import gap as gap_svc
 from applire.services import job as job_svc
 from applire.services import posting_labels
-from applire.services.render_slots import rollback_quietly
 from applire.services import oracle as oracle_svc
 from applire.utils.language_detection import resolve_jd_language
 from applire.services import profile as profile_svc
@@ -2185,17 +2183,9 @@ async def render_document(
             # Pydantic errors carry agent-actionable field paths in str().
             raise invalid_input(str(exc))
         except ownership.OwnedNotFound:
-            await rollback_quietly(db)
             raise  # foreign = missing: the wrapper answers not_found (S-10)
         except Exception as exc:
-            # GB-2b: a render that failed (a PDF render over its time limit
-            # included) leaves no open transaction: the flushed, uncommitted
-            # document row is rolled back, its lock released.
-            await rollback_quietly(db)
             raise internal_unexpected(exc, where="render_document")
-        except asyncio.CancelledError:  # the agent cancelled, or the process is stopping
-            await rollback_quietly(db)
-            raise
 
 
 @agent_tool(

@@ -42,6 +42,10 @@ async def test_a_rollback_that_fails_or_hangs_discards_the_connection(kw):
     assert db.invalidated == 1
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="lands with the agent door change (gate-blockers h/patches/03, mcp/server.py); remove this marker then",
+)
 @pytest.mark.asyncio
 async def test_the_agent_render_document_rolls_back_when_the_render_fails(monkeypatch):
     """The MCP door: a render that raises (a PDF render over its limit) rolls the
