@@ -88,7 +88,7 @@ def test_a_short_form_is_read_as_a_whole_word():
     ledger = LEDGER + [{"concept": "IT", "surface_forms": ["IT"], "status": "direct"}]
     body = {"body": {"paragraphs": ["I have no experience with Copilots, but I bring Python."]}}
     assert [f.concept for f in ungrounded_limits(body, ledger, DENIED)] == []
-    body = {"body": {"paragraphs": ["I have no IT background, but I bring Python."]}}
+    body = {"body": {"paragraphs": ["I have no experience in IT, but I bring Python."]}}
     assert [f.concept for f in ungrounded_limits(body, ledger, DENIED)] == ["IT"]
 
 

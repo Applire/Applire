@@ -1086,11 +1086,15 @@ async def review_and_refine(
                 return _settle(current_draft, path="review_malformed")
 
             approved, issues, blocking = _read_verdict(review)
-            if not approved and not issues and not opening:
+            feedback_text = review.get("feedback") if isinstance(review, dict) else None
+            if (not approved and not issues and not opening
+                    and not (isinstance(feedback_text, str) and feedback_text.strip())):
                 # GARH step 3: the reviewer never rejects without a reason. A verdict
-                # that rejects and names nothing is asked ONCE for its reason, on the
-                # same draft; whatever it answers then is the verdict. A failed re-ask
-                # keeps the nameless verdict (the terminal report holds it as a point).
+                # that rejects and names nothing (no issue, no feedback) is asked ONCE
+                # for its reason, on the same draft; whatever it answers then is the
+                # verdict. A failed re-ask keeps the nameless verdict (the terminal
+                # report holds it as a point). A reason given only as feedback prose
+                # reaches the corrector as before.
                 review = await _reask_unnamed(review, reviewer_prompt, attempt)
                 approved, issues, blocking = _read_verdict(review)
             last_issues = [i.text for i in issues]

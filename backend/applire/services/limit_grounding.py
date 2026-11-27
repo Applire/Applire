@@ -360,7 +360,7 @@ def ungrounded_limits(
         return [concept]
 
     def grounded(concept: str) -> bool:
-        return any(surface_present(form, label) for label in grounded_norm for form in forms_of(concept))
+        return any(_present_in(form, label) for label in grounded_norm for form in forms_of(concept))
 
     findings: list[UngroundedLimit] = []
     for index, paragraph in enumerate(paragraphs):

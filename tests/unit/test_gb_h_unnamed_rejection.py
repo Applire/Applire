@@ -216,3 +216,10 @@ def test_a_declared_advice_fact_is_the_reason_too():
                               blocking_issues=(text,), minor_issues=(), rounds=2,
                               check_issues=((text, "letter.page_length"),))
     assert UNNAMED_REJECTION_KEY not in [n.key for n in build_terminal_review_check(o).notes]
+
+
+@pytest.mark.asyncio
+async def test_a_rejection_that_gives_its_reason_as_feedback_is_not_asked_again():
+    p = _Scripted([{"approved": False, "issues": [], "feedback": "Paragraph 2 invents a figure."}, _APPROVE])
+    await _run(p)
+    assert _reasks(p) == 0 and p.corrector_calls == 1
