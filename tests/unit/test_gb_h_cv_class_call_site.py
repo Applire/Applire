@@ -27,12 +27,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 import test_cv_terminal_review as cvt  # noqa: E402
 from test_cv_terminal_review import db  # noqa: E402,F401
 
-_PENDING_CALL_SITES = pytest.mark.xfail(
-    strict=True,
-    reason="lands with the writer-file change (gate-blockers h/patches/01 and 02); remove this marker then",
-)
-
-
 def _spy():
     import applire.services.point_class as pc
 
@@ -46,7 +40,6 @@ def _spy():
     return patch.object(pc, "classify_open_points", spy), calls
 
 
-@_PENDING_CALL_SITES
 @pytest.mark.asyncio
 async def test_the_cv_terminal_review_hands_the_class_call_its_profile(db):  # noqa: F811
     ids = await cvt._seed(db)
