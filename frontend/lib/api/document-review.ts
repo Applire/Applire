@@ -237,14 +237,15 @@ export function keepUnreviewed(kind: ReviewDocumentKind, id: string, keep = true
  * the card) the surface reads the card again: the kind's report (with its review state)
  * and its truthfulness report, the same routes the page loads. */
 export async function rereadReview(kind: ReviewDocumentKind, id: string): Promise<ReviewRefresh> {
-  const get = async <T,>(path: string): Promise<T> => {
-    const res = await fetch(`${API_BASE}/api/${kind}/${id}/${path}`);
+  const read = async <T,>(res: Response): Promise<T> => {
     if (!res.ok) throw new ReviewActionError(res.status);
     return (await res.json()) as T;
   };
   const [report, truth] = await Promise.all([
-    get<ATSReportEnvelope>("ats-report"),
-    get<{ report: TruthfulnessReport | null }>("truthfulness-report").catch(() => undefined),
+    fetch(`${API_BASE}/api/${kind}/${id}/ats-report`).then((r) => read<ATSReportEnvelope>(r)),
+    fetch(`${API_BASE}/api/${kind}/${id}/truthfulness-report`)
+      .then((r) => read<{ report: TruthfulnessReport | null }>(r))
+      .catch(() => undefined),
   ]);
   return {
     report,

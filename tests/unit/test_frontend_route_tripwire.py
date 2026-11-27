@@ -65,6 +65,14 @@ EXPANDED: dict[tuple[str, str], tuple[tuple[tuple[str, ...] | None, ...], str]] 
         "`kind: ReviewDocumentKind` = cv | cover-letter (lib/api/document-review.ts:33); "
         "the action is each string passed to `post(kind, id, action)` in that file",
     ),
+    ("lib/api/document-review.ts", "/api/{}/{}/ats-report"): (
+        (("cv", "cover-letter"), None),
+        "GB-6 `rereadReview(kind, id)`: `kind: ReviewDocumentKind` = cv | cover-letter",
+    ),
+    ("lib/api/document-review.ts", "/api/{}/{}/truthfulness-report"): (
+        (("cv", "cover-letter"), None),
+        "GB-6 `rereadReview(kind, id)`: `kind: ReviewDocumentKind` = cv | cover-letter",
+    ),
 }
 
 
