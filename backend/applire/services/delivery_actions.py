@@ -45,7 +45,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from applire.content_log import content_logger
-from applire.services.oracle.matchers.figures import (
+from applire.utils.figure_notation import (
     NUMBER_TOKEN_PATTERN,
     canonical_number,
     normalise_figure_text,

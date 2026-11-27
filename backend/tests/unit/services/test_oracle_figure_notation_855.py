@@ -163,3 +163,15 @@ def test_md_gb1_a_leading_zero_or_a_non_three_digit_tail_is_a_decimal():
     assert _vals("0,125 s") == [("duration", "125")]
     assert _vals("1,25 Mio. €") == [("currency", "1250000")]
     assert _vals("1.2500 Mio. €") == [("currency", "1250000")]
+
+
+def test_one_implementation_the_oracle_reexports_the_leaf_normaliser():
+    """ADR-066: the Oracle and the profile write path read figures through the
+    SAME functions; the leaf module exists so the write path need not import
+    the Oracle."""
+    from applire.services.oracle.matchers import figures
+    from applire.utils import figure_notation
+
+    assert figures.canonical_number is figure_notation.canonical_number
+    assert figures.normalise_figure_text is figure_notation.normalise_figure_text
+    assert figures.NUMBER_TOKEN_PATTERN == figure_notation.NUMBER_TOKEN_PATTERN

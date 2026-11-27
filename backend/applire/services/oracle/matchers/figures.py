@@ -12,6 +12,13 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
+from applire.utils.figure_notation import (  # noqa: F401 — re-exported (#855)
+    GROUPED_NUMBER_PATTERN as _GROUPED_NUM,
+    NUMBER_TOKEN_PATTERN,
+    canonical_number,
+    normalise_figure_text,
+)
+
 
 @dataclass(frozen=True)
 class Figure:
@@ -118,16 +125,8 @@ _DURATION_MS = {
     "std": 3_600_000, "stunde": 3_600_000, "stunden": 3_600_000,
 }
 _DATASIZE_BYTES = {"KB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12, "PB": 10**15}
-# #855: a grouped number may carry a decimal tail of the OTHER mark ("1.234,5",
-# "1,234.5"); one grouping character per number. Shared by every unit pass.
-_GROUPED_NUM = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?"
 _UNIT_NUM = r"(?<![\w.,])(" + _GROUPED_NUM + r"|\d+(?:[.,]\d+)?)"
-#: #855 — ONE number token as written ("1.234,5", "40,000", "1,8", "240"),
-#: for the comparisons outside this module that need every digit run, not a
-#: typed figure (delivery edits, the letter guard, the cross-document weight).
-#: Read it on :func:`normalise_figure_text` output, resolve it with
-#: :func:`canonical_number`.
-NUMBER_TOKEN_PATTERN = r"(?:" + _GROUPED_NUM + r"|\d+(?:[.,]\d+)?)"
+
 _DURATION_RE = re.compile(
     _UNIT_NUM
     # #855: "1,8 s" — ONE space (any kind, normalised) or none before "s";
@@ -304,7 +303,6 @@ def _overlaps(span: tuple[int, int], spans: list[tuple[int, int]]) -> bool:
     return any(not (end <= s or start >= e) for s, e in spans)
 
 
-_GROUPED_RE = re.compile(r"^\d{1,3}(?:[.,]\d{3})+$")
 
 # #412 (charter run 13 ground truth, operations_marcus_de): German states a
 # percentage range's unit ONCE, at the end — "von 61 auf 73 %", "zwischen 4,1
@@ -447,91 +445,10 @@ def _identifier_excluded_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-# ── #855 — THE figure normaliser (ADR-066: one implementation) ─────────────
-#
-# Delivery runs 1+2, Daniel 7: the German CV wrote "von 1,8 s auf 240 ms", the
-# Vault "from 1.8s to 240ms". "s" counted as a unit only when ATTACHED, so the
-# CV's figure became a bare number 1.8 that no duration in the Vault could back
-# ("No vault evidence for figure(s): 1,8") and the take-out removed the
-# person's strongest true figure from 3 of 3 German CVs. Ruled shape: figures
-# are compared in a normalised form — comma and point are one decimal mark,
-# thin / narrow / no-break spaces are ignored, units are compared after
-# normalisation (the unit conversion itself is N-1 / RULING E-1, above).
-#
-# Two functions, used by every extractor in this module and by every private
-# figure comparison outside it (delivery edits, the letter figure guard, the
-# duplicate-bullet pair check, the cross-document weight):
-#
-# * :func:`normalise_figure_text` — the TEXT: typographic spaces become ASCII
-#   spaces, and a typographic space or apostrophe that joins digit groups
-#   ("40 000", "40'000" — Swiss) becomes a grouping mark. Length-preserving,
-#   so a span found on the normalised text slices the original (``raw`` stays
-#   what the document says; the take-out locates the figure by it).
-# * :func:`canonical_number` — ONE number token: separators resolved, decimal
-#   point, trailing zeros dropped ("12,50" == "12.5").
-#
-# The decimal/thousands rule (the "1.800" vs "1,800" trap; F-2): a number
-# carrying BOTH marks has its decimal mark LAST ("1.234,5" == "1,234.5");
-# one mark repeated groups thousands ("1.234.567"); a SINGLE mark followed by
-# exactly three digits groups thousands in both conventions (DE "1.800" ==
-# EN "1,800" == 1800) unless the integer part is 0 ("0,125" is a decimal);
-# any other single mark is the decimal mark. Measured 2026-11-27 on the
-# captured corpus (9 DB dumps, 2528 stored claims; 64 LLM logs): every
-# single-mark three-digit figure followed its language's grouping convention
-# ("200.000 Rechnungen", "200,000 invoices"); 0 three-decimal uses.
-# A plain ASCII space never groups digits — "10 200" in prose can be two
-# numbers.
-#
-# ADR-062 classification: FACT — the characters of one number token and the
-# token adjacent to it; no reading of the surrounding prose.
-_TYPO_SPACES = "\u00a0\u2007\u2009\u200a\u202f"
-_TYPO_SPACE_TABLE = str.maketrans({c: " " for c in _TYPO_SPACES})
-_SPACE_GROUP_RE = re.compile(
-    r"(?<![\d.,])\d{1,3}(?:[" + _TYPO_SPACES + r"'’]\d{3})+(?![\d])(?P<tail>[.,]\d+)?"
-)
-_SPACE_GROUP_JOINT_RE = re.compile(r"[" + _TYPO_SPACES + r"'’]")
-
-
-def normalise_figure_text(text: str) -> str:
-    """``text`` with figure notation normalised, SAME LENGTH as ``text``.
-
-    "40 000" → "40,000", "1 234,5" → "1.234,5", "40'000" → "40,000",
-    "1,8 s" → "1,8 s"; everything else unchanged. See the block comment.
-    """
-    if not text:
-        return text or ""
-
-    def _group(m: re.Match) -> str:
-        tail = m.group("tail") or ""
-        mark = "." if tail.startswith(",") else ","
-        body = m.group(0)[: len(m.group(0)) - len(tail)]
-        return _SPACE_GROUP_JOINT_RE.sub(mark, body) + tail
-
-    return _SPACE_GROUP_RE.sub(_group, text).translate(_TYPO_SPACE_TABLE)
-
-
-def canonical_number(s: str) -> str:
-    """One number token in canonical form: '1.000'/'1,000' → '1000';
-    '12,5' → '12.5'; '1.234,5' → '1234.5'; '12,50' → '12.5'; '0,125' → '0.125'.
-
-    THE resolution of decimal and thousands marks (#855, rule in the block
-    comment above). Expects a token already passed through
-    :func:`normalise_figure_text` when it came from typographic text.
-    """
-    s = s.strip()
-    if "." in s and "," in s:
-        decimal = "," if s.rfind(",") > s.rfind(".") else "."
-        group = "." if decimal == "," else ","
-        s = s.replace(group, "").replace(decimal, ".")
-    elif _GROUPED_RE.match(s) and not s.startswith("0"):
-        return re.sub(r"[.,]", "", s)
-    else:
-        s = s.replace(",", ".")
-    if "." in s:
-        s = s.rstrip("0").rstrip(".") or "0"
-    return s
-
-
+# ── #855 — THE figure normaliser lives in ``applire.utils.figure_notation`` ──
+# (a leaf module: the reconcile write path must not import the Oracle — see
+# ``profile/reconcile/witness.py`` — yet both read figures the same way).
+# Re-exported here for the Oracle's callers.
 # Pre-#855 private name, kept for the callers that import it.
 _canonical_number = canonical_number
 

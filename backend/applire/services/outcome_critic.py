@@ -99,7 +99,7 @@ from applire.services.citation import normalize_citation as _normalize_citation
 from applire.services.keyword_ledger import _draft_strings, is_positioning_only, split_ledger_for_prompt
 from applire.services.letter_figure_guard import _TENURE_RE
 from applire.services.oracle.extract import split_sentences
-from applire.services.oracle.matchers.figures import (
+from applire.utils.figure_notation import (
     NUMBER_TOKEN_PATTERN,
     canonical_number,
     normalise_figure_text,

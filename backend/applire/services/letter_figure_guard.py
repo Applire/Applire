@@ -167,7 +167,7 @@ from applire.services.oracle.extract import (
     split_sentences,
 )
 from applire.services.oracle.matchers import EvidenceUnit, build_vault_index
-from applire.services.oracle.matchers.figures import (
+from applire.utils.figure_notation import (
     NUMBER_TOKEN_PATTERN,
     canonical_number,
     normalise_figure_text,

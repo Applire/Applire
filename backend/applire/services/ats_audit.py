@@ -1067,7 +1067,8 @@ def _distinct_by_stated_facts(a: str, b: str) -> bool:
     (ADR-062 cl. 1), never a reading of meaning."""
     # #855: the percentages are the Oracle's percent figures (one normaliser:
     # "12,0 %" == "12 %", "12 Prozent", "12 per cent", a no-break space before
-    # the sign); the years stay a string fact. Lazy: the Oracle imports this module.
+    # the sign); the years stay a string fact. Lazy: the Oracle imports this
+    # module, and the percent READING (not only the number) is the Oracle's.
     from applire.services.oracle.matchers.figures import extract_figures
 
     def _percents(text: str) -> set[str]:
