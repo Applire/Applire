@@ -1108,9 +1108,14 @@ def vault_sentence_restated(vault_text: str, bullets: Sequence[str]) -> bool:
         return {t for t in skill_tokens(text) - _NARRATIVE_STOPWORDS if len(t) >= 4 or any(ch.isdigit() for ch in t)}
 
     vt = toks(vault_text)
-    figures = {f.replace(",", ".") for f in _DIGITS_RE.findall(vault_text)}
+    from applire.utils.figure_notation import NUMBER_TOKEN_PATTERN, canonical_number, normalise_figure_text
+
+    def nums(text: str) -> set[str]:  # #855: one figure normaliser
+        return {canonical_number(f) for f in re.findall(NUMBER_TOKEN_PATTERN, normalise_figure_text(text))}
+
+    figures = nums(vault_text)
     for b in bullets:
-        if figures and figures <= {f.replace(",", ".") for f in _DIGITS_RE.findall(b)}:
+        if figures and figures <= nums(b):
             return True
         if not vt:
             continue
