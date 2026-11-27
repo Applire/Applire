@@ -38,6 +38,13 @@ def test_the_entrypoint_is_tini_in_subreaper_mode():
     assert "-s" in argv and argv[-1] == "--"
 
 
+def test_a_clean_stop_keeps_exit_status_zero():
+    # uvicorn re-raises SIGTERM after its graceful shutdown once it is not PID 1;
+    # without `-e 143` the container would report exit 143 for a clean stop
+    argv = _entrypoint()
+    assert argv[argv.index("-e") + 1] == "143"
+
+
 def test_the_stop_signal_goes_to_uvicorn_only():
     # -g would also SIGTERM the render's Chromium, cutting short the graceful stop
     assert "-g" not in _entrypoint()

@@ -10,7 +10,8 @@ LABEL io.modelcontextprotocol.server.name="io.github.Applire/applire"
 # image's ENTRYPOINT, not a compose `init: true`, so `docker run` and any image
 # built FROM this one inherit it; `-s` makes it reap orphans even where it is not
 # PID 1 (a compose `init: true` on top). It forwards SIGTERM to uvicorn only
-# (no `-g`): the graceful stop below is uvicorn's own
+# (no `-g`): the graceful stop below is uvicorn's own; `-e 143` keeps a clean
+# stop's exit status 0 (uvicorn re-raises SIGTERM once it is not PID 1)
 # (tests/unit/test_compose_stop_grace.py, tests/unit/test_backend_image_init.py).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tini \
@@ -26,7 +27,7 @@ RUN pip install --no-cache-dir -e .
 
 EXPOSE 8000
 
-ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
+ENTRYPOINT ["/usr/bin/tini", "-s", "-e", "143", "--"]
 
 # On a stop, running renders get 10 s, then they are cancelled and end failed
 # (with the retry) and the usage drain runs; docker-compose.yml's
