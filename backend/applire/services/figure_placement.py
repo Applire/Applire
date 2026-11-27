@@ -181,24 +181,25 @@ def decide(item: PlacementItem, works: list[dict[str, Any]], ids: dict[str, str]
 
 def _held_verdict(item: PlacementItem, outcome: str, words: str, before: ClaimVerdict) -> ClaimVerdict:
     home_text = item.home[0].text if item.home else ""
-    if outcome == "unquantified":
-        key, detail = "figureOnUnquantifiedWork", (
-            f"The figure {item.figure_raw} is written as the result of work the person said "
-            f"has no figure ({words})."
-        )
-    else:
-        key, detail = "figureOnOtherWork", (
-            f"The figure {item.figure_raw} belongs to the profile statement \"{home_text}\", "
-            f"not to the work it is written as the result of ({words})."
-        )
-    return ClaimVerdict(
+    common = dict(
         verdict="misattributed",
         checker=CHECKER,
         evidence=[EvidenceRef(kind="profile_path", ref=u.path, excerpt=u.text[:240]) for u in item.home],
-        detail=detail,
-        detail_key=key,
         detail_params={"figure": item.figure_raw, "work": words, "recorded": home_text},
         figures=[item.figure_raw],
+    )
+    if outcome == "unquantified":
+        return ClaimVerdict(
+            detail=(f"The figure {item.figure_raw} is written as the result of work the person said "
+                    f"has no figure ({words})."),
+            detail_key="figureOnUnquantifiedWork",
+            **common,
+        )
+    return ClaimVerdict(
+        detail=(f"The figure {item.figure_raw} belongs to the profile statement \"{home_text}\", "
+                f"not to the work it is written as the result of ({words})."),
+        detail_key="figureOnOtherWork",
+        **common,
     )
 
 
