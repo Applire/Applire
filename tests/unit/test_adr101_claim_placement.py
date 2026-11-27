@@ -247,17 +247,47 @@ def test_a_shortened_title_is_a_finding():
     assert _keys(cp.field_findings(cv, VAULT, "de")) == [("titleNotHeldAtPosition", "work_history[0].role")]
 
 
+def _flagged(findings):
+    return [f for f in findings if f.verdict != "not_applicable"]
+
+
 def test_titles_are_not_compared_in_a_document_in_another_language():
     english = _cv(
         summary="Backend engineer with experience in payment services and logistics software for banks.",
         work_history=[{"company": "Brückenbau Fintech", "role": "Head of Platform Engineering",
                        "bullets": ["Built and ran payment services in Python and Go for 40 partner banks"]}],
     )
+    for lang in ("en", "de"):  # pinned English; pinned German but the CV's own text is English
+        found = cp.field_findings(english, VAULT, lang)
+        assert _flagged(found) == []
+        # RULING T-1: the title is relayed as advice with the recorded one
+        assert [(f.verdict, f.detail_key, f.params) for f in found] == [(
+            "not_applicable", "titleNotCompared",
+            {"title": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"})]
+    # no pinned language: not compared either
+    assert _flagged(cp.field_findings(_cv(work_history=[{"company": "Brückenbau Fintech", "role": "CTO"}]), VAULT, None)) == []
+
+
+def test_a_held_title_in_another_language_document_is_no_advice():
+    english = _cv(summary="Backend engineer for payment services and logistics software for banks.",
+                  work_history=[{"company": "Brückenbau Fintech", "role": "Senior Backend Engineer",
+                                 "bullets": ["Built and ran payment services for 40 partner banks"]}])
     assert cp.field_findings(english, VAULT, "en") == []
-    # the pinned language says German, the CV's own text is English: not compared either
-    assert cp.field_findings(english, VAULT, "de") == []
-    # no pinned language: not compared
-    assert cp.field_findings(_cv(work_history=[{"company": "Brückenbau Fintech", "role": "CTO"}]), VAULT, None) == []
+
+
+def test_the_advice_row_is_never_a_truth_point():
+    from types import SimpleNamespace
+
+    from applire.services import review_signals, review_state
+
+    english = _cv(summary="Backend engineer with experience in payment services and logistics software for banks.",
+                  work_history=[{"company": "Brückenbau Fintech", "role": "Head of Platform Engineering",
+                                 "bullets": ["Built and ran payment services in Python and Go for 40 partner banks"]}])
+    out = cp.with_field_claims(_report([("a", "grounded")]), english, VAULT, "en")
+    assert cp.advice_rows(out) == [{"text": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"}]
+    assert review_state._flagged_claims(out, []) == []
+    assert review_signals.truth_points(SimpleNamespace(truthfulness_report=out, ats_report=None)) == []
+    assert out["counts"]["not_applicable"] == 1 and out["unverifiable_dominated"] is False
 
 
 def test_an_unconfirmed_language_is_not_recorded():
@@ -344,7 +374,8 @@ def test_every_field_key_has_a_sentence_with_its_params(lang):
         "employerNotRecorded": {"employer"}, "employerNotNamed": set(), "titleNotHeldAtPosition": {"title", "recorded"},
         "levelNotRecorded": {"language", "stated", "recorded"}, "languageNotRecorded": {"language"},
     }
-    assert set(params) == set(cp.FIELD_DETAIL_KEYS)
+    params["titleNotCompared"] = {"title", "recorded"}
+    assert set(params) == set(cp.FIELD_DETAIL_KEYS) | set(cp.ADVICE_DETAIL_KEYS)
     for key, names in params.items():
         assert set(re.findall(r"\{(\w+)\}", catalog[key])) == names, key
 

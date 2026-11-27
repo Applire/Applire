@@ -30,6 +30,8 @@ from typing import Any
 __all__ = [
     "FieldFinding",
     "FIELD_DETAIL_KEYS",
+    "ADVICE_DETAIL_KEYS",
+    "advice_rows",
     "employer_fold",
     "place_work_entry",
     "place_language",
@@ -46,6 +48,8 @@ __all__ = [
 FIELD_DETAIL_KEYS = (
     "employerNotRecorded", "employerNotNamed", "titleNotHeldAtPosition", "levelNotRecorded", "languageNotRecorded",
 )
+#: The advice-only key (RULING T-1): a title not compared across languages.
+ADVICE_DETAIL_KEYS = ("titleNotCompared",)
 
 _ZERO_WIDTH = re.compile("[­​-‏⁠﻿]")
 _UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
@@ -336,12 +340,23 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
             continue
         if not role:
             continue
-        if not same_language:
-            continue
         if any(title_fold(role) in held_titles(p[2]) for p in placement):
             continue
         section, idx, entry = placement[0]
         recorded = str(entry.get("role") or "")
+        if not same_language:
+            # RULING T-1: a title in a document in another language is the writer's
+            # translation (R-2 / Q3-1) — not compared; the agent door relays it as
+            # advice with the recorded title (never a point, never holding).
+            out.append(FieldFinding(
+                location=f"work_history[{i}].role", text=role, verdict="not_applicable",
+                detail_key="titleNotCompared",
+                detail=(f'Prints "{role}" for this position in another language than your profile, '
+                        f'which records "{recorded}"; a translated title is not compared — check it says the same.'),
+                params={"title": role, "recorded": recorded},
+                evidence=((f"{section}[{idx}].role", recorded),),
+            ))
+            continue
         out.append(FieldFinding(
             location=f"work_history[{i}].role", text=role, verdict="unbacked", detail_key="titleNotHeldAtPosition",
             detail=(f'States the title "{role}" for this position; your profile records "{recorded}" '
@@ -376,10 +391,23 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
     return out
 
 
+def advice_rows(report: dict | None) -> list[dict]:
+    """The report's advice-only field rows (RULING T-1): ``{text, recorded}`` per
+    title not compared across languages. Never a point."""
+    out = []
+    for c in (report or {}).get("claims") or []:
+        v = (c or {}).get("verdict") or {}
+        if v.get("detail_key") in ADVICE_DETAIL_KEYS and v.get("verdict") == "not_applicable":
+            params = v.get("detail_params") or {}
+            out.append({"text": str(params.get("title") or (c.get("claim") or {}).get("text") or ""),
+                        "recorded": str(params.get("recorded") or "")})
+    return out
+
+
 def with_field_claims(report: dict | None, tailored: Any, profile_json: Any,
                       document_language: str | None) -> dict | None:
-    """The truthfulness report with every :func:`field_findings` row added as a
-    flagged ``entry`` claim, counts and registry stamps recomputed. A report that
+    """The truthfulness report with every :func:`field_findings` row added as an
+    ``entry`` claim (flagged, or the T-1 advice row as ``not_applicable``), counts and registry stamps recomputed. A report that
     is None (the audit failed) stays None: the audit seam's own fail-closed path
     decides it. Raises on a malformed report, so the caller's audit seam records
     the audit as failed rather than passing it."""

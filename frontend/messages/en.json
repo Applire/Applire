@@ -3107,6 +3107,7 @@
     "noCheckableContent": "Nothing to check — a general or formulaic statement.",
     "titleNotHeld": "States the title “{title}”, which no position in your profile holds — a title is yours only when you hold or held it.",
     "titleNotHeldAtPosition": "States the title “{title}” for this position; your profile records “{recorded}” there — a title is yours only where you hold or held it.",
+    "titleNotCompared": "Prints the title “{title}” in another language than your profile, which records “{recorded}”. A translated title is not compared — check that it says the same.",
     "employerNotRecorded": "Names the employer “{employer}”, which no position in your profile records.",
     "employerNotNamed": "This position names no employer your profile records.",
     "levelNotRecorded": "States “{stated}” for {language}; your profile records “{recorded}”.",

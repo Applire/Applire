@@ -182,6 +182,24 @@ async def test_a_bullet_under_another_employer_is_graded_at_the_employer_it_is_p
 
 
 @pytest.mark.asyncio
+async def test_a_translated_title_is_relayed_as_advice_and_holds_nothing(seeded):
+    """RULING T-1: an English CV of a German profile prints a translated (here: an
+    upgraded) title — not compared, not held; the agent gets an advice line with
+    the recorded title, on the render and on the status."""
+    content = _content(role="Head of Platform Engineering")
+    content["summary"] = "I have worked for years on payment services and on software for logistics companies."
+    for e in content["work_history"]:
+        e["bullets"] = ["Built and ran payment services in Python and Go for the partner banks of the company"]
+    result = await _render(seeded, content)
+    assert result.get("html_url"), result.get("open_points")
+    advice = result["open_points"]["advice"]
+    assert result["open_points"]["decided"] is True and result["open_points"]["count"] == 0
+    line = next(a for a in advice if a["key"] == "oracle.titleNotCompared")
+    assert line["blocks"] is False and line["text"] == "Head of Platform Engineering"
+    assert "Senior Backend Engineer" in line["plain"]
+
+
+@pytest.mark.asyncio
 async def test_passt_so_releases_a_held_field(seeded):
     from applire.mcp.server import decide_open_points
 

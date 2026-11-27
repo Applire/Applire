@@ -3107,6 +3107,7 @@
     "noCheckableContent": "Nichts Prüfbares — eine allgemeine oder formelhafte Aussage.",
     "titleNotHeld": "Nennt den Titel „{title}“, den keine Position in Deinem Profil trägt – ein Titel ist Deiner nur, wenn Du ihn trägst oder getragen hast.",
     "titleNotHeldAtPosition": "Nennt den Titel „{title}“ für diese Position; Dein Profil führt dort „{recorded}“. Ein Titel ist Deiner nur, wo Du ihn trägst oder getragen hast.",
+    "titleNotCompared": "Gibt den Titel „{title}“ in einer anderen Sprache als Dein Profil an, das „{recorded}“ führt. Ein übersetzter Titel wird nicht verglichen – prüf, dass er dasselbe sagt.",
     "employerNotRecorded": "Nennt den Arbeitgeber „{employer}“, den keine Position in Deinem Profil führt.",
     "employerNotNamed": "Diese Position nennt keinen Arbeitgeber aus Deinem Profil.",
     "levelNotRecorded": "Gibt für {language} „{stated}“ an; Dein Profil führt „{recorded}“.",
