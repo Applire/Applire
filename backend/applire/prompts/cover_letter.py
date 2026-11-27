@@ -96,6 +96,11 @@ Rules:
   or delegated — the same level of specificity the rest of the letter uses. A claimable term
   that cannot be folded into a specific sentence this way is better surfaced qualitatively in
   a later sentence, or left for the reviewer's grounding waiver, than jammed into a list.
+- A FIGURE KEEPS ITS OWN ACHIEVEMENT (#856): a figure belongs to the CV line or profile statement
+  it is written in. Never make it the result of another line's work ("These integrations
+  shortened …", "…, reducing X by 30 %", "through …") and never put it into a sentence about
+  another line's work; a result that names no work stays a statement of its own. Where one line
+  holds both the work and its result, keep them together.
 - CLAIM FRAMING (the why-me / achievements paragraph is where fabrication creeps in — this is
   the cover-letter equivalent of the CV's keyword-gap rule):
   You may assert a competency, skill, tool, domain, or "track record" ONLY where it traces to a

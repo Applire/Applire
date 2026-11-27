@@ -8,7 +8,12 @@ not hold. The reviewer never flags or splits that connection.
 
 Delivery run 4 trace: the writer joined it, the tailoring reviewer asked to split it
 4/5, the corrector wrote "Kestrel Biologics reported €4 billion …", and the terminal corrector
-added "Separately". These pins hold the wording; compliance was measured by replay."""
+added "Separately". These pins hold the wording; compliance was measured by replay.
+
+#856 (Sorbet gate-blockers WP-M, MD-GB4; narrows FIG-3, flagged to the founder): the
+connection is written only where ONE profile statement holds the figure with the work;
+a figure joined to ANOTHER statement's work is the finding, and every writer says a
+figure keeps its own achievement."""
 
 from __future__ import annotations
 
@@ -35,7 +40,9 @@ def test_every_reviewer_keeps_the_connection_and_flags_the_split():
                    review_cv_tailoring.V2_TERMINAL_REVIEW_SYSTEM_PROMPT):
         p = _flat(prompt)
         assert "never flag or split it" in p
-        assert 'in a sentence of its own or "separately", or taken from another entry, is a finding' in p
+        assert "A figure ONE profile statement holds with the work" in p
+        assert "joined to ANOTHER statement's work (#856), or taken from another entry, is a finding" in p
+        assert 'in a sentence of its own or "separately"' not in p  # the re-join demand is gone
         assert "scale of the operation" not in p  # the framing that drove the split
         # D-20 (r5 replay, 15 captured terminal reviews of joined drafts): a "subject"
         # clause raised false flags 1/15 -> 7/15; the FIG-3 example form stays.
@@ -53,3 +60,13 @@ def test_one_home_per_fact_at_the_writer_and_the_corrector():
     corrector = _flat(cv_tailoring.V2_TAILORING_REFINEMENT_PROMPT)
     assert "keep it in the project's bullets and remove it from the entry's bullets" in corrector
     assert "Never drop the project for it" in corrector
+
+
+def test_every_writer_keeps_a_figure_on_its_own_achievement():
+    """#856: a figure the profile states on its own is never written as the result
+    of another statement's work; the connection needs ONE statement holding both."""
+    for prompt in (cv_tailoring.SYSTEM_PROMPT, cv_tailoring.V2_SYSTEM_PROMPT,
+                   cv_segmented.WORK_SECTION_SYSTEM_PROMPT):
+        p = _flat(prompt)
+        assert "another statement's work" in p
+        assert "SAME entry as the work" not in p

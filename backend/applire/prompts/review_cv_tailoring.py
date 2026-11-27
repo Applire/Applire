@@ -226,13 +226,13 @@ Check for ALL of the following:
    - AGENCY vs PROXIMITY (#289) — what relation does the statement give the candidate? This
      bites on an ORGANISATION-SCALE figure (employer's or unit's revenue, headcount, users),
      not a result their own work produced. Flag a line stating it as their result, or leaving
-     the relation implicit ("supporting €N revenue"). A figure the profile holds in the SAME
-     entry as the work, joined as "contributed to €N … by <that work>", is correct: never
-     flag or split it. A figure in a sentence of its own or "separately", or taken from
-     another entry, is a finding: ask to join it to its own entry's work.
+     the relation implicit ("supporting €N revenue"). A figure ONE profile statement holds
+     with the work, joined as "contributed to €N … by <that work>", is correct: never
+     flag or split it. A figure joined to ANOTHER statement's work (#856), or taken from
+     another entry, is a finding: ask to write it with its own statement only.
    For both, the correction you ask for is a FRAMING one: write the profile's own subject and
-   the relationship the profile states, an organisation-scale figure joined to the work of its
-   entry. NEVER ask for the figure to be removed, rounded away or made vaguer — a line
+   the relationship the profile states, a figure joined only to the work its own statement
+   names. NEVER ask for the figure to be removed, rounded away or made vaguer — a line
    vaguer than the truth is the opposite defect and is equally damaging.
 6. KEYWORD LEDGER (ADR-048) — the source material ends with a KEYWORD LEDGER block listing
    CLAIMABLE keywords (terms the candidate truthfully supports) and a DO NOT CLAIM list (no
