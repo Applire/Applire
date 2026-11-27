@@ -544,3 +544,102 @@ def test_an_institution_finding_names_it_and_the_recorded_ones():
     [f] = cp.field_findings(cv, VAULT, "de")
     assert (f.location, f.verdict, f.params) == (
         "education[0].institution", "unbacked", {"institution": "ETH Zürich", "recorded": "TU Dresden"})
+
+
+# --- phase-2 adversarial pass -------------------------------------------------
+
+def _pvault():
+    v = copy.deepcopy(VAULT)
+    v["languages"] = [{"language": "Deutsch", "level": "Muttersprache"}, {"language": "Englisch", "level": "C1"},
+                      {"language": "Französisch", "level": "B1"}]
+    return v
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("Ich spreche Englisch und Deutsch auf C2-Niveau.", [("Englisch", "C2")]),
+    ("Englisch und Deutsch (C2).", [("Englisch", "C2")]),
+    ("Ich spreche C1 in Englisch und B1 in Französisch.", []),
+    ("Englisch C1 Französisch B1", []),
+    ("Französisch B1 Englisch C1 Deutsch Muttersprache", []),
+    ("Ich spreche Englisch und bin zweisprachig aufgewachsen.", []),
+    ("Ich arbeite täglich mit Englisch mit Native Speakern.", []),
+    ("Englisch C2, Französisch B1.", [("Englisch", "C2")]),
+    ("Native English speaker.", [("English", "Muttersprache")]),
+    ("Englisch als Muttersprache.", [("Englisch", "Muttersprache")]),
+])
+def test_a_prose_level_belongs_to_the_language_it_is_written_with(text, expect):
+    got = [(f.params["language"], f.params["stated"]) for f in
+           cp.prose_findings([("summary[0]", text)], _pvault(), same_language=True) if f.detail_key == "levelNotRecorded"]
+    assert got == expect
+
+
+@pytest.mark.parametrize("text,held", [
+    ("Als Head of Platform Engineering bei Brückenbau habe ich Zahlungsdienste verantwortet.", False),
+    ("Als Lead Engineer bei Nordlicht habe ich die Tourenplanung umgebaut.", False),
+    ("Als Senior Backend Engineer bei Brückenbau habe ich Zahlungsdienste gebaut.", True),
+])
+def test_a_short_form_of_a_recorded_employer_places_a_prose_title(text, held):
+    assert (_prose(text) == []) is held
+
+
+@pytest.mark.parametrize("title", ["Teamleitung", "Entwicklungsleitung", "Leitender Entwickler", "Seniorentwickler",
+                                   "Geschäftsleitung"])
+def test_german_rank_forms_are_read(title):
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["role"] = "Entwickler"
+    assert [f.detail_key for f in cp.prose_findings(
+        [("summary[0]", f"Als {title} bei Nordlicht Logistik habe ich die Tourenplanung umgebaut.")], vault,
+        same_language=True)] == ["titleNotHeldAtPosition"]
+
+
+@pytest.mark.parametrize("held,printed", [
+    ("Projektmanager", "Project Manager"), ("Geschäftsführer", "Managing Director"),
+    ("Bereichsleiter", "Head of Division"), ("Vertriebsleiter", "Sales Manager"),
+    ("Teamleiter Plattform", "Senior Engineer"),
+])
+def test_a_prose_title_of_no_higher_rank_than_one_held_there_is_no_finding(held, printed):
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["role"] = held
+    assert cp.prose_findings([("summary[0]", f"Als {printed} bei Nordlicht Logistik habe ich viel gelernt.")], vault,
+                             same_language=True) == []
+
+
+def test_a_current_position_with_a_planned_end_is_current():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][0]["end_date"] = "2026-12"
+    cv = _cv()
+    cv["work_history"][0]["end_date"] = "heute"
+    assert cp.field_findings(cv, vault, "de") == []
+    cv["work_history"][0].pop("end_date")
+    cv["work_history"][0]["is_current"] = True
+    assert cp.field_findings(cv, vault, "de") == []
+
+
+@pytest.mark.parametrize("over,found", [
+    ({"start_date": "Jan 2016", "end_date": "Mar 2020"}, False),
+    ({"start_date": "Januar 2016", "end_date": "März 2020"}, False),
+    ({"start_date": "1.1.2016"}, False),
+    ({"start_date": "Jan 2010", "end_date": "Mar 2024"}, True),
+    ({"start_date": "01.01.2015"}, True),
+    ({"end_date": "derzeit"}, True), ({"end_date": "bis dato"}, True), ({"end_date": "to date"}, True),
+])
+def test_month_names_full_dates_and_more_present_words_are_read(over, found):
+    assert bool(cp.field_findings(_wh(**over), VAULT, "de")) is found
+
+
+@pytest.mark.parametrize("institution", ["TU Dresden, Fakultät Informatik", "TU Dresden (Dresden)"])
+def test_an_institution_with_a_faculty_or_place_after_it_is_the_recorded_one(institution):
+    cv = _cv(education=[{"institution": institution, "degree": "B.Sc. Informatik"}])
+    assert cp.field_findings(cv, VAULT, "de") == []
+
+
+def test_a_level_a_recorded_language_certificate_states_is_recorded():
+    vault = copy.deepcopy(VAULT)
+    vault["languages"].append({"language": "Italienisch", "level": "Grundkenntnisse"})
+    vault["certifications"] = [{"name": "CILS B1 (Italienisch)", "issuing_organization": "Università per Stranieri"}]
+    text = "Ich habe ein CILS-Zertifikat B1 in Italienisch."
+    assert cp.prose_findings([("summary[0]", text)], vault, same_language=True) == []
+    cv = _cv(languages=[{"language": "Italienisch", "level": "B1"}])
+    assert cp.field_findings(cv, vault, "de") == []
+    cv = _cv(languages=[{"language": "Italienisch", "level": "B2"}])
+    assert [f.detail_key for f in cp.field_findings(cv, vault, "de")] == ["levelNotRecorded"]

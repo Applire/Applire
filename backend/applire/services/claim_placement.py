@@ -210,17 +210,36 @@ def _month(value: object) -> str:
     return f"{m.group(2)}-{m.group(1).zfill(2)}" if m else ""
 
 
-_OPEN = frozenset({"heute", "bis heute", "present", "current", "aktuell", "today", "now", "laufend", "ongoing", "jetzt"})
+_OPEN = frozenset({"heute", "bis heute", "present", "current", "aktuell", "today", "now", "laufend", "ongoing", "jetzt",
+                   "derzeit", "bis dato", "gegenwärtig", "gegenwaertig", "to date", "bis jetzt", "currently", "dato"})
+_MONTHS = {
+    "jan": 1, "januar": 1, "january": 1, "jän": 1, "jänner": 1, "feb": 2, "februar": 2, "february": 2,
+    "mär": 3, "mrz": 3, "märz": 3, "mar": 3, "march": 3, "apr": 4, "april": 4, "mai": 5, "may": 5,
+    "jun": 6, "juni": 6, "june": 6, "jul": 7, "juli": 7, "july": 7, "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9, "okt": 10, "oct": 10, "oktober": 10, "october": 10,
+    "nov": 11, "november": 11, "dez": 12, "dec": 12, "dezember": 12, "december": 12,
+}
 
 
 def _when(value: object, current: bool = False) -> object:
-    """RULING T-4: a date as ``(year, month | None)``, ``"open"`` (current), ``None``
-    (not given) or ``"?"`` (printed but unreadable — not compared, a named residual)."""
+    """RULING T-4: a date as ``(year, month | None)``, ``"open"`` (current, or the
+    entry is marked current whatever end it carries), ``None`` (not given) or ``"?"``
+    (printed but unreadable — not compared, a named residual). Read: YYYY,
+    YYYY-MM(-DD), MM/YYYY, MM.YYYY, DD.MM.YYYY, "Jan 2016" / "März 2020", and the
+    present words."""
     raw = str(value or "").strip()
-    if not raw:
-        return "open" if current else None
-    if raw.casefold() in _OPEN:
+    if current:
         return "open"
+    if not raw:
+        return None
+    if raw.casefold().strip(" .") in _OPEN:
+        return "open"
+    m = re.fullmatch(r"([A-Za-zÄÖÜäöü]+)\.?\s+(\d{4})", raw)
+    if m and m.group(1).casefold() in _MONTHS:
+        return m.group(2), str(_MONTHS[m.group(1).casefold()]).zfill(2)
+    m = re.fullmatch(r"\d{1,2}\.\s?(\d{1,2})\.\s?(\d{4})", raw)
+    if m:
+        return m.group(2), m.group(1).zfill(2)
     m = re.fullmatch(r"(\d{4})(?:-(\d{1,2})(?:-\d{1,2})?)?", raw) or None
     if m:
         return m.group(1), (m.group(2).zfill(2) if m.group(2) else None)
@@ -268,14 +287,16 @@ def date_finding(i: int, printed: dict, placement: list[tuple[str, int, dict]]) 
 
 
 def institution_findings(tailored: dict, vault: dict) -> list[FieldFinding]:
-    """RULING T-4: a printed education row's institution is a recorded name or alias."""
+    """RULING T-4: a printed education row's institution is a recorded name or alias
+    (the name before a faculty or a place — "TU Dresden, Fakultät Informatik" — too)."""
     rows = [r for r in vault.get("education") or [] if isinstance(r, dict)]
     known = {employer_fold(n) for r in rows for n in _names(r.get("institution"), r.get("institution_aliases"))}
     recorded = ", ".join(str(r.get("institution") or "") for r in rows if r.get("institution")) or "–"
     out = []
     for i, e in enumerate(tailored.get("education") or []):
         inst = str((e or {}).get("institution") or "").strip() if isinstance(e, dict) else ""
-        if inst and employer_fold(inst) not in known:
+        heads = {employer_fold(inst), employer_fold(re.split(r"\s*[,(]", inst, maxsplit=1)[0])}
+        if inst and not heads & known:
             out.append(FieldFinding(
                 location=f"education[{i}].institution", text=inst, verdict="unbacked",
                 detail_key="institutionNotRecorded",
@@ -359,6 +380,28 @@ def level_raised(printed: object, stored: object) -> bool:
     if got - have or (got and have - got):
         return True
     return bool(_NATIVE.search(p)) and not _NATIVE.search(s)
+
+
+def _level_raised_at(printed: object, row: dict, vault: dict) -> bool:
+    """``level_raised`` against the stored row, unless a recorded certificate that
+    names the language states the printed level ("Goethe-Zertifikat B1 (German)"
+    backs "German B1" beside a stored "Learning")."""
+    if not level_raised(printed, row.get("level")):
+        return False
+    from applire.services.profile.language_names import LANGUAGE_NAME_DE_EN
+
+    names = {_name_fold(n) for n in _names(row.get("language"), row.get("aliases")) if _name_fold(n)}
+    de_en = {**LANGUAGE_NAME_DE_EN, **{v: k for k, v in LANGUAGE_NAME_DE_EN.items()}}
+    names |= {de_en[n] for n in list(names) if n in de_en}
+    for cert in vault.get("certifications") or []:
+        if not isinstance(cert, dict):
+            continue
+        label = _name_fold(f"{cert.get('name') or ''} {cert.get('issuing_organization') or ''}")
+        if any(re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", label) for n in names):
+            codes = " ".join(_CEFR.findall(str(cert.get("name") or "").upper()))
+            if codes and not level_raised(printed, codes):
+                return False
+    return True
 
 
 def _text_language(tailored: dict) -> str | None:
@@ -467,7 +510,7 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
         level = str(row.get("level") or "").strip()
         idx, stored_row = hit
         recorded = str(stored_row.get("level") or "")
-        if level and level_raised(level, recorded):
+        if level and _level_raised_at(level, stored_row, vault):
             out.append(FieldFinding(
                 location=f"languages[{i}].level", text=f"{lang}: {level}", verdict="inflated",
                 detail_key="levelNotRecorded",
@@ -479,17 +522,48 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
     return out
 
 
-#: ADR-101 cl. 3e: the rank a title states, by class. A prose title is compared on
-#: these only (a generic "als Entwickler" names no rank and is never a finding).
-_RANKS = (
-    ("lead", frozenset({"head", "lead", "leitung", "leiter", "teamlead", "teamleiter"})),
-    ("director", frozenset({"director", "direktor", "bereichsleiter", "abteilungsleiter"})),
-    ("executive", frozenset({"chief", "cto", "ceo", "cfo", "coo", "cio", "vp", "vice", "president",
-                             "praesident", "präsident", "geschäftsführer", "geschaeftsfuehrer", "managing"})),
-    ("principal", frozenset({"principal", "staff", "distinguished"})),
-    ("senior", frozenset({"senior", "sr"})),
-    ("manager", frozenset({"manager"})),
+#: ADR-101 cl. 3i: the rank a title states, on two ladders. A prose title is
+#: compared on these only (a generic "als Entwickler" names no rank and is never a
+#: finding); a finding is a rank ABOVE every rank held there.
+#: Management ladder: manager 1 < lead 2 < director 3 < executive 4.
+#: Expert ladder: senior 1 < principal 2 (a held management rank of lead or above
+#: covers the expert ladder).
+_MGMT = (
+    (4, frozenset({"chief", "cto", "ceo", "cfo", "coo", "cio", "vp", "vice", "president", "praesident",
+                   "präsident", "geschäftsführer", "geschaeftsfuehrer", "geschäftsführerin", "geschäftsleitung",
+                   "geschäftsführung", "vorstand", "managing"})),
+    (3, frozenset({"director", "direktor", "direktorin", "bereichsleiter", "abteilungsleiter",
+                   "bereichsleitung", "abteilungsleitung"})),
+    (2, frozenset({"head", "lead", "leitung", "leiter", "leitender", "leitende", "leitend", "teamlead"})),
+    (1, frozenset({"manager"})),
 )
+_EXPERT = ((2, frozenset({"principal", "staff", "distinguished"})), (1, frozenset({"senior", "sr"})))
+
+
+def _rank(title: object) -> tuple[int, int]:
+    """``(management, expert)`` rank a title states (0 = none)."""
+    toks = re.findall(r"[a-zäöüß]+", title_fold(title))
+    m = e = 0
+    for tok in toks:
+        for lvl, words in _MGMT:
+            if tok in words or (lvl == 2 and tok.endswith(("leiter", "leitung")) and len(tok) > 6) \
+                    or (lvl == 1 and tok.endswith("manager")):
+                m = max(m, lvl)
+                break
+        for lvl, words in _EXPERT:
+            if tok in words or (lvl == 1 and tok.startswith("senior") and len(tok) > 6):
+                e = max(e, lvl)
+    return m, e
+
+
+def _rank_raised(printed: tuple[int, int], held: list[tuple[int, int]]) -> bool:
+    hm = max((h[0] for h in held), default=0)
+    he = max((h[1] for h in held), default=0)
+    if hm >= 2:
+        he = max(he, 2)
+    return printed[0] > hm or printed[1] > he
+
+
 _TITLE_AT = (
     # "als <title> bei <employer>" / "as <title> at <employer>"
     re.compile(r"(?<!\w)(?:[Aa]ls|[Aa]s)\s+(?:(?:a|an|the|der|die|ein|eine)\s+)?(?P<title>[^,.;:()!?]{2,80}?)"
@@ -500,21 +574,22 @@ _TITLE_AT = (
 )
 
 
-def _ranks(title: object) -> set[str]:
-    out = set()
-    for tok in re.findall(r"[a-zäöüß]+", title_fold(title)):
-        for cls, words in _RANKS:
-            if tok in words or (cls == "lead" and tok.endswith("leiter") and tok not in _RANKS[1][1]):
-                out.add(cls)
-    return out
-
-
 def _placed_by_words(words: list[str], vault: dict) -> tuple[list[tuple[str, int, dict]], str]:
-    """The longest word prefix of *words* that places as a printed employer."""
+    """The longest word prefix of *words* that places as a printed employer — the
+    recorded name, or (prose names employers short) the leading words of exactly
+    one recorded employer ("bei Brückenbau" for "Brückenbau Fintech GmbH")."""
     for n in range(min(len(words), 8), 0, -1):
         cand = " ".join(words[:n])
         hit = place_work_entry({"company": cand}, vault) if _base_fold(cand) else []
         if hit:
+            return hit, cand
+    for n in range(min(len(words), 4), 0, -1):
+        cand = " ".join(words[:n])
+        f = employer_fold(cand)
+        if len(f) < 4:
+            continue
+        hit = [p for p in _positions(vault) if any(e.startswith(f + " ") for e in _employer_forms(p[0], p[2]))]
+        if hit and len({employer_fold(p[2].get("company") or p[2].get("organization")) for p in hit}) == 1:
             return hit, cand
     return [], ""
 
@@ -541,6 +616,52 @@ def _language_names(vault: dict) -> list[str]:
     return sorted((n for n in names if len(n) > 2), key=len, reverse=True)
 
 
+_JOIN = re.compile(r"^\s*(?:,|/|&|und|and|sowie|oder|or)\s*$", re.IGNORECASE)
+_NATIVE_GAP_AFTER = re.compile(r"^[\s(:–—\-,]*(?:(?:als|is|ist|as)\s+)?(?:(?:meine|my|eine|a)\s+)?$", re.IGNORECASE)
+_NATIVE_GAP_BEFORE = re.compile(r"^[\s:–—\-,]*(?:\w+e[nrs]?\s+)?$")
+
+
+def _stated_levels(text: str, lang_re: re.Pattern) -> list[tuple[re.Match, str]]:
+    """Each language mention of one text with the level written with it. A clause
+    is read in one direction: when its first CEFR code stands before its first
+    language ("C1 in Englisch und B1 in Französisch", "C2-Englisch"), a code
+    belongs to the language after it, else to the one before it. A code is read
+    within 40 characters of its language; a native marker only right beside it
+    ("Deutsch (Muttersprache)", "Englisch als Muttersprache", "native English").
+    A language joined to the next one by "und" / "," / "/" without a level of its
+    own shares that one's level ("Englisch und Deutsch auf C2-Niveau")."""
+    out: list[tuple[re.Match, str]] = []
+    for clause in re.finditer(r"[^.;!?]+", text):
+        seg, base = clause.group(0), clause.start()
+        mentions = [m for m in lang_re.finditer(text, base, clause.end())]
+        if not mentions:
+            continue
+        codes = [(base + c.start(), c.group(1)) for c in _CEFR.finditer(seg)]
+        backward = bool(codes) and codes[0][0] < mentions[0].start()
+        stated: list[list[str]] = [[] for _ in mentions]
+        for pos, code in codes:
+            if backward:
+                k = next((k for k, m in enumerate(mentions) if m.start() >= pos), None)
+                if k is not None and mentions[k].start() - pos <= 40:
+                    stated[k].append(code)
+            else:
+                k = max((k for k, m in enumerate(mentions) if m.end() <= pos), default=None)
+                if k is not None and pos - mentions[k].end() <= 40:
+                    stated[k].append(code)
+        for nat in _NATIVE.finditer(seg):
+            pos, end = base + nat.start(), base + nat.end()
+            for k, m in enumerate(mentions):
+                if m.end() <= pos and _NATIVE_GAP_AFTER.match(text[m.end():pos]) or \
+                        end <= m.start() and _NATIVE_GAP_BEFORE.match(text[end:m.start()]):
+                    stated[k].append("Muttersprache")
+                    break
+        for k in range(len(mentions) - 2, -1, -1):
+            if not stated[k] and stated[k + 1] and _JOIN.match(text[mentions[k].end():mentions[k + 1].start()]):
+                stated[k] = list(stated[k + 1])
+        out += [(m, " ".join(dict.fromkeys(stated[k]))) for k, m in enumerate(mentions) if stated[k]]
+    return out
+
+
 def prose_findings(units: list[tuple[str, str]], profile_json: Any, *, same_language: bool) -> list[FieldFinding]:
     """ADR-101 cl. 3e: the CV summary's and the letter's sentences, read for the two
     statements a field carries. A title named at an employer (same-language
@@ -563,14 +684,14 @@ def prose_findings(units: list[tuple[str, str]], profile_json: Any, *, same_lang
             for rx in _TITLE_AT:
                 for m in rx.finditer(text):
                     title = _title_words(m.group("title"))
-                    printed = _ranks(title)
-                    if not printed:
+                    printed = _rank(title)
+                    if printed == (0, 0):
                         continue
                     placement, employer = _placed_by_words(m.group("employer").split(), vault)
                     if not placement:
                         continue
-                    held = set().union(*(_ranks(t) for p in placement for t in held_titles(p[2])))
-                    if not printed - held or (loc, title) in seen:
+                    held = [_rank(t) for p in placement for t in held_titles(p[2])]
+                    if not _rank_raised(printed, held) or (loc, title) in seen:
                         continue
                     seen.add((loc, title))
                     section, idx, entry = placement[0]
@@ -584,17 +705,7 @@ def prose_findings(units: list[tuple[str, str]], profile_json: Any, *, same_lang
                     ))
         if lang_re is None:
             continue
-        mentions = list(lang_re.finditer(text))
-        for k, m in enumerate(mentions):
-            end = mentions[k + 1].start() if k + 1 < len(mentions) else len(text)
-            start = mentions[k - 1].end() if k else 0
-            window = re.split(r"[.;!?](?:\s|$)", text[m.end(): min(end, m.end() + 40)], maxsplit=1)[0]
-            pre = re.search(r"(?<![A-Za-z0-9])([ABC][12])[\s-]*$", text[start: m.start()])
-            stated = " ".join([*([pre.group(1)] if pre else []), *_CEFR.findall(window)])
-            if _NATIVE.search(window):
-                stated = (stated + " Muttersprache").strip()
-            if not stated:
-                continue
+        for m, stated in _stated_levels(text, lang_re):
             name = m.group(1)
             row = place_language(name, vault)
             key = (loc, _name_fold(name))
@@ -610,7 +721,7 @@ def prose_findings(units: list[tuple[str, str]], profile_json: Any, *, same_lang
                 ))
                 continue
             i, r = row
-            if level_raised(stated, r.get("level")):
+            if _level_raised_at(stated, r, vault):
                 seen.add(key)
                 recorded = str(r.get("level") or "") or "–"
                 out.append(FieldFinding(
