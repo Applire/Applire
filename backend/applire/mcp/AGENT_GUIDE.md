@@ -419,8 +419,15 @@ Editing a generated letter's sections is UI-only.
   prints, never by its `id`, and holds the CV (`open_points`, no `html_url`) when
   the employer is not one the profile records, the title is not one held at
   that employer (in a CV in the profile's own language; a title you translate
-  into another language is not compared), the language is not recorded, or the
-  level states a CEFR code or a native level the stored level does not. The
+  into another language is not compared and comes back as an
+  `open_points.advice` line, `blocks: false`, naming the recorded title — relay
+  it so your user can check the translation), the language is not recorded, the
+  level states a CEFR code or a native level the stored level does not, a
+  start or end date differs from the positions recorded at that employer (at
+  the precision both give: "2016" holds "2016-03"), or an education row names
+  an institution that is not a recorded `institution` / `institution_aliases`.
+  The summary is read the same way for a title named at an employer and a
+  language named with a level. The
   held row's `verdict.detail_params` in the returned `truthfulness_report`
   carries the recorded value (`recorded`); re-render with it, or relay the
   point to your user, who may keep the document as it is.

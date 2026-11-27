@@ -21,6 +21,7 @@ VAULT = {
     "work_experience": [
         {
             "id": "w-bb", "company": "Brückenbau Fintech GmbH", "role": "Senior Backend Engineer",
+            "location": "Leipzig, Deutschland",
             "start_date": "2020-04", "end_date": None, "is_current": True,
             "achievements": [
                 "Zahlungsdienste in Python und Go für 40 Partnerbanken entwickelt und betrieben",
@@ -82,25 +83,40 @@ def _keys(findings):
 
 @pytest.mark.parametrize("printed", [
     "Brückenbau Fintech", "BRUECKENBAU FINTECH", "Brückenbau  Fintech GmbH", "Brückenbau Fintech GmbH, Leipzig",
-    "Brückenbau Fintech (Deutschland)", "Brücken​bau Fintech GmbH", "Ｂrückenbau Fintech",
+    "Brückenbau Fintech (Deutschland)", "Brückenbau Fintech GmbH (Germany)", "Brücken\u200bbau Fintech GmbH",
+    "Ｂrückenbau Fintech",
 ])
-def test_the_employer_fold_reads_case_legal_form_place_and_spelling(printed):
-    assert cp.employer_fold(printed) == cp.employer_fold("Brückenbau Fintech GmbH") == "brueckenbau fintech"
+def test_the_employer_fold_reads_case_legal_form_recorded_place_and_spelling(printed):
+    assert [p[2]["id"] for p in cp.place_work_entry({"company": printed}, VAULT)] == ["w-bb"]
+
+
+@pytest.mark.parametrize("printed", [
+    "Brückenbau Fintech GmbH (a Stripe company)", "Brückenbau Fintech GmbH, Head of Payments Division",
+    "Brückenbau Fintech GmbH, Berlin", "Brückenbau Fintech (Stripe)", "Brückenbau Fintech GmbH – Stripe Group",
+])
+def test_a_tail_that_is_not_a_legal_form_or_a_recorded_place_does_not_place(printed):
+    assert cp.place_work_entry({"company": printed}, VAULT) == []
 
 
 @pytest.mark.parametrize("name,core", [
     ("Foo B.V.", "foo"), ("Foo S.A.", "foo"), ("Foo Sàrl", "foo"), ("Foo GesmbH", "foo"),
     ("Foo UG (haftungsbeschränkt)", "foo"), ("Foo e.K.", "foo"), ("Foo GmbH & Co. KG", "foo"),
     ("Foo KGaA", "foo"), ("Foo A/S", "foo"), ("Acme, Inc.", "acme"), ("Haag", "haag"),
-    ("Müller, Schmidt & Partner", "mueller, schmidt & partner"),
+    ("Müller, Schmidt & Partner", "mueller, schmidt & partner"), ("Foo GmbH (a Stripe company)", "foo gmbh (a stripe company)"),
 ])
 def test_the_legal_form_list_is_closed_and_word_bounded(name, core):
     assert cp.employer_fold(name) == core
 
 
+def test_a_tail_the_recorded_name_carries_places():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][0]["company_aliases"] = ["Brückenbau Fintech (Payments Division)"]
+    assert [p[2]["id"] for p in cp.place_work_entry({"company": "Brückenbau Fintech (Payments Division)"}, vault)] == ["w-bb"]
+
+
 @pytest.mark.parametrize("other", ["Brückenbau Fintech Deutschland GmbH", "Brückenbau", "Bruckenbau Fintech"])
 def test_a_subsidiary_or_a_shortened_name_is_another_employer(other):
-    assert cp.employer_fold(other) != cp.employer_fold("Brückenbau Fintech GmbH")
+    assert cp.place_work_entry({"company": other}, VAULT) == []
 
 
 # ── placement ─────────────────────────────────────────────────────────────────
@@ -140,6 +156,11 @@ def test_a_language_is_placed_by_name_table_then_alias(printed, stored):
     assert hit is not None and hit[1]["language"] == stored
 
 
+@pytest.mark.parametrize("printed", ["English / Mandarin", "Englisch (Mandarin)", "Deutsch / English", "Englisch (C1)"])
+def test_a_language_name_in_parts_places_only_when_every_part_names_the_same_row(printed):
+    assert cp.place_language(printed, VAULT) is None
+
+
 def test_a_swapped_alias_never_moves_a_language_to_another_row():
     assert cp.place_language("German", VAULT)[1]["language"] == "Deutsch"
 
@@ -152,7 +173,7 @@ def test_a_swapped_alias_never_moves_a_language_to_another_row():
     ("Verhandlungssicher (C1)", "C1", False), ("fließend", "C1", False), ("C1", "fließend", True),
     ("B1", "Grundkenntnisse (A2, B1 in Vorbereitung)", True), ("Muttersprache", "C2", True),
     ("Native or bilingual", "Muttersprache", False), ("near-native", "C1", False), ("Native speaker", "C1", True),
-    ("B2+", "B2", False), ("", "C1", False),
+    ("B2+", "B2", False), ("", "C1", False), ("C2", "Muttersprache", False), ("C1", "Native", False),
 ])
 def test_a_level_is_raised_by_codes_and_the_native_marker_only(printed, stored, raised):
     assert cp.level_raised(printed, stored) is raised
@@ -190,8 +211,17 @@ def test_the_four_upgraded_fields_are_found_with_the_recorded_value():
 
 
 def test_an_entry_with_content_and_no_employer_is_a_finding():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"] = [w for w in vault["work_experience"] if w["company"]]
     cv = _cv(work_history=[{"company": "", "role": "", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]}])
-    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("employerNotNamed", "work_history[0].company")]
+    assert _keys(cp.field_findings(cv, vault, "de")) == [("employerNotNamed", "work_history[0].company")]
+
+
+def test_no_employer_places_at_a_position_that_records_none():
+    cv = _cv(work_history=[{"company": "", "role": "Freiberuflicher Entwickler", "start_date": "2013-01",
+                            "bullets": ["Webanwendungen für kleine Händler gebaut"]}])
+    assert cp.field_findings(cv, VAULT, "de") == []
+    assert [p[2]["id"] for p in cp.place_work_entry(cv["work_history"][0], VAULT)] == ["w-free"]
     empty = _cv(work_history=[{"company": "", "role": "", "bullets": []}])
     assert cp.field_findings(empty, VAULT, "de") == []
 
@@ -217,17 +247,47 @@ def test_a_shortened_title_is_a_finding():
     assert _keys(cp.field_findings(cv, VAULT, "de")) == [("titleNotHeldAtPosition", "work_history[0].role")]
 
 
+def _flagged(findings):
+    return [f for f in findings if f.verdict != "not_applicable"]
+
+
 def test_titles_are_not_compared_in_a_document_in_another_language():
     english = _cv(
         summary="Backend engineer with experience in payment services and logistics software for banks.",
         work_history=[{"company": "Brückenbau Fintech", "role": "Head of Platform Engineering",
                        "bullets": ["Built and ran payment services in Python and Go for 40 partner banks"]}],
     )
+    for lang in ("en", "de"):  # pinned English; pinned German but the CV's own text is English
+        found = cp.field_findings(english, VAULT, lang)
+        assert _flagged(found) == []
+        # RULING T-1: the title is relayed as advice with the recorded one
+        assert [(f.verdict, f.detail_key, f.params) for f in found] == [(
+            "not_applicable", "titleNotCompared",
+            {"title": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"})]
+    # no pinned language: not compared either
+    assert _flagged(cp.field_findings(_cv(work_history=[{"company": "Brückenbau Fintech", "role": "CTO"}]), VAULT, None)) == []
+
+
+def test_a_held_title_in_another_language_document_is_no_advice():
+    english = _cv(summary="Backend engineer for payment services and logistics software for banks.",
+                  work_history=[{"company": "Brückenbau Fintech", "role": "Senior Backend Engineer",
+                                 "bullets": ["Built and ran payment services for 40 partner banks"]}])
     assert cp.field_findings(english, VAULT, "en") == []
-    # the pinned language says German, the CV's own text is English: not compared either
-    assert cp.field_findings(english, VAULT, "de") == []
-    # no pinned language: not compared
-    assert cp.field_findings(_cv(work_history=[{"company": "Brückenbau Fintech", "role": "CTO"}]), VAULT, None) == []
+
+
+def test_the_advice_row_is_never_a_truth_point():
+    from types import SimpleNamespace
+
+    from applire.services import review_signals, review_state
+
+    english = _cv(summary="Backend engineer with experience in payment services and logistics software for banks.",
+                  work_history=[{"company": "Brückenbau Fintech", "role": "Head of Platform Engineering",
+                                 "bullets": ["Built and ran payment services in Python and Go for 40 partner banks"]}])
+    out = cp.with_field_claims(_report([("a", "grounded")]), english, VAULT, "en")
+    assert cp.advice_rows(out) == [{"text": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"}]
+    assert review_state._flagged_claims(out, []) == []
+    assert review_signals.truth_points(SimpleNamespace(truthfulness_report=out, ats_report=None)) == []
+    assert out["counts"]["not_applicable"] == 1 and out["unverifiable_dominated"] is False
 
 
 def test_an_unconfirmed_language_is_not_recorded():
@@ -314,7 +374,10 @@ def test_every_field_key_has_a_sentence_with_its_params(lang):
         "employerNotRecorded": {"employer"}, "employerNotNamed": set(), "titleNotHeldAtPosition": {"title", "recorded"},
         "levelNotRecorded": {"language", "stated", "recorded"}, "languageNotRecorded": {"language"},
     }
-    assert set(params) == set(cp.FIELD_DETAIL_KEYS)
+    params["titleNotCompared"] = {"title", "recorded"}
+    params["datesNotRecorded"] = {"dates", "recorded"}
+    params["institutionNotRecorded"] = {"institution", "recorded"}
+    assert set(params) == set(cp.FIELD_DETAIL_KEYS) | set(cp.ADVICE_DETAIL_KEYS)
     for key, names in params.items():
         assert set(re.findall(r"\{(\w+)\}", catalog[key])) == names, key
 
@@ -345,3 +408,238 @@ def test_an_entry_without_a_matching_id_takes_its_placements_id_in_the_audit_cop
 def test_a_volunteer_placement_never_becomes_a_work_id():
     cv = _cv(work_history=[{"company": "CoderDojo Leipzig", "role": "Mentor", "bullets": ["x"]}])
     assert "id" not in cp.with_placed_ids(cv, VAULT)["work_history"][0]
+
+
+def test_a_posting_title_the_profile_records_as_a_role_alias_is_held():
+    from applire.services.oracle.posting_words import posting_title_unheld
+
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][0]["role_aliases"] = ["Leiter Plattformentwicklung"]
+    text = "Leiter Plattformentwicklung mit Erfahrung in Zahlungsdiensten"
+    assert posting_title_unheld(text, VAULT, ("Leiter Plattformentwicklung",)) == "leiter plattformentwicklung"
+    assert posting_title_unheld(text, vault, ("Leiter Plattformentwicklung",)) is None
+
+
+# --- ADR-101 cl. 3e: prose --------------------------------------------------
+
+def _prose(text, same=True, vault=None):
+    return [(f.location, f.detail_key, f.params) for f in
+            cp.prose_findings([("summary[0]", text)], vault or VAULT, same_language=same)]
+
+
+@pytest.mark.parametrize("text", [
+    "Als Head of Platform Engineering bei Brückenbau Fintech habe ich die Zahlungsdienste verantwortet.",
+    "Bei der Brückenbau Fintech GmbH als Head of Platform Engineering die Zahlungsdienste verantwortet.",
+])
+def test_a_rank_no_title_at_the_named_employer_carries_is_a_prose_finding(text):
+    assert _prose(text) == [("summary[0].title", "titleNotHeldAtPosition",
+                             {"title": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"})]
+
+
+@pytest.mark.parametrize("text", [
+    "Als Senior Backend-Entwickler bei Brückenbau Fintech habe ich Zahlungsdienste gebaut.",
+    "Als Entwickler bei Brückenbau Fintech habe ich Zahlungsdienste gebaut.",
+    "Als Teil des Teams bei Brückenbau Fintech habe ich Zahlungsdienste gebaut.",
+    "Mehr als 10 Jahre bei Brückenbau Fintech.",
+    "Als Head of Platform Engineering bei einer Bank würde ich gern arbeiten.",
+])
+def test_a_title_without_a_new_rank_or_without_a_placed_employer_is_no_prose_finding(text):
+    assert _prose(text) == []
+
+
+def test_a_prose_title_is_not_compared_in_another_language():
+    assert _prose("As Head of Platform Engineering at Brückenbau Fintech I ran payments.", same=False) == []
+
+
+def test_a_rank_held_at_another_employer_is_still_a_finding_here():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["role"] = "Head of Logistics IT"
+    assert [k for _l, k, _p in _prose("Als Head of Platform Engineering bei Brückenbau Fintech tätig.", vault=vault)] \
+        == ["titleNotHeldAtPosition"]
+    vault["work_experience"][0]["role_aliases"] = ["Teamleiter Plattform"]
+    assert _prose("Als Head of Platform Engineering bei Brückenbau Fintech tätig.", vault=vault) == []
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("Englisch auf C2-Niveau und Deutsch als Muttersprache.", [("summary[0].level", "levelNotRecorded",
+      {"language": "Englisch", "stated": "C2", "recorded": "C1"})]),
+    ("Deutsch (Muttersprache), Englisch (C1).", []),
+    ("Deutsch (C2), Englisch verhandlungssicher.", []),
+    ("C2-Englisch aus dem Studium.", [("summary[0].level", "levelNotRecorded",
+      {"language": "Englisch", "stated": "C2", "recorded": "C1"})]),
+    ("English native speaker.", [("summary[0].level", "levelNotRecorded",
+      {"language": "English", "stated": "Muttersprache", "recorded": "C1"})]),
+    ("Italienisch (B1) für Kundengespräche.", [("summary[0].language", "languageNotRecorded",
+      {"language": "Italienisch"})]),
+    ("Italienische Kunden und Englisch fließend.", []),
+])
+def test_a_language_named_with_a_level_in_prose_is_compared_with_its_row(text, expect):
+    assert _prose(text) == expect
+    assert _prose(text, same=False) == expect  # levels are compared in any language
+
+
+# --- RULING T-4: dates per placed position, institution a recorded name ----
+
+def _wh(**over):
+    e = {"id": "w-nl", "company": "Nordlicht Logistik AG", "role": "Backend Engineer",
+         "start_date": "2016-01", "end_date": "2020-03", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]}
+    e.update(over)
+    return _cv(work_history=[e])
+
+
+@pytest.mark.parametrize("over", [
+    {}, {"start_date": "2016"}, {"end_date": "2020"}, {"start_date": "01/2016", "end_date": "03.2020"},
+    {"start_date": "2016-01-15"}, {"end_date": None}, {"start_date": "seit Jahren"}, {"start_date": "", "end_date": ""},
+])
+def test_dates_held_at_the_precision_both_give_or_unreadable_are_no_finding(over):
+    assert [f.detail_key for f in cp.field_findings(_wh(**over), VAULT, "de")] == []
+
+
+@pytest.mark.parametrize("over,dates", [
+    ({"start_date": "2015-01"}, "2015-01 – 2020-03"),
+    ({"start_date": "2015"}, "2015 – 2020-03"),
+    ({"end_date": "2021-06"}, "2016-01 – 2021-06"),
+    ({"end_date": "heute"}, "2016-01 – heute"),
+    ({"start_date": "2016-06"}, "2016-06 – 2020-03"),
+    ({"start_date": "01/2015"}, "01/2015 – 2020-03"),
+    ({"end_date": None, "is_current": True}, "2016-01 – heute"),
+])
+def test_a_date_the_position_does_not_record_is_a_finding_with_the_recorded_span(over, dates):
+    found = cp.field_findings(_wh(**over), VAULT, "de")
+    assert [(f.location, f.detail_key, f.params) for f in found] == [
+        ("work_history[0].dates", "datesNotRecorded", {"dates": dates, "recorded": "2016-01 – 2020-03"})]
+
+
+def test_a_current_position_printed_as_ended_is_a_finding_and_as_current_is_not():
+    cv = _cv()
+    assert cp.field_findings(cv, VAULT, "de") == []
+    cv["work_history"][0]["end_date"] = "2024-05"
+    assert [(f.detail_key, f.params["recorded"]) for f in cp.field_findings(cv, VAULT, "de")] == [
+        ("datesNotRecorded", "2020-04 – heute")]
+
+
+def test_dates_of_a_set_placement_hold_at_any_position_there():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"].append({"id": "w-nl2", "company": "Nordlicht Logistik AG", "role": "Lead Engineer",
+                                     "start_date": "2020-04", "end_date": "2021-12"})
+    merged = _wh(id="", role="", start_date="2016-01", end_date="2021-12")
+    assert cp.field_findings(merged, vault, "de") == []
+
+
+@pytest.mark.parametrize("institution,found", [
+    ("TU Dresden", []), ("tu dresden", []), ("Technische Universität Dresden", ["institutionNotRecorded"]),
+    ("ETH Zürich", ["institutionNotRecorded"]), ("", []),
+])
+def test_an_institution_must_be_a_recorded_name_or_alias(institution, found):
+    cv = _cv(education=[{"institution": institution, "degree": "B.Sc. Informatik"}])
+    assert [f.detail_key for f in cp.field_findings(cv, VAULT, "de")] == found
+    vault = copy.deepcopy(VAULT)
+    vault["education"][0]["institution_aliases"] = ["Technische Universität Dresden"]
+    if institution == "Technische Universität Dresden":
+        assert cp.field_findings(cv, vault, "de") == []
+
+
+def test_an_institution_finding_names_it_and_the_recorded_ones():
+    cv = _cv(education=[{"institution": "ETH Zürich", "degree": "B.Sc. Informatik"}])
+    [f] = cp.field_findings(cv, VAULT, "de")
+    assert (f.location, f.verdict, f.params) == (
+        "education[0].institution", "unbacked", {"institution": "ETH Zürich", "recorded": "TU Dresden"})
+
+
+# --- phase-2 adversarial pass -------------------------------------------------
+
+def _pvault():
+    v = copy.deepcopy(VAULT)
+    v["languages"] = [{"language": "Deutsch", "level": "Muttersprache"}, {"language": "Englisch", "level": "C1"},
+                      {"language": "Französisch", "level": "B1"}]
+    return v
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("Ich spreche Englisch und Deutsch auf C2-Niveau.", [("Englisch", "C2")]),
+    ("Englisch und Deutsch (C2).", [("Englisch", "C2")]),
+    ("Ich spreche C1 in Englisch und B1 in Französisch.", []),
+    ("Englisch C1 Französisch B1", []),
+    ("Französisch B1 Englisch C1 Deutsch Muttersprache", []),
+    ("Ich spreche Englisch und bin zweisprachig aufgewachsen.", []),
+    ("Ich arbeite täglich mit Englisch mit Native Speakern.", []),
+    ("Englisch C2, Französisch B1.", [("Englisch", "C2")]),
+    ("Native English speaker.", [("English", "Muttersprache")]),
+    ("Englisch als Muttersprache.", [("Englisch", "Muttersprache")]),
+])
+def test_a_prose_level_belongs_to_the_language_it_is_written_with(text, expect):
+    got = [(f.params["language"], f.params["stated"]) for f in
+           cp.prose_findings([("summary[0]", text)], _pvault(), same_language=True) if f.detail_key == "levelNotRecorded"]
+    assert got == expect
+
+
+@pytest.mark.parametrize("text,held", [
+    ("Als Head of Platform Engineering bei Brückenbau habe ich Zahlungsdienste verantwortet.", False),
+    ("Als Lead Engineer bei Nordlicht habe ich die Tourenplanung umgebaut.", False),
+    ("Als Senior Backend Engineer bei Brückenbau habe ich Zahlungsdienste gebaut.", True),
+])
+def test_a_short_form_of_a_recorded_employer_places_a_prose_title(text, held):
+    assert (_prose(text) == []) is held
+
+
+@pytest.mark.parametrize("title", ["Teamleitung", "Entwicklungsleitung", "Leitender Entwickler", "Seniorentwickler",
+                                   "Geschäftsleitung"])
+def test_german_rank_forms_are_read(title):
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["role"] = "Entwickler"
+    assert [f.detail_key for f in cp.prose_findings(
+        [("summary[0]", f"Als {title} bei Nordlicht Logistik habe ich die Tourenplanung umgebaut.")], vault,
+        same_language=True)] == ["titleNotHeldAtPosition"]
+
+
+@pytest.mark.parametrize("held,printed", [
+    ("Projektmanager", "Project Manager"), ("Geschäftsführer", "Managing Director"),
+    ("Bereichsleiter", "Head of Division"), ("Vertriebsleiter", "Sales Manager"),
+    ("Teamleiter Plattform", "Senior Engineer"),
+])
+def test_a_prose_title_of_no_higher_rank_than_one_held_there_is_no_finding(held, printed):
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["role"] = held
+    assert cp.prose_findings([("summary[0]", f"Als {printed} bei Nordlicht Logistik habe ich viel gelernt.")], vault,
+                             same_language=True) == []
+
+
+def test_a_current_position_with_a_planned_end_is_current():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][0]["end_date"] = "2026-12"
+    cv = _cv()
+    cv["work_history"][0]["end_date"] = "heute"
+    assert cp.field_findings(cv, vault, "de") == []
+    cv["work_history"][0].pop("end_date")
+    cv["work_history"][0]["is_current"] = True
+    assert cp.field_findings(cv, vault, "de") == []
+
+
+@pytest.mark.parametrize("over,found", [
+    ({"start_date": "Jan 2016", "end_date": "Mar 2020"}, False),
+    ({"start_date": "Januar 2016", "end_date": "März 2020"}, False),
+    ({"start_date": "1.1.2016"}, False),
+    ({"start_date": "Jan 2010", "end_date": "Mar 2024"}, True),
+    ({"start_date": "01.01.2015"}, True),
+    ({"end_date": "derzeit"}, True), ({"end_date": "bis dato"}, True), ({"end_date": "to date"}, True),
+])
+def test_month_names_full_dates_and_more_present_words_are_read(over, found):
+    assert bool(cp.field_findings(_wh(**over), VAULT, "de")) is found
+
+
+@pytest.mark.parametrize("institution", ["TU Dresden, Fakultät Informatik", "TU Dresden (Dresden)"])
+def test_an_institution_with_a_faculty_or_place_after_it_is_the_recorded_one(institution):
+    cv = _cv(education=[{"institution": institution, "degree": "B.Sc. Informatik"}])
+    assert cp.field_findings(cv, VAULT, "de") == []
+
+
+def test_a_level_a_recorded_language_certificate_states_is_recorded():
+    vault = copy.deepcopy(VAULT)
+    vault["languages"].append({"language": "Italienisch", "level": "Grundkenntnisse"})
+    vault["certifications"] = [{"name": "CILS B1 (Italienisch)", "issuing_organization": "Università per Stranieri"}]
+    text = "Ich habe ein CILS-Zertifikat B1 in Italienisch."
+    assert cp.prose_findings([("summary[0]", text)], vault, same_language=True) == []
+    cv = _cv(languages=[{"language": "Italienisch", "level": "B1"}])
+    assert cp.field_findings(cv, vault, "de") == []
+    cv = _cv(languages=[{"language": "Italienisch", "level": "B2"}])
+    assert [f.detail_key for f in cp.field_findings(cv, vault, "de")] == ["levelNotRecorded"]
