@@ -1,0 +1,234 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""ADR-101 at the doors: an agent-rendered CV whose employer, role title or
+language level is not the one the profile records at that position is held
+through the open-points door with the recorded value in its report, and the
+same CV with the recorded values downloads. The real Oracle runs (no provider:
+the deterministic arms only); only rendering is stubbed.
+
+Doors: ``render_document`` through ``mcp.call_tool`` (the agent), the web
+download of a generated CV (``_update_ats_report`` → ``get_cv_docx``), and the
+generation loop's truth round, which audits the vault's own fields and does not
+add field claims.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import pytest
+import pytest_asyncio
+
+sys.path.insert(0, str(Path(__file__).parent))
+
+from tests.support.mcp_door import mcp_signing_secret  # noqa: E402,F401 — autouse: the door signs its links
+from test_mcp_render_document import _cv_patches, _db_cm, db  # noqa: E402,F401
+
+VAULT = {
+    "personal_info": {"name": "Jonas Weber", "email": "jonas@example.de"},
+    "professional_summary": {"de": "Ich arbeite seit Jahren an Zahlungsdiensten und an Software für die Logistik."},
+    "work_experience": [
+        {
+            "id": "w-bb", "company": "Brückenbau Fintech GmbH", "role": "Senior Backend Engineer",
+            "start_date": "2020-04", "end_date": None, "is_current": True,
+            "achievements": ["Zahlungsdienste in Python und Go für 40 Partnerbanken entwickelt und betrieben"],
+        },
+        {
+            "id": "w-nl", "company": "Nordlicht Logistik AG", "role": "Backend Engineer",
+            "start_date": "2016-01", "end_date": "2020-03",
+            "achievements": ["Die Tourenplanung auf eine ereignisgesteuerte Architektur mit Kafka umgestellt"],
+        },
+    ],
+    "education": [{"institution": "TU Dresden", "degree": "B.Sc. Informatik"}],
+    "languages": [{"language": "Deutsch", "level": "Muttersprache"}, {"language": "Englisch", "level": "C1"}],
+    "skills": [{"name": "Python"}, {"name": "Go"}, {"name": "Kafka"}],
+}
+
+
+def _content(*, role="Senior Backend Engineer", company="Nordlicht Logistik AG", level="C1",
+             degree="B.Sc. Informatik"):
+    return {
+        "contact": {"name": "Jonas Weber", "email": "jonas@example.de", "location": "Leipzig"},
+        "summary": "Ich arbeite seit Jahren an Zahlungsdiensten und an Software für die Logistik.",
+        "work_history": [
+            {"id": "w-bb", "company": "Brückenbau Fintech GmbH", "role": role, "start_date": "2020-04",
+             "bullets": ["Zahlungsdienste in Python und Go für 40 Partnerbanken entwickelt und betrieben"]},
+            {"id": "w-nl", "company": company, "role": "Backend Engineer", "start_date": "2016-01",
+             "end_date": "2020-03",
+             "bullets": ["Die Tourenplanung auf eine ereignisgesteuerte Architektur mit Kafka umgestellt"]},
+        ],
+        "skills": ["Python", "Go", "Kafka"],
+        "education": [{"institution": "TU Dresden", "degree": degree}],
+        "languages": [{"language": "Deutsch", "level": "Muttersprache"}, {"language": "Englisch", "level": level}],
+        "show_photo": False,
+    }
+
+
+UPGRADED = _content(role="Head of Platform Engineering", company="Polarstern Payments Europe Ltd",
+                    level="C2", degree="M.Sc. Informatik")
+
+
+@pytest_asyncio.fixture
+async def seeded(db):  # noqa: F811
+    from applire.models.job import JobAnalysis
+    from tests.support.owners_3c import link_job
+    from tests.support.profile_factory import make_master_profile
+
+    job_id = uuid.uuid4()
+    db.add_all([
+        JobAnalysis(
+            id=job_id, raw_text_hash="adr101", raw_text="Backend-Entwickler (m/w/d) Zahlungsdienste",
+            role_title="Backend-Entwickler", required_skills=["Python"], nice_to_have_skills=[],
+            keywords=["Python"], seniority_level="senior", company_culture_signals=[],
+            language_requirement="de",
+        ),
+        make_master_profile(
+            id=uuid.uuid4(), profile_json=VAULT,
+            created_at=datetime(2026, 1, 1, tzinfo=timezone.utc), updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        ),
+    ])
+    await db.flush()
+    await link_job(db, job_id)
+    await db.commit()
+    return {"db": db, "job_id": job_id}
+
+
+async def _render(seeded, content, fmt="pdf"):
+    from applire.mcp.server import mcp
+
+    p1, p2, p3, p4 = _cv_patches(seeded["db"])
+    with p1, p2, p3, p4, patch("applire.services.cv.get_provider", return_value=None), \
+         patch("applire.auth.links.sign_document_url", side_effect=lambda k, i, u, v: v):
+        out = await mcp.call_tool("render_document", {
+            "document_kind": "cv", "content": content, "job_id": str(seeded["job_id"]), "format": fmt,
+        })
+    blocks = out[0] if isinstance(out, tuple) else out
+    return json.loads(blocks[0].text)
+
+
+def _field_rows(report):
+    return {
+        c["claim"]["location"]: (c["verdict"]["verdict"], c["verdict"]["detail_key"], c["verdict"]["detail_params"])
+        for c in report["claims"] if c["claim"]["kind"] == "entry"
+    }
+
+
+@pytest.mark.asyncio
+async def test_an_agent_cv_with_four_upgraded_fields_is_held_with_the_recorded_values(seeded):
+    from applire.models.cv import GeneratedCV
+    from applire.services import review_signals
+
+    result = await _render(seeded, UPGRADED)
+    assert "html_url" not in result
+    op = result["open_points"]
+    assert op["decided"] is False
+    texts = {f["text"] for f in op["findings"]}
+    assert {"Head of Platform Engineering", "Polarstern Payments Europe Ltd", "Englisch: C2", "M.Sc. Informatik"} <= texts
+    rows = _field_rows(result["truthfulness_report"])
+    assert rows["work_history[0].role"] == (
+        "unbacked", "titleNotHeldAtPosition", {"title": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"})
+    assert rows["work_history[1].company"][:2] == ("unbacked", "employerNotRecorded")
+    assert rows["languages[1].level"] == (
+        "inflated", "levelNotRecorded", {"language": "Englisch", "stated": "C2", "recorded": "C1"})
+    assert rows["education[0]"][:2] == ("unbacked", "credentialUnbacked")
+    row = await seeded["db"].get(GeneratedCV, uuid.UUID(result["document_id"]))
+    assert row.origin == "agent" and review_signals.open_points_pending(row) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field,content", [
+    ("role", _content(role="Head of Platform Engineering")),
+    ("company", _content(company="Polarstern Payments Europe Ltd")),
+    ("level", _content(level="C2")),
+])
+async def test_each_upgraded_field_alone_holds_the_agent_cv(seeded, field, content):
+    result = await _render(seeded, content)
+    assert result["open_points"]["decided"] is False, field
+    assert "html_url" not in result
+
+
+@pytest.mark.asyncio
+async def test_the_same_cv_with_the_recorded_values_downloads(seeded):
+    result = await _render(seeded, _content(company="Nordlicht Logistik"))
+    assert _field_rows(result["truthfulness_report"]).keys() == {"education[0]"}
+    assert result.get("open_points", {}).get("count", 0) == 0
+    assert result.get("html_url")
+
+
+@pytest.mark.asyncio
+async def test_a_bullet_under_another_employer_is_graded_at_the_employer_it_is_printed_under(seeded):
+    """An id-less entry (or one carrying another position's id) is graded at the
+    position its printed employer names: another employer's bullet there is
+    misattributed and holds the CV; the same bullet under its own employer does not."""
+    foreign = "Die Tourenplanung auf eine ereignisgesteuerte Architektur mit Kafka umgestellt"
+    for entry_id in ("", "w-nl"):
+        content = _content()
+        content["work_history"][0] = {**content["work_history"][0], "id": entry_id,
+                                      "bullets": content["work_history"][0]["bullets"] + [foreign]}
+        result = await _render(seeded, content)
+        verdicts = {c["claim"]["location"]: c["verdict"]["verdict"] for c in result["truthfulness_report"]["claims"]}
+        assert verdicts["work_history[0].bullets[1]"] == "misattributed", entry_id
+        assert result["open_points"]["decided"] is False and "html_url" not in result
+    own = _content()
+    own["work_history"][1] = {**own["work_history"][1], "id": ""}
+    result = await _render(seeded, own)
+    verdicts = {c["claim"]["location"]: c["verdict"]["verdict"] for c in result["truthfulness_report"]["claims"]}
+    assert verdicts["work_history[1].bullets[0]"] == "grounded"
+    assert result.get("html_url")
+
+
+@pytest.mark.asyncio
+async def test_passt_so_releases_a_held_field(seeded):
+    from applire.mcp.server import decide_open_points
+
+    result = await _render(seeded, _content(level="C2"))
+    basis = result["open_points"]["basis"]
+    with patch("applire.mcp.server.get_db", return_value=_db_cm(seeded["db"])):
+        out = await decide_open_points(cv_id=result["document_id"], keep=True, basis=basis)
+    assert out["open_points"]["decided"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_web_download_of_a_generated_cv_holds_an_unrecorded_field(seeded):
+    from applire.models.cv import GeneratedCV
+    from applire.models.profile import MasterProfile
+    from applire.services import cv as cv_svc
+    from applire.services.review_signals import DeliveryHeld
+    from sqlalchemy import select
+
+    db_ = seeded["db"]
+    profile = (await db_.execute(select(MasterProfile))).scalars().first()
+    record = GeneratedCV(
+        id=uuid.uuid4(), job_analysis_id=seeded["job_id"], profile_id=profile.id, user_id=profile.user_id,
+        status="ready", origin="pipeline", document_language="de", tailored_data=_content(level="C2"),
+    )
+    db_.add(record)
+    await db_.commit()
+    p1, p2, p3, p4 = _cv_patches(db_)
+    with p2, p3, p4, patch("applire.services.cv.get_provider", return_value=None):
+        await cv_svc._update_ats_report(record, db_)
+    await db_.commit()
+    assert _field_rows(record.truthfulness_report)["languages[1].level"][1] == "levelNotRecorded"
+    with pytest.raises(DeliveryHeld):
+        await cv_svc.get_cv_docx(record.id, db_, user_id=record.user_id)
+
+
+@pytest.mark.asyncio
+async def test_the_generation_loop_audit_adds_no_field_claims():
+    """The loop's truth round audits ``assemble_tailored_cv`` output (the vault's own
+    fields) and calls ``_truth_audit`` without ``fields``: no field claim is added
+    there; the delivered report (``fields=True``) adds them."""
+    from applire.services import cv as cv_svc
+
+    base = {"version": "1", "document_kind": "cv", "claims": [], "counts": {}, "unverifiable_dominated": False}
+    with patch("applire.services.oracle.selfaudit.build_self_audit_report", new=AsyncMock(return_value=dict(base))), \
+         patch("applire.services.cv.get_provider", return_value=None):
+        loop = await cv_svc._truth_audit(VAULT, _content(level="C2"), document_language="de", keyword_ledger=None)
+        delivered = await cv_svc._truth_audit(VAULT, _content(level="C2"), document_language="de",
+                                              keyword_ledger=None, fields=True)
+    assert loop["claims"] == []
+    assert [c["claim"]["location"] for c in delivered["claims"]] == ["languages[1].level"]

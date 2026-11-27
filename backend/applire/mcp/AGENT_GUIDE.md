@@ -410,7 +410,20 @@ Editing a generated letter's sections is UI-only.
   exactly one employer): the letter's truthfulness check grounds each sentence
   on its own, and "30+ A/B tests" in a sentence after one about another company
   is checked against THAT company — and reported as belonging to a different
-  position. The attached truthfulness report is the deterministic
+  position. **In a CV you write, print each position's employer, role title,
+  and each language and level as the profile records them** (`get_profile`:
+  `company` / `company_aliases`, `role` / `role_aliases`, `languages[].language`
+  / `level`). A legal form ("GmbH", "Ltd"), letter case and a gendered title form
+  may differ; nothing else. The check places each entry by the employer it
+  prints, never by its `id`, and holds the CV (`open_points`, no `html_url`) when
+  the employer is not one the profile records, the title is not one held at
+  that employer (in a CV in the profile's own language; a title you translate
+  into another language is not compared), the language is not recorded, or the
+  level states a CEFR code or a native level the stored level does not. The
+  held row's `verdict.detail_params` in the returned `truthfulness_report`
+  carries the recorded value (`recorded`); re-render with it, or relay the
+  point to your user, who may keep the document as it is.
+  The attached truthfulness report is the deterministic
   self-audit; `audit_document(document_id=...)` returns that persisted
   report as-is (and when none is stored, runs exactly the audit generation
   runs — one document, one report, whichever channel asks). To audit text

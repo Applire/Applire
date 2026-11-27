@@ -1,0 +1,402 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""ADR-101: a CV's structured fields are checked where they are placed.
+
+A printed work entry is placed at the vault position(s) its PRINTED employer
+names (cl. 2a); a printed languages row at the stored language it names (cl. 2c).
+At that placement the employer, the role title and the language level must be
+the ones the profile records (cl. 3). Facts only (ADR-062 cl. 1):
+
+* names compare under a closed mechanical fold (NFKC, zero-width characters,
+  case, whitespace, umlaut transliteration, a trailing legal form, a trailing
+  ", <place>" or "(<country>)");
+* titles compare modulo case and gender markers (the Q7-1 normaliser) plus the
+  -mann/-frau pair, only where the document is in the vault's own language
+  (a translated title is ruled behaviour, R-2 / Q3-1);
+* levels compare by their CEFR codes and the native marker.
+
+The comparisons read the claimable vault (``exclude_unconfirmed``), like every
+Oracle grading. Each finding becomes a flagged ``entry`` claim of the
+truthfulness report (:func:`with_field_claims`), so the existing hold, review
+card and agent door carry it; a finding never grounds anything.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from typing import Any
+
+__all__ = [
+    "FieldFinding",
+    "FIELD_DETAIL_KEYS",
+    "employer_fold",
+    "place_work_entry",
+    "place_language",
+    "held_titles",
+    "title_fold",
+    "level_raised",
+    "field_findings",
+    "with_field_claims",
+    "with_placed_ids",
+]
+
+#: The detail keys the comparisons emit (registered in ``finding_registry``; DE/EN
+#: sentences in ``oracleDetail.*``).
+FIELD_DETAIL_KEYS = (
+    "employerNotRecorded", "employerNotNamed", "titleNotHeldAtPosition", "levelNotRecorded", "languageNotRecorded",
+)
+
+_ZERO_WIDTH = re.compile("[­​-‏⁠﻿]")
+_UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+# A trailing legal form (after the fold: lower case, umlauts transliterated).
+_LEGAL_FORM = re.compile(
+    r"[\s,]+(?:"
+    r"gmbh\s*&\s*co\.?\s*(?:kgaa|kg|ohg)|ag\s*&\s*co\.?\s*(?:kgaa|kg)|ggmbh|gesmbh|gmbh|mbh"
+    r"|ug\s*\(haftungsbeschraenkt\)|ug|kgaa|ag|se|kg|ohg|gbr|e\.\s?k\.?|e\.\s?v\.?|eg"
+    r"|partg\s*mbb|partg|b\.\s?v\.?|bv|n\.\s?v\.?|nv|s\.\s?a\.\s?s\.?|sas|s\.\s?a\.?|sa"
+    r"|s\.\s?a\.\s?r\.\s?l\.?|s[aà]rl|s\.\s?p\.\s?a\.?|spa|s\.\s?r\.\s?l\.?|srl|a/s|ab|oy"
+    r"|ltd\.?|limited|llc|inc\.?|incorporated|corp\.?|corporation|plc|llp|co\.?"
+    r")\.?\s*$"
+)
+_PAREN_TAIL = re.compile(r"\s*\([^()]*\)\s*$")
+_COMMA_TAIL = re.compile(r"\s*,\s*[^,\s]+$")
+#: A printed self-employment, placed at a vault entry with no company or one of these.
+_SELF_EMPLOYED = frozenset({
+    "selbststaendig", "selbstaendig", "freiberuflich", "freiberufler", "freiberuflerin",
+    "freelance", "freelancer", "self-employed", "self employed", "independent",
+    "independent consultant", "freie mitarbeit", "freier mitarbeiter", "freie mitarbeiterin",
+})
+_ALTERNATIVES = re.compile(r"\s+/\s+|\s*;\s*|\s+\|\s+")
+_NATIVE = re.compile(
+    r"(?<![\w-])(?:native(?:\s+speaker)?|mother[\s-]tongue|bilingual|muttersprache|muttersprachlich\w*"
+    r"|erstsprache|zweisprachig)(?![\w-])",
+    re.IGNORECASE,
+)
+_CEFR = re.compile(r"(?<![A-Za-z0-9])([ABC][12])(?![A-Za-z0-9])")
+
+
+@dataclass(frozen=True)
+class FieldFinding:
+    """One printed field the profile does not record at its placement."""
+
+    location: str
+    text: str
+    verdict: str
+    detail_key: str
+    detail: str
+    params: dict[str, str] = field(default_factory=dict)
+    evidence: tuple[tuple[str, str], ...] = ()
+
+
+def _name_fold(value: object) -> str:
+    """NFKC, zero-width characters, case, whitespace, surrounding punctuation."""
+    if not isinstance(value, str):
+        return ""
+    s = _ZERO_WIDTH.sub("", unicodedata.normalize("NFKC", value)).casefold()
+    return re.sub(r"\s+", " ", s).strip(" .,;:-–—")
+
+
+def _base_fold(value: object) -> str:
+    return _name_fold(value).translate(_UMLAUT)
+
+
+def employer_fold(value: object) -> str:
+    """The closed mechanical employer fold (ADR-101 cl. 2a). Nothing semantic: a
+    subsidiary, a group or a renamed company stays a different name."""
+    s = _base_fold(value)
+    for _ in range(4):
+        before = s
+        s = _PAREN_TAIL.sub("", s)
+        s = _LEGAL_FORM.sub("", s)
+        if s == before:
+            s = _COMMA_TAIL.sub("", s) if "," in s else s
+        s = s.strip(" .,;:-–—")
+        if s == before:
+            break
+    return s or _base_fold(value)
+
+
+def _names(stored: object, aliases: object) -> list[str]:
+    out = [stored] if isinstance(stored, str) and stored.strip() else []
+    out += [a for a in (aliases if isinstance(aliases, list) else []) if isinstance(a, str) and a.strip()]
+    return out
+
+
+def _positions(profile_json: dict) -> list[tuple[str, int, dict]]:
+    rows = [("work_experience", i, w) for i, w in enumerate(profile_json.get("work_experience") or []) if isinstance(w, dict)]
+    rows += [("volunteer_activities", i, v) for i, v in enumerate(profile_json.get("volunteer_activities") or []) if isinstance(v, dict)]
+    return rows
+
+
+def _employer_forms(section: str, entry: dict) -> set[str]:
+    if section == "volunteer_activities":
+        names = _names(entry.get("organization"), entry.get("organization_aliases"))
+    else:
+        names = _names(entry.get("company"), entry.get("company_aliases"))
+    forms = {employer_fold(n) for n in names} - {""}
+    if not forms or forms & _SELF_EMPLOYED:
+        forms |= {"\x00self"}
+    return forms
+
+
+def _printed_forms(company: str) -> set[str]:
+    f = employer_fold(company)
+    return {f, "\x00self"} if f in _SELF_EMPLOYED else {f}
+
+
+def title_fold(value: object) -> str:
+    """The Q7-1 title normaliser (case, gender markers) over NFKC, plus -frau/-mann."""
+    from applire.services.oracle.posting_words import _title_norm
+
+    s = _title_norm(_ZERO_WIDTH.sub("", unicodedata.normalize("NFKC", str(value or ""))))
+    return re.sub(r"(\w)frau\b", r"\1mann", s)
+
+
+def held_titles(entry: dict) -> set[str]:
+    """Every title one vault entry holds: its role, each recorded alias (which carry
+    the dated roles, ADR-013 rule 1), and each part of a title written as
+    alternatives (" / ", ";", " | ")."""
+    out: set[str] = set()
+    for name in _names(entry.get("role"), entry.get("role_aliases")):
+        for cand in [name, *_ALTERNATIVES.split(name)]:
+            t = title_fold(cand)
+            if t:
+                out.add(t)
+    return out
+
+
+def _month(value: object) -> str:
+    m = re.match(r"^\s*(\d{4})-(\d{1,2})", str(value or ""))
+    if m:
+        return f"{m.group(1)}-{m.group(2).zfill(2)}"
+    m = re.match(r"^\s*(\d{1,2})[/.](\d{4})\s*$", str(value or ""))
+    return f"{m.group(2)}-{m.group(1).zfill(2)}" if m else ""
+
+
+def place_work_entry(printed: dict, profile_json: dict) -> list[tuple[str, int, dict]]:
+    """ADR-101 cl. 2a: the vault positions a printed entry stands for, by its
+    PRINTED employer; several at that employer narrow by the printed id (only
+    when it is one of them), then the start month, then a held title. A set of
+    positions at one employer is a placement. The id never places on its own."""
+    forms = _printed_forms(str(printed.get("company") or ""))
+    if not forms - {""}:
+        return []
+    hit = [p for p in _positions(profile_json) if _employer_forms(p[0], p[2]) & forms]
+    pid = str(printed.get("id") or "")
+    for narrow in (
+        lambda p: bool(pid) and str(p[2].get("id") or "") == pid,
+        lambda p: bool(_month(printed.get("start_date"))) and _month(p[2].get("start_date")) == _month(printed.get("start_date")),
+        lambda p: bool(str(printed.get("role") or "").strip()) and title_fold(printed.get("role")) in held_titles(p[2]),
+    ):
+        if len(hit) > 1:
+            hit = [p for p in hit if narrow(p)] or hit
+    return hit
+
+
+def _language_rows(profile_json: dict) -> list[tuple[int, dict]]:
+    return [(i, r) for i, r in enumerate(profile_json.get("languages") or []) if isinstance(r, dict)]
+
+
+def place_language(printed_name: object, profile_json: dict) -> tuple[int, dict] | None:
+    """ADR-101 cl. 2c: the stored languages row a printed name stands for — the
+    stored name, then the closed DE/EN name table, then the row's aliases (in that
+    order: a vault's swapped alias must not move a name to another language). A
+    name written "Deutsch / German" or "Englisch (English)" is read by its parts."""
+    from applire.services.profile.language_names import LANGUAGE_NAME_DE_EN
+
+    raw = str(printed_name or "")
+    parts = [raw] + [p for p in re.split(r"\s*/\s*|\s*[()]\s*", raw) if p.strip()]
+    rows = _language_rows(profile_json)
+    for part in parts:
+        name = _name_fold(part)
+        if not name:
+            continue
+        canon = LANGUAGE_NAME_DE_EN.get(name, name)
+        for pick in (
+            lambda r: _name_fold(r.get("language")) == name,
+            lambda r: LANGUAGE_NAME_DE_EN.get(_name_fold(r.get("language")), _name_fold(r.get("language"))) == canon,
+            lambda r: name in {_name_fold(a) for a in (r.get("aliases") or []) if isinstance(a, str)},
+        ):
+            for i, r in rows:
+                if pick(r):
+                    return i, r
+    return None
+
+
+def level_raised(printed: object, stored: object) -> bool:
+    """ADR-101 cl. 3d: the printed level states MORE than the stored one — a CEFR
+    code the stored level does not carry, a code-bearing level that drops one of
+    the stored codes ("A2, B1 exam planned" printed "B1": the composer's own
+    precedent), or a native level the stored one does not state. Level words
+    without codes are not compared ("fließend" for "C1")."""
+    p, s = str(printed or ""), str(stored or "")
+    got, have = set(_CEFR.findall(p.upper())), set(_CEFR.findall(s.upper()))
+    if got - have or (got and have - got):
+        return True
+    return bool(_NATIVE.search(p)) and not _NATIVE.search(s)
+
+
+def _text_language(tailored: dict) -> str | None:
+    from applire.utils.language_detection import detect_language, language_scores
+
+    parts = [str(tailored.get("summary") or "")]
+    for e in tailored.get("work_history") or []:
+        if isinstance(e, dict):
+            parts += [b for b in (e.get("bullets") or []) if isinstance(b, str)]
+    text = " ".join(p for p in parts if p.strip())
+    if not text or sum(language_scores(text)) == 0:
+        return None
+    return detect_language(text)
+
+
+def _titles_compared(tailored: dict, profile_json: dict, document_language: str | None) -> bool:
+    """Same-language document (ADR-101 cl. 3b): the Q7-1 pair predicate (the
+    document's language is the vault's, and the vault holds no other language)
+    AND the CV's own text reads in that language when it is readable at all."""
+    from applire.services.oracle.matchers.vault import build_vault_index, holds_other_language
+
+    if not document_language:
+        return False
+    if holds_other_language(build_vault_index(profile_json), document_language):
+        return False
+    lang = _text_language(tailored)
+    return lang is None or lang == document_language
+
+
+def _claimable(profile_json: dict) -> dict:
+    from applire.services.profile.reconcile.stance import exclude_unconfirmed
+
+    return exclude_unconfirmed(profile_json)
+
+
+def field_findings(tailored: Any, profile_json: Any, document_language: str | None) -> list[FieldFinding]:
+    """Every structured field of a CV the profile does not record at its placement
+    (ADR-101 cl. 3). Empty when every field holds."""
+    if not isinstance(tailored, dict) or not isinstance(profile_json, dict):
+        return []
+    vault = _claimable(profile_json)
+    same_language = _titles_compared(tailored, vault, document_language)
+    out: list[FieldFinding] = []
+    for i, e in enumerate(tailored.get("work_history") or []):
+        if not isinstance(e, dict):
+            continue
+        company = str(e.get("company") or "").strip()
+        role = str(e.get("role") or "").strip()
+        has_content = bool(role) or any(isinstance(b, str) and b.strip() for b in e.get("bullets") or [])
+        if not company and not has_content:
+            continue
+        placement = place_work_entry(e, vault)
+        if not placement:
+            out.append(FieldFinding(
+                location=f"work_history[{i}].company", text=company or role or f"work_history[{i}]",
+                verdict="unbacked", detail_key="employerNotRecorded" if company else "employerNotNamed",
+                detail=(f'Names the employer "{company}", which no position in your profile records.'
+                        if company else "Names no employer your profile records for this position."),
+                params={"employer": company} if company else {},
+            ))
+            continue
+        if not role:
+            continue
+        if not same_language:
+            continue
+        if any(title_fold(role) in held_titles(p[2]) for p in placement):
+            continue
+        section, idx, entry = placement[0]
+        recorded = str(entry.get("role") or "")
+        out.append(FieldFinding(
+            location=f"work_history[{i}].role", text=role, verdict="unbacked", detail_key="titleNotHeldAtPosition",
+            detail=(f'States the title "{role}" for this position; your profile records "{recorded}" '
+                    "— a title is yours only where you hold or held it."),
+            params={"title": role, "recorded": recorded},
+            evidence=((f"{section}[{idx}].role", recorded),),
+        ))
+    for i, row in enumerate(tailored.get("languages") or []):
+        if not isinstance(row, dict) or not str(row.get("language") or "").strip():
+            continue
+        lang = str(row.get("language")).strip()
+        hit = place_language(lang, vault)
+        if hit is None:
+            out.append(FieldFinding(
+                location=f"languages[{i}].language", text=lang, verdict="unbacked",
+                detail_key="languageNotRecorded",
+                detail=f'Names the language "{lang}", which your profile does not record.',
+                params={"language": lang},
+            ))
+            continue
+        level = str(row.get("level") or "").strip()
+        idx, stored_row = hit
+        recorded = str(stored_row.get("level") or "")
+        if level and level_raised(level, recorded):
+            out.append(FieldFinding(
+                location=f"languages[{i}].level", text=f"{lang}: {level}", verdict="inflated",
+                detail_key="levelNotRecorded",
+                detail=f'States "{level}" for {lang}; your profile records "{recorded or "no level"}".',
+                params={"language": lang, "stated": level, "recorded": recorded or "–"},
+                evidence=((f"languages[{idx}].level", recorded),),
+            ))
+    return out
+
+
+def with_field_claims(report: dict | None, tailored: Any, profile_json: Any,
+                      document_language: str | None) -> dict | None:
+    """The truthfulness report with every :func:`field_findings` row added as a
+    flagged ``entry`` claim, counts and registry stamps recomputed. A report that
+    is None (the audit failed) stays None: the audit seam's own fail-closed path
+    decides it. Raises on a malformed report, so the caller's audit seam records
+    the audit as failed rather than passing it."""
+    if report is None:
+        return None
+    findings = field_findings(tailored, profile_json, document_language)
+    if not findings:
+        return report
+    from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict, EvidenceRef, TruthfulnessReport
+    from applire.services.finding_registry import stamp_truthfulness_model
+
+    model = TruthfulnessReport.model_validate(report)
+    taken = {c.claim.location for c in model.claims}
+    added = [
+        ClaimResult(
+            claim=Claim(text=f.text, location=f.location, kind="entry"),
+            verdict=ClaimVerdict(
+                verdict=f.verdict, checker="grounding",
+                evidence=[EvidenceRef(kind="profile_path", ref=r, excerpt=x[:160]) for r, x in f.evidence],
+                detail=f.detail, detail_key=f.detail_key, detail_params=dict(f.params),
+            ),
+        )
+        for f in findings if f.location not in taken
+    ]
+    rebuilt = TruthfulnessReport.from_results(
+        model.document_kind, [*model.claims, *added],
+        judgement_unavailable=model.judgement_unavailable,
+        placement_unavailable=model.placement_unavailable,
+    )
+    rebuilt = rebuilt.model_copy(update={"version": model.version, "stated_limit": model.stated_limit,
+                                         "generated_at": model.generated_at})
+    stamp_truthfulness_model(rebuilt)
+    return rebuilt.model_dump(mode="json")
+
+
+def with_placed_ids(tailored: Any, profile_json: Any) -> Any:
+    """ADR-101 cl. 2b: a copy of *tailored* whose work entries carry the id of the
+    position their printed employer places them at, so every bullet is graded
+    against the employer the reader sees — an id-less entry, or one whose id names
+    another position, no longer switches the ownership check off or points it at
+    the wrong employer. An entry already carrying an id of its placement keeps it;
+    an unplaced entry keeps what it had (its employer finding holds the document).
+    The audit of the copy is the audit the same CV gets with correct ids. Only the
+    audit reads the copy; the stored and rendered content is untouched."""
+    if not isinstance(tailored, dict) or not isinstance(profile_json, dict):
+        return tailored
+    vault = _claimable(profile_json)
+    out = dict(tailored)
+    entries = []
+    for e in tailored.get("work_history") or []:
+        if isinstance(e, dict):
+            placement = [p for p in place_work_entry(e, vault) if p[0] == "work_experience" and p[2].get("id")]
+            ids = [str(p[2]["id"]) for p in placement]
+            if ids and str(e.get("id") or "") not in ids:
+                e = {**e, "id": ids[0]}
+        entries.append(e)
+    out["work_history"] = entries
+    return out
