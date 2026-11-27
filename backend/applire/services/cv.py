@@ -4896,6 +4896,13 @@ async def _render_cv_background(
                 stated_limits_block = render_stated_limits_block(
                     collect_stated_limits(denied_concepts)
                 )
+                # #856: the work the person said has no figure rides with the limits
+                # (both writer and reviewer source), its own header and rule.
+                from applire.services.vault_evidence import render_no_figure_block
+
+                stated_limits_block = "\n\n".join(
+                    b for b in (stated_limits_block, render_no_figure_block(profile_json)) if b
+                )
 
                 # ADR-070 clause 2: the candidate's own scale evidence for partial scope
                 # entries (bar.attested + typed values) — the ONLY channel scope material

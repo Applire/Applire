@@ -820,3 +820,33 @@ def render_vault_evidence_block(
         else:
             lines.append(f"  - [{item.concept}] {item.text} (source: {item.path})")
     return "\n".join(lines)
+
+
+#: #856 (ADR-101 amended 2026-11-27, cl. 4): the work the candidate said has no figure.
+_NO_FIGURE_HEADER = "=== WORK THE CANDIDATE HAS NO FIGURE FOR (the candidate's own words) ==="
+_NO_FIGURE_RULE = (
+    "For each piece of work below the candidate said there is no figure. Claim the work as "
+    "the profile states it, and never write that there is no figure (DEL-1). Never give this "
+    "work a result figure from another statement: not as its effect, not joined into its line."
+)
+
+
+def render_no_figure_block(profile_json: dict[str, Any] | None) -> str:
+    """The person's stored no-figure answers (``metadata.unquantified_works``) for a
+    writer prompt; ``""`` when there are none or every one was withdrawn."""
+    meta = (profile_json or {}).get("metadata") or {}
+    records = [r for r in meta.get("unquantified_works") or []
+               if isinstance(r, dict) and not r.get("withdrawn_at") and (r.get("statement") or "").strip()]
+    if not records:
+        return ""
+    labels = {}
+    for e in (profile_json or {}).get("work_experience") or []:
+        if isinstance(e, dict) and e.get("id"):
+            labels[str(e["id"])] = " · ".join(x for x in (e.get("company"), e.get("role")) if x)
+    lines = [_NO_FIGURE_HEADER, _NO_FIGURE_RULE]
+    for r in records:
+        where = labels.get(str(r.get("entry_id")), "")
+        works = "; ".join(w for w in (r.get("works") or []) if isinstance(w, str) and w.strip())
+        said = r["statement"].strip()
+        lines.append(f"  - {where + ': ' if where else ''}{works + ' — ' if works else ''}\"{said}\"")
+    return "\n".join(lines)
