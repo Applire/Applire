@@ -3112,6 +3112,8 @@
     "employerNotNamed": "This position names no employer your profile records.",
     "levelNotRecorded": "States “{stated}” for {language}; your profile records “{recorded}”.",
     "languageNotRecorded": "Names the language “{language}”, which your profile does not record.",
+    "datesNotRecorded": "Gives “{dates}” for this position; your profile records “{recorded}”.",
+    "institutionNotRecorded": "Names the institution “{institution}”; your profile records “{recorded}”.",
     "postingTermNotHeld": "Names “{term}” — the job posting’s word for a requirement your profile meets only in part, and a word your profile never uses. Write what you did in your own words.",
     "postingSkillNotHeld": "Names the skill “{term}” in the job posting’s words — your profile shows related work but never names this skill, and you have not confirmed it as yours.",
     "postingTermOtherLanguage": "Names “{term}” — the job posting’s word for a requirement your profile meets only in part. Your profile is in another language, so whether this is your own word could not be checked.",

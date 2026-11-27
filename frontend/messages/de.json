@@ -3112,6 +3112,8 @@
     "employerNotNamed": "Diese Position nennt keinen Arbeitgeber aus Deinem Profil.",
     "levelNotRecorded": "Gibt für {language} „{stated}“ an; Dein Profil führt „{recorded}“.",
     "languageNotRecorded": "Nennt die Sprache „{language}“, die Dein Profil nicht führt.",
+    "datesNotRecorded": "Gibt für diese Position „{dates}“ an; Dein Profil führt „{recorded}“.",
+    "institutionNotRecorded": "Nennt die Hochschule oder Schule „{institution}“; Dein Profil führt „{recorded}“.",
     "postingTermNotHeld": "Nennt „{term}“ – das Wort der Stellenanzeige für eine Anforderung, die Dein Profil nur zum Teil erfüllt, und ein Wort, das Dein Profil nie verwendet. Schreib, was Du getan hast, in Deinen eigenen Worten.",
     "postingSkillNotHeld": "Nennt die Kenntnis „{term}“ in den Worten der Stellenanzeige – Dein Profil zeigt verwandte Arbeit, nennt diese Kenntnis aber nie, und Du hast sie nicht als Deine bestätigt.",
     "postingTermOtherLanguage": "Nennt „{term}“ – das Wort der Stellenanzeige für eine Anforderung, die Dein Profil nur zum Teil erfüllt. Dein Profil ist in einer anderen Sprache verfasst, daher ließ sich nicht prüfen, ob es Dein eigenes Wort ist.",

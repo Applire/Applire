@@ -50,6 +50,7 @@ __all__ = [
 #: sentences in ``oracleDetail.*``).
 FIELD_DETAIL_KEYS = (
     "employerNotRecorded", "employerNotNamed", "titleNotHeldAtPosition", "levelNotRecorded", "languageNotRecorded",
+    "datesNotRecorded", "institutionNotRecorded",
 )
 #: The advice-only key (RULING T-1): a title not compared across languages.
 ADVICE_DETAIL_KEYS = ("titleNotCompared",)
@@ -209,6 +210,81 @@ def _month(value: object) -> str:
     return f"{m.group(2)}-{m.group(1).zfill(2)}" if m else ""
 
 
+_OPEN = frozenset({"heute", "bis heute", "present", "current", "aktuell", "today", "now", "laufend", "ongoing", "jetzt"})
+
+
+def _when(value: object, current: bool = False) -> object:
+    """RULING T-4: a date as ``(year, month | None)``, ``"open"`` (current), ``None``
+    (not given) or ``"?"`` (printed but unreadable — not compared, a named residual)."""
+    raw = str(value or "").strip()
+    if not raw:
+        return "open" if current else None
+    if raw.casefold() in _OPEN:
+        return "open"
+    m = re.fullmatch(r"(\d{4})(?:-(\d{1,2})(?:-\d{1,2})?)?", raw) or None
+    if m:
+        return m.group(1), (m.group(2).zfill(2) if m.group(2) else None)
+    m = re.fullmatch(r"(\d{1,2})[/.](\d{4})", raw)
+    if m:
+        return m.group(2), m.group(1).zfill(2)
+    return "?"
+
+
+def _same_when(printed: object, recorded: object) -> bool:
+    if printed in (None, "?") or recorded in (None, "?"):
+        return True
+    if printed == "open" or recorded == "open":
+        return printed == recorded
+    (py, pm), (ry, rm) = printed, recorded
+    return py == ry and (pm is None or rm is None or pm == rm)
+
+
+def _span(start: object, end: object, current: bool = False) -> str:
+    def one(v, cur=False):
+        w = _when(v, cur)
+        return "heute" if w == "open" else (str(v or "").strip() or "–")
+    return f"{one(start)} – {one(end, current)}"
+
+
+def date_finding(i: int, printed: dict, placement: list[tuple[str, int, dict]]) -> FieldFinding | None:
+    """RULING T-4: the printed start / end of a placed entry, compared at the
+    precision both sides give with any position of the placement (start and end
+    each at some position there)."""
+    current = printed.get("is_current") is True
+    ps, pe = _when(printed.get("start_date")), _when(printed.get("end_date"), current)
+    start_ok = any(_same_when(ps, _when(p[2].get("start_date"))) for p in placement)
+    end_ok = any(_same_when(pe, _when(p[2].get("end_date"), p[2].get("is_current") is True)) for p in placement)
+    if start_ok and end_ok:
+        return None
+    section, idx, entry = placement[0]
+    recorded = _span(entry.get("start_date"), entry.get("end_date"), entry.get("is_current") is True)
+    dates = _span(printed.get("start_date"), printed.get("end_date"), current)
+    return FieldFinding(
+        location=f"work_history[{i}].dates", text=dates, verdict="unbacked", detail_key="datesNotRecorded",
+        detail=f'Gives "{dates}" for this position; your profile records "{recorded}".',
+        params={"dates": dates, "recorded": recorded},
+        evidence=((f"{section}[{idx}].start_date", recorded),),
+    )
+
+
+def institution_findings(tailored: dict, vault: dict) -> list[FieldFinding]:
+    """RULING T-4: a printed education row's institution is a recorded name or alias."""
+    rows = [r for r in vault.get("education") or [] if isinstance(r, dict)]
+    known = {employer_fold(n) for r in rows for n in _names(r.get("institution"), r.get("institution_aliases"))}
+    recorded = ", ".join(str(r.get("institution") or "") for r in rows if r.get("institution")) or "–"
+    out = []
+    for i, e in enumerate(tailored.get("education") or []):
+        inst = str((e or {}).get("institution") or "").strip() if isinstance(e, dict) else ""
+        if inst and employer_fold(inst) not in known:
+            out.append(FieldFinding(
+                location=f"education[{i}].institution", text=inst, verdict="unbacked",
+                detail_key="institutionNotRecorded",
+                detail=f'Names the institution "{inst}", which your profile does not record.',
+                params={"institution": inst, "recorded": recorded},
+            ))
+    return out
+
+
 def place_work_entry(printed: dict, profile_json: dict) -> list[tuple[str, int, dict]]:
     """ADR-101 cl. 2a: the vault positions a printed entry stands for, by its
     PRINTED employer (no employer places only at an entry that records none);
@@ -344,6 +420,11 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
                 params={"employer": company} if company else {},
             ))
             continue
+        # T-4: dates hold at any position of the printed employer (an entry may
+        # merge the positions there; narrowing already read the start month).
+        dated = date_finding(i, e, place_work_entry({"company": company}, vault) or placement)
+        if dated is not None:
+            out.append(dated)
         if not role:
             continue
         if any(title_fold(role) in held_titles(p[2]) for p in placement):
@@ -394,6 +475,7 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
                 params={"language": lang, "stated": level, "recorded": recorded or "–"},
                 evidence=((f"languages[{idx}].level", recorded),),
             ))
+    out.extend(institution_findings(tailored, vault))
     return out
 
 

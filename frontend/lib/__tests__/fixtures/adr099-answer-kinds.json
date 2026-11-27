@@ -8,6 +8,10 @@
     "resolver": "ask_true"
   },
   {
+    "kind": "oracle:datesNotRecorded",
+    "resolver": "ask_true"
+  },
+  {
     "kind": "oracle:employerNotNamed",
     "resolver": "ask_true"
   },
@@ -26,6 +30,10 @@
   {
     "kind": "oracle:inflatedAspirational",
     "resolver": "ask_achieved"
+  },
+  {
+    "kind": "oracle:institutionNotRecorded",
+    "resolver": "ask_true"
   },
   {
     "kind": "oracle:languageNotRecorded",

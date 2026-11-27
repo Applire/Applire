@@ -58,6 +58,10 @@ def _with(content, **over):
         c["languages"].append(over.pop("language_row"))
     if over.pop("no_employer", False):
         c["work_history"][1]["company"] = ""
+    if "start" in over:
+        c["work_history"][1]["start_date"] = over.pop("start")
+    if "institution" in over:
+        c["education"][0]["institution"] = over.pop("institution")
     return c
 
 
@@ -73,6 +77,14 @@ EXTRA = {
             "achievements": ["Die Tourenplanung auf eine ereignisgesteuerte Architektur mit Kafka umgestellt"],
         }),
     ),
+    "datesNotRecorded": (
+        _with(_content(), start="2014-01"),
+        lambda v: v["work_experience"][1].update(start_date="2014-01"),
+    ),
+    "institutionNotRecorded": (
+        _with(_content(), institution="Technische Universität Dresden"),
+        lambda v: v["education"][0].setdefault("institution_aliases", []).append("Technische Universität Dresden"),
+    ),
 }
 
 
@@ -83,7 +95,8 @@ def _case(kind):
     return EXTRA[kind]
 
 
-KINDS = ["titleNotHeldAtPosition", "employerNotRecorded", "employerNotNamed", "levelNotRecorded", "languageNotRecorded"]
+KINDS = ["titleNotHeldAtPosition", "employerNotRecorded", "employerNotNamed", "levelNotRecorded", "languageNotRecorded",
+         "datesNotRecorded", "institutionNotRecorded"]
 
 
 @pytest_asyncio.fixture

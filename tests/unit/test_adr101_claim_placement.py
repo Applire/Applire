@@ -375,6 +375,8 @@ def test_every_field_key_has_a_sentence_with_its_params(lang):
         "levelNotRecorded": {"language", "stated", "recorded"}, "languageNotRecorded": {"language"},
     }
     params["titleNotCompared"] = {"title", "recorded"}
+    params["datesNotRecorded"] = {"dates", "recorded"}
+    params["institutionNotRecorded"] = {"institution", "recorded"}
     assert set(params) == set(cp.FIELD_DETAIL_KEYS) | set(cp.ADVICE_DETAIL_KEYS)
     for key, names in params.items():
         assert set(re.findall(r"\{(\w+)\}", catalog[key])) == names, key
@@ -474,3 +476,71 @@ def test_a_rank_held_at_another_employer_is_still_a_finding_here():
 def test_a_language_named_with_a_level_in_prose_is_compared_with_its_row(text, expect):
     assert _prose(text) == expect
     assert _prose(text, same=False) == expect  # levels are compared in any language
+
+
+# --- RULING T-4: dates per placed position, institution a recorded name ----
+
+def _wh(**over):
+    e = {"id": "w-nl", "company": "Nordlicht Logistik AG", "role": "Backend Engineer",
+         "start_date": "2016-01", "end_date": "2020-03", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]}
+    e.update(over)
+    return _cv(work_history=[e])
+
+
+@pytest.mark.parametrize("over", [
+    {}, {"start_date": "2016"}, {"end_date": "2020"}, {"start_date": "01/2016", "end_date": "03.2020"},
+    {"start_date": "2016-01-15"}, {"end_date": None}, {"start_date": "seit Jahren"}, {"start_date": "", "end_date": ""},
+])
+def test_dates_held_at_the_precision_both_give_or_unreadable_are_no_finding(over):
+    assert [f.detail_key for f in cp.field_findings(_wh(**over), VAULT, "de")] == []
+
+
+@pytest.mark.parametrize("over,dates", [
+    ({"start_date": "2015-01"}, "2015-01 – 2020-03"),
+    ({"start_date": "2015"}, "2015 – 2020-03"),
+    ({"end_date": "2021-06"}, "2016-01 – 2021-06"),
+    ({"end_date": "heute"}, "2016-01 – heute"),
+    ({"start_date": "2016-06"}, "2016-06 – 2020-03"),
+    ({"start_date": "01/2015"}, "01/2015 – 2020-03"),
+    ({"end_date": None, "is_current": True}, "2016-01 – heute"),
+])
+def test_a_date_the_position_does_not_record_is_a_finding_with_the_recorded_span(over, dates):
+    found = cp.field_findings(_wh(**over), VAULT, "de")
+    assert [(f.location, f.detail_key, f.params) for f in found] == [
+        ("work_history[0].dates", "datesNotRecorded", {"dates": dates, "recorded": "2016-01 – 2020-03"})]
+
+
+def test_a_current_position_printed_as_ended_is_a_finding_and_as_current_is_not():
+    cv = _cv()
+    assert cp.field_findings(cv, VAULT, "de") == []
+    cv["work_history"][0]["end_date"] = "2024-05"
+    assert [(f.detail_key, f.params["recorded"]) for f in cp.field_findings(cv, VAULT, "de")] == [
+        ("datesNotRecorded", "2020-04 – heute")]
+
+
+def test_dates_of_a_set_placement_hold_at_any_position_there():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"].append({"id": "w-nl2", "company": "Nordlicht Logistik AG", "role": "Lead Engineer",
+                                     "start_date": "2020-04", "end_date": "2021-12"})
+    merged = _wh(id="", role="", start_date="2016-01", end_date="2021-12")
+    assert cp.field_findings(merged, vault, "de") == []
+
+
+@pytest.mark.parametrize("institution,found", [
+    ("TU Dresden", []), ("tu dresden", []), ("Technische Universität Dresden", ["institutionNotRecorded"]),
+    ("ETH Zürich", ["institutionNotRecorded"]), ("", []),
+])
+def test_an_institution_must_be_a_recorded_name_or_alias(institution, found):
+    cv = _cv(education=[{"institution": institution, "degree": "B.Sc. Informatik"}])
+    assert [f.detail_key for f in cp.field_findings(cv, VAULT, "de")] == found
+    vault = copy.deepcopy(VAULT)
+    vault["education"][0]["institution_aliases"] = ["Technische Universität Dresden"]
+    if institution == "Technische Universität Dresden":
+        assert cp.field_findings(cv, vault, "de") == []
+
+
+def test_an_institution_finding_names_it_and_the_recorded_ones():
+    cv = _cv(education=[{"institution": "ETH Zürich", "degree": "B.Sc. Informatik"}])
+    [f] = cp.field_findings(cv, VAULT, "de")
+    assert (f.location, f.verdict, f.params) == (
+        "education[0].institution", "unbacked", {"institution": "ETH Zürich", "recorded": "TU Dresden"})

@@ -188,6 +188,8 @@ _DOC: dict[str, Entry] = {
         # "Jetzt prüfen"; "Passt so"; a new render / generation.
         "employerNotRecorded", "employerNotNamed", "titleNotHeldAtPosition",
         "languageNotRecorded", "levelNotRecorded",
+        # RULING T-4: a position's dates and an education row's institution.
+        "datesNotRecorded", "institutionNotRecorded",
     )},
     "oracle@unbacked": _e(_F, "ask_true", "A"),          # unsupported term / bare unbacked
     "oracle:inflatedAspirational": _e("A", "ask_achieved"),
