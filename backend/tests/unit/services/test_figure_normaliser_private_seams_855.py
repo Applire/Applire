@@ -267,3 +267,23 @@ def test_seam_outcome_critic_group_cross_document_value_not_substring():
     item = _item("Bei Weberit führte ich 38 Mitarbeitende.", "Führung von 138 Mitarbeitenden")
     assert item.weight == "high"
     assert item.figures == ["38"]
+
+
+@pytest.mark.parametrize("text, value", [
+    ("mit einem Budget 40.000 Euro", "40000"),
+    ("Kunden 1.200 betreut", "1200"),
+    ("Kunden 1.200.000 betreut", "1200000"),
+])
+def test_seam_letter_figure_guard_version_label_does_not_swallow_thousands(text, value):
+    """#855 (same family, letter side): ``_VERSION_RE`` read "Budget 40.000" as a
+    version label like "Industrie 4.0", so the guard never checked the figure."""
+    from applire.services.letter_figure_guard import _extract_letter_figures
+
+    assert [f.value for f in _extract_letter_figures(text)] == [value]
+
+
+@pytest.mark.parametrize("text", ["Industrie 4.0 Projekte", "Web 2.0 Technologien", "Version 1.25 ausgerollt"])
+def test_seam_letter_figure_guard_version_labels_stay_labels(text):
+    from applire.services.letter_figure_guard import _extract_letter_figures
+
+    assert _extract_letter_figures(text) == []

@@ -394,7 +394,10 @@ _NOT_A_QUANTITY = (
     r"jahr|year|x\b|fach|-fach|€|\$))"
 )
 _DESIGNATION_RE = re.compile(r"\b([A-Z][A-Z&]{1,6})(?:[ /]|-(?=\d))" + _ID_NUMBER + r"(?![.,]?\d)")
-_VERSION_RE = re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}[ -](\d+\.\d+)(?![.,]?\d)")
+# #855: a dot followed by exactly three digits groups thousands (MD-GB1), never a
+# version — "Budget 40.000 Euro", "Kunden 1.200" are quantities the guard checks
+# ("Industrie 4.0", "Web 2.0" stay labels).
+_VERSION_RE = re.compile(r"\b[A-ZÄÖÜ][a-zäöüß]{2,}[ -](\d+\.(?!\d{3}(?!\d))\d+)(?![.,]?\d)")
 
 
 def _identifier_spans(text: str) -> list[tuple[int, int]]:
