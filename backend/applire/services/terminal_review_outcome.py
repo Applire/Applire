@@ -376,14 +376,48 @@ def note_text(note: "str | TerminalNote") -> str:
     return note.text if isinstance(note, TerminalNote) else note
 
 
+def finding_fold_key(text: str | None) -> str:
+    """The form of a finding text the class fold compares: the review state's quote
+    fold (``review_state.norm_quote``: Unicode NFKC, quote and dash forms, whitespace
+    runs, case), so two class answers for the same finding written with a different
+    space, case or quote mark are ONE finding (ADR-066: one normaliser)."""
+    from applire.services.review_state import norm_quote
+
+    return norm_quote(text)
+
+
 def _fold_point_tags(*seqs: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
-    """MD-G32 (X-5): the classes of two folded outcomes. One entry per finding text; a
-    text classed differently by the two class calls is ``truth`` (a conflict never
-    releases a point, whichever invocation is kept)."""
-    out: dict[str, str] = {}
+    """MD-G32 (X-5): the classes of two folded outcomes. One entry per finding — two
+    texts are the same finding when :func:`finding_fold_key` reads them alike; a finding
+    classed differently by the class calls is ``truth`` (a conflict never releases a
+    point, whichever invocation is kept). The first spelling seen is the one kept."""
+    out: dict[str, tuple[str, str]] = {}
     for seq in seqs:
         for text, cls in seq:
-            out[text] = cls if out.get(text, cls) == cls else "truth"
+            k = finding_fold_key(text)
+            prev = out.get(k)
+            if prev is None:
+                out[k] = (text, cls)
+            elif prev[1] != cls:
+                out[k] = (prev[0], "truth")
+    return tuple(out.values())
+
+
+def point_tag_for(point_tags: tuple[tuple[str, str], ...], text: str) -> str | None:
+    """The class recorded for ``text`` (compared by :func:`finding_fold_key`), else None."""
+    k = finding_fold_key(text)
+    for t, cls in point_tags:
+        if finding_fold_key(t) == k:
+            return cls
+    return None
+
+
+def _fold_check_issues(*seqs: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    """The producer-declared code facts of two folded outcomes (text → check key)."""
+    out: dict[str, str] = {}
+    for seq in seqs:
+        for text, key in seq:
+            out.setdefault(text, key)
     return tuple(out.items())
 
 
@@ -395,7 +429,8 @@ def _fold_notes(*seqs: tuple) -> tuple:
     for seq in seqs:
         for n in seq:
             if isinstance(n, TerminalNote):
-                sig = replace(n, tag=None)
+                # a finding note's text is compared in its fold form (finding_fold_key)
+                sig = replace(n, tag=None, text=finding_fold_key(n.text)) if n.kind == "finding" else replace(n, tag=None)
                 prev = out.get(sig)
                 if prev is not None and prev.tag != n.tag:
                     out[sig] = replace(n, tag="truth")
@@ -443,6 +478,11 @@ class TerminalReviewOutcome:
     #: DH-1b: ``(issue text, class)`` for the open findings, from services/point_class
     #: (a separate call after the review) — read by the delivery hold only.
     point_tags: tuple[tuple[str, str], ...] = ()
+    #: ``(issue text, check key)`` for the blocking issues a deterministic CHECK put on
+    #: this outcome (``ReviewSettle.check_keys``, set by the producer). Only these are
+    #: code facts; every other blocking issue is the reviewer's finding, whatever its
+    #: text looks like — a finding is routed by who produced it, never by its wording.
+    check_issues: tuple[tuple[str, str], ...] = ()
     #: #703 — terms the delivery's loop demanded in ≥ 2 rounds (see :class:`DemandRecord`).
     #: A statement about the delivery, never about one verdict: it never affects
     #: :attr:`status`, and :meth:`worse_of` keeps whichever side carries it.
@@ -575,6 +615,7 @@ class TerminalReviewOutcome:
                 # FINDINGS, never its classes — a text an earlier call classed
                 # differently is truth (``_fold_point_tags``).
                 point_tags=_fold_point_tags(self.point_tags, earlier.point_tags),
+                check_issues=_fold_check_issues(self.check_issues, earlier.check_issues),
             )
         return self.worse_of(earlier)
 
@@ -615,6 +656,7 @@ class TerminalReviewOutcome:
                     repeated_demands=self.repeated_demands or other.repeated_demands,
                     plain_notes=tuple(dict.fromkeys(winner.plain_notes + loser.plain_notes)),
                     point_tags=_fold_point_tags(winner.point_tags, loser.point_tags),
+                    check_issues=_fold_check_issues(winner.check_issues, loser.check_issues),
                     reviewed_subject=winner.reviewed_subject,
                 )
         order = {"fail": 2, "not_applicable": 1, "pass": 0}
@@ -646,6 +688,7 @@ class TerminalReviewOutcome:
             repeated_demands=self.repeated_demands or other.repeated_demands,
             plain_notes=tuple(dict.fromkeys(keep.plain_notes + drop.plain_notes)),
             point_tags=_fold_point_tags(keep.point_tags, drop.point_tags),
+            check_issues=_fold_check_issues(keep.check_issues, drop.check_issues),
             reviewed_subject=keep.reviewed_subject,
         )
 
@@ -772,6 +815,7 @@ def settle_to_outcome(
         rounds=settle.rounds,
         correction=correction,
         plain_notes=tuple(getattr(settle, "plain_notes", ()) or ()),
+        check_issues=tuple(getattr(settle, "check_keys", ()) or ()),
         reviewed_subject=reviewed_subject,
     )
 
@@ -1206,8 +1250,10 @@ TERMINAL_REVIEW_DETAIL_KEYS = frozenset({
     "terminal-review-advice",
 })
 
-#: A finding the deterministic checks fed into the loop reads "[cv.role_budget] …"
-#: (``reviewer.CheckFinding.as_issue``) — a code fact, not a reviewer's words.
+#: The text form a deterministic check's issue is written in ("[cv.role_budget] …",
+#: ``reviewer.CheckFinding.as_issue``). Used only to SHOW a producer-declared code fact
+#: without its prefix — never to decide that an issue is a code fact
+#: (``TerminalReviewOutcome.check_issues`` decides that).
 _CHECK_ISSUE_RE = re.compile(
     r"^\[(?P<key>[a-z]+\.[a-z_]+)\]\s*(?:\(judge it: act only if it holds\)\s*)?(?P<text>.*)$",
     re.DOTALL,
@@ -1249,13 +1295,20 @@ def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
     return "terminal-review-clean", 0
 
 
-def _finding_note(text: str, plain: dict[str, str], tags: dict[str, str] | None = None) -> dict[str, Any]:
-    m = _CHECK_ISSUE_RE.match(text.strip())
-    if m:
-        return {"kind": "code", "key": m.group("key"), "text": m.group("text")[:_NOTE_TEXT_MAX]}
+def _finding_note(
+    text: str,
+    plain: dict[str, str],
+    point_tags: tuple[tuple[str, str], ...] = (),
+    checks: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    key = (checks or {}).get(text)
+    if key:
+        m = _CHECK_ISSUE_RE.match(text.strip())
+        shown = m.group("text") if m and m.group("key") == key else text
+        return {"kind": "code", "key": key, "text": shown[:_NOTE_TEXT_MAX]}
     note = (plain.get(text) or "").strip()
     out = {"kind": "finding", "text": text[:_NOTE_TEXT_MAX], "plain": note[:_NOTE_TEXT_MAX] or None}
-    tag = (tags or {}).get(text)
+    tag = point_tag_for(point_tags, text)
     if tag:
         # DH-1: the finding's class (services/point_class) — the delivery hold reads it (review_signals).
         out["tag"] = tag
@@ -1270,8 +1323,8 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
         outcome.minor_issues if outcome.status == "pass" else ()
     )
     plain = dict(outcome.plain_notes)
-    tags = dict(outcome.point_tags)
-    findings = [_finding_note(t, plain, tags) for t in raw if t and t.strip()]
+    checks = dict(outcome.check_issues)
+    findings = [_finding_note(t, plain, outcome.point_tags, checks) for t in raw if t and t.strip()]
     pipeline: list[dict[str, Any]] = []
     for n in outcome.notes:
         if isinstance(n, TerminalNote):

@@ -71,12 +71,14 @@ def test_an_unknown_code_key_is_a_point():
 
 
 def _held(blocking, tags, code_keys):
-    # as the CV loop writes it: an open code fact is also a "[key] text" blocking issue
+    # an open code fact the producer also put among the blocking issues ("[key] text",
+    # declared by key — the letter's review-only round does this) and on the delivered draft
     outcome = TerminalReviewOutcome(
         chain_id="cv_terminal_review", path="cycle_detected", approved=False,
         blocking_issues=tuple(blocking) + tuple(f"[{k}] {k} fact" for k in code_keys), minor_issues=(), rounds=3,
         notes=tuple(TerminalNote(kind="code", key=k, text=f"{k} fact", subjects=("x",)) for k in code_keys),
         point_tags=tuple(tags),
+        check_issues=tuple((f"[{k}] {k} fact", k) for k in code_keys),
     )
     check = build_terminal_review_check(outcome).model_dump(mode="json", exclude_none=True)
     ats = {"version": 1, "document": "cv", "passed": 0, "failed": 1, "not_applicable": 0,

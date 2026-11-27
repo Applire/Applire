@@ -26,11 +26,11 @@ from applire.services.terminal_review_outcome import (
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-")
 
 
-def _o(path, *, approved=False, blocking=(), minor=(), notes=(), rounds=2, correction=None):
+def _o(path, *, approved=False, blocking=(), minor=(), notes=(), rounds=2, correction=None, checks=()):
     return TerminalReviewOutcome(
         chain_id="cv_terminal_review", path=path, approved=approved,
         blocking_issues=tuple(blocking), minor_issues=tuple(minor), rounds=rounds,
-        notes=tuple(notes), correction=correction,
+        notes=tuple(notes), correction=correction, check_issues=tuple(checks),
     )
 
 
@@ -82,7 +82,7 @@ def test_items_carry_no_round_count_check_prefix_or_uuid_in_their_data_fields():
         "[cv.role_budget] Over the per-role bullet budget: 11111111-1111-4111-8111-111111111111 (Nivalo GmbH): 7 bullets",
         "The summary claims SAP S/4HANA, which the profile does not record.",
     )
-    check = build_terminal_review_check(_o("exhausted", blocking=blocking, rounds=3))
+    check = build_terminal_review_check(_o("exhausted", blocking=blocking, rounds=3, checks=((blocking[0], "cv.role_budget"),)))
     kinds = [(n.kind, n.key) for n in check.notes]
     assert kinds == [("finding", None), ("code", "cv.role_budget")]
     for n in check.notes:
