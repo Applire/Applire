@@ -11,6 +11,11 @@ reads them back with ``recent``.
 Storage is the existing ``instance_state`` key ``usage.set_aside`` (no
 migration): a list of at most ``KEPT`` entries, newest first. Numbers and opaque
 ids only — no e-mail address is stored; the overview resolves it at read time.
+
+"Mark as read" (ruling H-3) is per admin: ``mark_read`` stores, under the key
+``usage.set_aside.read``, the newest call that admin has read. ``recent`` with a
+``viewer_id`` leaves out every call at or before that admin's mark, so a later
+call shows again and other admins are unaffected.
 """
 
 from __future__ import annotations
@@ -40,19 +45,66 @@ async def record(db: AsyncSession, notes: list[dict[str, Any]]) -> None:
     await instance_state.write_state(db, instance_state.KEY_USAGE_SET_ASIDE, merged)
 
 
-async def recent(db: AsyncSession, *, now: datetime | None = None) -> list[dict[str, Any]]:
+def _aware(at: datetime) -> datetime:
+    return at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
+
+
+async def _marks(db: AsyncSession) -> dict[str, str]:
+    stored = await instance_state.read_state(db, instance_state.KEY_USAGE_SET_ASIDE_READ)
+    return {str(k): str(v) for k, v in stored.items()} if isinstance(stored, dict) else {}
+
+
+async def read_through(db: AsyncSession, viewer_id: uuid.UUID) -> datetime | None:
+    """The newest set-aside call ``viewer_id`` marked as read, or None."""
+    mark = (await _marks(db)).get(str(viewer_id))
+    try:
+        return _aware(datetime.fromisoformat(mark)) if mark else None
+    except ValueError:
+        return None
+
+
+async def mark_read(
+    db: AsyncSession, viewer_id: uuid.UUID, through: datetime, *, now: datetime | None = None
+) -> datetime | None:
+    """Mark every stored call up to ``through`` as read for ``viewer_id``. The
+    mark never passes the newest stored call (a time in the future hides no call
+    that has not happened yet) and never moves back. Marks older than the shown
+    window hide nothing and are dropped. The caller commits. Returns the mark."""
+    newest = max((r["at"] for r in await recent(db, now=now)), default=None)
+    current = await read_through(db, viewer_id)
+    mark = current
+    if newest is not None:
+        wanted = min(_aware(through), newest)
+        mark = wanted if current is None or wanted > current else current
+    since = (now or datetime.now(timezone.utc)) - timedelta(days=SHOWN_DAYS)
+    marks = {}
+    for uid, at in (await _marks(db)).items():
+        try:
+            if _aware(datetime.fromisoformat(at)) >= since:
+                marks[uid] = at
+        except ValueError:
+            continue
+    if mark is not None:
+        marks[str(viewer_id)] = mark.isoformat()
+    await instance_state.write_state(db, instance_state.KEY_USAGE_SET_ASIDE_READ, marks)
+    return mark
+
+
+async def recent(
+    db: AsyncSession, *, now: datetime | None = None, viewer_id: uuid.UUID | None = None
+) -> list[dict[str, Any]]:
     """The stored entries of the last ``SHOWN_DAYS`` days, newest first, with
-    ``at`` and ``user_id`` parsed. A malformed entry is skipped, never raised."""
+    ``at`` and ``user_id`` parsed. A malformed entry is skipped, never raised.
+    With ``viewer_id``, the calls that admin marked as read are left out."""
     stored = await instance_state.read_state(db, instance_state.KEY_USAGE_SET_ASIDE)
     since = (now or datetime.now(timezone.utc)) - timedelta(days=SHOWN_DAYS)
+    read = await read_through(db, viewer_id) if viewer_id is not None else None
     out: list[dict[str, Any]] = []
     for entry in stored if isinstance(stored, list) else []:
         try:
-            at = datetime.fromisoformat(str(entry["at"]))
-            if at.tzinfo is None:
-                at = at.replace(tzinfo=timezone.utc)
+            at = _aware(datetime.fromisoformat(str(entry["at"])))
             uid = uuid.UUID(entry["user_id"]) if entry.get("user_id") else None
-            if at < since:
+            if at < since or (read is not None and at <= read):
                 continue
             out.append(
                 {

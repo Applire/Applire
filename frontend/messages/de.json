@@ -1917,6 +1917,9 @@
       "descOffered": "Diese Schemata kann jede Person unter Einstellungen → Erscheinungsbild wählen. Nimmst du ein gewähltes Schema heraus, sieht die Person wieder den Standard.",
       "offeredDefaultLocked": "Standard – immer auswählbar",
       "errorOfferFailed": "Die Änderung konnte nicht gespeichert werden."
+    },
+    "usageSetAside": {
+      "markRead": "Gelesen"
     }
   },
   "documents": {
@@ -2344,7 +2347,7 @@
       "unaskedSend": "Antworten",
       "unaskedDone": "Danke – die nächste Fassung kann es verwenden.",
       "unaskedQuestion": "Applire fragt",
-      "errorOpenPointsChanged": "Die offenen Punkte haben sich gerade geändert. Lade die Seite neu und entscheide über die aktuellen Punkte."
+      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese."
     }
   },
   "upgradeNotice": {
