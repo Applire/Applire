@@ -40,6 +40,7 @@ __all__ = [
     "level_raised",
     "field_findings",
     "with_field_claims",
+    "field_claim_results",
     "with_placed_ids",
 ]
 
@@ -404,24 +405,13 @@ def advice_rows(report: dict | None) -> list[dict]:
     return out
 
 
-def with_field_claims(report: dict | None, tailored: Any, profile_json: Any,
-                      document_language: str | None) -> dict | None:
-    """The truthfulness report with every :func:`field_findings` row added as an
-    ``entry`` claim (flagged, or the T-1 advice row as ``not_applicable``), counts and registry stamps recomputed. A report that
-    is None (the audit failed) stays None: the audit seam's own fail-closed path
-    decides it. Raises on a malformed report, so the caller's audit seam records
-    the audit as failed rather than passing it."""
-    if report is None:
-        return None
-    findings = field_findings(tailored, profile_json, document_language)
-    if not findings:
-        return report
-    from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict, EvidenceRef, TruthfulnessReport
-    from applire.services.finding_registry import stamp_truthfulness_model
+def field_claim_results(tailored: Any, profile_json: Any, document_language: str | None,
+                        taken: frozenset[str] = frozenset()) -> list:
+    """:func:`field_findings` as Oracle ``ClaimResult`` rows of kind ``entry`` (the
+    flagged ones and the T-1 advice rows), skipping a location already taken."""
+    from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict, EvidenceRef
 
-    model = TruthfulnessReport.model_validate(report)
-    taken = {c.claim.location for c in model.claims}
-    added = [
+    return [
         ClaimResult(
             claim=Claim(text=f.text, location=f.location, kind="entry"),
             verdict=ClaimVerdict(
@@ -430,8 +420,25 @@ def with_field_claims(report: dict | None, tailored: Any, profile_json: Any,
                 detail=f.detail, detail_key=f.detail_key, detail_params=dict(f.params),
             ),
         )
-        for f in findings if f.location not in taken
+        for f in field_findings(tailored, profile_json, document_language) if f.location not in taken
     ]
+
+
+def with_field_claims(report: dict | None, tailored: Any, profile_json: Any,
+                      document_language: str | None) -> dict | None:
+    """A persisted truthfulness report with :func:`field_claim_results` added,
+    counts and registry stamps recomputed (for a report audited without
+    ``placement``). None stays None; a malformed report raises."""
+    if report is None:
+        return None
+    from applire.schemas.oracle import TruthfulnessReport
+    from applire.services.finding_registry import stamp_truthfulness_model
+
+    model = TruthfulnessReport.model_validate(report)
+    added = field_claim_results(tailored, profile_json, document_language,
+                                frozenset(c.claim.location for c in model.claims))
+    if not added:
+        return report
     rebuilt = TruthfulnessReport.from_results(
         model.document_kind, [*model.claims, *added],
         judgement_unavailable=model.judgement_unavailable,

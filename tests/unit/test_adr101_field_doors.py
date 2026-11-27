@@ -238,15 +238,48 @@ async def test_the_web_download_of_a_generated_cv_holds_an_unrecorded_field(seed
 @pytest.mark.asyncio
 async def test_the_generation_loop_audit_adds_no_field_claims():
     """The loop's truth round audits ``assemble_tailored_cv`` output (the vault's own
-    fields) and calls ``_truth_audit`` without ``fields``: no field claim is added
-    there; the delivered report (``fields=True``) adds them."""
+    fields and ids) and calls ``_truth_audit`` without ``fields``; the delivered
+    report (``fields=True``) asks the Oracle for the placement comparison."""
     from applire.services import cv as cv_svc
 
-    base = {"version": "1", "document_kind": "cv", "claims": [], "counts": {}, "unverifiable_dominated": False}
-    with patch("applire.services.oracle.selfaudit.build_self_audit_report", new=AsyncMock(return_value=dict(base))), \
+    seen = []
+
+    async def fake(profile_json, **kw):
+        seen.append(kw.get("placement"))
+        return {"claims": []}
+
+    with patch("applire.services.oracle.selfaudit.build_self_audit_report", new=fake), \
          patch("applire.services.cv.get_provider", return_value=None):
-        loop = await cv_svc._truth_audit(VAULT, _content(level="C2"), document_language="de", keyword_ledger=None)
-        delivered = await cv_svc._truth_audit(VAULT, _content(level="C2"), document_language="de",
-                                              keyword_ledger=None, fields=True)
-    assert loop["claims"] == []
-    assert [c["claim"]["location"] for c in delivered["claims"]] == ["languages[1].level"]
+        await cv_svc._truth_audit(VAULT, _content(level="C2"), document_language="de", keyword_ledger=None)
+        await cv_svc._truth_audit(VAULT, _content(level="C2"), document_language="de", keyword_ledger=None, fields=True)
+    assert seen == [False, True]
+
+
+@pytest.mark.asyncio
+async def test_the_oracle_compares_fields_only_when_asked():
+    from applire.services.oracle.audit import audit_document
+
+    content = _content(level="C2")
+    plain = await audit_document("cv", VAULT, tailored_data=content, document_language="de")
+    placed = await audit_document("cv", VAULT, tailored_data=content, document_language="de", placement=True)
+    assert not any(c.claim.location.startswith("languages[") for c in plain.claims)
+    assert [(c.claim.location, c.verdict.detail_key, c.verdict.delivery_class) for c in placed.claims
+            if c.claim.location.startswith("languages[")] == [("languages[1].level", "levelNotRecorded", "A")]
+    assert placed.counts["inflated"] == plain.counts["inflated"] + 1
+
+
+@pytest.mark.asyncio
+async def test_the_agent_audit_of_a_stored_cv_without_a_report_compares_fields(seeded):
+    """MCP ``audit_document(document_id=…)`` on a row with no stored report audits it
+    the way the delivered report does — fields included."""
+    from applire.mcp.server import audit_document as mcp_audit
+    from applire.models.cv import GeneratedCV
+
+    result = await _render(seeded, _content(level="C2"))
+    row = await seeded["db"].get(GeneratedCV, uuid.UUID(result["document_id"]))
+    row.truthfulness_report = None
+    await seeded["db"].commit()
+    with patch("applire.mcp.server.get_db", return_value=_db_cm(seeded["db"])), \
+         patch("applire.mcp.server.get_provider", return_value=None):
+        out = await mcp_audit(document_id=result["document_id"])
+    assert any(c["verdict"].get("detail_key") == "levelNotRecorded" for c in out["claims"])

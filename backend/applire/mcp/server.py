@@ -1921,6 +1921,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 document_language=document_language,
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
+                placement=True,  # ADR-101: the delivered report's comparison
             )
         else:
             report = await oracle_svc.audit_document(

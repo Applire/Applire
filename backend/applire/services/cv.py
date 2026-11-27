@@ -7627,22 +7627,18 @@ async def _truth_audit(
     ``build_self_audit_report`` returns None on failure. ``fields`` (ADR-101,
     the delivered report only — the loop audits the vault's own fields and ids)
     grades each bullet at the position its printed employer names and adds the
-    structured-field comparisons; a malformed report raises into the caller's
-    audit seam."""
-    from applire.services.claim_placement import with_field_claims, with_placed_ids
+    structured-field comparisons (``audit_document(placement=True)``)."""
     from applire.services.oracle.selfaudit import build_self_audit_report
 
-    report = await build_self_audit_report(
+    return await build_self_audit_report(
         profile_json,
-        tailored_data=with_placed_ids(tailored_data, profile_json) if fields else tailored_data,
+        tailored_data=tailored_data,
         provider=get_provider(),
         document_language=document_language,
         keyword_ledger=keyword_ledger,
         posting_titles=posting_titles,
+        placement=fields,
     )
-    if not fields:
-        return report
-    return with_field_claims(report, tailored_data, profile_json, document_language)
 
 
 def _pages_kept_at(page_overflow: dict | None) -> int | None:

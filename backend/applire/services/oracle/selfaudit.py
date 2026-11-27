@@ -58,8 +58,12 @@ async def build_self_audit_report(
     keyword_ledger: list[dict[str, Any]] | None = None,
     form_inputs: dict[str, Any] | None = None,
     posting_titles: tuple[str, ...] = (),
+    placement: bool = False,
 ) -> dict[str, Any] | None:
     """Truthfulness report as a JSONB-safe dict, or None on any failure.
+
+    ``placement`` (ADR-101): the delivered CV's report — bullets graded at their
+    printed employer, structured fields compared (``audit_document``).
 
     ``provider`` (ADR-068 clause 7) is optional — omit it (or pass ``None``)
     to keep the pre-ADR-068 deterministic-only behaviour; the two judgement
@@ -90,6 +94,7 @@ async def build_self_audit_report(
                 document_language=document_language,
                 keyword_ledger=keyword_ledger,
                 posting_titles=posting_titles,
+                placement=placement,
                 # ADR-068 clause 7 scoping (flagged deviation, see
                 # audit_document's own docstring): keep the OLDER, broader
                 # entailment mechanism off during generation — ``provider``

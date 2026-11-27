@@ -3942,8 +3942,16 @@ async def audit_document(
     keyword_ledger: list[dict[str, Any]] | None = None,
     form_inputs: dict[str, Any] | None = None,
     posting_titles: tuple[str, ...] = (),
+    placement: bool = False,
 ) -> TruthfulnessReport:
     """Full-document audit → :class:`TruthfulnessReport` (ADR-052 §1).
+
+    ``placement`` (ADR-101, a delivered CV): every bullet is graded at the
+    position its PRINTED employer names (``claim_placement.with_placed_ids``), and
+    the CV's employer, role title, language and level are compared with the
+    profile at that placement (``claim_placement.field_claim_results``, ``entry``
+    claims). Off for the generation loop's audit view, whose fields and ids are
+    the vault's own.
 
     ``form_inputs`` (ADR-061/048 amended 2026-10-23, ruling B3-10): the audited
     letter's own ``pre_gen_inputs``. Read for a letter only — a sentence built
@@ -4006,6 +4014,13 @@ async def audit_document(
     # document" — CV bullets carry their real rendered-position id directly,
     # no anchoring ambiguity, so ``letter_named_ids`` stays None for them.
     letter_named_ids: frozenset[str] | None = None
+    placement_profile: dict[str, Any] | None = None
+    if placement and tailored_data is not None:
+        from applire.services.claim_placement import with_placed_ids
+
+        _raw = profile.model_dump(mode="json") if hasattr(profile, "model_dump") else profile
+        placement_profile = _raw if isinstance(_raw, dict) else {}
+        tailored_data = with_placed_ids(tailored_data, placement_profile)
     if tailored_data is not None:
         claims = extract_claims_from_tailored(tailored_data)
     elif letter_data is not None:
@@ -4173,6 +4188,16 @@ async def audit_document(
         # title EQUAL to it. ``()`` (letters, the external audit) keeps it off.
         posting_titles=posting_titles,
     )
+
+    if placement_profile is not None:
+        # ADR-101: the structured fields, compared at their placement (facts only;
+        # a raise is the audit's own failure — the seam records it, never a pass).
+        from applire.services.claim_placement import field_claim_results
+
+        results = [*results, *field_claim_results(
+            tailored_data, placement_profile, document_language,
+            frozenset(r.claim.location for r in results),
+        )]
 
     from applire.services.finding_registry import stamp_truthfulness_model
 
