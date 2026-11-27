@@ -2682,7 +2682,7 @@ async def _render_cover_letter_body(
                 # review left blocking issues (services/point_class).
                 from applire.services.point_class import classify_open_points
 
-                terminal_outcome = await classify_open_points(tr.outcome, document=tr.draft, provider=provider)
+                terminal_outcome = await classify_open_points(tr.outcome, document=tr.draft, provider=provider, profile=profile.profile_json if profile else None)
 
                 # Wave-6 follow-up (charter run #6, Task 3), carried over: the
                 # condense rewrite is bounded and retain_if never sacrifices the
@@ -2818,7 +2818,7 @@ async def _render_cover_letter_body(
                     # Fold, never replace (#563 D) — see LetterTerminalReviewResult.outcome.
                     from applire.services.point_class import classify_open_points
 
-                    _classified = await classify_open_points(tr.outcome, document=tr.draft, provider=provider)
+                    _classified = await classify_open_points(tr.outcome, document=tr.draft, provider=provider, profile=profile.profile_json if profile else None)
                     terminal_outcome = (
                         _classified.worse_of(terminal_outcome)
                         if _classified is not None
@@ -3986,7 +3986,8 @@ async def _terminal_review_letter(
         # ADVISORY notes — measured 55 true / 67 false on 20 condensed letters —
         # and the missing coverage terms come from the deterministic ledger scan
         # (``verified_missing_claimable``, one implementation), not the reviewer.
-        code_blocking = tuple(f"[{f.check}] {f.text}" for f in findings if f.blocking)
+        code_keys = tuple((f"[{f.check}] {f.text}", f.check) for f in findings if f.blocking)
+        code_blocking = tuple(t for t, _ in code_keys)
         reviewer_texts = tuple(i.text for i in issues)
         if reviewer_texts:
             # R2-5 (build 4, WP-T hunk): one structured reviewer note per text; the
@@ -4031,7 +4032,7 @@ async def _terminal_review_letter(
             path = "minor_only"
         _record_settle(ReviewSettle(
             path=path, approved=approved and not code_blocking, blocking_issues=code_blocking,
-            minor_issues=(), rounds=1, settled=d,
+            minor_issues=(), rounds=1, settled=d, check_keys=code_keys,
         ))
 
     def _v2_retained_terms(d: dict) -> str | None:

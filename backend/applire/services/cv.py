@@ -7478,6 +7478,7 @@ async def _terminal_review(
         outcome_cell["outcome"],
         document=final_raw.model_dump(mode="json") if hasattr(final_raw, "model_dump") else current,
         provider=provider,
+        profile=profile_json,
     )
     return TerminalReviewResult(
         prose_draft=current,

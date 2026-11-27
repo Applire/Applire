@@ -27,12 +27,6 @@ sys.path.insert(0, str(Path(__file__).parent))
 import test_letter_v2 as lv2  # noqa: E402
 from test_letter_v2 import _site_prompt_without_the_shared_context, db, v2  # noqa: E402,F401
 
-_PENDING_CALL_SITES = pytest.mark.xfail(
-    strict=True,
-    reason="lands with the writer-file change (gate-blockers h/patches/01 and 02); remove this marker then",
-)
-
-
 def _spy():
     import applire.services.point_class as pc
 
@@ -57,7 +51,6 @@ async def _letter_after_condense(db):
     return rec, calls
 
 
-@_PENDING_CALL_SITES
 @pytest.mark.asyncio
 async def test_the_letter_terminal_review_hands_the_class_call_its_profile(db, v2):  # noqa: F811
     _rec, calls = await _letter_after_condense(db)
@@ -66,7 +59,6 @@ async def test_the_letter_terminal_review_hands_the_class_call_its_profile(db, v
         assert isinstance(c.get("profile"), dict) and c["profile"].get("work_experience") is not None
 
 
-@_PENDING_CALL_SITES
 @pytest.mark.asyncio
 async def test_the_letters_review_only_code_facts_are_declared_by_their_check(db, v2):  # noqa: F811
     from applire.prompts.point_class import POINT_CLASS_SYSTEM_PROMPT, POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT
