@@ -184,6 +184,10 @@ _LEADERSHIP_ITEMS_BY_EMPHASIS = {
 # because the run-5 leadership material (the mentoring arc, the distributed-
 # team line) lives under ``responsibilities``, not ``achievements``.
 _INITIATIVE_PATH_MARKERS = (".achievements[", ".responsibilities[")
+#: #856 (ADR-101 am. 2026-11-27): the label of a figure-bearing item of the same
+#: entry. It names what the item is (its own statement with its own figure),
+#: never a link to the anchor's work.
+_OWN_STATEMENT_LABEL = "a measured result of this entry, its own statement"
 
 # Deterministic, deliberately generic people-leadership vocabulary. ADR-062's
 # clause-1 survey names this list as a known violation site because it answered
@@ -621,7 +625,10 @@ def select_vault_evidence(
         for u in keep:
             selected.append(
                 EvidenceDigestItem(
-                    concept="same-initiative measured evidence",
+                    # #856: the item is ONE statement of the entry, not a result of
+                    # the anchor's work. "same-initiative" told the writer the
+                    # figure belonged to the anchor (a link the vault does not hold).
+                    concept=_OWN_STATEMENT_LABEL,
                     reason="same-initiative-evidence",
                     path=u.path,
                     text=u.text,
@@ -708,7 +715,8 @@ _LETTER_BLOCK_INSTRUCTION = (
     "may have compressed some of it away). Surface an item where it "
     "genuinely fits the letter's flow. Each item is grounded and claimable — "
     "quote or closely paraphrase it, never invent a connection between two "
-    "items that is not stated verbatim in either. This is ADDITIONAL "
+    "items that is not stated verbatim in either. A figure belongs to the "
+    "item it is written in, never to another item's work. This is ADDITIONAL "
     "evidence to choose from, not content that must all appear in the "
     "letter — selectivity is expected. It never overrides the GROUNDING "
     "CONTRACT above: an item is only ever used to support a claim, never as "
@@ -737,6 +745,8 @@ _CV_BLOCK_INSTRUCTION = (
     "bullet drawn from an item belongs under THAT work entry and nowhere "
     "else. Quote or closely paraphrase; never fuse two items into one claim "
     "and never invent a connection that is not stated verbatim in either. "
+    "A figure belongs to the item it is written in: carry it only in a bullet "
+    "about THAT item, never as the result of another item's work. "
     "This is evidence to choose from within the ROLE BULLET BUDGETS ceiling, "
     "not content that must all appear — selectivity is expected, and an item "
     "whose substance another bullet already carries needs no second one. "
