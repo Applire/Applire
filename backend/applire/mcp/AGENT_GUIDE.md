@@ -178,8 +178,9 @@ is `null` while the review is pending.
   status carries no `html_url`. Put each point to the human. If they keep the CV
   as it is, relay that with `decide_open_points(cv_id, keep=true, basis=…)`,
   passing the `basis` from the status you showed them; if the points changed in
-  the meantime the call is refused (`open_points_changed`) — read the status
-  again and put the new points to them. If they change the document, the edit is
+  the meantime the call is refused (`open_points_changed`). The refusal carries
+  no basis and no points: read the status again, put the new points to them,
+  and relay their answer with the `basis` from that read. If they change the document, the edit is
   checked again. Never decide for them. A letter works the same way
   (`get_cover_letter_status.open_points`, `decide_open_points(cover_letter_id=…)`).
   On both, the open points also include statements the `truthfulness` check still

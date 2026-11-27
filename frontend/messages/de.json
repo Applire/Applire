@@ -2347,7 +2347,7 @@
       "unaskedSend": "Antworten",
       "unaskedDone": "Danke – die nächste Fassung kann es verwenden.",
       "unaskedQuestion": "Applire fragt",
-      "errorOpenPointsChanged": "Die offenen Punkte haben sich gerade geändert. Lade die Seite neu und entscheide über die aktuellen Punkte."
+      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese."
     }
   },
   "upgradeNotice": {

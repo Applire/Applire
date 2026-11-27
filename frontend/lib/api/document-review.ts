@@ -233,6 +233,26 @@ export function keepUnreviewed(kind: ReviewDocumentKind, id: string, keep = true
   });
 }
 
+/** GB-6: after a refused "Passt so" (409 `open_points_changed`, which carries no state of
+ * the card) the surface reads the card again: the kind's report (with its review state)
+ * and its truthfulness report, the same routes the page loads. */
+export async function rereadReview(kind: ReviewDocumentKind, id: string): Promise<ReviewRefresh> {
+  const get = async <T,>(path: string): Promise<T> => {
+    const res = await fetch(`${API_BASE}/api/${kind}/${id}/${path}`);
+    if (!res.ok) throw new ReviewActionError(res.status);
+    return (await res.json()) as T;
+  };
+  const [report, truth] = await Promise.all([
+    get<ATSReportEnvelope>("ats-report"),
+    get<{ report: TruthfulnessReport | null }>("truthfulness-report").catch(() => undefined),
+  ]);
+  return {
+    report,
+    ...(truth ? { truthfulness: truth.report ?? null } : {}),
+    review_state: report.review_state ?? null,
+  };
+}
+
 // ── ADR-099 resolvers (UAT-2 fix round, WP-C) ─────────────────────────────
 
 /** "Wohin gehört das?" — the stations whose profile evidence holds the sentence. */

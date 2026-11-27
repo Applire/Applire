@@ -1762,12 +1762,14 @@ async def decide_open_points(
             )
         except ValueError:
             raise invalid_input(refusal)
-        except review_signals.OpenPointsChanged as exc:
-            # MD-G9 (D-9): the human decided on a set that is no longer the current one.
+        except review_signals.OpenPointsChanged:
+            # MD-G9 (D-9): the human decided on a set that is no longer the current
+            # one. GB-6: the refusal names where to read the card again and carries
+            # no state of it; the human decides on what the agent shows them next.
             raise invalid_input(
-                f"The open points changed since they were read (current basis "
-                f"{exc.current}). Read {status_tool}.open_points again and relay the "
-                "human's answer on the current points."
+                f"The open points changed since they were read. Read "
+                f"{status_tool}.open_points again, put the current points to the "
+                "human, and relay their answer with the basis from that read."
             )
         return {id_name: str(cid), "open_points": _open_points_envelope(out.record)}
 

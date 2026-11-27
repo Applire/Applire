@@ -504,7 +504,7 @@ async def test_d9_passt_so_with_a_stale_basis_is_refused(db, red_letter):  # noq
             r = await ac.post(url, json=body)
             assert r.status_code == 409, r.text
             assert r.json()["detail"]["error"] == "open_points_changed"
-            assert r.json()["detail"]["basis"] == current
+            assert "basis" not in r.json()["detail"] and current not in r.text  # GB-6
         assert review_signals.open_points_pending(red_letter) is not None
         r = await ac.post(url, json={"finding_key": TERMINAL, "keep": True, "basis": current})
         assert r.status_code == 200, r.text
