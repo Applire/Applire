@@ -152,6 +152,11 @@ Rules:
   Kenntnisse section and once inside a specific OTHER position's own bullet, it belongs to that
   other position's technologies, not this one's.
 - Separate duties (responsibilities) from outcomes/metrics (achievements).
+- ONE ACHIEVEMENT IS ONE ITEM (#856): a source bullet or sentence that states a piece of work AND its result
+  ("Ticketsystem im Kundendienst eingeführt; Bearbeitungszeit von 5 auf 2 Tage gesenkt",
+  "Rebuilt the billing export. Result: month-end close three days faster") is ONE achievement, kept whole:
+  never split it into a responsibility plus a separate result, because the result then loses the work that
+  produced it. Never join two separate source bullets into one either.
 - KEEP THE SOURCE'S STANCE when prose becomes bullets (D-3, Hazelnut build 5): a sentence that
   says what exists, was built or is true ("The app runs fully offline", "the portal is multilingual:
   customers can switch between five languages") stays a statement of fact in the bullet ("App runs

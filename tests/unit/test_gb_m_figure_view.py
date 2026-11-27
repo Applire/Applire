@@ -38,3 +38,17 @@ def test_both_blocks_say_a_figure_stays_with_its_item():
         block = render_vault_evidence_block(items, chain=chain)
         assert "same-initiative" not in block
         assert "A figure belongs to the" in block and "item it is written in" in block
+
+
+def test_both_cv_import_prompts_keep_one_achievement_whole():
+    """#856 (ADR-046 amended 2026-11-27): a source line stating work and its result is ONE
+    achievement on the upload door (whole-CV and segmented detail prompts); the examples
+    are held out from the measured personas."""
+    from applire.prompts.cv_extraction import GENERIC_CV_EXTRACTION_PROMPT
+    from applire.prompts.cv_extraction_segmented import EXTRACTION_DETAIL_SYSTEM_PROMPT
+
+    for p in (GENERIC_CV_EXTRACTION_PROMPT, EXTRACTION_DETAIL_SYSTEM_PROMPT):
+        assert "ONE ACHIEVEMENT IS ONE ITEM" in p
+        assert "never split it into a responsibility plus a separate result" in p
+        assert "Never join two separate source bullets into one" in p
+        assert "Shopfloor" not in p and "Kubernetes" not in p.split("ONE ACHIEVEMENT IS ONE ITEM")[1][:600]
