@@ -118,11 +118,11 @@ class AuditPending(DeliveryHeld):
 class OpenPointsChanged(Exception):
     """MD-G9 (adv/holds D-9): a "Passt so" named a set of open points that is not the
     current one (a re-audit landed after the person read the card). → 409
-    ``open_points_changed``."""
+    ``open_points_changed``. It carries no state of the card (GB-6): a client that
+    wants to decide reads the card again, and the decision then names what it read."""
 
-    def __init__(self, current: str | None):
+    def __init__(self) -> None:
         super().__init__("the open points changed since they were read")
-        self.current = current
 
 
 def decision_basis(check: dict) -> str | None:
@@ -638,7 +638,7 @@ async def keep(
                     )
                 current = decision_basis(check)
                 if check_basis and (basis or None) != current:
-                    raise OpenPointsChanged(current)
+                    raise OpenPointsChanged()
                 state = rs.with_decision(
                     state, TERMINAL_REVIEW_KEY, "terminal-review", "kept",
                     basis=current,

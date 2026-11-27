@@ -1681,7 +1681,7 @@ def _open_points_envelope(record) -> dict | None:
     from applire.services import review_signals
 
     check = review_signals.open_points_check(record)
-    advice = [_advice_line(n) for n in review_signals.advice_notes(record)]
+    advice = [_advice_line(n) for n in review_signals.advice_notes(record)] + _field_advice(record)
     if check is None:
         if not advice:
             return None
@@ -1697,6 +1697,26 @@ def _open_points_envelope(record) -> dict | None:
     if advice:
         envelope["advice"] = advice
     return envelope
+
+
+def _field_advice(record) -> list[dict]:
+    """RULING T-1 (ADR-101): a title translated into a document in another language
+    than the profile is not compared; the agent relays it as advice with the title
+    the profile records (``blocks: false``)."""
+    from applire.services.claim_placement import advice_rows
+
+    report = getattr(record, "truthfulness_report", None)
+    return [
+        {
+            "key": "oracle.titleNotCompared",
+            "text": row["text"],
+            "plain": (f"“{row['text']}” — a translated title is not compared with the profile, "
+                      f"which records “{row['recorded']}” for this position: check that it says the same."),
+            "tag": None,
+            "blocks": False,
+        }
+        for row in advice_rows(report if isinstance(report, dict) else None)
+    ]
 
 
 def _advice_line(note: dict) -> dict:
@@ -1762,12 +1782,14 @@ async def decide_open_points(
             )
         except ValueError:
             raise invalid_input(refusal)
-        except review_signals.OpenPointsChanged as exc:
-            # MD-G9 (D-9): the human decided on a set that is no longer the current one.
+        except review_signals.OpenPointsChanged:
+            # MD-G9 (D-9): the human decided on a set that is no longer the current
+            # one. GB-6: the refusal names where to read the card again and carries
+            # no state of it; the human decides on what the agent shows them next.
             raise invalid_input(
-                f"The open points changed since they were read (current basis "
-                f"{exc.current}). Read {status_tool}.open_points again and relay the "
-                "human's answer on the current points."
+                f"The open points changed since they were read. Read "
+                f"{status_tool}.open_points again, put the current points to the "
+                "human, and relay their answer with the basis from that read."
             )
         return {id_name: str(cid), "open_points": _open_points_envelope(out.record)}
 
@@ -1901,6 +1923,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 document_language=document_language,
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
+                placement=True,  # ADR-101: the delivered report's comparison
             )
         else:
             report = await oracle_svc.audit_document(
@@ -2027,6 +2050,9 @@ def _render_held(result: dict, record) -> bool:
 
     envelope = _open_points_envelope(record)
     if envelope is None or envelope.get("decided"):
+        # RULING T-1: a render that holds nothing still carries its advice lines.
+        if envelope is not None and envelope.get("advice"):
+            result["open_points"] = envelope
         return False
     check = review_signals.open_points_check(record) or {}
     # DH item 2: every finding carries a sentence to put to the human (``plain``; the

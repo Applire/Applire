@@ -270,14 +270,16 @@ def _mount(prefix: str, kind: Kind) -> None:
                     check_basis=body.finding_key == review_signals.TERMINAL_REVIEW_KEY and body.keep,
                 )
             )
-        except review_signals.OpenPointsChanged as exc:
+        except review_signals.OpenPointsChanged:
+            # GB-6: the refusal says that the card changed and where to read it
+            # again; it carries no state of the card.
             raise HTTPException(status.HTTP_409_CONFLICT, detail={
                 "error": "open_points_changed",
                 "message": (
                     "The open points changed since this card was read (or the request "
-                    "named none): reload the review and decide on the current points."
+                    "named none): read the review again and decide on the current points."
                 ),
-                "basis": exc.current,
+                "reread": f"{prefix}/{doc_id}/ats-report",
             })
         return ReviewStateResponse(review_state=load_state(out.record.review_state))
 

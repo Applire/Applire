@@ -248,6 +248,7 @@ ADMIN_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/admin/audit"): "bearer",
     ("GET", "/api/admin/usage"): "bearer",
     ("GET", "/api/admin/dashboard"): "bearer",
+    ("POST", "/api/admin/dashboard/usage-set-aside/read"): "bearer",  # a per-admin read mark, like the upgrade-notice dismissal
     ("GET", "/api/admin/notices"): "bearer",
 }
 

@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withIntl } from "@/lib/test-utils/with-intl";
 import { ReviewSurface, type ReviewSurfaceProps } from "../ReviewSurface";
+import { ReviewActionError, refreshedReport } from "@/lib/api/document-review";
 import type { ATSReport, DeliveryState } from "@/lib/ats-report";
 import { normQuote } from "@/lib/norm-quote";
 import type { TruthfulnessReport } from "@/lib/truthfulness-display";
@@ -38,6 +39,7 @@ const api = vi.hoisted(() => ({
   shortenLetter: vi.fn(),
   keepLetterLength: vi.fn(),
   keepUnreviewed: vi.fn(),
+  rereadReview: vi.fn(),
 }));
 vi.mock("@/lib/api/document-review", async (orig) => {
   const actual = await orig<typeof import("@/lib/api/document-review")>();
@@ -750,6 +752,55 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     fireEvent.click(screen.getByTestId("review-open-points-keep"));
     await waitFor(() => expect(api.keepUnreviewed).toHaveBeenCalledWith("cv", "cv-1", true, HASH));
     await waitFor(() => expect(onRefresh).toHaveBeenCalledWith({ review_state: keptState(HASH) }, { documentChanged: false }));
+  });
+
+  it("(f) a refused Passt so reads the card again, shows the current points, and the next Passt so names them", async () => {
+    const NEW = "1111222233334444";
+    const changed = openCheck({
+      open_points_hash: NEW,
+      details_params: { count: 3 },
+      notes: [
+        { kind: "finding", text: "a", plain: "Eine Zahl wirkt aufgebläht.", point: true },
+        { kind: "finding", text: "b", plain: "Ein Satz steht zweimal da.", point: true },
+        { kind: "finding", text: "c", plain: "Ein Titel weicht vom Profil ab.", point: true },
+      ],
+    });
+    api.keepUnreviewed
+      .mockRejectedValueOnce(new ReviewActionError(409, "open_points_changed"))
+      .mockResolvedValueOnce({ review_state: keptState(NEW) });
+    api.rereadReview.mockResolvedValue({ report: { report: ats(undefined, [changed]), review_state: null }, review_state: null });
+    // The page's part: a refresh replaces the report the surface renders.
+    function Page() {
+      const [report, setReport] = React.useState<ATSReport>(ats(undefined, [openCheck()]));
+      return (
+        <ReviewSurface
+          {...withOpen({
+            atsReport: report,
+            onRefresh: (r) => {
+              const next = refreshedReport(r);
+              if (next) setReport(next);
+            },
+          })}
+        />
+      );
+    }
+    render(withIntl(<Page />, "de"));
+    fireEvent.click(screen.getByTestId("review-open-points-keep"));
+    await waitFor(() => expect(api.rereadReview).toHaveBeenCalledWith("cv", "cv-1"));
+    await waitFor(() => expect(count()).toBe("3"));
+    expect(screen.getByTestId("review-open-points").textContent).toContain("Ein Titel weicht vom Profil ab.");
+    expect(screen.getByText(/Die Karte zeigt jetzt die aktuellen/)).toBeTruthy();
+    fireEvent.click(screen.getByTestId("review-open-points-keep"));
+    await waitFor(() => expect(api.keepUnreviewed).toHaveBeenLastCalledWith("cv", "cv-1", true, NEW));
+  });
+
+  it("(g) another refusal does not read the card again", async () => {
+    api.keepUnreviewed.mockRejectedValueOnce(new ReviewActionError(500));
+    render(withIntl(<ReviewSurface {...withOpen()} />, "de"));
+    fireEvent.click(screen.getByTestId("review-open-points-keep"));
+    await waitFor(() => expect(api.keepUnreviewed).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId("review-open-points-keep")).not.toBeDisabled());
+    expect(api.rereadReview).not.toHaveBeenCalled();
   });
 
   it("(e) the check is no longer a fallback row", () => {

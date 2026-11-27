@@ -147,18 +147,21 @@ def _posting_title_forms(posting_titles: tuple[str, ...] | list[str]) -> list[st
 
 
 def _held_titles(profile_json: dict[str, Any]) -> list[str]:
-    """The titles the person holds or held: each ``work_experience[].role``, and
-    each part of a role written as alternatives ("Fertigungsmeister /
-    Schichtleiter")."""
+    """The titles the person holds or held: each ``work_experience[].role`` and
+    its recorded ``role_aliases`` (ADR-101), and each part of a title written as
+    alternatives ("Fertigungsmeister / Schichtleiter")."""
     out: list[str] = []
     for w in profile_json.get("work_experience") or []:
-        role = w.get("role") if isinstance(w, dict) else None
-        if not isinstance(role, str) or not role.strip():
+        if not isinstance(w, dict):
             continue
-        for cand in [role, *re.split(r"\s+/\s+|\s*;\s*|\s+\|\s+", role)]:
-            n = _title_norm(cand)
-            if n and n not in out:
-                out.append(n)
+        aliases = w.get("role_aliases") if isinstance(w.get("role_aliases"), list) else []
+        for role in [w.get("role"), *aliases]:
+            if not isinstance(role, str) or not role.strip():
+                continue
+            for cand in [role, *re.split(r"\s+/\s+|\s*;\s*|\s+\|\s+", role)]:
+                n = _title_norm(cand)
+                if n and n not in out:
+                    out.append(n)
     return out
 
 

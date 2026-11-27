@@ -1917,6 +1917,9 @@
       "descOffered": "Diese Schemata kann jede Person unter Einstellungen → Erscheinungsbild wählen. Nimmst du ein gewähltes Schema heraus, sieht die Person wieder den Standard.",
       "offeredDefaultLocked": "Standard – immer auswählbar",
       "errorOfferFailed": "Die Änderung konnte nicht gespeichert werden."
+    },
+    "usageSetAside": {
+      "markRead": "Gelesen"
     }
   },
   "documents": {
@@ -2344,7 +2347,7 @@
       "unaskedSend": "Antworten",
       "unaskedDone": "Danke – die nächste Fassung kann es verwenden.",
       "unaskedQuestion": "Applire fragt",
-      "errorOpenPointsChanged": "Die offenen Punkte haben sich gerade geändert. Lade die Seite neu und entscheide über die aktuellen Punkte."
+      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese."
     }
   },
   "upgradeNotice": {
@@ -3107,10 +3110,13 @@
     "noCheckableContent": "Nichts Prüfbares — eine allgemeine oder formelhafte Aussage.",
     "titleNotHeld": "Nennt den Titel „{title}“, den keine Position in Deinem Profil trägt – ein Titel ist Deiner nur, wenn Du ihn trägst oder getragen hast.",
     "titleNotHeldAtPosition": "Nennt den Titel „{title}“ für diese Position; Dein Profil führt dort „{recorded}“. Ein Titel ist Deiner nur, wo Du ihn trägst oder getragen hast.",
+    "titleNotCompared": "Gibt den Titel „{title}“ in einer anderen Sprache als Dein Profil an, das „{recorded}“ führt. Ein übersetzter Titel wird nicht verglichen – prüf, dass er dasselbe sagt.",
     "employerNotRecorded": "Nennt den Arbeitgeber „{employer}“, den keine Position in Deinem Profil führt.",
     "employerNotNamed": "Diese Position nennt keinen Arbeitgeber aus Deinem Profil.",
     "levelNotRecorded": "Gibt für {language} „{stated}“ an; Dein Profil führt „{recorded}“.",
     "languageNotRecorded": "Nennt die Sprache „{language}“, die Dein Profil nicht führt.",
+    "datesNotRecorded": "Gibt für diese Position „{dates}“ an; Dein Profil führt „{recorded}“.",
+    "institutionNotRecorded": "Nennt die Hochschule oder Schule „{institution}“; Dein Profil führt „{recorded}“.",
     "postingTermNotHeld": "Nennt „{term}“ – das Wort der Stellenanzeige für eine Anforderung, die Dein Profil nur zum Teil erfüllt, und ein Wort, das Dein Profil nie verwendet. Schreib, was Du getan hast, in Deinen eigenen Worten.",
     "postingSkillNotHeld": "Nennt die Kenntnis „{term}“ in den Worten der Stellenanzeige – Dein Profil zeigt verwandte Arbeit, nennt diese Kenntnis aber nie, und Du hast sie nicht als Deine bestätigt.",
     "postingTermOtherLanguage": "Nennt „{term}“ – das Wort der Stellenanzeige für eine Anforderung, die Dein Profil nur zum Teil erfüllt. Dein Profil ist in einer anderen Sprache verfasst, daher ließ sich nicht prüfen, ob es Dein eigenes Wort ist.",

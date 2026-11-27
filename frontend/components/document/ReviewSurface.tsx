@@ -62,6 +62,7 @@ import {
   keepLetterLength,
   listStations,
   keepUnreviewed,
+  rereadReview,
   markWalked,
   moveToStation,
   PAGE_LENGTH_KEY,
@@ -567,6 +568,15 @@ export function ReviewSurface({
     try {
       applyRefresh(await keepUnreviewed(documentKind, documentId, keep, basis), false);
     } catch (e) {
+      // GB-6: the refusal carries no state of the card — read the card again so the
+      // person sees the current points and decides on those.
+      if (e instanceof ReviewActionError && e.code === "open_points_changed") {
+        try {
+          applyRefresh(await rereadReview(documentKind, documentId), false);
+        } catch {
+          /* the message below still says what happened */
+        }
+      }
       fail("keep-unreviewed", e);
     } finally {
       setBusy(null);

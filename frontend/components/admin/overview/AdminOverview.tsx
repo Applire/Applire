@@ -11,11 +11,12 @@
  * audit rows. Metadata only (S-4, RD-6).
  */
 
+import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { formatWhen } from "@/components/account/format";
 import { UpgradeNotice } from "@/components/dashboard/UpgradeNotice";
-import { getAuditPage, findSetting, SETTING_KEYS, type AdminDashboardResponse, type InstanceSettingsResponse, type UsageUserRow, type AdminUsageResponse } from "@/lib/api/admin";
+import { getAuditPage, findSetting, markUsageSetAsideRead, SETTING_KEYS, type AdminDashboardResponse, type InstanceSettingsResponse, type UsageUserRow, type AdminUsageResponse } from "@/lib/api/admin";
 import { failedKindKey, failedReason } from "@/lib/api/admin-format";
 import { useAdminDashboard, useAdminResource, useAdminUsage, useInstanceSettings } from "@/lib/api/admin-hooks";
 import { AdminCard, AdminForbidden, CardLink, LoadFailed, Loading, SourceBadge, NONE } from "../common";
@@ -169,6 +170,8 @@ function Activity() {
 
 export function AdminOverview() {
   const t = useTranslations("adminDashboard");
+  const tAdmin = useTranslations("admin");
+  const [marking, setMarking] = useState(false);
   const ta = useTranslations("account");
   const locale = useLocale();
   const nf = new Intl.NumberFormat(locale);
@@ -184,6 +187,15 @@ export function AdminOverview() {
   const others = Math.max(0, d.users.total - 1);
   const retentionOff = !d.retention.enabled && others > 0;
   const setAside = d.usage_set_aside ?? [];
+  const markRead = async () => {
+    if (setAside.length === 0) return;
+    setMarking(true);
+    const res = await markUsageSetAsideRead(setAside[0].at);
+    setMarking(false);
+    if (res.ok) {
+      dash.setData({ ...d, usage_set_aside: [], notices: d.notices.filter((n) => n.code !== "usage_row_set_aside") });
+    }
+  };
   const newestReason = d.failed_jobs.items.map((j) => failedReason(j.error_code)).find((r) => r !== null) ?? null;
 
   return (
@@ -198,7 +210,18 @@ export function AdminOverview() {
       )}
       {setAside.length > 0 && (
         <div data-testid="admin-overview-set-aside" className="rounded-lg border border-warning/40 bg-warning-container px-4 py-3 text-[13px] text-neutral-dark">
-          <p>{t("usageSetAsideBanner", { count: setAside.length })}</p>
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+            <p className="min-w-0 flex-1 basis-60">{t("usageSetAsideBanner", { count: setAside.length })}</p>
+            <button
+              type="button"
+              onClick={() => void markRead()}
+              disabled={marking}
+              data-testid="admin-overview-set-aside-read"
+              className="shrink-0 rounded-lg border border-warning/50 bg-white/60 px-3 py-1 text-[12px] font-semibold text-neutral-dark hover:bg-warning/20 disabled:opacity-50"
+            >
+              {tAdmin("usageSetAside.markRead")}
+            </button>
+          </div>
           <ul className="mt-1.5 list-none space-y-0.5 text-[12px]">
             {setAside.map((r, i) => (
               <li key={`${r.at}-${i}`} data-testid="admin-overview-set-aside-row">

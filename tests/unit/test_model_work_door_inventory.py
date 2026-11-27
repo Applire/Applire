@@ -101,6 +101,7 @@ NO_MODEL_WORK = frozenset({
     "PATCH /api/admin/color-schemes/{scheme_id}/activate",
     "PATCH /api/admin/color-schemes/{scheme_id}/offer",
     "GET /api/admin/dashboard",
+    "POST /api/admin/dashboard/usage-set-aside/read",
     "GET /api/admin/notices",
     "GET /api/admin/probe-tokens",
     "POST /api/admin/probe-tokens",
