@@ -91,6 +91,10 @@ CheckerId = Literal[
     # candidate, judged that THIS sentence is supported (activity, level,
     # figures, employer). Grant-only: a "no" keeps the deterministic verdict.
     "backing_judgement",
+    # ADR-101 amended 2026-11-27 (#856): the figure placement judge read which
+    # work a statement credits with a figure; code found it is not the work the
+    # figure's own profile statement names. Hold-only: it never grounds.
+    "figure_placement_judgement",
 ]
 
 Stance = Literal["aspirational", "achieved"]

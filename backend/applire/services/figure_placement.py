@@ -1,0 +1,292 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""ADR-101 (amended for #856): a figure stays on its own achievement.
+
+The deterministic figure rail grades a figure ``grounded`` once the profile
+records it anywhere in the entry. This module adds the achievement grain
+(ADR-101 cl. 1 and 7): after the rail, ONE batched judgement per document reads
+which piece of work each statement credits with each traced figure; code then
+decides, as a fact, whether that work is stated by the figure's own profile
+statement (its HOME) or a statement linked to it (a signature story).
+
+Stricter only: a placed figure keeps the verdict it had; a figure credited to
+another statement's work becomes ``misattributed`` (a truth point the person
+decides, DH-1); a missing or malformed answer makes the audit incomplete for
+that claim (MD-G13), never clean and never an accusation.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from applire.prompts.figure_placement import (
+    FIGURE_PLACEMENT_SYSTEM_PROMPT,
+    build_figure_placement_prompt,
+    figure_placement_max_tokens,
+)
+from applire.schemas.oracle import ClaimResult, ClaimVerdict, EvidenceRef
+from applire.services.oracle.matchers.figures import extract_figures
+from applire.services.oracle.matchers.grounding import match_figures
+from applire.services.oracle.matchers.vault import EvidenceUnit, VaultIndex
+
+logger = logging.getLogger(__name__)
+
+__all__ = [
+    "PlacementItem",
+    "CHECKER",
+    "collect_items",
+    "link_group",
+    "decide",
+    "resolve_figure_placements",
+]
+
+CHECKER = "figure_placement_judgement"
+#: Items per call and calls per document (ADR-068 cl. 6 bound).
+BATCH_SIZE = 25
+MAX_CALLS = 2
+
+#: The profile statements a piece of work can be stated in (no names, dates,
+#: skills or technologies).
+_CONTENT_PATH = re.compile(
+    r"(?:\.responsibilities\[|\.achievements\[|\.description$|\.budget_managed$"
+    r"|^signature_stories\[|^professional_summary)"
+)
+_STORY = re.compile(r"^(signature_stories\[\d+\])\.")
+_GRADED_KINDS = {"bullet", "sentence", "clause"}
+
+
+@dataclass
+class PlacementItem:
+    result_index: int
+    figure_raw: str
+    home: list[EvidenceUnit]
+    group: frozenset[str]
+    listed: list[EvidenceUnit]
+    paragraph: str | None = None
+    no_figure: list[tuple[str, str]] = field(default_factory=list)  # (id, statement)
+
+
+def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
+    """The paths that state the figure, plus the other parts of a signature
+    story that states it (a story is one recorded achievement, ADR-055)."""
+    paths = {u.path for u in home}
+    stories = {m.group(1) for u in home if (m := _STORY.match(u.path))}
+    for u in index.units:
+        m = _STORY.match(u.path)
+        if m and m.group(1) in stories:
+            paths.add(u.path)
+    return frozenset(paths)
+
+
+def _listed_units(
+    home: list[EvidenceUnit], claim_owner: str | None, index: VaultIndex
+) -> list[EvidenceUnit]:
+    owners: set[str] = set()
+    for u in home:
+        owners |= set(u.owner_ids)
+    if claim_owner:
+        owners.add(claim_owner)
+    group = link_group(home, index)
+    out: list[EvidenceUnit] = []
+    for u in index.units:
+        if u.path in group or (
+            _CONTENT_PATH.search(u.path) and owners & set(u.owner_ids)
+        ):
+            if u not in out:
+                out.append(u)
+    return out
+
+
+def _paragraph_of(location: str, letter_data: dict[str, Any] | None) -> str | None:
+    m = re.match(r"body\.paragraphs\[(\d+)\]", location or "")
+    if not m or not letter_data:
+        return None
+    paras = (letter_data.get("body") or {}).get("paragraphs") or []
+    i = int(m.group(1))
+    if i >= len(paras):
+        return None
+    p = paras[i]
+    return " ".join(p) if isinstance(p, list) else str(p)
+
+
+def _no_figure_records(profile: Any, owners: set[str]) -> list[tuple[str, str]]:
+    raw = profile.model_dump(mode="json") if hasattr(profile, "model_dump") else profile
+    meta = (raw or {}).get("metadata") or {}
+    out = []
+    for i, rec in enumerate(meta.get("unquantified_works") or []):
+        if not isinstance(rec, dict):
+            continue
+        if rec.get("entry_id") in owners and (rec.get("statement") or "").strip():
+            out.append((f"metadata.unquantified_works[{i}]", rec["statement"].strip()))
+    return out
+
+
+def collect_items(
+    results: list[ClaimResult],
+    index: VaultIndex,
+    profile: Any,
+    letter_data: dict[str, Any] | None = None,
+) -> list[PlacementItem]:
+    """Every (claim, traced non-year figure) the deterministic pass left
+    ``grounded`` on a CV bullet, CV summary sentence or letter sentence."""
+    items: list[PlacementItem] = []
+    for ri, res in enumerate(results):
+        claim, verdict = res.claim, res.verdict
+        if verdict.verdict != "grounded" or claim.kind not in _GRADED_KINDS:
+            continue
+        if claim.location.startswith("work_history") and ".bullets" not in claim.location:
+            continue
+        matched = match_figures(extract_figures(claim.text), index).matched
+        seen: set[str] = set()
+        for fig, units in matched:
+            if fig.kind == "year" or fig.raw in seen:
+                continue
+            seen.add(fig.raw)
+            listed = _listed_units(units, claim.source_experience_id, index)
+            owners = set().union(*(set(u.owner_ids) for u in listed)) if listed else set()
+            items.append(
+                PlacementItem(
+                    result_index=ri,
+                    figure_raw=fig.raw,
+                    home=list(units),
+                    group=link_group(list(units), index),
+                    listed=listed,
+                    paragraph=_paragraph_of(claim.location, letter_data),
+                    no_figure=_no_figure_records(profile, owners),
+                )
+            )
+    return items
+
+
+def decide(item: PlacementItem, works: list[dict[str, Any]], ids: dict[str, str]) -> str:
+    """The fact: ``placed`` / ``other_work`` / ``unquantified``.
+
+    *works* is the judge's answer for this item (already id-checked); *ids*
+    maps the prompt's unit ids to vault paths."""
+    if not works:
+        return "placed"
+    nf_paths = {p for p, _ in item.no_figure}
+    outcome = "placed"
+    for w in works:
+        paths = {ids[u] for u in w.get("units") or [] if u in ids}
+        if paths & item.group:
+            continue
+        outcome = "unquantified" if paths & nf_paths else (
+            outcome if outcome == "unquantified" else "other_work"
+        )
+    return outcome
+
+
+def _held_verdict(item: PlacementItem, outcome: str, words: str, before: ClaimVerdict) -> ClaimVerdict:
+    home_text = item.home[0].text if item.home else ""
+    if outcome == "unquantified":
+        key, detail = "figureOnUnquantifiedWork", (
+            f"The figure {item.figure_raw} is written as the result of work the person said "
+            f"has no figure ({words})."
+        )
+    else:
+        key, detail = "figureOnOtherWork", (
+            f"The figure {item.figure_raw} belongs to the profile statement \"{home_text}\", "
+            f"not to the work it is written as the result of ({words})."
+        )
+    return ClaimVerdict(
+        verdict="misattributed",
+        checker=CHECKER,
+        evidence=[EvidenceRef(kind="profile_path", ref=u.path, excerpt=u.text[:240]) for u in item.home],
+        detail=detail,
+        detail_key=key,
+        detail_params={"figure": item.figure_raw, "work": words, "recorded": home_text},
+        figures=[item.figure_raw],
+    )
+
+
+async def resolve_figure_placements(
+    results: list[ClaimResult],
+    index: VaultIndex,
+    profile: Any,
+    provider: Any,
+    *,
+    letter_data: dict[str, Any] | None = None,
+    log: list[dict[str, Any]] | None = None,
+) -> tuple[list[ClaimResult], int]:
+    """Return the results with misplaced figures held, and the number of
+    claims the judgement could not answer (counted as ``placement_unavailable``)."""
+    items = collect_items(results, index, profile, letter_data)
+    if not items:
+        return results, 0
+    unanswered = {it.result_index for it in items}
+    if provider is None:
+        logger.info("ORACLE_JUDGEMENT_UNAVAILABLE reason=no_provider seam=figure_placement")
+        return results, len(unanswered)
+    out = list(results)
+    held: set[int] = set()
+    answered: set[int] = set()
+    failed: set[int] = set()
+    for start in range(0, len(items), BATCH_SIZE):
+        if start // BATCH_SIZE >= MAX_CALLS:
+            failed |= {it.result_index for it in items[start:]}
+            break
+        batch = items[start : start + BATCH_SIZE]
+        uid_of: dict[str, str] = {}
+        units: list[tuple[str, str]] = []
+        for it in batch:
+            for u in it.listed:
+                if u.path not in uid_of:
+                    uid_of[u.path] = f"U{len(uid_of) + 1}"
+                    units.append((uid_of[u.path], u.text))
+            for path, statement in it.no_figure:
+                if path not in uid_of:
+                    uid_of[path] = f"U{len(uid_of) + 1}"
+                    units.append((uid_of[path], f"(the person, asked for a figure: no figure) {statement}"))
+        prompt_items = [
+            {
+                "id": f"I{k + 1}",
+                "kind": "cv_bullet" if ".bullets[" in results[it.result_index].claim.location
+                else "letter_sentence" if it.paragraph else "summary_sentence",
+                "statement": results[it.result_index].claim.text,
+                "figure": it.figure_raw,
+                **({"paragraph": it.paragraph} if it.paragraph else {}),
+            }
+            for k, it in enumerate(batch)
+        ]
+        prompt = build_figure_placement_prompt(prompt_items, units)
+        try:
+            response = await provider.aparse_json(
+                prompt,
+                system=FIGURE_PLACEMENT_SYSTEM_PROMPT,
+                temperature=0.0,
+                max_tokens=figure_placement_max_tokens(len(batch)),
+            )
+        except Exception as exc:  # fail-safe: incomplete, never clean
+            logger.info("ORACLE_JUDGEMENT_UNAVAILABLE reason=provider_error seam=figure_placement (%s)", type(exc).__name__)
+            failed |= {it.result_index for it in batch}
+            continue
+        if log is not None:
+            log.append({"prompt": prompt, "response": response})
+        answers = {}
+        for a in (response or {}).get("items") or [] if isinstance(response, dict) else []:
+            if isinstance(a, dict) and isinstance(a.get("id"), str):
+                answers[a["id"]] = a
+        ids = {v: k for k, v in uid_of.items()}
+        for k, it in enumerate(batch):
+            a = answers.get(f"I{k + 1}")
+            works = a.get("works") if isinstance(a, dict) else None
+            if not isinstance(works, list) or any(
+                not isinstance(w, dict) or any(u not in ids for u in (w.get("units") or []))
+                for w in works
+            ):
+                failed.add(it.result_index)
+                continue
+            outcome = decide(it, works, ids)
+            answered.add(it.result_index)
+            if outcome != "placed" and it.result_index not in held:
+                words = "; ".join(str(w.get("words") or "") for w in works)
+                out[it.result_index] = ClaimResult(
+                    claim=results[it.result_index].claim,
+                    verdict=_held_verdict(it, outcome, words, results[it.result_index].verdict),
+                )
+                held.add(it.result_index)
+    unavailable = len((failed | (unanswered - answered)) - held)
+    return out, unavailable

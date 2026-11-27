@@ -618,6 +618,17 @@ def _mock_oracle_judgement(prompt: str) -> dict[str, Any]:
     }
 
 
+_PLACEMENT_ITEM_RE = re.compile(r'^\{"id": "(I\d+)"', re.MULTILINE)
+
+
+def _mock_figure_placement(prompt: str) -> dict[str, Any]:
+    """#856 — hermetically stable and PERMISSIVE-SAFE: every item answers "the
+    statement presents the figure by itself" (no work), so the mock stack never
+    holds a document on this seam. Tests that need a hold use a stub provider."""
+    ids = _PLACEMENT_ITEM_RE.findall(prompt) or ["I1"]
+    return {"items": [{"id": i, "works": []} for i in ids]}
+
+
 def _mock_oracle_triage(prompt: str) -> dict[str, Any]:
     """ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam.
 
@@ -862,6 +873,12 @@ class MockLLMProvider(LLMProvider):
         # run (the #264 lesson).
         if "truthfulness oracle's equivalence judge" in system_lower:
             return _mock_oracle_judgement(prompt)
+
+        # ADR-101 amended 2026-11-27 (#856) — the figure placement judgement
+        # (services/figure_placement.py). Same #264 lesson: unrecognised, every
+        # mock-stack audit with a traced figure would be incomplete.
+        if "which piece of work is the figure presented" in system_lower:
+            return _mock_figure_placement(prompt)
 
         # ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam
         # (services/oracle/audit.py's ``_run_sentence_triage``). Same #264
