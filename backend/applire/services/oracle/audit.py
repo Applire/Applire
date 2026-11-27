@@ -4198,6 +4198,18 @@ async def audit_document(
             tailored_data, placement_profile, document_language,
             frozenset(r.claim.location for r in results),
         )]
+    if placement_profile is not None or letter_data is not None:
+        # ADR-101 cl. 3e: the delivered CV's summary and the letter's paragraphs,
+        # read for a title named at an employer and a language named with a level.
+        from applire.services.claim_placement import prose_claim_results
+
+        _raw = profile.model_dump(mode="json") if hasattr(profile, "model_dump") else profile
+        results = [*results, *prose_claim_results(
+            tailored_data if letter_data is None else None, letter_data,
+            _raw if isinstance(_raw, dict) else {}, document_language,
+            same_language=document_language is not None and not holds_other_language(index, document_language),
+            taken=frozenset(r.claim.location for r in results),
+        )]
 
     from applire.services.finding_registry import stamp_truthfulness_model
 

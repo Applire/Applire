@@ -173,7 +173,7 @@ def test_a_swapped_alias_never_moves_a_language_to_another_row():
     ("Verhandlungssicher (C1)", "C1", False), ("fließend", "C1", False), ("C1", "fließend", True),
     ("B1", "Grundkenntnisse (A2, B1 in Vorbereitung)", True), ("Muttersprache", "C2", True),
     ("Native or bilingual", "Muttersprache", False), ("near-native", "C1", False), ("Native speaker", "C1", True),
-    ("B2+", "B2", False), ("", "C1", False),
+    ("B2+", "B2", False), ("", "C1", False), ("C2", "Muttersprache", False), ("C1", "Native", False),
 ])
 def test_a_level_is_raised_by_codes_and_the_native_marker_only(printed, stored, raised):
     assert cp.level_raised(printed, stored) is raised
@@ -406,3 +406,71 @@ def test_an_entry_without_a_matching_id_takes_its_placements_id_in_the_audit_cop
 def test_a_volunteer_placement_never_becomes_a_work_id():
     cv = _cv(work_history=[{"company": "CoderDojo Leipzig", "role": "Mentor", "bullets": ["x"]}])
     assert "id" not in cp.with_placed_ids(cv, VAULT)["work_history"][0]
+
+
+def test_a_posting_title_the_profile_records_as_a_role_alias_is_held():
+    from applire.services.oracle.posting_words import posting_title_unheld
+
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][0]["role_aliases"] = ["Leiter Plattformentwicklung"]
+    text = "Leiter Plattformentwicklung mit Erfahrung in Zahlungsdiensten"
+    assert posting_title_unheld(text, VAULT, ("Leiter Plattformentwicklung",)) == "leiter plattformentwicklung"
+    assert posting_title_unheld(text, vault, ("Leiter Plattformentwicklung",)) is None
+
+
+# --- ADR-101 cl. 3e: prose --------------------------------------------------
+
+def _prose(text, same=True, vault=None):
+    return [(f.location, f.detail_key, f.params) for f in
+            cp.prose_findings([("summary[0]", text)], vault or VAULT, same_language=same)]
+
+
+@pytest.mark.parametrize("text", [
+    "Als Head of Platform Engineering bei Brückenbau Fintech habe ich die Zahlungsdienste verantwortet.",
+    "Bei der Brückenbau Fintech GmbH als Head of Platform Engineering die Zahlungsdienste verantwortet.",
+])
+def test_a_rank_no_title_at_the_named_employer_carries_is_a_prose_finding(text):
+    assert _prose(text) == [("summary[0].title", "titleNotHeldAtPosition",
+                             {"title": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"})]
+
+
+@pytest.mark.parametrize("text", [
+    "Als Senior Backend-Entwickler bei Brückenbau Fintech habe ich Zahlungsdienste gebaut.",
+    "Als Entwickler bei Brückenbau Fintech habe ich Zahlungsdienste gebaut.",
+    "Als Teil des Teams bei Brückenbau Fintech habe ich Zahlungsdienste gebaut.",
+    "Mehr als 10 Jahre bei Brückenbau Fintech.",
+    "Als Head of Platform Engineering bei einer Bank würde ich gern arbeiten.",
+])
+def test_a_title_without_a_new_rank_or_without_a_placed_employer_is_no_prose_finding(text):
+    assert _prose(text) == []
+
+
+def test_a_prose_title_is_not_compared_in_another_language():
+    assert _prose("As Head of Platform Engineering at Brückenbau Fintech I ran payments.", same=False) == []
+
+
+def test_a_rank_held_at_another_employer_is_still_a_finding_here():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["role"] = "Head of Logistics IT"
+    assert [k for _l, k, _p in _prose("Als Head of Platform Engineering bei Brückenbau Fintech tätig.", vault=vault)] \
+        == ["titleNotHeldAtPosition"]
+    vault["work_experience"][0]["role_aliases"] = ["Teamleiter Plattform"]
+    assert _prose("Als Head of Platform Engineering bei Brückenbau Fintech tätig.", vault=vault) == []
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("Englisch auf C2-Niveau und Deutsch als Muttersprache.", [("summary[0].level", "levelNotRecorded",
+      {"language": "Englisch", "stated": "C2", "recorded": "C1"})]),
+    ("Deutsch (Muttersprache), Englisch (C1).", []),
+    ("Deutsch (C2), Englisch verhandlungssicher.", []),
+    ("C2-Englisch aus dem Studium.", [("summary[0].level", "levelNotRecorded",
+      {"language": "Englisch", "stated": "C2", "recorded": "C1"})]),
+    ("English native speaker.", [("summary[0].level", "levelNotRecorded",
+      {"language": "English", "stated": "Muttersprache", "recorded": "C1"})]),
+    ("Italienisch (B1) für Kundengespräche.", [("summary[0].language", "languageNotRecorded",
+      {"language": "Italienisch"})]),
+    ("Italienische Kunden und Englisch fließend.", []),
+])
+def test_a_language_named_with_a_level_in_prose_is_compared_with_its_row(text, expect):
+    assert _prose(text) == expect
+    assert _prose(text, same=False) == expect  # levels are compared in any language

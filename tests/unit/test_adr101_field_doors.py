@@ -283,3 +283,27 @@ async def test_the_agent_audit_of_a_stored_cv_without_a_report_compares_fields(s
          patch("applire.mcp.server.get_provider", return_value=None):
         out = await mcp_audit(document_id=result["document_id"])
     assert any(c["verdict"].get("detail_key") == "levelNotRecorded" for c in out["claims"])
+
+
+@pytest.mark.asyncio
+async def test_the_oracle_reads_the_cv_summary_and_the_letter_for_titles_and_levels():
+    from applire.services.oracle.audit import audit_document
+
+    content = _content()
+    content["summary"] = ("Als Head of Platform Engineering bei Brückenbau Fintech habe ich Zahlungsdienste "
+                          "für Partnerbanken verantwortet; Englisch spreche ich auf C2-Niveau.")
+    placed = await audit_document("cv", VAULT, tailored_data=content, document_language="de", placement=True)
+    loop = await audit_document("cv", VAULT, tailored_data=content, document_language="de")
+    keys = sorted((c.claim.location, c.verdict.detail_key) for c in placed.claims if c.claim.location.startswith("summary."))
+    assert keys == [("summary.level", "levelNotRecorded"), ("summary.title", "titleNotHeldAtPosition")]
+    assert not any(c.claim.location.startswith("summary.") for c in loop.claims)
+
+    letter = {"body": {"paragraphs": [
+        "Seit 2019 arbeite ich bei Brückenbau Fintech als Head of Platform Engineering an Zahlungsdiensten "
+        "für unsere Partnerbanken und habe dort die Plattform aufgebaut.",
+        "Englisch spreche ich verhandlungssicher, Deutsch ist meine Muttersprache.",
+    ]}}
+    report = await audit_document("cover_letter", VAULT, letter_data=letter, document_language="de")
+    rows = [(c.claim.location, c.verdict.detail_key, c.verdict.delivery_class) for c in report.claims
+            if c.claim.location.endswith((".title", ".level", ".language"))]
+    assert rows == [("body.paragraphs[0].title", "titleNotHeldAtPosition", "A")]

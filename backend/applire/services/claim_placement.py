@@ -40,6 +40,8 @@ __all__ = [
     "level_raised",
     "field_findings",
     "with_field_claims",
+    "prose_findings",
+    "prose_claim_results",
     "field_claim_results",
     "with_placed_ids",
 ]
@@ -271,9 +273,12 @@ def level_raised(printed: object, stored: object) -> bool:
     """ADR-101 cl. 3d: the printed level states MORE than the stored one — a CEFR
     code the stored level does not carry, a code-bearing level that drops one of
     the stored codes ("A2, B1 exam planned" printed "B1": the composer's own
-    precedent), or a native level the stored one does not state. Level words
-    without codes are not compared ("fließend" for "C1")."""
+    precedent), or a native level the stored one does not state. A stored native
+    level is never exceeded. Level words without codes are not compared
+    ("fließend" for "C1")."""
     p, s = str(printed or ""), str(stored or "")
+    if _NATIVE.search(s):
+        return False  # a native level states every level
     got, have = set(_CEFR.findall(p.upper())), set(_CEFR.findall(s.upper()))
     if got - have or (got and have - got):
         return True
@@ -392,6 +397,150 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
     return out
 
 
+#: ADR-101 cl. 3e: the rank a title states, by class. A prose title is compared on
+#: these only (a generic "als Entwickler" names no rank and is never a finding).
+_RANKS = (
+    ("lead", frozenset({"head", "lead", "leitung", "leiter", "teamlead", "teamleiter"})),
+    ("director", frozenset({"director", "direktor", "bereichsleiter", "abteilungsleiter"})),
+    ("executive", frozenset({"chief", "cto", "ceo", "cfo", "coo", "cio", "vp", "vice", "president",
+                             "praesident", "präsident", "geschäftsführer", "geschaeftsfuehrer", "managing"})),
+    ("principal", frozenset({"principal", "staff", "distinguished"})),
+    ("senior", frozenset({"senior", "sr"})),
+    ("manager", frozenset({"manager"})),
+)
+_TITLE_AT = (
+    # "als <title> bei <employer>" / "as <title> at <employer>"
+    re.compile(r"(?<!\w)(?:[Aa]ls|[Aa]s)\s+(?:(?:a|an|the|der|die|ein|eine)\s+)?(?P<title>[^,.;:()!?]{2,80}?)"
+               r"\s+(?:bei|at|für|for|with)\s+(?:(?:der|die|dem|den|the)\s+)?(?P<employer>[^,.;:()!?]{2,80})"),
+    # "bei <employer> als <title>" / "at <employer> as <title>"
+    re.compile(r"(?<!\w)(?:[Bb]ei|[Aa]t)\s+(?:(?:der|die|dem|den|the)\s+)?(?P<employer>[^,.;:()!?]{2,80}?)"
+               r"\s+(?:als|as)\s+(?:(?:a|an|the|der|die|ein|eine)\s+)?(?P<title>[^,.;:()!?]{2,80})"),
+)
+
+
+def _ranks(title: object) -> set[str]:
+    out = set()
+    for tok in re.findall(r"[a-zäöüß]+", title_fold(title)):
+        for cls, words in _RANKS:
+            if tok in words or (cls == "lead" and tok.endswith("leiter") and tok not in _RANKS[1][1]):
+                out.add(cls)
+    return out
+
+
+def _placed_by_words(words: list[str], vault: dict) -> tuple[list[tuple[str, int, dict]], str]:
+    """The longest word prefix of *words* that places as a printed employer."""
+    for n in range(min(len(words), 8), 0, -1):
+        cand = " ".join(words[:n])
+        hit = place_work_entry({"company": cand}, vault) if _base_fold(cand) else []
+        if hit:
+            return hit, cand
+    return [], ""
+
+
+def _title_words(raw: str) -> str:
+    """The printed title in a capture that runs on: up to the first word that is
+    not part of a title (a lower-case word other than a joiner)."""
+    keep = []
+    for w in raw.split():
+        if keep and w[:1].islower() and w not in {"of", "for", "and", "&", "und", "für", "der", "des", "the"}:
+            break
+        keep.append(w)
+    while keep and keep[-1] in {"of", "for", "and", "&", "und", "für", "der", "des", "the"}:
+        keep.pop()
+    return " ".join(keep)
+
+
+def _language_names(vault: dict) -> list[str]:
+    from applire.services.profile.language_names import LANGUAGE_NAME_DE_EN
+
+    names = {*LANGUAGE_NAME_DE_EN.keys(), *LANGUAGE_NAME_DE_EN.values()}
+    for _i, r in _language_rows(vault):
+        names |= {_name_fold(n) for n in _names(r.get("language"), r.get("aliases")) if _name_fold(n)}
+    return sorted((n for n in names if len(n) > 2), key=len, reverse=True)
+
+
+def prose_findings(units: list[tuple[str, str]], profile_json: Any, *, same_language: bool) -> list[FieldFinding]:
+    """ADR-101 cl. 3e: the CV summary's and the letter's sentences, read for the two
+    statements a field carries. A title named at an employer (same-language
+    documents only, RULING T-1) is compared on its RANK with the titles held at
+    that placement: a rank class no title there carries is a finding. A language
+    named with a CEFR code or a native marker is compared with its stored row
+    (``level_raised``); a language the profile does not record, named with a
+    level, is a finding. ``units`` are ``(location, text)``."""
+    vault = _claimable(profile_json if isinstance(profile_json, dict) else {})
+    out: list[FieldFinding] = []
+    seen: set[tuple[str, str]] = set()
+    names = _language_names(vault)
+    lang_re = re.compile(
+        r"(?<!\w)(" + "|".join(re.escape(n[:1].upper() + n[1:]) for n in names) + r")(?![\w-])"
+    ) if names else None
+    for loc, text in units:
+        if not isinstance(text, str) or not text.strip():
+            continue
+        if same_language:
+            for rx in _TITLE_AT:
+                for m in rx.finditer(text):
+                    title = _title_words(m.group("title"))
+                    printed = _ranks(title)
+                    if not printed:
+                        continue
+                    placement, employer = _placed_by_words(m.group("employer").split(), vault)
+                    if not placement:
+                        continue
+                    held = set().union(*(_ranks(t) for p in placement for t in held_titles(p[2])))
+                    if not printed - held or (loc, title) in seen:
+                        continue
+                    seen.add((loc, title))
+                    section, idx, entry = placement[0]
+                    recorded = str(entry.get("role") or "")
+                    out.append(FieldFinding(
+                        location=f"{loc}.title", text=title, verdict="inflated",
+                        detail_key="titleNotHeldAtPosition",
+                        detail=(f'Names "{title}" at {employer}; your profile records "{recorded}" there.'),
+                        params={"title": title, "recorded": recorded},
+                        evidence=((f"{section}[{idx}].role", recorded),),
+                    ))
+        if lang_re is None:
+            continue
+        mentions = list(lang_re.finditer(text))
+        for k, m in enumerate(mentions):
+            end = mentions[k + 1].start() if k + 1 < len(mentions) else len(text)
+            start = mentions[k - 1].end() if k else 0
+            window = re.split(r"[.;!?](?:\s|$)", text[m.end(): min(end, m.end() + 40)], maxsplit=1)[0]
+            pre = re.search(r"(?<![A-Za-z0-9])([ABC][12])[\s-]*$", text[start: m.start()])
+            stated = " ".join([*([pre.group(1)] if pre else []), *_CEFR.findall(window)])
+            if _NATIVE.search(window):
+                stated = (stated + " Muttersprache").strip()
+            if not stated:
+                continue
+            name = m.group(1)
+            row = place_language(name, vault)
+            key = (loc, _name_fold(name))
+            if key in seen:
+                continue
+            if row is None:
+                seen.add(key)
+                out.append(FieldFinding(
+                    location=f"{loc}.language", text=f"{name}: {stated}", verdict="unbacked",
+                    detail_key="languageNotRecorded",
+                    detail=f'Names "{name}"; your profile records no such language.',
+                    params={"language": name},
+                ))
+                continue
+            i, r = row
+            if level_raised(stated, r.get("level")):
+                seen.add(key)
+                recorded = str(r.get("level") or "") or "–"
+                out.append(FieldFinding(
+                    location=f"{loc}.level", text=f"{name}: {stated}", verdict="inflated",
+                    detail_key="levelNotRecorded",
+                    detail=f'States "{stated}" for {name}; your profile records "{recorded}".',
+                    params={"language": name, "stated": stated, "recorded": recorded},
+                    evidence=((f"languages[{i}].level", recorded),),
+                ))
+    return out
+
+
 def advice_rows(report: dict | None) -> list[dict]:
     """The report's advice-only field rows (RULING T-1): ``{text, recorded}`` per
     title not compared across languages. Never a point."""
@@ -421,6 +570,38 @@ def field_claim_results(tailored: Any, profile_json: Any, document_language: str
             ),
         )
         for f in field_findings(tailored, profile_json, document_language) if f.location not in taken
+    ]
+
+
+def _letter_units(letter_data: Any) -> list[tuple[str, str]]:
+    body = (letter_data or {}).get("body") if isinstance(letter_data, dict) else None
+    paras = body.get("paragraphs") if isinstance(body, dict) else None
+    return [(f"body.paragraphs[{i}]", p) for i, p in enumerate(paras or []) if isinstance(p, str)]
+
+
+def prose_claim_results(tailored: Any, letter_data: Any, profile_json: Any, document_language: str | None,
+                        *, same_language: bool, taken: frozenset[str] = frozenset()) -> list:
+    """:func:`prose_findings` over a CV's summary or a letter's paragraphs, as
+    flagged ``entry`` claims. A title is read only when the text itself reads in
+    the document's language (RULING T-1)."""
+    from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict, EvidenceRef
+    from applire.utils.language_detection import detect_language, language_scores
+
+    units = _letter_units(letter_data) if letter_data is not None else (
+        [("summary", str(tailored.get("summary") or ""))] if isinstance(tailored, dict) else [])
+    text = " ".join(t for _l, t in units if t.strip())
+    if same_language and text and sum(language_scores(text)) > 0:
+        same_language = detect_language(text) == str(document_language or "").lower()[:2]
+    return [
+        ClaimResult(
+            claim=Claim(text=f.text, location=f.location, kind="entry"),
+            verdict=ClaimVerdict(
+                verdict=f.verdict, checker="grounding",
+                evidence=[EvidenceRef(kind="profile_path", ref=r, excerpt=x[:160]) for r, x in f.evidence],
+                detail=f.detail, detail_key=f.detail_key, detail_params=dict(f.params),
+            ),
+        )
+        for f in prose_findings(units, profile_json, same_language=same_language) if f.location not in taken
     ]
 
 
