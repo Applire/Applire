@@ -325,3 +325,23 @@ def test_the_feminine_form_of_a_mann_title_is_the_same_title():
     cv = _cv(work_history=[{"company": "Nordlicht Logistik AG", "role": "Kauffrau für Büromanagement",
                             "start_date": "2016-01"}])
     assert cp.field_findings(cv, vault, "de") == []
+
+
+# ── the bullet placement (audit copy) ─────────────────────────────────────────
+
+
+def test_an_entry_without_a_matching_id_takes_its_placements_id_in_the_audit_copy():
+    cv = _cv(work_history=[
+        {"company": "Brückenbau Fintech", "role": "Senior Backend Engineer", "bullets": ["a"]},
+        {"id": "w-bb", "company": "Nordlicht Logistik AG", "start_date": "2014-10", "bullets": ["b"]},
+        {"id": "w-nl", "company": "Nordlicht Logistik AG", "bullets": ["c"]},
+        {"id": "w-bb", "company": "Polarstern GmbH", "bullets": ["d"]},
+    ])
+    out = cp.with_placed_ids(cv, VAULT)
+    assert [e.get("id") for e in out["work_history"]] == ["w-bb", "w-nl2", "w-nl", "w-bb"]
+    assert [e.get("id") for e in cv["work_history"]] == [None, "w-bb", "w-nl", "w-bb"]  # the content is untouched
+
+
+def test_a_volunteer_placement_never_becomes_a_work_id():
+    cv = _cv(work_history=[{"company": "CoderDojo Leipzig", "role": "Mentor", "bullets": ["x"]}])
+    assert "id" not in cp.with_placed_ids(cv, VAULT)["work_history"][0]

@@ -38,6 +38,7 @@ __all__ = [
     "level_raised",
     "field_findings",
     "with_field_claims",
+    "with_placed_ids",
 ]
 
 #: The detail keys the comparisons emit (registered in ``finding_registry``; DE/EN
@@ -374,3 +375,28 @@ def with_field_claims(report: dict | None, tailored: Any, profile_json: Any,
                                          "generated_at": model.generated_at})
     stamp_truthfulness_model(rebuilt)
     return rebuilt.model_dump(mode="json")
+
+
+def with_placed_ids(tailored: Any, profile_json: Any) -> Any:
+    """ADR-101 cl. 2b: a copy of *tailored* whose work entries carry the id of the
+    position their printed employer places them at, so every bullet is graded
+    against the employer the reader sees — an id-less entry, or one whose id names
+    another position, no longer switches the ownership check off or points it at
+    the wrong employer. An entry already carrying an id of its placement keeps it;
+    an unplaced entry keeps what it had (its employer finding holds the document).
+    The audit of the copy is the audit the same CV gets with correct ids. Only the
+    audit reads the copy; the stored and rendered content is untouched."""
+    if not isinstance(tailored, dict) or not isinstance(profile_json, dict):
+        return tailored
+    vault = _claimable(profile_json)
+    out = dict(tailored)
+    entries = []
+    for e in tailored.get("work_history") or []:
+        if isinstance(e, dict):
+            placement = [p for p in place_work_entry(e, vault) if p[0] == "work_experience" and p[2].get("id")]
+            ids = [str(p[2]["id"]) for p in placement]
+            if ids and str(e.get("id") or "") not in ids:
+                e = {**e, "id": ids[0]}
+        entries.append(e)
+    out["work_history"] = entries
+    return out

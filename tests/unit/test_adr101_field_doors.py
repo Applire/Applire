@@ -160,6 +160,28 @@ async def test_the_same_cv_with_the_recorded_values_downloads(seeded):
 
 
 @pytest.mark.asyncio
+async def test_a_bullet_under_another_employer_is_graded_at_the_employer_it_is_printed_under(seeded):
+    """An id-less entry (or one carrying another position's id) is graded at the
+    position its printed employer names: another employer's bullet there is
+    misattributed and holds the CV; the same bullet under its own employer does not."""
+    foreign = "Die Tourenplanung auf eine ereignisgesteuerte Architektur mit Kafka umgestellt"
+    for entry_id in ("", "w-nl"):
+        content = _content()
+        content["work_history"][0] = {**content["work_history"][0], "id": entry_id,
+                                      "bullets": content["work_history"][0]["bullets"] + [foreign]}
+        result = await _render(seeded, content)
+        verdicts = {c["claim"]["location"]: c["verdict"]["verdict"] for c in result["truthfulness_report"]["claims"]}
+        assert verdicts["work_history[0].bullets[1]"] == "misattributed", entry_id
+        assert result["open_points"]["decided"] is False and "html_url" not in result
+    own = _content()
+    own["work_history"][1] = {**own["work_history"][1], "id": ""}
+    result = await _render(seeded, own)
+    verdicts = {c["claim"]["location"]: c["verdict"]["verdict"] for c in result["truthfulness_report"]["claims"]}
+    assert verdicts["work_history[1].bullets[0]"] == "grounded"
+    assert result.get("html_url")
+
+
+@pytest.mark.asyncio
 async def test_passt_so_releases_a_held_field(seeded):
     from applire.mcp.server import decide_open_points
 
