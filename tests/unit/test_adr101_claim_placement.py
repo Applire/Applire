@@ -177,7 +177,7 @@ def test_the_four_upgraded_fields_are_found_with_the_recorded_value():
     )
     found = cp.field_findings(cv, VAULT, "de")
     assert _keys(found) == [
-        ("titleNotHeld", "work_history[0].role"),
+        ("titleNotHeldAtPosition", "work_history[0].role"),
         ("employerNotRecorded", "work_history[1].company"),
         ("levelNotRecorded", "languages[0].level"),
         ("languageNotRecorded", "languages[1].language"),
@@ -191,7 +191,7 @@ def test_the_four_upgraded_fields_are_found_with_the_recorded_value():
 
 def test_an_entry_with_content_and_no_employer_is_a_finding():
     cv = _cv(work_history=[{"company": "", "role": "", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]}])
-    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("employerNotRecorded", "work_history[0].company")]
+    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("employerNotNamed", "work_history[0].company")]
     empty = _cv(work_history=[{"company": "", "role": "", "bullets": []}])
     assert cp.field_findings(empty, VAULT, "de") == []
 
@@ -209,12 +209,12 @@ def test_a_held_title_in_any_recorded_or_gendered_form_is_no_finding(role):
 
 def test_a_title_held_at_another_employer_is_a_finding():
     cv = _cv(work_history=[{"company": "Nordlicht Logistik AG", "role": "Senior Backend Engineer", "start_date": "2016-01"}])
-    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("titleNotHeld", "work_history[0].role")]
+    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("titleNotHeldAtPosition", "work_history[0].role")]
 
 
 def test_a_shortened_title_is_a_finding():
     cv = _cv(work_history=[{"company": "Brückenbau Fintech", "role": "Backend Engineer"}])
-    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("titleNotHeld", "work_history[0].role")]
+    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("titleNotHeldAtPosition", "work_history[0].role")]
 
 
 def test_titles_are_not_compared_in_a_document_in_another_language():
@@ -300,6 +300,23 @@ def test_the_flagged_field_claims_are_group_one_truth_points():
     assert [(p["key"], p["text"]) for p in points] == [
         ("oracle.unbacked", "Head of Platform Engineering"), ("oracle.inflated", "Englisch: C2"),
     ]
+
+
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_every_field_key_has_a_sentence_with_its_params(lang):
+    import json
+    import re
+    from pathlib import Path
+
+    catalog = json.loads((Path(__file__).resolve().parents[2] / "frontend" / "messages" / f"{lang}.json")
+                         .read_text(encoding="utf-8"))["oracleDetail"]
+    params = {
+        "employerNotRecorded": {"employer"}, "employerNotNamed": set(), "titleNotHeldAtPosition": {"title", "recorded"},
+        "levelNotRecorded": {"language", "stated", "recorded"}, "languageNotRecorded": {"language"},
+    }
+    assert set(params) == set(cp.FIELD_DETAIL_KEYS)
+    for key, names in params.items():
+        assert set(re.findall(r"\{(\w+)\}", catalog[key])) == names, key
 
 
 def test_the_feminine_form_of_a_mann_title_is_the_same_title():

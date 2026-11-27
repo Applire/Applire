@@ -40,8 +40,11 @@ __all__ = [
     "with_field_claims",
 ]
 
-#: The detail keys the comparisons emit. ``titleNotHeld`` is the Q7-1 key.
-FIELD_DETAIL_KEYS = ("employerNotRecorded", "titleNotHeld", "levelNotRecorded", "languageNotRecorded")
+#: The detail keys the comparisons emit (registered in ``finding_registry``; DE/EN
+#: sentences in ``oracleDetail.*``).
+FIELD_DETAIL_KEYS = (
+    "employerNotRecorded", "employerNotNamed", "titleNotHeldAtPosition", "levelNotRecorded", "languageNotRecorded",
+)
 
 _ZERO_WIDTH = re.compile("[­​-‏⁠﻿]")
 _UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
@@ -286,10 +289,10 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
         if not placement:
             out.append(FieldFinding(
                 location=f"work_history[{i}].company", text=company or role or f"work_history[{i}]",
-                verdict="unbacked", detail_key="employerNotRecorded",
+                verdict="unbacked", detail_key="employerNotRecorded" if company else "employerNotNamed",
                 detail=(f'Names the employer "{company}", which no position in your profile records.'
                         if company else "Names no employer your profile records for this position."),
-                params={"employer": company},
+                params={"employer": company} if company else {},
             ))
             continue
         if not role:
@@ -301,7 +304,7 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
         section, idx, entry = placement[0]
         recorded = str(entry.get("role") or "")
         out.append(FieldFinding(
-            location=f"work_history[{i}].role", text=role, verdict="unbacked", detail_key="titleNotHeld",
+            location=f"work_history[{i}].role", text=role, verdict="unbacked", detail_key="titleNotHeldAtPosition",
             detail=(f'States the title "{role}" for this position; your profile records "{recorded}" '
                     "— a title is yours only where you hold or held it."),
             params={"title": role, "recorded": recorded},
@@ -328,7 +331,7 @@ def field_findings(tailored: Any, profile_json: Any, document_language: str | No
                 location=f"languages[{i}].level", text=f"{lang}: {level}", verdict="inflated",
                 detail_key="levelNotRecorded",
                 detail=f'States "{level}" for {lang}; your profile records "{recorded or "no level"}".',
-                params={"language": lang, "stated": level, "recorded": recorded},
+                params={"language": lang, "stated": level, "recorded": recorded or "–"},
                 evidence=((f"languages[{idx}].level", recorded),),
             ))
     return out

@@ -130,7 +130,7 @@ async def test_an_agent_cv_with_four_upgraded_fields_is_held_with_the_recorded_v
     assert {"Head of Platform Engineering", "Polarstern Payments Europe Ltd", "Englisch: C2", "M.Sc. Informatik"} <= texts
     rows = _field_rows(result["truthfulness_report"])
     assert rows["work_history[0].role"] == (
-        "unbacked", "titleNotHeld", {"title": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"})
+        "unbacked", "titleNotHeldAtPosition", {"title": "Head of Platform Engineering", "recorded": "Senior Backend Engineer"})
     assert rows["work_history[1].company"][:2] == ("unbacked", "employerNotRecorded")
     assert rows["languages[1].level"] == (
         "inflated", "levelNotRecorded", {"language": "Englisch", "stated": "C2", "recorded": "C1"})
