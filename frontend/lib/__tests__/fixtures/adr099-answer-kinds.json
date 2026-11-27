@@ -8,6 +8,14 @@
     "resolver": "ask_true"
   },
   {
+    "kind": "oracle:employerNotNamed",
+    "resolver": "ask_true"
+  },
+  {
+    "kind": "oracle:employerNotRecorded",
+    "resolver": "ask_true"
+  },
+  {
     "kind": "oracle:figuresNoEvidence",
     "resolver": "ask_true"
   },
@@ -18,6 +26,14 @@
   {
     "kind": "oracle:inflatedAspirational",
     "resolver": "ask_achieved"
+  },
+  {
+    "kind": "oracle:languageNotRecorded",
+    "resolver": "ask_true"
+  },
+  {
+    "kind": "oracle:levelNotRecorded",
+    "resolver": "ask_true"
   },
   {
     "kind": "oracle:postingSkillNotHeld",
@@ -45,6 +61,10 @@
   },
   {
     "kind": "oracle:titleNotHeld",
+    "resolver": "ask_true"
+  },
+  {
+    "kind": "oracle:titleNotHeldAtPosition",
     "resolver": "ask_true"
   },
   {

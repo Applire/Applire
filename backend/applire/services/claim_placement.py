@@ -167,8 +167,10 @@ def _employer_forms(section: str, entry: dict) -> set[str]:
 
 
 def _printed_forms(company: str, entry: dict) -> set[str]:
-    f = employer_fold(company, _places(entry))
-    return {f, "\x00self"} if f in _SELF_EMPLOYED else {f}
+    """A printed employer's forms; no employer, or a self-employment word, places at
+    a vault entry that records no company (or a self-employment name)."""
+    f = employer_fold(company, _places(entry)) if _base_fold(company) else ""
+    return {f, "\x00self"} if (not f or f in _SELF_EMPLOYED) else {f}
 
 
 def title_fold(value: object) -> str:
@@ -202,12 +204,11 @@ def _month(value: object) -> str:
 
 def place_work_entry(printed: dict, profile_json: dict) -> list[tuple[str, int, dict]]:
     """ADR-101 cl. 2a: the vault positions a printed entry stands for, by its
-    PRINTED employer; several at that employer narrow by the printed id (only
-    when it is one of them), then the start month, then a held title. A set of
-    positions at one employer is a placement. The id never places on its own."""
+    PRINTED employer (no employer places only at an entry that records none);
+    several at that employer narrow by the printed id (only when it is one of
+    them), then the start month, then a held title. A set of positions at one
+    employer is a placement. The id never places on its own."""
     company = str(printed.get("company") or "")
-    if not _base_fold(company):
-        return []
     hit = [p for p in _positions(profile_json) if _employer_forms(p[0], p[2]) & _printed_forms(company, p[2])]
     pid = str(printed.get("id") or "")
     for narrow in (

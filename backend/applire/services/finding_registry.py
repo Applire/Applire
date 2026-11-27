@@ -183,6 +183,11 @@ _DOC: dict[str, Entry] = {
         # ticked. The loop removes it (cv.skill_posting_term); a residue asks
         # "Stimmt das?" — Ja leads to the profile, where the term becomes theirs.
         "postingSkillNotHeld",
+        # ADR-101 (Sorbet gate-blockers WP-T): a CV field the profile does not
+        # record at its placement. Clearing exits: the profile records it →
+        # "Jetzt prüfen"; "Passt so"; a new render / generation.
+        "employerNotRecorded", "employerNotNamed", "titleNotHeldAtPosition",
+        "languageNotRecorded", "levelNotRecorded",
     )},
     "oracle@unbacked": _e(_F, "ask_true", "A"),          # unsupported term / bare unbacked
     "oracle:inflatedAspirational": _e("A", "ask_achieved"),

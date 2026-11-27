@@ -211,8 +211,17 @@ def test_the_four_upgraded_fields_are_found_with_the_recorded_value():
 
 
 def test_an_entry_with_content_and_no_employer_is_a_finding():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"] = [w for w in vault["work_experience"] if w["company"]]
     cv = _cv(work_history=[{"company": "", "role": "", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]}])
-    assert _keys(cp.field_findings(cv, VAULT, "de")) == [("employerNotNamed", "work_history[0].company")]
+    assert _keys(cp.field_findings(cv, vault, "de")) == [("employerNotNamed", "work_history[0].company")]
+
+
+def test_no_employer_places_at_a_position_that_records_none():
+    cv = _cv(work_history=[{"company": "", "role": "Freiberuflicher Entwickler", "start_date": "2013-01",
+                            "bullets": ["Webanwendungen für kleine Händler gebaut"]}])
+    assert cp.field_findings(cv, VAULT, "de") == []
+    assert [p[2]["id"] for p in cp.place_work_entry(cv["work_history"][0], VAULT)] == ["w-free"]
     empty = _cv(work_history=[{"company": "", "role": "", "bullets": []}])
     assert cp.field_findings(empty, VAULT, "de") == []
 
