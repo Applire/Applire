@@ -7615,15 +7615,19 @@ async def _truth_audit(
     document_language: str | None,
     keyword_ledger: list[dict] | None,
     posting_titles: tuple[str, ...] = (),
+    fields: bool = False,
 ) -> dict | None:
     """ADR-099 cl. 4(b) — the ONE truthfulness instrument of a CV: the generation
     loop's truth round and the delivered report (``_update_ats_report``) both call
     this, so a claim the loop judged fixed is judged by the same function, with the
-    same provider and document-language arguments, on delivery. Never raises
-    (``build_self_audit_report`` returns None on failure)."""
+    same provider and document-language arguments, on delivery.
+    ``build_self_audit_report`` returns None on failure. ``fields`` (ADR-101,
+    the delivered report only — the loop audits the vault's own fields) adds the
+    structured-field comparisons; a malformed report raises into the caller's
+    audit seam."""
     from applire.services.oracle.selfaudit import build_self_audit_report
 
-    return await build_self_audit_report(
+    report = await build_self_audit_report(
         profile_json,
         tailored_data=tailored_data,
         provider=get_provider(),
@@ -7631,6 +7635,11 @@ async def _truth_audit(
         keyword_ledger=keyword_ledger,
         posting_titles=posting_titles,
     )
+    if not fields:
+        return report
+    from applire.services.claim_placement import with_field_claims
+
+    return with_field_claims(report, tailored_data, profile_json, document_language)
 
 
 def _pages_kept_at(page_overflow: dict | None) -> int | None:
@@ -7904,6 +7913,7 @@ async def _update_ats_report(
             keyword_ledger=ledger,
             # MD-Q17 F3: the same titles the generation loop's truth round read.
             posting_titles=await _posting_titles_for(record, db, owner),
+            fields=True,
         )
         # None = the self-audit could not run (it never raises).
         record.truthfulness_report = _new_truth if _new_truth is not None else _previous_truth
