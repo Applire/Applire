@@ -3106,6 +3106,8 @@
     "triageCandidateLimit": "An honest limit you state yourself — there is nothing positive your profile would need to back.",
     "crossLanguageUnconfirmed": "This sentence is in a different language from your profile. We could not confirm that it restates your profile entry — so it is a note, not an accusation.",
     "entailmentNarrow": "The automatic checks could not decide this; the result comes from a narrow content check.",
+    "figureOnOtherWork": "Writes {figure} as the result of “{work}”. Your profile states the figure on its own: “{recorded}”. Keep it only if this work produced it — otherwise write the figure with its own statement.",
+    "figureOnUnquantifiedWork": "Writes {figure} as the result of “{work}”, for which you said you have no figure. Write the work without it, or tell your profile which result it produced.",
     "figuresTrace": "Every figure is backed by your profile.",
     "noCheckableContent": "Nothing to check — a general or formulaic statement.",
     "titleNotHeld": "States the title “{title}”, which no position in your profile holds — a title is yours only when you hold or held it.",

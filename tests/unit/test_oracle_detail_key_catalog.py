@@ -17,13 +17,23 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 _ORACLE = _ROOT / "backend" / "applire" / "services" / "oracle"
 _FLAGGED = {"unbacked", "inflated", "misattributed"}
+#: #856: Oracle verdicts built outside services/oracle/ (the figure placement seam).
+_EXTRA = (_ROOT / "backend" / "applire" / "services" / "figure_placement.py",)
+
+
+def _verdict_sources():
+    return [*_ORACLE.rglob("*.py"), *_EXTRA]
 
 
 def _emitted_keys() -> set[str]:
     keys: set[str] = set()
-    for f in _ORACLE.rglob("*.py"):
+    for f in _verdict_sources():
         keys |= set(re.findall(r'detail_key\s*=\s*"([A-Za-z]+)"', f.read_text(encoding="utf-8")))
     return keys
+
+
+def test_the_scan_sees_the_figure_placement_keys():
+    assert {"figureOnOtherWork", "figureOnUnquantifiedWork"} <= _emitted_keys()
 
 
 @pytest.mark.parametrize("lang", ["de", "en"])
@@ -38,7 +48,7 @@ def test_every_red_verdict_literal_carries_a_key():
     in the Oracle names a ``detail_key`` (a dynamic verdict is out of scope: the
     narrow entailment arm is off on every channel, ADR-068 cl. 7)."""
     offenders = []
-    for f in _ORACLE.rglob("*.py"):
+    for f in _verdict_sources():
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "ClaimVerdict"):

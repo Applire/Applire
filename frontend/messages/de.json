@@ -3106,6 +3106,8 @@
     "triageCandidateLimit": "Eine ehrliche Grenze, die Du selbst nennst — es gibt nichts Positives, das Dein Profil belegen müsste.",
     "crossLanguageUnconfirmed": "Dieser Satz ist in einer anderen Sprache als Dein Profil. Wir konnten nicht sicher prüfen, ob er Deinen Profileintrag wiedergibt — deshalb nur ein Hinweis, kein Vorwurf.",
     "entailmentNarrow": "Die automatischen Prüfungen konnten das nicht eindeutig entscheiden; das Ergebnis stammt aus einer engen Inhaltsprüfung.",
+    "figureOnOtherWork": "Stellt {figure} als Ergebnis von „{work}“ dar. Dein Profil nennt die Zahl für sich: „{recorded}“. Lass es nur so, wenn genau diese Tätigkeit das Ergebnis gebracht hat — sonst schreib die Zahl zu ihrer eigenen Aussage.",
+    "figureOnUnquantifiedWork": "Stellt {figure} als Ergebnis von „{work}“ dar, wofür Du keine Kennzahl hast. Schreib die Tätigkeit ohne die Zahl, oder trag in Dein Profil ein, welches Ergebnis sie gebracht hat.",
     "figuresTrace": "Alle Zahlen sind in Deinem Profil belegt.",
     "noCheckableContent": "Nichts Prüfbares — eine allgemeine oder formelhafte Aussage.",
     "titleNotHeld": "Nennt den Titel „{title}“, den keine Position in Deinem Profil trägt – ein Titel ist Deiner nur, wenn Du ihn trägst oder getragen hast.",
