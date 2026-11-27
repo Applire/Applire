@@ -45,6 +45,11 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from applire.content_log import content_logger
+from applire.services.oracle.matchers.figures import (
+    NUMBER_TOKEN_PATTERN,
+    canonical_number,
+    normalise_figure_text,
+)
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -401,7 +406,10 @@ async def _letter_pin_quotes(record, db) -> list[str]:
 
 
 _WORK_REF = re.compile(r"^work_experience\[(\d+)\]")
-_NUM = re.compile(r"\d+(?:[.,]\d+)*")
+# #855: number tokens are read and compared through the Oracle's ONE figure
+# normaliser, so "1.200" == "1200" == "1 200" and "1,8" == "1.8" — a translation
+# or an edit that rewrites a figure's NOTATION no longer reads as a new number.
+_NUM = re.compile(NUMBER_TOKEN_PATTERN)
 _EMPTY = "<EMPTY>"
 
 
@@ -494,7 +502,7 @@ def _splice(full: str, start: int, end: int, new: str) -> str:
 
 
 def _numbers(s: str) -> list[str]:
-    return [n.replace(",", ".") for n in _NUM.findall(s or "")]
+    return [canonical_number(n) for n in _NUM.findall(normalise_figure_text(s or ""))]
 
 
 def _no_new_numbers(source: str, out: str) -> bool:

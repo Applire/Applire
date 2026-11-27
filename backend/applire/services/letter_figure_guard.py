@@ -167,6 +167,11 @@ from applire.services.oracle.extract import (
     split_sentences,
 )
 from applire.services.oracle.matchers import EvidenceUnit, build_vault_index
+from applire.services.oracle.matchers.figures import (
+    NUMBER_TOKEN_PATTERN,
+    canonical_number,
+    normalise_figure_text,
+)
 from applire.services.profile.reconcile.stance import (
     _DE_COMPOUND_UNITS,
     _DE_SCALE_RE,
@@ -228,8 +233,9 @@ _TENURE_RE = re.compile(
 )
 _PERCENT_RE = re.compile(r"[~≈]?\s*(\d+(?:[.,]\d+)?)\s*%")
 _PLUS_RE = re.compile(r"\b(\d+)\+")
-_PLAIN_RE = re.compile(r"\b\d+(?:[.,]\d+)?\b")
-_THOUSANDS_RE = re.compile(r"^\d{1,3}(?:[.,]\d{3})+$")
+# #855: one number token as the Oracle reads it — "1.200.000" is one figure,
+# not "1.200" and "000"; "1.234,5" keeps its decimal tail.
+_PLAIN_RE = re.compile(r"\b" + NUMBER_TOKEN_PATTERN + r"\b")
 _WORD_RE = re.compile(r"[A-Za-zÄÖÜäöüß]+")
 
 # Unicode punctuation normalized before matching (the U+2019 lesson) — the
@@ -246,19 +252,16 @@ def _fold_punct(text: str) -> str:
 
 
 def _canon(raw: str) -> str:
-    """Canonical numeric string — mirrors
-    ``oracle.matchers.figures._canonical_number``: '2.000'/'2,000' -> '2000';
-    '12,5' -> '12.5'."""
-    s = raw.strip()
-    if _THOUSANDS_RE.match(s):
-        return re.sub(r"[.,]", "", s)
-    s = s.replace(",", ".")
-    if s.endswith(".0"):
-        s = s[:-2]
-    return s
+    """Canonical numeric string — #855: IS the Oracle's
+    :func:`~applire.services.oracle.matchers.figures.canonical_number` (it used
+    to be a copy): '2.000'/'2,000' -> '2000'; '12,5' -> '12.5'; '12,50' -> '12.5'."""
+    return canonical_number(raw)
 
 
 def _digit_figures(text: str) -> list[LetterFigure]:
+    # #855: the patterns read the Oracle-normalised text (same length: typographic
+    # spaces folded, "40 000" grouped); ``raw`` stays the letter's own substring.
+    original, text = text, normalise_figure_text(text)
     figures: list[LetterFigure] = []
     consumed: list[tuple[int, int]] = []
 
@@ -273,19 +276,19 @@ def _digit_figures(text: str) -> list[LetterFigure]:
     for m in _PERCENT_RE.finditer(text):
         if not _free(*m.span()):
             continue
-        figures.append(LetterFigure("percent", _canon(m.group(1)), m.group(0), *m.span()))
+        figures.append(LetterFigure("percent", _canon(m.group(1)), original[m.start():m.end()], *m.span()))
         consumed.append(m.span())
 
     for m in _PLUS_RE.finditer(text):
         if not _free(*m.span()):
             continue
-        figures.append(LetterFigure("number", _canon(m.group(1)), m.group(0), *m.span()))
+        figures.append(LetterFigure("number", _canon(m.group(1)), original[m.start():m.end()], *m.span()))
         consumed.append(m.span())
 
     for m in _PLAIN_RE.finditer(text):
         if not _free(*m.span()):
             continue
-        figures.append(LetterFigure("number", _canon(m.group(0)), m.group(0), *m.span()))
+        figures.append(LetterFigure("number", _canon(m.group(0)), original[m.start():m.end()], *m.span()))
         consumed.append(m.span())
 
     return figures
@@ -1033,7 +1036,7 @@ _SCALE_WORDS = frozenset(_SCALES)
 #: Every digit run in a source text, whatever follows it ("1.8s", "240ms", "40k"):
 #: the source side is read generously so that a form the extractor cannot parse
 #: never manufactures an "unsourced" figure.
-_LOOSE_DIGITS_RE = re.compile(r"(?<![\d.,])\d+(?:[.,]\d+)?")
+_LOOSE_DIGITS_RE = re.compile(r"(?<![\d.,])" + NUMBER_TOKEN_PATTERN)
 
 
 def _new_figure_candidates(text: str) -> list[LetterFigure]:
@@ -1059,7 +1062,10 @@ def _source_figure_keys(texts) -> set[tuple[str, str]]:
             ("percent" if f.kind == "percent" else "number", f.value)
             for f in extract_figures(folded)
         }
-        keys |= {("number", _canon(m.group(0))) for m in _LOOSE_DIGITS_RE.finditer(folded)}
+        keys |= {
+            ("number", _canon(m.group(0)))
+            for m in _LOOSE_DIGITS_RE.finditer(normalise_figure_text(folded))
+        }
     return keys
 
 
