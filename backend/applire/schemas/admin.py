@@ -516,6 +516,18 @@ class DashboardSetAsideUsage(BaseModel):
     figure: int
 
 
+class UsageSetAsideReadRequest(BaseModel):
+    """``POST /api/admin/dashboard/usage-set-aside/read`` (ruling H-3): the newest
+    set-aside call the admin saw; every call up to it is read for that admin."""
+
+    through: datetime
+
+
+class UsageSetAsideReadResponse(BaseModel):
+    #: The admin's read mark after the write (never later than the newest call).
+    read_through: datetime | None = None
+
+
 class AdminDashboardResponse(BaseModel):
     """``GET /api/admin/dashboard`` (#694)."""
 

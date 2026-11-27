@@ -98,6 +98,12 @@ KEY_INSTANCE_FIRST_STARTED_AT = "instance.first_started_at"
 # ids only (no text, no e-mail address); the admin overview shows it.
 KEY_USAGE_SET_ASIDE = "usage.set_aside"
 
+# GB-1 (ruling H-3, 2026-11-27): per admin, the newest set-aside call that admin
+# marked as read — {admin user id: ISO time}. A call newer than an admin's mark
+# shows to that admin again; other admins keep their own mark. Opaque ids and
+# times only.
+KEY_USAGE_SET_ASIDE_READ = "usage.set_aside.read"
+
 #: Every key this table is allowed to carry. New key => new constant here.
 KNOWN_KEYS = frozenset(
     {
@@ -111,6 +117,7 @@ KNOWN_KEYS = frozenset(
         KEY_SETTINGS_OBSERVED,
         KEY_INSTANCE_FIRST_STARTED_AT,
         KEY_USAGE_SET_ASIDE,
+        KEY_USAGE_SET_ASIDE_READ,
     }
 )
 

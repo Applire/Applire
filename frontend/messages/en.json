@@ -1917,6 +1917,9 @@
       "descOffered": "Everyone can pick these schemes under Settings → Appearance. If you take a chosen scheme off the list, that person sees the default again.",
       "offeredDefaultLocked": "Default – always offered",
       "errorOfferFailed": "The change could not be saved."
+    },
+    "usageSetAside": {
+      "markRead": "Mark as read"
     }
   },
   "documents": {

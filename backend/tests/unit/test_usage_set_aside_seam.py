@@ -145,3 +145,77 @@ async def test_the_stored_list_is_bounded_newest_first(counting):
     items = (await client.get("/api/admin/dashboard")).json()["usage_set_aside"]
     assert len(items) == set_aside.KEPT
     assert items[0]["stage"] == f"s{set_aside.KEPT + 2}"
+
+
+# --- Ruling H-3: "Gelesen" / "Mark as read" is per admin ----------------------
+
+
+@pytest.fixture
+def two_admins(counting, env):  # noqa: F811
+    db, client, admin_a = counting
+    acting = env[2]
+    return db, client, acting, admin_a
+
+
+async def _shown(client) -> tuple[list[str], bool, bool]:
+    body = (await client.get("/api/admin/dashboard")).json()
+    notices = (await client.get("/api/admin/notices")).json()["items"]
+    warning = {"code": "usage_row_set_aside", "severity": "warning"}
+    return [i["stage"] for i in body["usage_set_aside"]], warning in body["notices"], warning in notices
+
+
+async def _read(client, through: str):
+    return await client.post(
+        "/api/admin/dashboard/usage-set-aside/read", json={"through": through}, headers=ORIGIN
+    )
+
+
+@pytest.mark.asyncio
+async def test_mark_as_read_hides_the_warning_for_that_admin_only(two_admins):
+    db, client, acting, admin_a = two_admins
+    admin_b = await add_user(db, email="second-admin@example.org", role="admin")
+    user = await add_user(db, email="someone@example.org")
+    await _call(user, 2**30, 0, stage="first")
+    [newest] = (await client.get("/api/admin/dashboard")).json()["usage_set_aside"]
+
+    res = await _read(client, newest["at"])
+    assert res.status_code == 200 and res.json()["read_through"]
+    assert await _shown(client) == ([], False, False)
+
+    acting.user_id = admin_b.id
+    assert await _shown(client) == (["first"], True, True)
+
+
+@pytest.mark.asyncio
+async def test_a_later_warning_shows_again_to_the_admin_who_read_the_earlier_one(two_admins):
+    db, client, _acting, _admin_a = two_admins
+    user = await add_user(db, email="someone@example.org")
+    await _call(user, 2**30, 0, stage="first")
+    [newest] = (await client.get("/api/admin/dashboard")).json()["usage_set_aside"]
+    assert (await _read(client, newest["at"])).status_code == 200
+    assert await _shown(client) == ([], False, False)
+
+    await _call(user, 2**31, 0, stage="second")
+    assert await _shown(client) == (["second"], True, True)
+
+
+@pytest.mark.asyncio
+async def test_a_read_mark_in_the_future_hides_no_later_warning(two_admins):
+    db, client, _acting, _admin_a = two_admins
+    user = await add_user(db, email="someone@example.org")
+    await _call(user, 2**30, 0, stage="first")
+    assert (await _read(client, "2999-01-01T00:00:00+00:00")).status_code == 200
+    assert await _shown(client) == ([], False, False)
+    await _call(user, 2**30, 0, stage="second")
+    assert await _shown(client) == (["second"], True, True)
+
+
+@pytest.mark.asyncio
+async def test_mark_as_read_is_refused_to_a_non_admin(two_admins):
+    db, client, acting, admin_a = two_admins
+    user = await add_user(db, email="someone@example.org")
+    await _call(user, 2**30, 0, stage="first")
+    acting.user_id = user.id
+    assert (await _read(client, "2999-01-01T00:00:00+00:00")).status_code == 403
+    acting.user_id = admin_a.id
+    assert await _shown(client) == (["first"], True, True)

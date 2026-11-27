@@ -1917,6 +1917,9 @@
       "descOffered": "Diese Schemata kann jede Person unter Einstellungen → Erscheinungsbild wählen. Nimmst du ein gewähltes Schema heraus, sieht die Person wieder den Standard.",
       "offeredDefaultLocked": "Standard – immer auswählbar",
       "errorOfferFailed": "Die Änderung konnte nicht gespeichert werden."
+    },
+    "usageSetAside": {
+      "markRead": "Gelesen"
     }
   },
   "documents": {
