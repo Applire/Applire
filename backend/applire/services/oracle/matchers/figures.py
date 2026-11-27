@@ -118,10 +118,21 @@ _DURATION_MS = {
     "std": 3_600_000, "stunde": 3_600_000, "stunden": 3_600_000,
 }
 _DATASIZE_BYTES = {"KB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12, "PB": 10**15}
-_UNIT_NUM = r"(?<![\w.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)"
+# #855: a grouped number may carry a decimal tail of the OTHER mark ("1.234,5",
+# "1,234.5"); one grouping character per number. Shared by every unit pass.
+_GROUPED_NUM = r"\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?"
+_UNIT_NUM = r"(?<![\w.,])(" + _GROUPED_NUM + r"|\d+(?:[.,]\d+)?)"
+#: #855 — ONE number token as written ("1.234,5", "40,000", "1,8", "240"),
+#: for the comparisons outside this module that need every digit run, not a
+#: typed figure (delivery edits, the letter guard, the cross-document weight).
+#: Read it on :func:`normalise_figure_text` output, resolve it with
+#: :func:`canonical_number`.
+NUMBER_TOKEN_PATTERN = r"(?:" + _GROUPED_NUM + r"|\d+(?:[.,]\d+)?)"
 _DURATION_RE = re.compile(
     _UNIT_NUM
-    + r"(?:(?P<s>s)(?![\w])(?!\s+of\b)"          # "1.8s" — attached only
+    # #855: "1,8 s" — ONE space (any kind, normalised) or none before "s";
+    # "10 s of thousands" stays out exactly as "10s of" does.
+    + r"(?:\s?(?P<s>s)(?![\w])(?!\s+of\b)"       # "1.8s", "1,8 s"
     + r"|(?P<h>h)(?![\w])"                           # "24h", "24 h" handled below
     + r"|\s?(?P<word>(?i:" + "|".join(sorted(_DURATION_MS, key=lambda t: (-len(t), t))) + r"))\.?(?![\w])"
     + r"|\s(?P<hs>h)(?![\w]))"
@@ -161,7 +172,7 @@ def _scaled(digits: str, factor: int) -> str | None:
 #   at a word boundary, so "5 min", "10 Mitarbeitende" never match.
 _BARE_MULT_WORDS = ("milliarden", "millionen", "million", "billion", "tausend", "mrd", "mio", "tsd")
 _BARE_MULT_RE = re.compile(
-    r"(?<![\w.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)"
+    r"(?<![\w.,])(" + _GROUPED_NUM + r"|\d+(?:[.,]\d+)?)"
     r"(?:(?P<letter>[kK]|M)(?![\w])"
     r"|\s?(?P<word>(?i:" + "|".join(_BARE_MULT_WORDS) + r"))(?:\.|(?![\w])))"
 )
@@ -180,7 +191,7 @@ _YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
 # already a digit; the bare single-digit exclusion above is NOT relaxed for
 # non-decimal single digits, which stay excluded as date-fragment-prone).
 _NUMBER_RE = re.compile(
-    r"\b\d{1,3}(?:[.,]\d{3})+\b"
+    r"\b(?:" + _GROUPED_NUM + r")\b"
     r"|\b[1-9]\d+(?:[.,]\d+)?\b"
     r"|\b[1-9][.,]\d+\b"
 )
@@ -436,15 +447,93 @@ def _identifier_excluded_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _canonical_number(s: str) -> str:
-    """Normalize separators: '1.000'/'1,000' → '1000'; '12,5' → '12.5'."""
+# ── #855 — THE figure normaliser (ADR-066: one implementation) ─────────────
+#
+# Delivery runs 1+2, Daniel 7: the German CV wrote "von 1,8 s auf 240 ms", the
+# Vault "from 1.8s to 240ms". "s" counted as a unit only when ATTACHED, so the
+# CV's figure became a bare number 1.8 that no duration in the Vault could back
+# ("No vault evidence for figure(s): 1,8") and the take-out removed the
+# person's strongest true figure from 3 of 3 German CVs. Ruled shape: figures
+# are compared in a normalised form — comma and point are one decimal mark,
+# thin / narrow / no-break spaces are ignored, units are compared after
+# normalisation (the unit conversion itself is N-1 / RULING E-1, above).
+#
+# Two functions, used by every extractor in this module and by every private
+# figure comparison outside it (delivery edits, the letter figure guard, the
+# duplicate-bullet pair check, the cross-document weight):
+#
+# * :func:`normalise_figure_text` — the TEXT: typographic spaces become ASCII
+#   spaces, and a typographic space or apostrophe that joins digit groups
+#   ("40 000", "40'000" — Swiss) becomes a grouping mark. Length-preserving,
+#   so a span found on the normalised text slices the original (``raw`` stays
+#   what the document says; the take-out locates the figure by it).
+# * :func:`canonical_number` — ONE number token: separators resolved, decimal
+#   point, trailing zeros dropped ("12,50" == "12.5").
+#
+# The decimal/thousands rule (the "1.800" vs "1,800" trap; F-2): a number
+# carrying BOTH marks has its decimal mark LAST ("1.234,5" == "1,234.5");
+# one mark repeated groups thousands ("1.234.567"); a SINGLE mark followed by
+# exactly three digits groups thousands in both conventions (DE "1.800" ==
+# EN "1,800" == 1800) unless the integer part is 0 ("0,125" is a decimal);
+# any other single mark is the decimal mark. Measured 2026-11-27 on the
+# captured corpus (9 DB dumps, 2528 stored claims; 64 LLM logs): every
+# single-mark three-digit figure followed its language's grouping convention
+# ("200.000 Rechnungen", "200,000 invoices"); 0 three-decimal uses.
+# A plain ASCII space never groups digits — "10 200" in prose can be two
+# numbers.
+#
+# ADR-062 classification: FACT — the characters of one number token and the
+# token adjacent to it; no reading of the surrounding prose.
+_TYPO_SPACES = "\u00a0\u2007\u2009\u200a\u202f"
+_TYPO_SPACE_TABLE = str.maketrans({c: " " for c in _TYPO_SPACES})
+_SPACE_GROUP_RE = re.compile(
+    r"(?<![\d.,])\d{1,3}(?:[" + _TYPO_SPACES + r"'’]\d{3})+(?![\d])(?P<tail>[.,]\d+)?"
+)
+_SPACE_GROUP_JOINT_RE = re.compile(r"[" + _TYPO_SPACES + r"'’]")
+
+
+def normalise_figure_text(text: str) -> str:
+    """``text`` with figure notation normalised, SAME LENGTH as ``text``.
+
+    "40 000" → "40,000", "1 234,5" → "1.234,5", "40'000" → "40,000",
+    "1,8 s" → "1,8 s"; everything else unchanged. See the block comment.
+    """
+    if not text:
+        return text or ""
+
+    def _group(m: re.Match) -> str:
+        tail = m.group("tail") or ""
+        mark = "." if tail.startswith(",") else ","
+        body = m.group(0)[: len(m.group(0)) - len(tail)]
+        return _SPACE_GROUP_JOINT_RE.sub(mark, body) + tail
+
+    return _SPACE_GROUP_RE.sub(_group, text).translate(_TYPO_SPACE_TABLE)
+
+
+def canonical_number(s: str) -> str:
+    """One number token in canonical form: '1.000'/'1,000' → '1000';
+    '12,5' → '12.5'; '1.234,5' → '1234.5'; '12,50' → '12.5'; '0,125' → '0.125'.
+
+    THE resolution of decimal and thousands marks (#855, rule in the block
+    comment above). Expects a token already passed through
+    :func:`normalise_figure_text` when it came from typographic text.
+    """
     s = s.strip()
-    if _GROUPED_RE.match(s):
+    if "." in s and "," in s:
+        decimal = "," if s.rfind(",") > s.rfind(".") else "."
+        group = "." if decimal == "," else ","
+        s = s.replace(group, "").replace(decimal, ".")
+    elif _GROUPED_RE.match(s) and not s.startswith("0"):
         return re.sub(r"[.,]", "", s)
-    s = s.replace(",", ".")
-    if s.endswith(".0"):
-        s = s[:-2]
+    else:
+        s = s.replace(",", ".")
+    if "." in s:
+        s = s.rstrip("0").rstrip(".") or "0"
     return s
+
+
+# Pre-#855 private name, kept for the callers that import it.
+_canonical_number = canonical_number
 
 
 def _canonical_multiplier(suffix: str | None) -> str:
@@ -516,6 +605,14 @@ def extract_figures(text: str) -> list[Figure]:
     ``build_vault_index`` call, so each is fixed in both directions by
     construction rather than in either caller.
     """
+    original = text
+    # #855: every pass reads the NORMALISED text (same length), every ``raw``
+    # is sliced from the ORIGINAL — the report and the take-out quote it.
+    text = normalise_figure_text(text)
+
+    def _raw(m: re.Match, group: int = 0) -> str:
+        return original[m.start(group):m.end(group)].strip()
+
     figures: list[Figure] = []
     consumed: list[tuple[int, int]] = []
     # #374: computed once — percent/currency extraction is deliberately NOT
@@ -542,11 +639,11 @@ def extract_figures(text: str) -> list[Figure]:
     for raw, span in _percent_range_bare_spans(text):
         if not _free(*span):
             continue
-        figures.append(Figure("percent", _canonical_number(raw), raw))
+        figures.append(Figure("percent", _canonical_number(raw), original[span[0]:span[1]]))
         consumed.append(span)
 
     for m in _PERCENT_RE.finditer(text):
-        figures.append(Figure("percent", _canonical_number(m.group(1)), m.group(0).strip()))
+        figures.append(Figure("percent", _canonical_number(m.group(1)), _raw(m)))
         consumed.append(m.span())
 
     for m in _CURRENCY_RE.finditer(text):
@@ -554,7 +651,7 @@ def extract_figures(text: str) -> list[Figure]:
             continue
         digits = m.group(1) or m.group(3)
         value = _fold_multiplier(_canonical_number(digits), m.group(2) or m.group(4))
-        figures.append(Figure("currency", value, m.group(0).strip()))
+        figures.append(Figure("currency", value, _raw(m)))
         consumed.append(m.span())
 
     # N-1: durations and data sizes, canonicalised to ms / bytes.
@@ -575,7 +672,7 @@ def extract_figures(text: str) -> list[Figure]:
         value = _scaled(digits, factor)
         if value is None:
             continue
-        figures.append(Figure("duration", value, m.group(0).strip()))
+        figures.append(Figure("duration", value, _raw(m)))
         consumed.append(m.span())
 
     for m in _DATASIZE_RE.finditer(text):
@@ -584,7 +681,7 @@ def extract_figures(text: str) -> list[Figure]:
         value = _scaled(_canonical_number(m.group(1)), _DATASIZE_BYTES[m.group("unit")])
         if value is None:
             continue
-        figures.append(Figure("datasize", value, m.group(0).strip()))
+        figures.append(Figure("datasize", value, _raw(m)))
         consumed.append(m.span())
 
     # RULING E-1: bare number + magnitude token, folded like currency.
@@ -595,7 +692,7 @@ def extract_figures(text: str) -> list[Figure]:
             continue
         suffix = m.group("letter") or m.group("word")
         figures.append(Figure(
-            "number", _fold_multiplier(_canonical_number(m.group(1)), suffix), m.group(0).strip(),
+            "number", _fold_multiplier(_canonical_number(m.group(1)), suffix), _raw(m),
         ))
         consumed.append(m.span())
 
@@ -608,7 +705,7 @@ def extract_figures(text: str) -> list[Figure]:
             # it up as a plain number instead.
             consumed.append(m.span())
             continue
-        figures.append(Figure("year", m.group(1), m.group(0)))
+        figures.append(Figure("year", m.group(1), _raw(m)))
         consumed.append(m.span())
 
     for m in _NUMBER_RE.finditer(text):
@@ -620,7 +717,7 @@ def extract_figures(text: str) -> list[Figure]:
         if _overlaps(m.span(), exempt_spans):
             consumed.append(m.span())
             continue
-        figures.append(Figure("number", _canonical_number(m.group(0)), m.group(0)))
+        figures.append(Figure("number", _canonical_number(m.group(0)), _raw(m)))
         consumed.append(m.span())
 
     for m in _PLUS_QUANTIFIER_RE.finditer(text):
@@ -629,7 +726,7 @@ def extract_figures(text: str) -> list[Figure]:
         if _overlaps(m.span(1), exempt_spans):
             consumed.append(m.span())
             continue
-        figures.append(Figure("number", m.group(1), m.group(0)))
+        figures.append(Figure("number", m.group(1), _raw(m)))
         consumed.append(m.span())
 
     return figures
