@@ -21,12 +21,14 @@ Separated from cover_letter.py to keep the main service file testable
 without a Playwright dependency.
 """
 import uuid
+from typing import Any
 
 from playwright.async_api import async_playwright
 from sqlalchemy import select
 
 from applire.db.session import AsyncSessionLocal
 from applire.models.cover_letter import CoverLetterStatus, GeneratedCoverLetter
+from applire.services.bounded_chromium import render_in_page
 from applire.services.cover_letter import get_cover_letter_html
 from applire.services.pdf_provenance import (
     current_provenance,
@@ -69,20 +71,20 @@ async def render_pdf(
             )
         )
 
-    async with async_playwright() as p:
-        browser = await p.chromium.launch()
-        page = await browser.new_page()
+    provenance = current_provenance(digital_source_type=digital_source_type_for_origin(origin))
+
+    async def _render(page: Any) -> bytes:
         await page.set_content(html, wait_until="networkidle")
         # ADR-085: the AI-provenance mark is applied at this one seam (see
         # services/pdf_provenance.py — no module may call page.pdf() itself).
-        pdf_bytes = await render_marked_pdf(
+        return await render_marked_pdf(
             page,
             format="A4",
             margin={"top": "0", "bottom": "0", "left": "0", "right": "0"},
             print_background=True,
-            provenance=current_provenance(
-                digital_source_type=digital_source_type_for_origin(origin)
-            ),
+            provenance=provenance,
         )
-        await browser.close()
+
+    # GB-2b: the render and Playwright's stop each have a time limit.
+    pdf_bytes = await render_in_page(async_playwright(), _render)
     return pdf_bytes

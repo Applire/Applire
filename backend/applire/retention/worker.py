@@ -63,7 +63,7 @@ from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, or_, select, text, update
-from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applire.constants import (
@@ -581,23 +581,48 @@ async def _tombstone_inactive_applications(db: AsyncSession, *, cancelled_only: 
         return 0
 
 
+#: GB-2b: the stale-job reaper never waits for a row another transaction holds.
+_REAPER_LOCK_TIMEOUT = "3s"
+
+
+async def _lock_timeout(db: AsyncSession) -> None:
+    """PostgreSQL: a statement of this transaction that would wait longer than
+    ``_REAPER_LOCK_TIMEOUT`` for a lock fails instead (``SET LOCAL``); other
+    databases have no row locks to wait on."""
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(text(f"SET LOCAL lock_timeout = '{_REAPER_LOCK_TIMEOUT}'"))
+
+
+def _unlocked_ids(model, *conditions):
+    """The ids of the rows the reaper may end: the matching rows nobody else
+    holds. ``FOR UPDATE SKIP LOCKED`` — a row locked by a render that is still
+    writing it is skipped and tried again by the next run (10 minutes later)."""
+    return select(model.id).where(*conditions).with_for_update(skip_locked=True)
+
+
 async def _reap_stale_cv_jobs(db: AsyncSession) -> int:
     """Mark CV generation jobs stuck in pending/generating past the bound as failed.
 
-    Prevents ghost jobs when the BackgroundTasks process crashes mid-render.
+    Prevents ghost jobs when the BackgroundTasks process crashes mid-render. A
+    row another transaction holds is skipped (see ``_unlocked_ids``), never waited for.
     """
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=_STALE_CV_JOB_MINUTES)
-    now = datetime.now(timezone.utc)
     try:
+        await _lock_timeout(db)
         result = await db.execute(
             update(GeneratedCV)
             .where(
-                GeneratedCV.status.in_(
-                    [CVGenerationStatus.pending.value, CVGenerationStatus.generating.value]
+                GeneratedCV.id.in_(
+                    _unlocked_ids(
+                        GeneratedCV,
+                        GeneratedCV.status.in_(
+                            [CVGenerationStatus.pending.value, CVGenerationStatus.generating.value]
+                        ),
+                        GeneratedCV.created_at < cutoff,
+                        GeneratedCV.deleted_at.is_(None),
+                    )
                 )
             )
-            .where(GeneratedCV.created_at < cutoff)
-            .where(GeneratedCV.deleted_at.is_(None))
             .values(
                 status=CVGenerationStatus.failed.value,
                 error_message="Generation timed out (stale job reaper)",
@@ -605,7 +630,7 @@ async def _reap_stale_cv_jobs(db: AsyncSession) -> int:
         )
         await db.commit()
         return result.rowcount  # type: ignore[return-value]
-    except (ProgrammingError, OperationalError):
+    except (ProgrammingError, OperationalError, DBAPIError):
         await db.rollback()
         return 0
 
@@ -833,20 +858,27 @@ async def _purge_cancelled_documents(db: AsyncSession) -> tuple[int, int, int]:
 
 
 async def _reap_stale_cl_jobs(db: AsyncSession) -> int:
-    """Mark cover letter generation jobs stuck in pending/generating past the bound as failed."""
+    """Mark cover letter generation jobs stuck in pending/generating past the bound as failed
+    (a row another transaction holds is skipped, never waited for)."""
     from applire.models.cover_letter import CoverLetterStatus, GeneratedCoverLetter
 
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=_STALE_CV_JOB_MINUTES)
     try:
+        await _lock_timeout(db)
         result = await db.execute(
             update(GeneratedCoverLetter)
             .where(
-                GeneratedCoverLetter.status.in_(
-                    [CoverLetterStatus.pending.value, CoverLetterStatus.generating.value]
+                GeneratedCoverLetter.id.in_(
+                    _unlocked_ids(
+                        GeneratedCoverLetter,
+                        GeneratedCoverLetter.status.in_(
+                            [CoverLetterStatus.pending.value, CoverLetterStatus.generating.value]
+                        ),
+                        GeneratedCoverLetter.created_at < cutoff,
+                        GeneratedCoverLetter.deleted_at.is_(None),
+                    )
                 )
             )
-            .where(GeneratedCoverLetter.created_at < cutoff)
-            .where(GeneratedCoverLetter.deleted_at.is_(None))
             .values(
                 status=CoverLetterStatus.failed.value,
                 error_message="Generation timed out (stale job reaper)",
@@ -854,10 +886,9 @@ async def _reap_stale_cl_jobs(db: AsyncSession) -> int:
         )
         await db.commit()
         return result.rowcount  # type: ignore[return-value]
-    except (ProgrammingError, OperationalError):
+    except (ProgrammingError, OperationalError, DBAPIError):
         await db.rollback()
         return 0
-
 
 
 async def _release_fact_pins(db: AsyncSession) -> int:
