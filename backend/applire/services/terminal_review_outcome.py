@@ -117,11 +117,6 @@ _FAIL_PATHS = frozenset(
 #: Settle paths where the loop ended without an outstanding blocking finding.
 _PASS_PATHS = frozenset({"approved", "minor_only"})
 
-#: WP-FR (F3): fail paths on which a verdict that rejected the draft but NAMED
-#: NOTHING reads as unknown rather than as an open finding. `generator_call_failed`
-#: and `review_malformed` keep their fail — they name their own reason (a call that
-#: failed), which is what #688's pin asks for.
-_EMPTY_REJECTION_UNKNOWN_PATHS = frozenset({"cycle_detected", "exhausted"})
 
 #: The loop ran and could not obtain a verdict at all — "unknown", not "clean" and not
 #: "broken document". A reviewer call that truncates or times out on attempt 1 leaves no
@@ -573,10 +568,13 @@ class TerminalReviewOutcome:
             # ready" with nothing to fix (Daniel's letter, 2026-10-22).
             if self.verdict_was_clean:
                 return "pass"
-            # A rejection that named nothing on a cycle: there is no finding to
-            # call open — the result is unknown, not a fail with an empty list.
-            if self.path in _EMPTY_REJECTION_UNKNOWN_PATHS and self.verdict_named_nothing:
+            # No verdict was obtained at all (a malformed first answer): no review
+            # read the delivered draft — incomplete, held as such (MD-G9).
+            if self.rounds < 1 and not self.blocking_issues:
                 return "not_applicable"
+            # GARH step 3: a rejection that named nothing, also after the loop asked
+            # the reviewer once for its reason (``reviewer.UNNAMED_REJECTION_REASK``),
+            # is ONE open point the person decides (:data:`UNNAMED_REJECTION_KEY`).
             # Fail-safe in the reporting direction: an unrecognised blocking-path
             # settle with no issues recorded is still not evidence of a clean review.
             return "fail"
@@ -1102,6 +1100,12 @@ def _body(outcome: TerminalReviewOutcome) -> str:
                 "a completed review"
             ),
         }.get(outcome.path or "", "The terminal review settled with findings still open")
+        if not outcome.blocking_issues:
+            return (
+                f"{head} after {outcome.rounds} round(s). The last verdict rejected the "
+                "delivered document without naming an issue, also when asked once for "
+                "its reason; that rejection is one open point the person decides."
+            )
         label = "Open findings: "
         preamble = f"{head} after {outcome.rounds} round(s). {label}"
         budget = _findings_budget(outcome, preamble)
@@ -1195,7 +1199,8 @@ def build_terminal_review_check(
             # open points, or (incomplete: no verdict read the delivered draft) the
             # state itself. The unverified states bind to `unreviewed_changes_hash`.
             open_points_hash=(
-                open_points_hash(outcome) if key == "terminal-review-open"
+                open_points_hash(outcome, state=UNNAMED_REJECTION_KEY) if _is_unnamed_open(outcome)
+                else open_points_hash(outcome) if key == "terminal-review-open"
                 else open_points_hash(outcome, state=key) if key == "terminal-review-incomplete"
                 else None
             ),
@@ -1284,7 +1289,8 @@ def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
         return "terminal-review-clean-code-open", code_open
     if status == "fail":
         if not outcome.blocking_issues:
-            return "terminal-review-unnamed", 0
+            # GARH step 3: the nameless rejection is one point (``_check_notes``).
+            return "terminal-review-open", 1
         # MD-G9 (adv/holds H-1): a failed or malformed CORRECTOR call after a blocking
         # verdict leaves that verdict's findings open on the very draft it read and
         # that ships (status `fail` = they stand against the delivered draft) — the
@@ -1293,6 +1299,26 @@ def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
     if outcome.minor_issues:
         return "terminal-review-observations", len(outcome.minor_issues)
     return "terminal-review-clean", 0
+
+
+#: GARH step 3: the card line for a final verdict that rejected the document and named
+#: no reason, also when asked once. A ``review.`` key, so it is always a point
+#: (``point_rules.POINT_KEY_PREFIXES``); the web card says it from
+#: ``ats.terminalReview.code.review-unnamed``, the agent relays ``plain``.
+UNNAMED_REJECTION_KEY = "review.unnamed"
+UNNAMED_REJECTION_TEXT = (
+    "The final review rejected this version without naming a reason, also when asked "
+    "once for it."
+)
+UNNAMED_REJECTION_PLAIN = (
+    "Our final check rejected this version without naming a reason, even when asked. "
+    "Read the document once yourself, then decide."
+)
+
+
+def _is_unnamed_open(outcome: TerminalReviewOutcome) -> bool:
+    """The final verdict rejected the delivered draft and named nothing."""
+    return outcome.status == "fail" and not outcome.blocking_issues
 
 
 def _finding_note(
@@ -1347,6 +1373,11 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
     findings = [x for x in findings if not (x["kind"] == "code" and x.get("key") in delivered_keys)]
     from applire.services import point_rules
 
+    if _is_unnamed_open(outcome):
+        pipeline.insert(0, {
+            "kind": "code", "key": UNNAMED_REJECTION_KEY, "subjects": [],
+            "text": UNNAMED_REJECTION_TEXT, "plain": UNNAMED_REJECTION_PLAIN,
+        })
     out: list[dict[str, Any]] = []
     for kind in ("finding", "code", "note"):
         group = [x for x in findings + pipeline if x["kind"] == kind]

@@ -1834,7 +1834,8 @@
         "generic": "An automatic check still flags something here – look at that part of the document.",
         "audit-not_rechecked": "Applire could not check this version; what was open before stays open.",
         "review-incomplete": "The final review did not finish on the delivered version.",
-        "review-unverified": "The document changed after its last review."
+        "review-unverified": "The document changed after its last review.",
+        "review-unnamed": "Our final check rejected this version without naming a reason, even when asked. Read the document once yourself, then decide."
       },
       "note": {
         "letter-limit_cut": "We removed a sentence from the letter: it said you lack something you never told us. Removed: {terms}",

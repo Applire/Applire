@@ -33,16 +33,6 @@
   {
     "id": "terminal-review",
     "status": "not_applicable",
-    "details_key": "terminal-review-unnamed",
-    "details_params": {
-      "count": 0
-    },
-    "delivery_class": "U",
-    "resolver": "regenerate"
-  },
-  {
-    "id": "terminal-review",
-    "status": "not_applicable",
     "details_key": "terminal-review-unverified",
     "details_params": {
       "count": 1

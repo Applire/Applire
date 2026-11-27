@@ -1834,7 +1834,8 @@
         "generic": "Eine automatische Prüfung meldet hier noch etwas – sieh Dir die Stelle im Dokument an.",
         "audit-not_rechecked": "Applire konnte diese Fassung nicht prüfen; was vorher offen war, bleibt offen.",
         "review-incomplete": "Die Schlussprüfung wurde für die ausgelieferte Fassung nicht abgeschlossen.",
-        "review-unverified": "Die Fassung wurde nach der letzten Prüfung noch geändert."
+        "review-unverified": "Die Fassung wurde nach der letzten Prüfung noch geändert.",
+        "review-unnamed": "Unsere Schlussprüfung hat diese Fassung abgelehnt, ohne einen Grund zu nennen – auch auf Nachfrage nicht. Lies das Dokument einmal selbst und entscheide dann."
       },
       "note": {
         "letter-limit_cut": "Wir haben einen Satz aus dem Anschreiben entfernt: Er sagte, Dir fehle etwas, das Du uns nie so gesagt hast. Entfernt: {terms}",

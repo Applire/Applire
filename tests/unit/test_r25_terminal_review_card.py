@@ -43,7 +43,8 @@ def _o(path, *, approved=False, blocking=(), minor=(), notes=(), rounds=2, corre
     (_o("exhausted", blocking=("Claim A is unsupported.", "Claim B is unsupported.")), "terminal-review-unverified", 2),
     (_o("exhausted", blocking=()), "terminal-review-unverified-clean", 0),
     (_o("cycle_detected", blocking=("Claim A is unsupported.",)), "terminal-review-open", 1),
-    (_o("cycle_detected", blocking=()), "terminal-review-unnamed", 0),
+    # GARH step 3: a rejection that named nothing, also when asked, is one open point.
+    (_o("cycle_detected", blocking=()), "terminal-review-open", 1),
     (_o("reviewer_call_failed"), "terminal-review-incomplete", 0),
     # MD-G9 (adv/holds H-1): a failed corrector after a blocking verdict leaves that
     # verdict's points open on the draft it read and that ships — open, held.
