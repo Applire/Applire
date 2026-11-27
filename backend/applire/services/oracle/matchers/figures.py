@@ -12,6 +12,13 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
+from applire.utils.figure_notation import (  # noqa: F401 — re-exported (#855)
+    GROUPED_NUMBER_PATTERN as _GROUPED_NUM,
+    NUMBER_TOKEN_PATTERN,
+    canonical_number,
+    normalise_figure_text,
+)
+
 
 @dataclass(frozen=True)
 class Figure:
@@ -118,10 +125,13 @@ _DURATION_MS = {
     "std": 3_600_000, "stunde": 3_600_000, "stunden": 3_600_000,
 }
 _DATASIZE_BYTES = {"KB": 10**3, "MB": 10**6, "GB": 10**9, "TB": 10**12, "PB": 10**15}
-_UNIT_NUM = r"(?<![\w.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)"
+_UNIT_NUM = r"(?<![\w.,])(" + _GROUPED_NUM + r"|\d+(?:[.,]\d+)?)"
+
 _DURATION_RE = re.compile(
     _UNIT_NUM
-    + r"(?:(?P<s>s)(?![\w])(?!\s+of\b)"          # "1.8s" — attached only
+    # #855: "1,8 s" — ONE space (any kind, normalised) or none before "s";
+    # "10 s of thousands" stays out exactly as "10s of" does.
+    + r"(?:\s?(?P<s>s)(?![\w])(?!\s+of\b)"       # "1.8s", "1,8 s"
     + r"|(?P<h>h)(?![\w])"                           # "24h", "24 h" handled below
     + r"|\s?(?P<word>(?i:" + "|".join(sorted(_DURATION_MS, key=lambda t: (-len(t), t))) + r"))\.?(?![\w])"
     + r"|\s(?P<hs>h)(?![\w]))"
@@ -161,7 +171,7 @@ def _scaled(digits: str, factor: int) -> str | None:
 #   at a word boundary, so "5 min", "10 Mitarbeitende" never match.
 _BARE_MULT_WORDS = ("milliarden", "millionen", "million", "billion", "tausend", "mrd", "mio", "tsd")
 _BARE_MULT_RE = re.compile(
-    r"(?<![\w.,])(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d+)?)"
+    r"(?<![\w.,])(" + _GROUPED_NUM + r"|\d+(?:[.,]\d+)?)"
     r"(?:(?P<letter>[kK]|M)(?![\w])"
     r"|\s?(?P<word>(?i:" + "|".join(_BARE_MULT_WORDS) + r"))(?:\.|(?![\w])))"
 )
@@ -180,7 +190,7 @@ _YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
 # already a digit; the bare single-digit exclusion above is NOT relaxed for
 # non-decimal single digits, which stay excluded as date-fragment-prone).
 _NUMBER_RE = re.compile(
-    r"\b\d{1,3}(?:[.,]\d{3})+\b"
+    r"\b(?:" + _GROUPED_NUM + r")\b"
     r"|\b[1-9]\d+(?:[.,]\d+)?\b"
     r"|\b[1-9][.,]\d+\b"
 )
@@ -293,7 +303,6 @@ def _overlaps(span: tuple[int, int], spans: list[tuple[int, int]]) -> bool:
     return any(not (end <= s or start >= e) for s, e in spans)
 
 
-_GROUPED_RE = re.compile(r"^\d{1,3}(?:[.,]\d{3})+$")
 
 # #412 (charter run 13 ground truth, operations_marcus_de): German states a
 # percentage range's unit ONCE, at the end — "von 61 auf 73 %", "zwischen 4,1
@@ -436,15 +445,12 @@ def _identifier_excluded_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _canonical_number(s: str) -> str:
-    """Normalize separators: '1.000'/'1,000' → '1000'; '12,5' → '12.5'."""
-    s = s.strip()
-    if _GROUPED_RE.match(s):
-        return re.sub(r"[.,]", "", s)
-    s = s.replace(",", ".")
-    if s.endswith(".0"):
-        s = s[:-2]
-    return s
+# ── #855 — THE figure normaliser lives in ``applire.utils.figure_notation`` ──
+# (a leaf module: the reconcile write path must not import the Oracle — see
+# ``profile/reconcile/witness.py`` — yet both read figures the same way).
+# Re-exported here for the Oracle's callers.
+# Pre-#855 private name, kept for the callers that import it.
+_canonical_number = canonical_number
 
 
 def _canonical_multiplier(suffix: str | None) -> str:
@@ -516,6 +522,14 @@ def extract_figures(text: str) -> list[Figure]:
     ``build_vault_index`` call, so each is fixed in both directions by
     construction rather than in either caller.
     """
+    original = text
+    # #855: every pass reads the NORMALISED text (same length), every ``raw``
+    # is sliced from the ORIGINAL — the report and the take-out quote it.
+    text = normalise_figure_text(text)
+
+    def _raw(m: re.Match, group: int = 0) -> str:
+        return original[m.start(group):m.end(group)].strip()
+
     figures: list[Figure] = []
     consumed: list[tuple[int, int]] = []
     # #374: computed once — percent/currency extraction is deliberately NOT
@@ -542,11 +556,11 @@ def extract_figures(text: str) -> list[Figure]:
     for raw, span in _percent_range_bare_spans(text):
         if not _free(*span):
             continue
-        figures.append(Figure("percent", _canonical_number(raw), raw))
+        figures.append(Figure("percent", _canonical_number(raw), original[span[0]:span[1]]))
         consumed.append(span)
 
     for m in _PERCENT_RE.finditer(text):
-        figures.append(Figure("percent", _canonical_number(m.group(1)), m.group(0).strip()))
+        figures.append(Figure("percent", _canonical_number(m.group(1)), _raw(m)))
         consumed.append(m.span())
 
     for m in _CURRENCY_RE.finditer(text):
@@ -554,7 +568,7 @@ def extract_figures(text: str) -> list[Figure]:
             continue
         digits = m.group(1) or m.group(3)
         value = _fold_multiplier(_canonical_number(digits), m.group(2) or m.group(4))
-        figures.append(Figure("currency", value, m.group(0).strip()))
+        figures.append(Figure("currency", value, _raw(m)))
         consumed.append(m.span())
 
     # N-1: durations and data sizes, canonicalised to ms / bytes.
@@ -575,7 +589,7 @@ def extract_figures(text: str) -> list[Figure]:
         value = _scaled(digits, factor)
         if value is None:
             continue
-        figures.append(Figure("duration", value, m.group(0).strip()))
+        figures.append(Figure("duration", value, _raw(m)))
         consumed.append(m.span())
 
     for m in _DATASIZE_RE.finditer(text):
@@ -584,7 +598,7 @@ def extract_figures(text: str) -> list[Figure]:
         value = _scaled(_canonical_number(m.group(1)), _DATASIZE_BYTES[m.group("unit")])
         if value is None:
             continue
-        figures.append(Figure("datasize", value, m.group(0).strip()))
+        figures.append(Figure("datasize", value, _raw(m)))
         consumed.append(m.span())
 
     # RULING E-1: bare number + magnitude token, folded like currency.
@@ -595,7 +609,7 @@ def extract_figures(text: str) -> list[Figure]:
             continue
         suffix = m.group("letter") or m.group("word")
         figures.append(Figure(
-            "number", _fold_multiplier(_canonical_number(m.group(1)), suffix), m.group(0).strip(),
+            "number", _fold_multiplier(_canonical_number(m.group(1)), suffix), _raw(m),
         ))
         consumed.append(m.span())
 
@@ -608,7 +622,7 @@ def extract_figures(text: str) -> list[Figure]:
             # it up as a plain number instead.
             consumed.append(m.span())
             continue
-        figures.append(Figure("year", m.group(1), m.group(0)))
+        figures.append(Figure("year", m.group(1), _raw(m)))
         consumed.append(m.span())
 
     for m in _NUMBER_RE.finditer(text):
@@ -620,7 +634,7 @@ def extract_figures(text: str) -> list[Figure]:
         if _overlaps(m.span(), exempt_spans):
             consumed.append(m.span())
             continue
-        figures.append(Figure("number", _canonical_number(m.group(0)), m.group(0)))
+        figures.append(Figure("number", _canonical_number(m.group(0)), _raw(m)))
         consumed.append(m.span())
 
     for m in _PLUS_QUANTIFIER_RE.finditer(text):
@@ -629,7 +643,7 @@ def extract_figures(text: str) -> list[Figure]:
         if _overlaps(m.span(1), exempt_spans):
             consumed.append(m.span())
             continue
-        figures.append(Figure("number", m.group(1), m.group(0)))
+        figures.append(Figure("number", m.group(1), _raw(m)))
         consumed.append(m.span())
 
     return figures

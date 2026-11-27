@@ -1054,9 +1054,9 @@ def _bullet_employers(tailored) -> list[str | None]:
     return out
 
 
-#: 786:75 — a year (19xx/20xx) and a percentage, read as facts of a bullet.
+#: 786:75 — a year (19xx/20xx), read as a fact of a bullet (the percentage half
+#: is the Oracle's percent figure, #855).
 _PAIR_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
-_PAIR_PERCENT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s?(?:%|prozent\b|percent\b)", re.IGNORECASE)
 
 
 def _distinct_by_stated_facts(a: str, b: str) -> bool:
@@ -1065,9 +1065,19 @@ def _distinct_by_stated_facts(a: str, b: str) -> bool:
     ausgerollt"; "Ausschuss um 12 % gesenkt" / "Rüstzeit um 30 % gesenkt"), however
     alike their words. A restatement keeps its figure. A fact about the strings
     (ADR-062 cl. 1), never a reading of meaning."""
-    for rx in (_PAIR_YEAR_RE, _PAIR_PERCENT_RE):
-        fa = {x.replace(",", ".") for x in rx.findall(a)}
-        fb = {x.replace(",", ".") for x in rx.findall(b)}
+    # #855: the percentages are the Oracle's percent figures (one normaliser:
+    # "12,0 %" == "12 %", "12 Prozent", "12 per cent", a no-break space before
+    # the sign); the years stay a string fact. Lazy: the Oracle imports this
+    # module, and the percent READING (not only the number) is the Oracle's.
+    from applire.services.oracle.matchers.figures import extract_figures
+
+    def _percents(text: str) -> set[str]:
+        return {f.value for f in extract_figures(text) if f.kind == "percent"}
+
+    for fa, fb in (
+        (set(_PAIR_YEAR_RE.findall(a)), set(_PAIR_YEAR_RE.findall(b))),
+        (_percents(a), _percents(b)),
+    ):
         if fa and fb and not (fa & fb):
             return True
     return False
