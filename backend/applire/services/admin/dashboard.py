@@ -26,7 +26,7 @@ from applire.models.retention_run import RetentionRun
 from applire.models.user import ROLE_ADMIN
 from applire.ownership import unscoped
 from applire.services import instance_settings
-from applire.services.admin import failed_jobs, usage
+from applire.services.admin import failed_jobs, set_aside, usage
 from applire.services.admin import users as accounts
 
 _CRITICAL = "critical"
@@ -264,6 +264,8 @@ async def notices_cheap(db: AsyncSession) -> list[dict[str, str]]:
     count, _items = await failed_jobs.collect(db)
     if count:
         notices.append({"code": "failed_jobs", "severity": _WARNING})
+    if await set_aside.recent(db):
+        notices.append({"code": "usage_row_set_aside", "severity": _WARNING})
     return _order(notices)
 
 
@@ -312,6 +314,9 @@ async def dashboard(db: AsyncSession) -> dict[str, Any]:
     )
     if count:
         notices.append({"code": "failed_jobs", "severity": _WARNING})
+    set_aside_rows = await set_aside.recent(db)
+    if set_aside_rows:
+        notices.append({"code": "usage_row_set_aside", "severity": _WARNING})
     return {
         "health": health,
         "users": await _user_counts(db),
@@ -333,5 +338,9 @@ async def dashboard(db: AsyncSession) -> dict[str, Any]:
         },
         "upgrade_notice": _upgrade_notice(),
         "retention": retention,
+        "usage_set_aside": [
+            dict(r, user_email=emails.get(r["user_id"]) if r["user_id"] else None)
+            for r in set_aside_rows
+        ],
         "notices": _order(notices),
     }

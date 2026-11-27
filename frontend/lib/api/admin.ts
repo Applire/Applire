@@ -301,7 +301,8 @@ export type AdminNoticeCode =
   | "provider_not_ready"
   | "ocr_needs_mistral_key"
   | "settings_secret_unreadable"
-  | "log_consent_settings_missing";
+  | "log_consent_settings_missing"
+  | "usage_row_set_aside";
 
 export interface AdminNotice {
   code: AdminNoticeCode | string;
@@ -368,6 +369,19 @@ export interface RetentionTtlDays {
   audit_log: number;
 }
 
+/** GB-1: a call whose reported token figure was implausible; it counts 0 toward the cap. */
+export interface DashboardSetAsideUsage {
+  at: string;
+  user_id: string | null;
+  user_email: string | null;
+  stage: string;
+  document_kind: string;
+  provider: string;
+  model: string;
+  field: string;
+  figure: number;
+}
+
 export interface AdminDashboardResponse {
   health: DashboardHealth;
   users: { total: number; active: number; pending: number; disabled: number; admins: number };
@@ -375,6 +389,7 @@ export interface AdminDashboardResponse {
   failed_jobs: { window_days: number; count: number; items: FailedJobItem[] };
   upgrade_notice: Record<string, unknown> | null;
   retention: DashboardRetention;
+  usage_set_aside?: DashboardSetAsideUsage[];
   notices: AdminNotice[];
 }
 

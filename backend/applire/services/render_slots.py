@@ -405,6 +405,24 @@ def _note_abandoned(kind: str, record_id: Any) -> None:
         _abandoned.pop(next(iter(_abandoned)))
 
 
+async def rollback_quietly(db: Any, *, seconds: float = 10.0) -> None:
+    """End the open transaction of a render that failed or was cancelled, within
+    ``seconds``: roll back, and when that does not finish drop the session's
+    connection (``invalidate``), so the server ends the transaction and releases
+    the record's row lock. Never raises (a cancel of the caller still does)."""
+    try:
+        await asyncio.wait_for(db.rollback(), seconds)
+    except asyncio.CancelledError:
+        raise
+    except BaseException:  # noqa: BLE001 — timeout or driver failure: discard the connection
+        try:
+            await asyncio.wait_for(db.invalidate(), seconds)
+        except asyncio.CancelledError:
+            raise
+        except BaseException:  # noqa: BLE001
+            logger.warning("could not end a failed render's transaction", exc_info=True)
+
+
 async def _shielded(mark: Awaitable[None], label: str) -> None:
     task = asyncio.ensure_future(mark)
     task.set_name(f"render mark {label}")

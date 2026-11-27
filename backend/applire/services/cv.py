@@ -69,6 +69,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applire import ownership
 from applire.db.session import AsyncSessionLocal
 from applire.services.owner_resolution import job_for_user, owned_cv, resolve_owner
+from applire.services.bounded_chromium import render_in_page
 from applire.services.render_slots import bounded_render
 from applire.models.cv import CVGenerationStatus, GeneratedCV
 from applire.models.gap import GapAnalysis
@@ -5870,24 +5871,26 @@ async def _html_to_pdf(html: str, *, digital_source_type: str | None = None) -> 
     ``digital_source_type_for_origin(record.origin)``; ``None`` keeps the
     uniform default, so nothing about the pipeline door changes.
     """
-    async with async_playwright() as pw:
-        browser = await pw.chromium.launch()
-        page = await browser.new_page()
+    provenance = (
+        current_provenance(digital_source_type=digital_source_type)
+        if digital_source_type is not None
+        else None
+    )
+
+    async def _render(page: Any) -> bytes:
         await page.set_content(html, wait_until="networkidle")
         # ADR-085: the AI-provenance mark is applied at this one seam, so every
         # template, both document kinds and both doors inherit it.
-        pdf_bytes = await render_marked_pdf(
+        return await render_marked_pdf(
             page,
             format="A4",
             print_background=True,
             margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
-            provenance=(
-                current_provenance(digital_source_type=digital_source_type)
-                if digital_source_type is not None
-                else None
-            ),
+            provenance=provenance,
         )
-        await browser.close()
+
+    # GB-2b: the render and Playwright's stop each have a time limit.
+    pdf_bytes = await render_in_page(async_playwright(), _render)
     return pdf_bytes
 
 

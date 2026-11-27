@@ -2752,6 +2752,8 @@
     "activityTitle": "Zuletzt im Protokoll",
     "activityLink": "Ganzes Protokoll",
     "retentionOffBanner": "Automatisches Löschen ist aus. {count, plural, one {Auf dieser Instanz hat # weitere Person ein Konto} other {Auf dieser Instanz haben # weitere Personen ein Konto}} — ihre Daten bleiben, bis du oder sie selbst sie löschen.",
+    "usageSetAsideBanner": "{count, plural, one {Ein KI-Aufruf meldete eine unplausible Token-Zahl und wurde nicht auf das Tageslimit angerechnet.} other {# KI-Aufrufe meldeten unplausible Token-Zahlen und wurden nicht auf das Tageslimit angerechnet.}}",
+    "usageSetAsideItem": "{when} · {person} · {stage} ({kind}) · {provider} · {figure} Tokens gemeldet",
     "chipBackupPending": "Sicherung — noch nicht eingerichtet",
     "chipFailedJobs": "{count, plural, one {# fehlgeschlagener Auftrag} other {# fehlgeschlagene Aufträge}} — siehe unten",
     "reasonKeyRequired": "Die Person hat weder KI-Anbieter-Schlüssel noch Freigabe",

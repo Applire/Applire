@@ -2752,6 +2752,8 @@
     "activityTitle": "Latest in the activity log",
     "activityLink": "Full activity log",
     "retentionOffBanner": "Automatic deletion is off. {count, plural, one {# other person has} other {# other people have}} an account on this instance — their data stays until you or they delete it.",
+    "usageSetAsideBanner": "{count, plural, one {One AI call reported an implausible token figure and was not counted toward the daily limit.} other {# AI calls reported implausible token figures and were not counted toward the daily limit.}}",
+    "usageSetAsideItem": "{when} · {person} · {stage} ({kind}) · {provider} · {figure} tokens reported",
     "chipBackupPending": "Backup — not set up yet",
     "chipFailedJobs": "{count, plural, one {# failed job} other {# failed jobs}} — see below",
     "reasonKeyRequired": "The person has no AI provider key and no grant",

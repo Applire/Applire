@@ -149,6 +149,38 @@ describe("Administration → Übersicht", () => {
   });
 });
 
+describe("Administration → Übersicht: calls set aside for an implausible token figure (GB-1)", () => {
+  it("shows one warning line and the call's who, when, stage and figure", async () => {
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/dashboard")
+        return res(200, {
+          ...DASH,
+          usage_set_aside: [
+            { at: "2026-11-27T10:00:00Z", user_id: "u-2", user_email: "jonas@example.org", stage: "cv.write", document_kind: "cv", provider: "mistral", model: "m", field: "prompt_tokens", figure: 1073741824 },
+          ],
+        });
+      if (url.startsWith("/api/admin/usage")) return res(200, USAGE);
+      if (url === "/api/admin/settings") return res(200, { items: [], providers: [], dependencies: [] });
+      if (url.startsWith("/api/admin/audit")) return res(200, { items: [], next_cursor: null, actions: [] });
+      return res(404, {});
+    });
+    as(ADMIN, <AdminOverview />);
+    const banner = await screen.findByTestId("admin-overview-set-aside");
+    expect(banner).toHaveTextContent("One AI call reported an implausible token figure");
+    const row = screen.getByTestId("admin-overview-set-aside-row");
+    expect(row).toHaveTextContent("jonas@example.org");
+    expect(row).toHaveTextContent("cv.write");
+    expect(row).toHaveTextContent("1,073,741,824");
+  });
+
+  it("is absent when nothing was set aside", async () => {
+    routeAdmin();
+    as(ADMIN, <AdminOverview />);
+    await screen.findByTestId("admin-overview");
+    expect(screen.queryByTestId("admin-overview-set-aside")).toBeNull();
+  });
+});
+
 describe("Administration → Übersicht: a check the operator switched off (ADR-086 amended 2026-11-06)", () => {
   it("an `off` provider check is no problem chip and the strip reads healthy", () => {
     const health = {
