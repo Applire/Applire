@@ -198,3 +198,21 @@ async def test_a_nameless_rejection_holds_on_every_door_until_the_person_decides
     await _call(db, "decide_open_points", {"cv_id": str(ready_cv.id), "keep": True, "basis": op["basis"]})
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
     assert r.status_code == 200
+
+
+def test_a_declared_truth_fact_is_the_reason_and_no_nameless_line_is_added():
+    text = "[letter.names] Nordwind AG is not a recorded name."
+    o = TerminalReviewOutcome(chain_id="letter_terminal_review", path="cycle_detected", approved=False,
+                              blocking_issues=(text,), minor_issues=(), rounds=2,
+                              check_issues=((text, "letter.names"),))
+    keys = [n.key for n in build_terminal_review_check(o).notes]
+    assert keys == ["letter.names"]
+
+
+def test_a_declared_advice_fact_is_the_reason_too():
+    """The same rule as the loop's re-ask: a check fact in the round explains it."""
+    text = "[letter.page_length] The letter renders on 2 pages; the norm is 1."
+    o = TerminalReviewOutcome(chain_id="letter_terminal_review", path="cycle_detected", approved=False,
+                              blocking_issues=(text,), minor_issues=(), rounds=2,
+                              check_issues=((text, "letter.page_length"),))
+    assert UNNAMED_REJECTION_KEY not in [n.key for n in build_terminal_review_check(o).notes]

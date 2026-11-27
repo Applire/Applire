@@ -60,7 +60,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from applire.services.ats_audit import _norm as ats_norm
-from applire.services.ats_audit import surface_present
+from applire.services.ats_audit import surface_present, surface_present_whole_token
 from applire.content_log import content_logger
 
 logger = logging.getLogger(__name__)
@@ -153,6 +153,14 @@ _SEGMENT_RE = re.compile(
     r"|\s+(?:aber|jedoch|doch|allerdings|dennoch|while|though|but|however)\s+"
 )
 
+#: The words after which a denial clause names its EXCEPTION — what the candidate did
+#: do ("investment planning beyond the MES project I led"). A concept named only after
+#: one is affirmed by the clause, not denied.
+_EXCEPTION_RE = re.compile(
+    r"\s(?:beyond|other than|except|apart from|outside(?: of)?|außerhalb|außer|abgesehen von|jenseits)\s",
+    re.IGNORECASE,
+)
+
 #: Sentence boundaries, delimiter KEPT so a cut can rejoin what it did not cut.
 _SENTENCE_RE = re.compile(r"(?<=[.!?;])(\s+)")
 
@@ -241,6 +249,36 @@ def _denied_labels(
     return labels
 
 
+def _stated_denial_segments(denied_concepts: list[Any] | None) -> list[str]:
+    """The DENIAL clauses of the candidate's own statements, normalised: every segment
+    of a statement sentence that carries a denial marker (:func:`denial_segments`).
+
+    A stated limit is often worded inside another concept's statement ("Zu IFRS: …
+    IFRS-Abschlüsse in Hauptverantwortung habe ich nicht erstellt" under the
+    ``US-GAAP`` record). Only the clauses that carry the denial count: the rest of a
+    statement names the adjacent strengths that transfer (ADR-075 clause 3), and a
+    concept named there was never denied (see the module docstring)."""
+    out: list[str] = []
+    for denial in denied_concepts or []:
+        statement = denial.get("statement") if isinstance(denial, dict) else getattr(denial, "statement", None)
+        if not isinstance(statement, str) or not statement.strip():
+            continue
+        for sentence in split_sentences(statement):
+            out.extend(ats_norm(seg) for seg in denial_segments(sentence) if seg.strip())
+    return out
+
+
+#: A form this short ("IT", "MES", "QM") is read as a whole token in a denial clause:
+#: as a substring it sits inside ordinary words ("with", "themes").
+_SHORT_FORM_MAX = 3
+
+
+def _present_in(form: str, segment_norm: str) -> bool:
+    if len(ats_norm(form)) <= _SHORT_FORM_MAX:
+        return surface_present_whole_token(form, segment_norm)
+    return surface_present(form, segment_norm)
+
+
 def _concepts_denied_in(segment: str, keyword_ledger: list[dict[str, Any]] | None) -> list[str]:
     """Ledger concepts whose surface form appears in this denial segment.
 
@@ -256,7 +294,7 @@ def _concepts_denied_in(segment: str, keyword_ledger: list[dict[str, Any]] | Non
         concept = entry.get("concept", "") or ""
         if not concept:
             continue
-        hits = [f for f in _ledger_forms(entry) if surface_present(f, segment_norm)]
+        hits = [f for f in _ledger_forms(entry) if _present_in(f, segment_norm)]
         if hits:
             matched.append((concept, max(hits, key=len)))
     out: list[str] = []
@@ -269,6 +307,18 @@ def _concepts_denied_in(segment: str, keyword_ledger: list[dict[str, Any]] | Non
         if not covered:
             out.append(concept)
     return list(dict.fromkeys(out))
+
+
+def _adjacent(forms_a: list[str], forms_b: list[str], segment: str) -> bool:
+    """Is a form of A written right next to a form of B in this clause (one space or a
+    hyphen between them, either order)? Then the clause names one compound object."""
+    seg = ats_norm(segment)
+    for a in forms_a:
+        for b in forms_b:
+            na, nb = ats_norm(a), ats_norm(b)
+            if na and nb and (f"{na} {nb}" in seg or f"{nb} {na}" in seg):
+                return True
+    return False
 
 
 def ungrounded_limits(
@@ -299,27 +349,38 @@ def ungrounded_limits(
         for label in [*_denied_labels(denied_concepts, keyword_ledger), *(named_gaps or [])]
         if label
     ]
+    # A limit the candidate stated in their own words, under whichever record: a form
+    # of the concept inside one of their statements' denial clauses grounds it.
+    grounded_norm.extend(_stated_denial_segments(denied_concepts))
+
+    def forms_of(concept: str) -> list[str]:
+        for entry in keyword_ledger or []:
+            if isinstance(entry, dict) and entry.get("concept") == concept:
+                return _ledger_forms(entry)
+        return [concept]
+
+    def grounded(concept: str) -> bool:
+        return any(surface_present(form, label) for label in grounded_norm for form in forms_of(concept))
 
     findings: list[UngroundedLimit] = []
     for index, paragraph in enumerate(paragraphs):
         if not isinstance(paragraph, str):
             continue
         for sentence in split_sentences(paragraph):
-            concepts: list[str] = []
+            ungrounded: list[str] = []
             for segment in denial_segments(sentence):
-                concepts.extend(_concepts_denied_in(segment, keyword_ledger))
-            for concept in dict.fromkeys(concepts):
-                forms = [concept]
-                for entry in keyword_ledger or []:
-                    if isinstance(entry, dict) and entry.get("concept") == concept:
-                        forms = _ledger_forms(entry)
-                        break
-                if any(
-                    surface_present(form, label)
-                    for label in grounded_norm
-                    for form in forms
-                ):
-                    continue
+                denied = _concepts_denied_in(_EXCEPTION_RE.split(segment, maxsplit=1)[0], keyword_ledger)
+                held = [c for c in denied if grounded(c)]
+                for concept in denied:
+                    if concept in held:
+                        continue
+                    # A compound the clause denies as ONE object ("IFRS financial
+                    # statements"): its other part is a limit the candidate stated, so
+                    # the compound is narrower than what they denied.
+                    if any(_adjacent(forms_of(concept), forms_of(other), segment) for other in held):
+                        continue
+                    ungrounded.append(concept)
+            for concept in dict.fromkeys(ungrounded):
                 findings.append(
                     UngroundedLimit(
                         concept=concept,

@@ -106,8 +106,13 @@ def test_adding_advice_never_releases_a_point():
             for n_f, n_c in itertools.product(range(3), range(4)):
                 more_f = truth_findings + advice_findings[:n_f]
                 got = _held([t for t, _ in more_f], more_f, truth_codes + advice_codes[:n_c])
-                assert got >= base, (truth_codes, truth_findings, n_f, n_c)
-                assert got == len(truth_codes) + len(truth_findings)
+                # GARH step 3: a rejection with nothing named at all is one point; any
+                # finding or code fact added to it is its reason, so that point gives way.
+                base_nameless = not (truth_codes or truth_findings)
+                if not base_nameless:
+                    assert got >= base, (truth_codes, truth_findings, n_f, n_c)
+                nameless = base_nameless and not (n_f or n_c)
+                assert got == (1 if nameless else len(truth_codes) + len(truth_findings))
 
 
 # ── X-4: a point is never behind "… and N more" ─────────────────────────────

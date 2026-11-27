@@ -1066,6 +1066,12 @@ def _body(outcome: TerminalReviewOutcome) -> str:
             "The terminal review ran but no verdict could be obtained "
             f"(settle path: {outcome.path}); its result is unknown, not clean."
         )
+    if status == "pass" and _truth_code_points(outcome):
+        return (
+            "The terminal review raised no blocking finding, but a code check found "
+            f"{_truth_code_points(outcome)} statement(s) on the delivered document that "
+            "the profile does not back; each is an open point the person decides."
+        )
     if status == "pass" and outcome.path in _FAIL_PATHS:
         # WP-FR (F3): the verdict was clean; a deterministic code check reopened
         # the round and the correction loop stopped. Name both halves.
@@ -1269,6 +1275,18 @@ _NOTES_MAX_PER_KIND = 6
 _NOTE_TEXT_MAX = 400
 
 
+def _truth_code_points(outcome: TerminalReviewOutcome) -> int:
+    """How many of the outcome's code facts are points the person decides (a truth key
+    or an unknown one, :func:`point_rules.is_point`) — never advice."""
+    from applire.services import point_rules
+
+    return sum(
+        1 for n in outcome.notes
+        if isinstance(n, TerminalNote) and n.kind == "code"
+        and point_rules.is_point({"kind": "code", "key": n.key})
+    )
+
+
 def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
     """Which lead sentence the card opens with, and the count it names. Mirrors the
     branches of :func:`_body` one to one."""
@@ -1285,6 +1303,12 @@ def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
             return "terminal-review-unnamed", 0
         return "terminal-review-incomplete", 0
     code_open = sum(1 for n in outcome.notes if isinstance(n, TerminalNote) and n.kind == "code")
+    truth_code = _truth_code_points(outcome)
+    if status == "pass" and truth_code:
+        # DH-1 ("truth points hold"): a clean verdict does not clear a code fact that
+        # says the page states what the profile does not (``point_rules.TRUTH_CODE_KEYS``,
+        # an unknown key alike) — the card is open on those lines.
+        return "terminal-review-open", truth_code
     if status == "pass" and (outcome.path in _FAIL_PATHS or code_open):
         return "terminal-review-clean-code-open", code_open
     if status == "fail":
@@ -1317,7 +1341,9 @@ UNNAMED_REJECTION_PLAIN = (
 
 
 def _is_unnamed_open(outcome: TerminalReviewOutcome) -> bool:
-    """The final verdict rejected the delivered draft and named nothing."""
+    """The final verdict rejected the delivered draft and nothing names a reason: no
+    finding of the reviewer and no code fact its producer folded into the list (a
+    declared fact is the reason, as a blocking check is for the loop's re-ask)."""
     return outcome.status == "fail" and not outcome.blocking_issues
 
 

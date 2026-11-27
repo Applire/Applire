@@ -4210,7 +4210,16 @@ async def _terminal_review_letter(
                     + " ".join(f'"{q}"' for q in limit_cuts)
                 )
             # R2-5 (build 4, WP-T hunk): the same note as data — the sentences.
-            note = TerminalNote(kind="note", key=note_key, text=note, subjects=tuple(limit_cuts))
+            if note_key == "letter.limit_kept":
+                # A kept sentence denying what the person never stated is the same fact
+                # as the v2 ``letter.limit`` check: a truth point that holds the
+                # download until the person decides (``point_rules.TRUTH_CODE_KEYS``).
+                note = TerminalNote(
+                    kind="code", key="letter.limit", text=note,
+                    subjects=tuple(sorted({f.concept for f in findings})),
+                )
+            else:
+                note = TerminalNote(kind="note", key=note_key, text=note, subjects=tuple(limit_cuts))
             from applire.services.terminal_review_outcome import TerminalReviewOutcome
 
             if outcome is None:
