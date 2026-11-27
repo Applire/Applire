@@ -143,6 +143,10 @@ class ReviewSettle:
     #: over — set only once a verdict arrived, never when a prompt was merely built.
     #: ``None`` = no verdict in this invocation (a failed or malformed first call).
     verdict_draft: dict | None = None
+    #: ``(issue text, check key)`` for the entries of ``blocking_issues`` a deterministic
+    #: check produced (the letter's review-only round folds its code facts in). Set by
+    #: that producer; the terminal-review report routes by it, never by the text.
+    check_keys: tuple[tuple[str, str], ...] = ()
 
     @property
     def ran(self) -> bool:

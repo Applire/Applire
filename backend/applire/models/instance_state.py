@@ -92,6 +92,12 @@ KEY_SETTINGS_OBSERVED = "settings.observed"
 # or retention run that is not due yet is not "degraded". No secret, no personal data.
 KEY_INSTANCE_FIRST_STARTED_AT = "instance.first_started_at"
 
+# ADR-096 cl. 8 (amended 2026-11-27, GB-1): the most recent usage rows set aside
+# because their token figure was implausible — a bounded list (newest first) of
+# {at, user_id, stage, document_kind, provider, model, figure}. Numbers and opaque
+# ids only (no text, no e-mail address); the admin overview shows it.
+KEY_USAGE_SET_ASIDE = "usage.set_aside"
+
 #: Every key this table is allowed to carry. New key => new constant here.
 KNOWN_KEYS = frozenset(
     {
@@ -104,6 +110,7 @@ KNOWN_KEYS = frozenset(
         KEY_UPGRADE_RETIRED_PROFILES,
         KEY_SETTINGS_OBSERVED,
         KEY_INSTANCE_FIRST_STARTED_AT,
+        KEY_USAGE_SET_ASIDE,
     }
 )
 

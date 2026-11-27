@@ -78,5 +78,7 @@ def test_every_terminal_state_stamped_u_is_named():
     """The surface maps each of these details_keys to its copy family; a new U
     state from the producer must reach that map (and this list) first."""
     keys = {r["details_key"] for r in _produced() if r["id"] == "terminal-review"}
-    assert keys == {"terminal-review-not-run", "terminal-review-incomplete", "terminal-review-unnamed",
+    # GARH step 3: a rejection that names nothing is an open point now (not U); the
+    # surface keeps the "unnamed" copy for reports written before.
+    assert keys == {"terminal-review-not-run", "terminal-review-incomplete",
                     "terminal-review-unverified", "terminal-review-unverified-clean"}, keys

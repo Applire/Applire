@@ -169,6 +169,7 @@ function Activity() {
 
 export function AdminOverview() {
   const t = useTranslations("adminDashboard");
+  const ta = useTranslations("account");
   const locale = useLocale();
   const nf = new Intl.NumberFormat(locale);
   const dash = useAdminDashboard();
@@ -182,6 +183,7 @@ export function AdminOverview() {
   const d = dash.data;
   const others = Math.max(0, d.users.total - 1);
   const retentionOff = !d.retention.enabled && others > 0;
+  const setAside = d.usage_set_aside ?? [];
   const newestReason = d.failed_jobs.items.map((j) => failedReason(j.error_code)).find((r) => r !== null) ?? null;
 
   return (
@@ -192,6 +194,25 @@ export function AdminOverview() {
         <div data-testid="admin-overview-retention-off" className="rounded-lg border border-warning/40 bg-warning-container px-4 py-3 text-[13px] text-neutral-dark">
           <span className="mr-1">{t("retentionOffBanner", { count: others })}</span>
           <CardLink href="/admin/settings">{t("configLink")}</CardLink>
+        </div>
+      )}
+      {setAside.length > 0 && (
+        <div data-testid="admin-overview-set-aside" className="rounded-lg border border-warning/40 bg-warning-container px-4 py-3 text-[13px] text-neutral-dark">
+          <p>{t("usageSetAsideBanner", { count: setAside.length })}</p>
+          <ul className="mt-1.5 list-none space-y-0.5 text-[12px]">
+            {setAside.map((r, i) => (
+              <li key={`${r.at}-${i}`} data-testid="admin-overview-set-aside-row">
+                {t("usageSetAsideItem", {
+                  when: formatWhen(r.at, locale, ta),
+                  person: r.user_email ?? NONE,
+                  stage: r.stage || NONE,
+                  kind: r.document_kind || NONE,
+                  provider: r.provider || NONE,
+                  figure: nf.format(r.figure),
+                })}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       <HealthStrip health={d.health} failedJobs={d.failed_jobs.count} />

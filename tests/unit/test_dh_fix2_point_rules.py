@@ -71,12 +71,14 @@ def test_an_unknown_code_key_is_a_point():
 
 
 def _held(blocking, tags, code_keys):
-    # as the CV loop writes it: an open code fact is also a "[key] text" blocking issue
+    # an open code fact the producer also put among the blocking issues ("[key] text",
+    # declared by key — the letter's review-only round does this) and on the delivered draft
     outcome = TerminalReviewOutcome(
         chain_id="cv_terminal_review", path="cycle_detected", approved=False,
         blocking_issues=tuple(blocking) + tuple(f"[{k}] {k} fact" for k in code_keys), minor_issues=(), rounds=3,
         notes=tuple(TerminalNote(kind="code", key=k, text=f"{k} fact", subjects=("x",)) for k in code_keys),
         point_tags=tuple(tags),
+        check_issues=tuple((f"[{k}] {k} fact", k) for k in code_keys),
     )
     check = build_terminal_review_check(outcome).model_dump(mode="json", exclude_none=True)
     ats = {"version": 1, "document": "cv", "passed": 0, "failed": 1, "not_applicable": 0,
@@ -104,8 +106,13 @@ def test_adding_advice_never_releases_a_point():
             for n_f, n_c in itertools.product(range(3), range(4)):
                 more_f = truth_findings + advice_findings[:n_f]
                 got = _held([t for t, _ in more_f], more_f, truth_codes + advice_codes[:n_c])
-                assert got >= base, (truth_codes, truth_findings, n_f, n_c)
-                assert got == len(truth_codes) + len(truth_findings)
+                # GARH step 3: a rejection with nothing named at all is one point; any
+                # finding or code fact added to it is its reason, so that point gives way.
+                base_nameless = not (truth_codes or truth_findings)
+                if not base_nameless:
+                    assert got >= base, (truth_codes, truth_findings, n_f, n_c)
+                nameless = base_nameless and not (n_f or n_c)
+                assert got == (1 if nameless else len(truth_codes) + len(truth_findings))
 
 
 # ── X-4: a point is never behind "… and N more" ─────────────────────────────

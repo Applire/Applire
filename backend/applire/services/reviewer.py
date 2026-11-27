@@ -310,6 +310,15 @@ class ChecksSettle:
 
 ChecksFn = Callable[[dict[str, Any]], Sequence[CheckFinding]]
 
+#: GARH step 3: appended once to the reviewer's prompt when its verdict rejected the
+#: draft and named no issue.
+UNNAMED_REJECTION_REASK = (
+    "YOUR PREVIOUS VERDICT on this draft rejected it but named no issue. A rejection "
+    "always says why. Review the draft again and answer with the same JSON object: put "
+    "every problem you find into \"issues\", each with its severity. If you find no "
+    "problem, approve the draft."
+)
+
 _CHECKS_HEADER = (
     "CODE CHECKS — facts computed deterministically from THIS draft (not opinions). "
     "Each non-advisory one is already raised as a blocking finding; you need not repeat "
@@ -950,6 +959,49 @@ async def review_and_refine(
     # Tag every reviewer/refiner LLM call in this loop for the debug log (no-op in prod).
     set_llm_log_stage(chain_id)
 
+    def _read_verdict(review: dict) -> tuple[bool, list, list]:
+        approved = approved_flag(review.get("approved"))  # N-4: "false" is not an approval
+        issues = normalize_issues(review.get("issues", []))
+        blocking = [i for i in issues if i.is_blocking]
+        # adv/holds N-1: an "approval" that still lists an issue the reviewer itself
+        # marked blocking is a rejection — the blocking text stays a finding, never
+        # a clean ship. Only an EXPLICIT severity counts: a pre-severity plain
+        # string reads as blocking by default, and an approval listing one keeps
+        # its meaning (the #563 approved-path signal fallback relies on it).
+        raw_issues = review.get("issues", [])
+        if isinstance(raw_issues, list) and any(
+            isinstance(e, dict) and isinstance(e.get("severity"), str)
+            and e["severity"].strip().lower() == "blocking"
+            for e in raw_issues
+        ):
+            approved = False
+        return approved, issues, blocking
+
+    async def _reask_unnamed(review: dict, reviewer_prompt: str, attempt: int) -> dict:
+        try:
+            again = await _prompt_context.aparse_json(
+                provider, _prompt_context.loop_site(chain_id, "reviewer"),
+                f"{reviewer_prompt}\n\n{UNNAMED_REJECTION_REASK}",
+                system=reviewer_system,
+                temperature=0.1,
+                max_tokens=reviewer_max_tokens,
+                disable_thinking=disable_thinking,
+            )
+        except Exception as exc:  # a failed re-ask keeps the nameless verdict
+            logger.warning(
+                "REVIEW_UNNAMED_REASK chain=%s attempt=%d failed (%s); the verdict stays "
+                "a rejection that names nothing", chain_id, attempt + 1, type(exc).__name__,
+            )
+            return review
+        if not isinstance(again, dict):
+            return review
+        named = len(normalize_issues(again.get("issues", [])))
+        logger.info(
+            "REVIEW_UNNAMED_REASK chain=%s attempt=%d approved=%s issues=%d",
+            chain_id, attempt + 1, approved_flag(again.get("approved")), named,
+        )
+        return again
+
     current_draft = draft
     last_issues: list[str] = []
     # Wave-6 Task 1: canonical forms of every draft seen so far in THIS loop (the
@@ -1033,21 +1085,18 @@ async def review_and_refine(
                 reviewer_round_unanswered()
                 return _settle(current_draft, path="review_malformed")
 
-            approved = approved_flag(review.get("approved"))  # N-4: "false" is not an approval
-            issues = normalize_issues(review.get("issues", []))
-            blocking = [i for i in issues if i.is_blocking]
-            # adv/holds N-1: an "approval" that still lists an issue the reviewer itself
-            # marked blocking is a rejection — the blocking text stays a finding, never
-            # a clean ship. Only an EXPLICIT severity counts: a pre-severity plain
-            # string reads as blocking by default, and an approval listing one keeps
-            # its meaning (the #563 approved-path signal fallback relies on it).
-            raw_issues = review.get("issues", [])
-            if isinstance(raw_issues, list) and any(
-                isinstance(e, dict) and isinstance(e.get("severity"), str)
-                and e["severity"].strip().lower() == "blocking"
-                for e in raw_issues
-            ):
-                approved = False
+            approved, issues, blocking = _read_verdict(review)
+            feedback_text = review.get("feedback") if isinstance(review, dict) else None
+            if (not approved and not issues and not opening
+                    and not (isinstance(feedback_text, str) and feedback_text.strip())):
+                # GARH step 3: the reviewer never rejects without a reason. A verdict
+                # that rejects and names nothing (no issue, no feedback) is asked ONCE
+                # for its reason, on the same draft; whatever it answers then is the
+                # verdict. A failed re-ask keeps the nameless verdict (the terminal
+                # report holds it as a point). A reason given only as feedback prose
+                # reaches the corrector as before.
+                review = await _reask_unnamed(review, reviewer_prompt, attempt)
+                approved, issues, blocking = _read_verdict(review)
             last_issues = [i.text for i in issues]
             # #563 (D): keep the severity split for the settle report. `last_issues`
             # keeps its flat, unsplit meaning — it feeds the exhaustion log line and

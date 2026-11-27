@@ -26,11 +26,11 @@ from applire.services.terminal_review_outcome import (
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-")
 
 
-def _o(path, *, approved=False, blocking=(), minor=(), notes=(), rounds=2, correction=None):
+def _o(path, *, approved=False, blocking=(), minor=(), notes=(), rounds=2, correction=None, checks=()):
     return TerminalReviewOutcome(
         chain_id="cv_terminal_review", path=path, approved=approved,
         blocking_issues=tuple(blocking), minor_issues=tuple(minor), rounds=rounds,
-        notes=tuple(notes), correction=correction,
+        notes=tuple(notes), correction=correction, check_issues=tuple(checks),
     )
 
 
@@ -43,7 +43,8 @@ def _o(path, *, approved=False, blocking=(), minor=(), notes=(), rounds=2, corre
     (_o("exhausted", blocking=("Claim A is unsupported.", "Claim B is unsupported.")), "terminal-review-unverified", 2),
     (_o("exhausted", blocking=()), "terminal-review-unverified-clean", 0),
     (_o("cycle_detected", blocking=("Claim A is unsupported.",)), "terminal-review-open", 1),
-    (_o("cycle_detected", blocking=()), "terminal-review-unnamed", 0),
+    # GARH step 3: a rejection that named nothing, also when asked, is one open point.
+    (_o("cycle_detected", blocking=()), "terminal-review-open", 1),
     (_o("reviewer_call_failed"), "terminal-review-incomplete", 0),
     # MD-G9 (adv/holds H-1): a failed corrector after a blocking verdict leaves that
     # verdict's points open on the draft it read and that ships — open, held.
@@ -82,7 +83,7 @@ def test_items_carry_no_round_count_check_prefix_or_uuid_in_their_data_fields():
         "[cv.role_budget] Over the per-role bullet budget: 11111111-1111-4111-8111-111111111111 (Nivalo GmbH): 7 bullets",
         "The summary claims SAP S/4HANA, which the profile does not record.",
     )
-    check = build_terminal_review_check(_o("exhausted", blocking=blocking, rounds=3))
+    check = build_terminal_review_check(_o("exhausted", blocking=blocking, rounds=3, checks=((blocking[0], "cv.role_budget"),)))
     kinds = [(n.kind, n.key) for n in check.notes]
     assert kinds == [("finding", None), ("code", "cv.role_budget")]
     for n in check.notes:

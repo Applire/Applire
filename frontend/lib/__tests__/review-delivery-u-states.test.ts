@@ -42,13 +42,22 @@ function inputs(checks: ATSCheck[], loopClean: boolean | null, critic: unknown =
 const EXPECTED: Record<string, UnknownState> = {
   "terminal-review-not-run": "notRun",
   "terminal-review-incomplete": "unfinished",
-  "terminal-review-unnamed": "unfinished",
   "terminal-review-unverified": "earlierDraft",
   "terminal-review-unverified-clean": "earlierDraft",
   "duplicate-bullets": "foundNotFixed",
 };
 
 describe("ADV-10 — a U row says what the producer wrote", () => {
+  it("a report written before the nameless-rejection point keeps its unfinished state", () => {
+    // Sorbet gate-blockers (GARH step 3): the producer writes a nameless rejection as
+    // one open point now; rows persisted before still carry "terminal-review-unnamed".
+    const legacy = { id: "terminal-review", status: "not_applicable", details_key: "terminal-review-unnamed",
+      details_params: { count: 0 }, delivery_class: "U", resolver: "regenerate" } as unknown as ATSCheck;
+    const v = buildDeliveryView(inputs([legacy], true));
+    expect(v.unknown).toHaveLength(1);
+    expect(unknownState(v.unknown[0])).toBe("unfinished");
+  });
+
   it("the fixture covers every U state the producers emit", () => {
     expect(new Set((produced as ATSCheck[]).map((r) => r.details_key))).toEqual(new Set(Object.keys(EXPECTED)));
   });

@@ -69,11 +69,12 @@ def test_the_reviewers_never_ask_for_a_class():
         assert '"class"' not in prompt
 
 
-def _outcome(blocking=(), notes=()):
+def _outcome(blocking=(), notes=(), checks=()):
     from applire.services.terminal_review_outcome import TerminalReviewOutcome
 
     return TerminalReviewOutcome(chain_id="cv_terminal_review", path="exhausted", approved=False,
-                                 blocking_issues=tuple(blocking), minor_issues=(), rounds=3, notes=tuple(notes))
+                                 blocking_issues=tuple(blocking), minor_issues=(), rounds=3, notes=tuple(notes),
+                                 check_issues=tuple(checks))
 
 
 class _Provider:
@@ -96,7 +97,10 @@ async def test_a_clean_document_makes_no_class_call():
     provider = _Provider({"classes": []})
     out = _outcome(blocking=())
     assert await classify_open_points(out, document={"summary": "x"}, provider=provider) is out
-    code_only = _outcome(blocking=("[cv.skills_cap] The skills list holds 23 entries.",))
+    code_only = _outcome(
+        blocking=("[cv.skills_cap] The skills list holds 23 entries.",),
+        checks=(("[cv.skills_cap] The skills list holds 23 entries.", "cv.skills_cap"),),
+    )
     assert await classify_open_points(code_only, document=None, provider=provider) is code_only
     assert provider.calls == []
 
@@ -112,6 +116,7 @@ async def test_the_open_findings_get_their_class_under_their_own_stage():
     ]})
     out = _outcome(
         blocking=("The CV omits Budget planning.", "[cv.skills_cap] cap", "w1: an unbacked support role."),
+        checks=(("[cv.skills_cap] cap", "cv.skills_cap"),),
         notes=(TerminalNote(kind="finding", key="letter.post_condense", text="The list is long."),),
     )
     got = await classify_open_points(out, document={"summary": "x"}, provider=provider)
@@ -143,7 +148,7 @@ async def test_the_class_call_fails_closed(provider):
 def test_the_persisted_note_carries_the_class():
     from applire.services.terminal_review_outcome import _finding_note
 
-    note = _finding_note("posting gap", {"posting gap": "Plain."}, {"posting gap": "coverage"})
+    note = _finding_note("posting gap", {"posting gap": "Plain."}, (("posting gap", "coverage"),))
     assert note["tag"] == "coverage" and note["plain"] == "Plain."
     assert "tag" not in _finding_note("old shape", {})
 
@@ -265,7 +270,7 @@ def test_no_key_of_a_finding_note_is_dropped_by_the_schema():
     from applire.schemas.ats import CheckNote
     from applire.services.terminal_review_outcome import _finding_note
 
-    note = _finding_note("posting gap", {"posting gap": "Der Begriff fehlt."}, {"posting gap": "coverage"})
+    note = _finding_note("posting gap", {"posting gap": "Der Begriff fehlt."}, (("posting gap", "coverage"),))
     assert set(note) <= set(CheckNote.model_fields), set(note) - set(CheckNote.model_fields)
     stored = CheckNote(**note).model_dump()
     assert stored["tag"] == "coverage" and review_signals._is_advice(stored)

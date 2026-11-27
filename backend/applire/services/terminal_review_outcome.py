@@ -117,11 +117,6 @@ _FAIL_PATHS = frozenset(
 #: Settle paths where the loop ended without an outstanding blocking finding.
 _PASS_PATHS = frozenset({"approved", "minor_only"})
 
-#: WP-FR (F3): fail paths on which a verdict that rejected the draft but NAMED
-#: NOTHING reads as unknown rather than as an open finding. `generator_call_failed`
-#: and `review_malformed` keep their fail — they name their own reason (a call that
-#: failed), which is what #688's pin asks for.
-_EMPTY_REJECTION_UNKNOWN_PATHS = frozenset({"cycle_detected", "exhausted"})
 
 #: The loop ran and could not obtain a verdict at all — "unknown", not "clean" and not
 #: "broken document". A reviewer call that truncates or times out on attempt 1 leaves no
@@ -376,14 +371,48 @@ def note_text(note: "str | TerminalNote") -> str:
     return note.text if isinstance(note, TerminalNote) else note
 
 
+def finding_fold_key(text: str | None) -> str:
+    """The form of a finding text the class fold compares: the review state's quote
+    fold (``review_state.norm_quote``: Unicode NFKC, quote and dash forms, whitespace
+    runs, case), so two class answers for the same finding written with a different
+    space, case or quote mark are ONE finding (ADR-066: one normaliser)."""
+    from applire.services.review_state import norm_quote
+
+    return norm_quote(text)
+
+
 def _fold_point_tags(*seqs: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
-    """MD-G32 (X-5): the classes of two folded outcomes. One entry per finding text; a
-    text classed differently by the two class calls is ``truth`` (a conflict never
-    releases a point, whichever invocation is kept)."""
-    out: dict[str, str] = {}
+    """MD-G32 (X-5): the classes of two folded outcomes. One entry per finding — two
+    texts are the same finding when :func:`finding_fold_key` reads them alike; a finding
+    classed differently by the class calls is ``truth`` (a conflict never releases a
+    point, whichever invocation is kept). The first spelling seen is the one kept."""
+    out: dict[str, tuple[str, str]] = {}
     for seq in seqs:
         for text, cls in seq:
-            out[text] = cls if out.get(text, cls) == cls else "truth"
+            k = finding_fold_key(text)
+            prev = out.get(k)
+            if prev is None:
+                out[k] = (text, cls)
+            elif prev[1] != cls:
+                out[k] = (prev[0], "truth")
+    return tuple(out.values())
+
+
+def point_tag_for(point_tags: tuple[tuple[str, str], ...], text: str) -> str | None:
+    """The class recorded for ``text`` (compared by :func:`finding_fold_key`), else None."""
+    k = finding_fold_key(text)
+    for t, cls in point_tags:
+        if finding_fold_key(t) == k:
+            return cls
+    return None
+
+
+def _fold_check_issues(*seqs: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    """The producer-declared code facts of two folded outcomes (text → check key)."""
+    out: dict[str, str] = {}
+    for seq in seqs:
+        for text, key in seq:
+            out.setdefault(text, key)
     return tuple(out.items())
 
 
@@ -395,7 +424,8 @@ def _fold_notes(*seqs: tuple) -> tuple:
     for seq in seqs:
         for n in seq:
             if isinstance(n, TerminalNote):
-                sig = replace(n, tag=None)
+                # a finding note's text is compared in its fold form (finding_fold_key)
+                sig = replace(n, tag=None, text=finding_fold_key(n.text)) if n.kind == "finding" else replace(n, tag=None)
                 prev = out.get(sig)
                 if prev is not None and prev.tag != n.tag:
                     out[sig] = replace(n, tag="truth")
@@ -443,6 +473,11 @@ class TerminalReviewOutcome:
     #: DH-1b: ``(issue text, class)`` for the open findings, from services/point_class
     #: (a separate call after the review) — read by the delivery hold only.
     point_tags: tuple[tuple[str, str], ...] = ()
+    #: ``(issue text, check key)`` for the blocking issues a deterministic CHECK put on
+    #: this outcome (``ReviewSettle.check_keys``, set by the producer). Only these are
+    #: code facts; every other blocking issue is the reviewer's finding, whatever its
+    #: text looks like — a finding is routed by who produced it, never by its wording.
+    check_issues: tuple[tuple[str, str], ...] = ()
     #: #703 — terms the delivery's loop demanded in ≥ 2 rounds (see :class:`DemandRecord`).
     #: A statement about the delivery, never about one verdict: it never affects
     #: :attr:`status`, and :meth:`worse_of` keeps whichever side carries it.
@@ -533,10 +568,13 @@ class TerminalReviewOutcome:
             # ready" with nothing to fix (Daniel's letter, 2026-10-22).
             if self.verdict_was_clean:
                 return "pass"
-            # A rejection that named nothing on a cycle: there is no finding to
-            # call open — the result is unknown, not a fail with an empty list.
-            if self.path in _EMPTY_REJECTION_UNKNOWN_PATHS and self.verdict_named_nothing:
+            # No verdict was obtained at all (a malformed first answer): no review
+            # read the delivered draft — incomplete, held as such (MD-G9).
+            if self.rounds < 1 and not self.blocking_issues:
                 return "not_applicable"
+            # GARH step 3: a rejection that named nothing, also after the loop asked
+            # the reviewer once for its reason (``reviewer.UNNAMED_REJECTION_REASK``),
+            # is ONE open point the person decides (:data:`UNNAMED_REJECTION_KEY`).
             # Fail-safe in the reporting direction: an unrecognised blocking-path
             # settle with no issues recorded is still not evidence of a clean review.
             return "fail"
@@ -575,6 +613,7 @@ class TerminalReviewOutcome:
                 # FINDINGS, never its classes — a text an earlier call classed
                 # differently is truth (``_fold_point_tags``).
                 point_tags=_fold_point_tags(self.point_tags, earlier.point_tags),
+                check_issues=_fold_check_issues(self.check_issues, earlier.check_issues),
             )
         return self.worse_of(earlier)
 
@@ -615,6 +654,7 @@ class TerminalReviewOutcome:
                     repeated_demands=self.repeated_demands or other.repeated_demands,
                     plain_notes=tuple(dict.fromkeys(winner.plain_notes + loser.plain_notes)),
                     point_tags=_fold_point_tags(winner.point_tags, loser.point_tags),
+                    check_issues=_fold_check_issues(winner.check_issues, loser.check_issues),
                     reviewed_subject=winner.reviewed_subject,
                 )
         order = {"fail": 2, "not_applicable": 1, "pass": 0}
@@ -646,6 +686,7 @@ class TerminalReviewOutcome:
             repeated_demands=self.repeated_demands or other.repeated_demands,
             plain_notes=tuple(dict.fromkeys(keep.plain_notes + drop.plain_notes)),
             point_tags=_fold_point_tags(keep.point_tags, drop.point_tags),
+            check_issues=_fold_check_issues(keep.check_issues, drop.check_issues),
             reviewed_subject=keep.reviewed_subject,
         )
 
@@ -772,6 +813,7 @@ def settle_to_outcome(
         rounds=settle.rounds,
         correction=correction,
         plain_notes=tuple(getattr(settle, "plain_notes", ()) or ()),
+        check_issues=tuple(getattr(settle, "check_keys", ()) or ()),
         reviewed_subject=reviewed_subject,
     )
 
@@ -1024,6 +1066,12 @@ def _body(outcome: TerminalReviewOutcome) -> str:
             "The terminal review ran but no verdict could be obtained "
             f"(settle path: {outcome.path}); its result is unknown, not clean."
         )
+    if status == "pass" and _truth_code_points(outcome):
+        return (
+            "The terminal review raised no blocking finding, but a code check found "
+            f"{_truth_code_points(outcome)} statement(s) on the delivered document that "
+            "the profile does not back; each is an open point the person decides."
+        )
     if status == "pass" and outcome.path in _FAIL_PATHS:
         # WP-FR (F3): the verdict was clean; a deterministic code check reopened
         # the round and the correction loop stopped. Name both halves.
@@ -1058,6 +1106,12 @@ def _body(outcome: TerminalReviewOutcome) -> str:
                 "a completed review"
             ),
         }.get(outcome.path or "", "The terminal review settled with findings still open")
+        if not outcome.blocking_issues:
+            return (
+                f"{head} after {outcome.rounds} round(s). The last verdict rejected the "
+                "delivered document without naming an issue, also when asked once for "
+                "its reason; that rejection is one open point the person decides."
+            )
         label = "Open findings: "
         preamble = f"{head} after {outcome.rounds} round(s). {label}"
         budget = _findings_budget(outcome, preamble)
@@ -1151,7 +1205,8 @@ def build_terminal_review_check(
             # open points, or (incomplete: no verdict read the delivered draft) the
             # state itself. The unverified states bind to `unreviewed_changes_hash`.
             open_points_hash=(
-                open_points_hash(outcome) if key == "terminal-review-open"
+                open_points_hash(outcome, state=UNNAMED_REJECTION_KEY) if _is_unnamed_open(outcome)
+                else open_points_hash(outcome) if key == "terminal-review-open"
                 else open_points_hash(outcome, state=key) if key == "terminal-review-incomplete"
                 else None
             ),
@@ -1206,8 +1261,10 @@ TERMINAL_REVIEW_DETAIL_KEYS = frozenset({
     "terminal-review-advice",
 })
 
-#: A finding the deterministic checks fed into the loop reads "[cv.role_budget] …"
-#: (``reviewer.CheckFinding.as_issue``) — a code fact, not a reviewer's words.
+#: The text form a deterministic check's issue is written in ("[cv.role_budget] …",
+#: ``reviewer.CheckFinding.as_issue``). Used only to SHOW a producer-declared code fact
+#: without its prefix — never to decide that an issue is a code fact
+#: (``TerminalReviewOutcome.check_issues`` decides that).
 _CHECK_ISSUE_RE = re.compile(
     r"^\[(?P<key>[a-z]+\.[a-z_]+)\]\s*(?:\(judge it: act only if it holds\)\s*)?(?P<text>.*)$",
     re.DOTALL,
@@ -1216,6 +1273,18 @@ _CHECK_ISSUE_RE = re.compile(
 #: Bounds on the card's lists — the ``details`` string has its own bound.
 _NOTES_MAX_PER_KIND = 6
 _NOTE_TEXT_MAX = 400
+
+
+def _truth_code_points(outcome: TerminalReviewOutcome) -> int:
+    """How many of the outcome's code facts are points the person decides (a truth key
+    or an unknown one, :func:`point_rules.is_point`) — never advice."""
+    from applire.services import point_rules
+
+    return sum(
+        1 for n in outcome.notes
+        if isinstance(n, TerminalNote) and n.kind == "code"
+        and point_rules.is_point({"kind": "code", "key": n.key})
+    )
 
 
 def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
@@ -1234,11 +1303,18 @@ def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
             return "terminal-review-unnamed", 0
         return "terminal-review-incomplete", 0
     code_open = sum(1 for n in outcome.notes if isinstance(n, TerminalNote) and n.kind == "code")
+    truth_code = _truth_code_points(outcome)
+    if status == "pass" and truth_code:
+        # DH-1 ("truth points hold"): a clean verdict does not clear a code fact that
+        # says the page states what the profile does not (``point_rules.TRUTH_CODE_KEYS``,
+        # an unknown key alike) — the card is open on those lines.
+        return "terminal-review-open", truth_code
     if status == "pass" and (outcome.path in _FAIL_PATHS or code_open):
         return "terminal-review-clean-code-open", code_open
     if status == "fail":
         if not outcome.blocking_issues:
-            return "terminal-review-unnamed", 0
+            # GARH step 3: the nameless rejection is one point (``_check_notes``).
+            return "terminal-review-open", 1
         # MD-G9 (adv/holds H-1): a failed or malformed CORRECTOR call after a blocking
         # verdict leaves that verdict's findings open on the very draft it read and
         # that ships (status `fail` = they stand against the delivered draft) — the
@@ -1249,13 +1325,42 @@ def _state_key(outcome: TerminalReviewOutcome) -> tuple[str, int]:
     return "terminal-review-clean", 0
 
 
-def _finding_note(text: str, plain: dict[str, str], tags: dict[str, str] | None = None) -> dict[str, Any]:
-    m = _CHECK_ISSUE_RE.match(text.strip())
-    if m:
-        return {"kind": "code", "key": m.group("key"), "text": m.group("text")[:_NOTE_TEXT_MAX]}
+#: GARH step 3: the card line for a final verdict that rejected the document and named
+#: no reason, also when asked once. A ``review.`` key, so it is always a point
+#: (``point_rules.POINT_KEY_PREFIXES``); the web card says it from
+#: ``ats.terminalReview.code.review-unnamed``, the agent relays ``plain``.
+UNNAMED_REJECTION_KEY = "review.unnamed"
+UNNAMED_REJECTION_TEXT = (
+    "The final review rejected this version without naming a reason, also when asked "
+    "once for it."
+)
+UNNAMED_REJECTION_PLAIN = (
+    "Our final check rejected this version without naming a reason, even when asked. "
+    "Read the document once yourself, then decide."
+)
+
+
+def _is_unnamed_open(outcome: TerminalReviewOutcome) -> bool:
+    """The final verdict rejected the delivered draft and nothing names a reason: no
+    finding of the reviewer and no code fact its producer folded into the list (a
+    declared fact is the reason, as a blocking check is for the loop's re-ask)."""
+    return outcome.status == "fail" and not outcome.blocking_issues
+
+
+def _finding_note(
+    text: str,
+    plain: dict[str, str],
+    point_tags: tuple[tuple[str, str], ...] = (),
+    checks: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    key = (checks or {}).get(text)
+    if key:
+        m = _CHECK_ISSUE_RE.match(text.strip())
+        shown = m.group("text") if m and m.group("key") == key else text
+        return {"kind": "code", "key": key, "text": shown[:_NOTE_TEXT_MAX]}
     note = (plain.get(text) or "").strip()
     out = {"kind": "finding", "text": text[:_NOTE_TEXT_MAX], "plain": note[:_NOTE_TEXT_MAX] or None}
-    tag = (tags or {}).get(text)
+    tag = point_tag_for(point_tags, text)
     if tag:
         # DH-1: the finding's class (services/point_class) — the delivery hold reads it (review_signals).
         out["tag"] = tag
@@ -1270,8 +1375,8 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
         outcome.minor_issues if outcome.status == "pass" else ()
     )
     plain = dict(outcome.plain_notes)
-    tags = dict(outcome.point_tags)
-    findings = [_finding_note(t, plain, tags) for t in raw if t and t.strip()]
+    checks = dict(outcome.check_issues)
+    findings = [_finding_note(t, plain, outcome.point_tags, checks) for t in raw if t and t.strip()]
     pipeline: list[dict[str, Any]] = []
     for n in outcome.notes:
         if isinstance(n, TerminalNote):
@@ -1294,6 +1399,11 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
     findings = [x for x in findings if not (x["kind"] == "code" and x.get("key") in delivered_keys)]
     from applire.services import point_rules
 
+    if _is_unnamed_open(outcome):
+        pipeline.insert(0, {
+            "kind": "code", "key": UNNAMED_REJECTION_KEY, "subjects": [],
+            "text": UNNAMED_REJECTION_TEXT, "plain": UNNAMED_REJECTION_PLAIN,
+        })
     out: list[dict[str, Any]] = []
     for kind in ("finding", "code", "note"):
         group = [x for x in findings + pipeline if x["kind"] == kind]
