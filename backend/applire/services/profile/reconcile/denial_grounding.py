@@ -59,7 +59,9 @@ denial (:func:`answer_is_bare_denial`: a negation and no content word beside
 the asked words, function words and the denial frame — "Nein.", "Damit habe
 ich nie gearbeitet.", "Not yet."), or, on a reply about ONE concept
 (``answer_about``, rule 9), when the reply opens with a no ("nein, aber …").
-Everything else is refused on the same path (:data:`REFUSED_ELSEWHERE`).
+Everything else is refused on the same path (:data:`REFUSED_ELSEWHERE`):
+RULING I-4 (founder 2026-11-28, option A), no judge call. The ``answer_about``
+reply is the one place an opening "Nein" counts.
 Measured (0 calls): of 1,420 captured denials, 19 were kept by the old branch
 for an unnamed item; two blind readers: 14 true (mostly cross-language, now
 asked again), 2 wrong, 3 unclear; 40 of 40 bare answers read as true denials.

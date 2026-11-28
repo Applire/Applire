@@ -123,8 +123,8 @@ def test_a_bare_denial_without_a_question_testimony_door():
 @pytest.mark.parametrize("answer", [
     # a content word beside the negation is NOT bare — the line the readers drew:
     # "Nein, wir haben nur Docker benutzt." reads as a true denial (2/2) but names
-    # another tool, so it falls on the refused side (RULING I-4 pending: the
-    # recommended option A accepts it being asked again).
+    # another tool, so it falls on the refused side (RULING I-4, founder
+    # 2026-11-28, option A: refused, the topic stays open).
     "Nein, wir haben nur Docker benutzt.",
     "No, we only used Docker.",
     "Nein, aber Docker Compose kenne ich gut.",
