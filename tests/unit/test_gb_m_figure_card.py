@@ -89,7 +89,12 @@ class Judge:
 
     async def aparse_json(self, prompt, **kw):
         if "which piece of work is the FIGURE" not in (kw.get("system") or ""):
-            return {"items": []}
+            # Every other judgement gets an answering provider (T-5: a translated
+            # line goes to the backing judge; an unanswered call would hold the
+            # CV as "not re-checked", the precedent of e5de8e29 / 6bad3bdd).
+            from applire.providers.llm.mock import MockLLMProvider
+
+            return await MockLLMProvider().aparse_json(prompt, **kw)
         units = dict(re.findall(r"^(U\d+): (.*)$", prompt, re.MULTILINE))
         items = []
         for line in prompt.splitlines():
