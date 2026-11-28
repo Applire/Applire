@@ -345,6 +345,24 @@ def test_kaile_agent_journey(agent):
     assert cv_id, "generate_cv must return a cv_id"
     status = agent.call("get_cv_status", cv_id=cv_id)
     assert status["status"] == "ready", f"CV not ready over MCP: {status}"
+    # 7b. #856 RULING M-13 — a figure point answered "no" over the real channel is
+    #     two steps: propose shows the line and changes nothing, apply writes it
+    #     with the basis propose returned. Only when this run's CV carries one.
+    figure_points = [
+        f for f in ((status.get("open_points") or {}).get("findings") or [])
+        if f.get("key") in ("oracle.figure_placement", "oracle.figure_result")
+    ]
+    if figure_points:
+        proposal = agent.call("propose_figure_out", cv_id=cv_id, text=figure_points[0]["text"])
+        if proposal["offered"]:
+            assert proposal["line"] and proposal["basis"], proposal
+            applied = agent.call(
+                "apply_figure_out", cv_id=cv_id, text=figure_points[0]["text"],
+                line=proposal["line"], basis=proposal["basis"],
+            )
+            assert applied["cv_id"] == cv_id and "still_listed" in applied, applied
+        else:
+            assert proposal["line"] is None and proposal["next"], proposal
     agent.call("advance_flow", flow_id=flow_id, step="cv_generation")
     agent.call("advance_flow", flow_id=flow_id, step="complete", artifact_id=cv_id)
 

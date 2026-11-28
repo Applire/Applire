@@ -484,3 +484,101 @@ async def test_agent_door_a_re_render_without_the_result_is_not_held(seeded, kin
     result = await _render(seeded, _content(MES_EN_WORK))
     assert not any(c["verdict"].get("detail_key") in KINDS for c in result["truthfulness_report"]["claims"])
     assert (result.get("open_points") or {}).get("decided", True) is True, result.get("open_points")
+
+
+# ── the agent door: take the figure out, in two steps (RULING M-13) ────────────
+
+
+async def _tool(seeded, name, provider=None, **args):
+    """Call one figure take-out tool as the agent door does (doubles: the
+    placement judge, the editor, the render patches)."""
+    import applire.mcp.server as server
+
+    p1, p2, p3, p4 = _cv_patches(seeded["db"])
+    with p1, p2, p3, p4, patch("applire.services.cv.get_provider", return_value=Judge()), \
+         patch("applire.mcp.server.get_provider", return_value=provider or Editor()), \
+         patch("applire.mcp.server.get_db", return_value=_db_cm(seeded["db"])):
+        return await getattr(server, name)(**args)
+
+
+async def _held(seeded, kind, content=None):
+    from applire.models.cv import GeneratedCV
+
+    await _vault(seeded["db"], _vault_for(kind))
+    result = await _render(seeded, content or _content(MES_EN))
+    record = await seeded["db"].get(GeneratedCV, uuid.UUID(result["document_id"]))
+    return result["document_id"], record
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", KINDS)
+async def test_agent_door_propose_shows_the_line_and_changes_nothing(seeded, kind):
+    cv_id, record = await _held(seeded, kind)
+    state_before, rows_before = copy.deepcopy(record.review_state), _figure_rows(record)
+    out = await _tool(seeded, "propose_figure_out", cv_id=cv_id, text=MES_EN)
+    assert out["offered"] is True and out["line"] == MES_EN_WORK and out["before"] == MES_EN
+    assert out["basis"] and "apply_figure_out" in out["next"]
+    await seeded["db"].refresh(record)
+    assert record.review_state == state_before and _figure_rows(record) == rows_before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", KINDS)
+async def test_agent_door_apply_with_the_proposed_basis_clears_the_point(seeded, kind):
+    cv_id, record = await _held(seeded, kind)
+    proposal = await _tool(seeded, "propose_figure_out", cv_id=cv_id, text=MES_EN)
+    out = await _tool(seeded, "apply_figure_out", cv_id=cv_id, text=MES_EN,
+                      line=proposal["line"], basis=proposal["basis"])
+    assert out["cv_id"] == cv_id and out["still_listed"] is False
+    await seeded["db"].refresh(record)
+    assert _figure_rows(record) == {}
+    assert MES_EN_WORK in json.dumps(record.section_overrides or {}, ensure_ascii=False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tamper", ["line", "basis", "line-changed"])
+async def test_agent_door_a_stale_or_foreign_apply_is_refused_with_no_state(seeded, tamper):
+    from applire.mcp.errors import McpError  # noqa: F401 — the refusal type
+
+    cv_id, record = await _held(seeded, "figureOnOtherWork")
+    proposal = await _tool(seeded, "propose_figure_out", cv_id=cv_id, text=MES_EN)
+    args = {"cv_id": cv_id, "text": MES_EN, "line": proposal["line"], "basis": proposal["basis"]}
+    if tamper == "line":
+        args["line"] = "Connected the production MES."
+    elif tamper == "basis":
+        args["basis"] = "f" * 32
+    else:
+        changed = MES_EN.replace("automatically", "nightly")
+        cv_id2, record = await _held(seeded, "figureOnOtherWork", _content(changed))
+        args["cv_id"] = cv_id2
+    state_before = copy.deepcopy(record.review_state)
+    with pytest.raises(Exception) as exc:
+        await _tool(seeded, "apply_figure_out", **args)
+    msg = str(exc.value)
+    assert "propose_figure_out again" in msg
+    assert MES_EN not in msg and MES_EN_WORK not in msg, "the refusal carries no state of the line"
+    await seeded["db"].refresh(record)
+    assert record.review_state == state_before and _figure_rows(record), "nothing written"
+
+
+@pytest.mark.asyncio
+async def test_agent_door_a_refused_edit_is_not_offered(seeded):
+    cv_id, record = await _held(seeded, "figureOnOtherWork")
+    out = await _tool(seeded, "propose_figure_out",
+                      Editor(MES_EN_WORK[:-1] + "; turnaround fell by 30%."), cv_id=cv_id, text=MES_EN)
+    assert out["offered"] is False and out["line"] is None and out["basis"] is None
+    assert out["plain"] == "The figure could not be taken out cleanly."
+    assert "decide_open_points" in out["next"]
+    await seeded["db"].refresh(record)
+    assert MES_EN in _figure_rows(record)
+
+
+@pytest.mark.asyncio
+async def test_agent_door_propose_resolves_only_a_listed_figure_point_by_its_text(seeded):
+    cv_id, _record = await _held(seeded, "figureOnOtherWork", _content(MES_EN, "Led the laboratory IT team."))
+    for text in ("Led the laboratory IT team.", "not a line of this document", ""):
+        with pytest.raises(Exception) as exc:
+            await _tool(seeded, "propose_figure_out", cv_id=cv_id, text=text)
+        assert "figure point" in str(exc.value)
+    with pytest.raises(Exception, match="exactly one"):
+        await _tool(seeded, "propose_figure_out", text=MES_EN)

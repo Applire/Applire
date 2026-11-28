@@ -1804,6 +1804,107 @@ async def decide_open_points(
         return {id_name: str(cid), "open_points": _open_points_envelope(out.record)}
 
 
+def _figure_kind(cv_id: str, cover_letter_id: str):
+    """The (kind, Model, label, id_name, raw, status_tool) of the one document a
+    figure take-out tool addresses (exactly one of cv_id / cover_letter_id)."""
+    if bool(cv_id) == bool(cover_letter_id):
+        raise invalid_input("Pass exactly one of cv_id or cover_letter_id.")
+    if cover_letter_id:
+        return "cover_letter", GeneratedCoverLetter, "cover letter", "cover_letter_id", cover_letter_id, "get_cover_letter_status"
+    return "cv", GeneratedCV, "CV", "cv_id", cv_id, "get_cv_status"
+
+
+def _figure_finding_key(record, text: str, status_tool: str) -> str:
+    """#856 M-13: the key of the figure-placement point whose ``text`` is the one
+    ``open_points.findings[].text`` shows. Anything else is no figure point."""
+    from applire.services import review_actions, review_state
+
+    text = (text or "").strip()
+    for f in review_actions.findings_of(record):
+        if f.claim_text and f.claim_text.strip() == text and f.claim_detail_key in review_state.FIGURE_PLACEMENT_KEYS:
+            return f.key
+    raise invalid_input(
+        f"No open figure point has that text. Read {status_tool}.open_points again and "
+        "pass the text of a figure point exactly as it shows."
+    )
+
+
+@agent_tool(
+    admits="model_work",
+    description=(
+        "Step 1 of a figure point's \"no\": PROPOSES the line without the result; writes "
+        "nothing. text = the point's text exactly."
+    ),
+)
+async def propose_figure_out(cv_id: str = "", cover_letter_id: str = "", text: str = "") -> dict:
+    from applire.services import review_actions
+
+    kind, Model, label, id_name, raw, status_tool = _figure_kind(cv_id, cover_letter_id)
+    cid = _parse_uuid(raw, id_name)
+    uid = await _current_user_id()
+    provider = get_provider()
+    async with get_db() as db:
+        record = await _owned(db, Model, cid, label)
+        key = _figure_finding_key(record, text, status_tool)
+        try:
+            p = await review_actions.figure_out(kind, cid, key, db, provider, user_id=uid)
+        except (review_actions.FindingNotListed, review_actions.ResolverNotApplicable):
+            raise invalid_input(
+                f"That point is no longer open. Read {status_tool}.open_points again."
+            )
+    offered = p.after is not None
+    out: dict = {"offered": offered, "before": p.before, "line": p.after if offered else None,
+                 "basis": p.basis if offered else None}
+    if offered:
+        out["next"] = (
+            "Show the human the line exactly as it would read. Only on their yes call "
+            "apply_figure_out with this line and basis; nothing in the document has changed yet."
+        )
+    else:
+        out["plain"] = "The figure could not be taken out cleanly."
+        out["next"] = (
+            "The human either leaves the line out (re-render without it) or keeps it "
+            "(decide_open_points with keep=true)."
+        )
+    return out
+
+
+@agent_tool(
+    description=(
+        "Step 2, only on the human's yes: write the proposed line with its basis."
+    )
+)
+async def apply_figure_out(
+    cv_id: str = "", cover_letter_id: str = "", text: str = "", line: str = "", basis: str = "",
+) -> dict:
+    from applire.services import review_actions
+
+    kind, Model, label, id_name, raw, status_tool = _figure_kind(cv_id, cover_letter_id)
+    cid = _parse_uuid(raw, id_name)
+    uid = await _current_user_id()
+    # GB-6: the refusal names what to do and carries no state of the line or the card.
+    stale = invalid_input(
+        "The line changed since the proposal was read. Call propose_figure_out again, "
+        "show the human the new line, and apply only what they accept."
+    )
+    async with get_db() as db:
+        record = await _owned(db, Model, cid, label)
+        try:
+            key = _figure_finding_key(record, text, status_tool)
+        except Exception:
+            raise stale
+        try:
+            out = await review_actions.figure_out_apply(kind, cid, key, line, basis, db, user_id=uid)
+        except (review_actions.ProposalStale, review_actions.FindingNotListed,
+                review_actions.ResolverNotApplicable):
+            raise stale
+        return {
+            id_name: str(cid),
+            "open_points": _open_points_envelope(out.record),
+            "still_listed": out.still_listed,
+        }
+
+
 def _cv_readback(record: GeneratedCV) -> dict | None:
     """The CV content as the human's preview shows it (schema://cv shape).
 

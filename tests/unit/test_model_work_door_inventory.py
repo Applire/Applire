@@ -255,14 +255,14 @@ NO_MODEL_WORK = frozenset({
 #: MCP tools: admits="model_work".
 MODEL_WORK_TOOLS = frozenset({
     "analyze_gaps", "analyze_jd", "audit_document", "generate_cover_letter", "generate_cv",
-    "import_cv", "resolve_gap", "run_interview", "send_message", "submit_claims",
+    "import_cv", "propose_figure_out", "resolve_gap", "run_interview", "send_message", "submit_claims",
     "submit_testimony",
 })
 #: MCP tools that layer a model step (see LAYERED); no admits, the tool
 #: body asks allowance itself or the factory decides.
 LAYERED_TOOLS = frozenset({"update_profile", "resolve_held_merge", "render_document"})
 NO_MODEL_WORK_TOOLS = frozenset({
-    "add_role", "advance_flow", "confirm_posting_terms", "create_application", "decide_open_points",
+    "add_role", "advance_flow", "apply_figure_out", "confirm_posting_terms", "create_application", "decide_open_points",
     "get_application",
     "get_cover_letter_ats_report", "get_cover_letter_status", "get_cv_ats_report", "get_cv_status",
     "get_flow_state", "get_guide", "get_profile", "get_profile_health", "list_applications",
