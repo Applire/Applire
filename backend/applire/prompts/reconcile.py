@@ -536,7 +536,6 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   misses). With it, on the full current prompt (Luna, 20 calls): real statements
   10/13 (1 reworded work dropped, 2 misses), a pointless question 1/7.
   Records: ``Documents/Runs/Sorbet/gate-blockers/m/report.md``.
-
 * **33,664 (Sorbet gate-blockers WP-I2, 2026-11-28, delivery finding 7).**
   RULING I-1: the reply to the no-example follow-up is stored as given; a yes
   without an example claims the item. Rule 9 now says the reply comes back with
@@ -551,6 +550,23 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   "without"); with the sentence Katrin 8/8, Priya 3/5 (2 in ``no_example``);
   siblings 6/6 stored, "Nein, nie." 2/2 denied; Sonnet 5.5 8/8. Records:
   ``Documents/Runs/Sorbet/gate-blockers/i2/report.md``.
+
+* **34,360 (Sorbet gate-blockers WP-M, 2026-11-28, #856 delivery findings 1 + nit).**
+  ONE ACHIEVEMENT IS ONE ITEM names what a work brought: a result with or
+  without a figure, or a figure for its size, volume or reach, also in a
+  clause after a colon or comma. Luna had kept "work: …, about N a day, …"
+  and "work; data flows since without re-keying" as the work plus a bare
+  figure or bare outcome (two wrong holds; outcomes noted as "works without
+  a figure"). *Measured* on the captured delivery-run calls (Luna, stack
+  flags): the 1.2M answer kept whole 0/5 today, 4/5 (size-only wording) and
+  3/5 (this wording); the LIMS/MES answer both works whole 1/3 today, 3/3;
+  Sonnet 5.5 whole 5/5 before and after (size-only wording); two other
+  one-sentence size answers whole 2/2 before and after. Size-only wording:
+  a pronoun second sentence ("It processes about N a day") joined by Luna
+  3/3 (was split 2/2). Records: ``Documents/Runs/Sorbet/gate-blockers/m/report-delivery.md``.
+  Measured on its own arm at 33,784 characters; merged with the WP-I2 entry
+  above the text is 34,360. The two arms were measured separately: a replay
+  of the merged text on both arms' cases is owed before release.
 
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
@@ -648,11 +664,21 @@ Operations:
   reached yet never goes in achievements. When the target already holds it, in
   any list including not_yet_reached, it is already there. Otherwise it goes in
   responsibilities, worded as the aim ("Targets a 30% shorter release cycle").
-  ONE ACHIEVEMENT IS ONE ITEM: a sentence that states a piece of work AND its
-  result ("Ich habe den Wareneingang auf Scanner umgestellt, dadurch sank die
-  Fehlerquote von 3 auf 1 %") is ONE achievement bullet, kept whole: never a
-  responsibility plus a separate bare result, which loses the work that
-  produced it. Never join two separate statements into one either.
+  ONE ACHIEVEMENT IS ONE ITEM: a sentence that states a piece of work AND
+  what it brought is ONE bullet, kept whole: its result, with or without a
+  figure ("Ich habe den Wareneingang auf Scanner umgestellt, dadurch sank die
+  Fehlerquote von 3 auf 1 %"; "connected the shop to the ERP, so orders now
+  flow without re-keying"), or a figure for its size, volume or reach, also
+  in a clause after a colon or a comma ("I built and ran the claims API:
+  requests come from 4 apps, about 300k a day, and feed the fraud service" ->
+  "Built and ran the claims API, serving about 300k requests a day from 4
+  apps to the fraud service"). Never a bullet of the work plus a separate
+  bare result or figure ("Orders now flow without re-keying."; "Handled about
+  300k requests a day."): a result without its work loses the work that
+  produced it. A result goes in achievements; a size or volume stays with its
+  work, in responsibilities too. A result or figure in ANOTHER sentence is
+  another statement: keep it apart, and never join two separate statements
+  into one.
   A bullet is a CV line, not a quote: no "I", "my" or "we", and an entry with
   an end_date takes the past tense ("Led the release train", never "I lead the
   release train").

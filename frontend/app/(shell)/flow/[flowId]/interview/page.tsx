@@ -33,7 +33,12 @@ import { describeConflict } from "@/lib/conflict-display";
 import { Archive, Check, Clock, Contrast, HelpCircle, Lock, Square } from "lucide-react";
 import { TONE } from "@/components/gaps/GapClusterCard";
 import { NoWriteReceipt, NoWriteReceiptLine } from "@/components/interview/NoWriteReceipt";
-import { NoFigureChip, NoFigureReceiptLine, type NoFigureRecorded } from "@/components/interview/NoFigureSwitch";
+import {
+  NoFigureChip,
+  NoFigureReceiptLine,
+  isNoFigureConfirmation,
+  type NoFigureRecorded,
+} from "@/components/interview/NoFigureSwitch";
 import { PostingTermsCard } from "@/components/interview/PostingTermsCard";
 import {
   answerPostingTerms,
@@ -105,6 +110,8 @@ interface SessionCreateResponse {
   choice_unmentioned?: string[] | null;
   // #856 (M-5a) — the backend's word on whether the "no figure" chip belongs under this question.
   no_figure_allowed?: boolean | null;
+  // #856 delivery finding 9 — a session resumed while it waits on a confirmation.
+  pending_confirmations?: PendingConfirmation[] | null;
   resumed: boolean;
   // issue #241 item 1 — the cluster-tracker anchor the backend actually
   // tracks (InterviewState.current_gap_index / addressed_gaps). current_gap_id
@@ -560,7 +567,9 @@ function ConfirmationCard({
   const t = useTranslations("interview");
   return (
     <div data-testid="confirmation-card" className="mt-4 space-y-2">
-      <p className="text-xs text-gray-400">{t("confirmHint")}</p>
+      {/* #856 delivery finding 9 — the merge sub-line belongs to the merge questions;
+          the no-figure question is a plain yes/no about one note. */}
+      {!isNoFigureConfirmation(confirmation) && <p className="text-xs text-gray-400">{t("confirmHint")}</p>}
       <div className="flex flex-wrap gap-2">
         {confirmation.options.map((option) => (
           <Button
@@ -746,6 +755,9 @@ export default function InterviewPage({
       setChoiceUnmentioned(sessionData.choice_unmentioned ?? null);
       setNoFigureAllowed(sessionData.no_figure_allowed === true);
       setNoFigureOn(false);
+      // #856 delivery finding 9 — after a reload the waiting confirmation is a card
+      // again, never its options as editable answer ideas.
+      setPendingConfirmations(sessionData.pending_confirmations ?? []);
 
       // issue #241 item 1 — anchor the cluster tracker to the server's own
       // current_gap_id / addressed_gap_ids (InterviewState.current_gap_index /

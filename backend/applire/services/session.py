@@ -2990,8 +2990,26 @@ def _resumed_response(
         # refresh restores "N of up to M" instead of resetting to "1 of…".
         questions_asked=real_questions_asked,
         follow_up_concepts=list(state.get("follow_up_concepts") or []) or None,
+        pending_confirmations=_resumed_confirmation(state, current_q, current_choices),
         **dict(zip(("choice_asks", "choice_unmentioned"), choice_presentation(state, current_choices))),
     )
+
+
+def _resumed_confirmation(state: InterviewState, question: str, choices) -> list[ConfirmationPrompt] | None:
+    """#856 delivery finding 9: the confirmation a resumed session waits on, as the
+    turn response carried it. Rendered as it was asked (``current_question`` /
+    ``current_choices`` are the confirmation's own question and options in the
+    conversation's language), with the parked context and keys, so the page
+    shows the confirmation card and knows its family after a reload."""
+    parked = state.get("pending_interview_confirmation") if state.get("resolving_confirmation") else None
+    if not isinstance(parked, dict) or not question or not choices:
+        return None
+    return [ConfirmationPrompt(
+        question=question,
+        options=list(choices),
+        context=dict(parked.get("context") or {}),
+        option_keys=list(parked.get("option_keys") or []),
+    )]
 
 
 def _kind_option(cluster: dict | None, message: str) -> str | None:

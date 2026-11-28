@@ -124,6 +124,10 @@ class SessionCreateResponse(BaseModel):
     # #856 RULING M-5a (ADR-095: additive) — the first question is a gap
     # question: the "no figure" switch belongs under it.
     no_figure_allowed: bool | None = None
+    # #856 delivery finding 9 (ADR-095: additive) — a session resumed while it
+    # waits on a confirmation carries that confirmation, so a reload shows the
+    # confirmation card again instead of its options as editable answer ideas.
+    pending_confirmations: list["ConfirmationPrompt"] | None = None
     mode: Literal["targeted", "guided"]
     first_question: str
     estimated_questions: int  # soft target mid-point for the resolved mode
@@ -417,3 +421,6 @@ class InterviewState(TypedDict):
     # claiming (`choice_grounding.record_offered_choices`; bounded, newest
     # last). Missing on a row persisted before this field existed.
     offered_choice_terms: dict
+
+
+SessionCreateResponse.model_rebuild()
