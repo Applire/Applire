@@ -50,10 +50,15 @@ def test_should_queue(kw, expected):
 
 
 def test_queue_appends_once_and_grows_the_ceiling_by_one():
-    state = {"critical_gaps": ["c-food", "c-api"], "hard_ceiling": 4}
-    rr.queue(state, "c-food")
+    state = {"critical_gaps": ["c-food", "c-api"], "hard_ceiling": 4, "current_gap_index": 1}
+    rr.queue(state, "c-food", "Have you worked in the food industry?")
     assert state["critical_gaps"] == ["c-food", "c-api", "c-food"] and state["hard_ceiling"] == 5
     assert rr.is_reask_turn(state, "c-food", 2) and not rr.is_reask_turn(state, "c-food", 0)
+    assert rr.reask_question(state) is None                       # c-api is current
+    state["current_gap_index"] = 2
+    assert rr.reask_question(state) == "Have you worked in the food industry?"
+    state["current_gap_index"] = 0
+    assert rr.reask_question(state) is None                       # the first ask is not the re-ask
     args = {"first_refusal": True, "budget_left": 1, "asks_here": 1, "reask_turn": False, "excluded": False}
     assert rr.should_queue(state, "c-food", **args) is False   # once per gap and session
 

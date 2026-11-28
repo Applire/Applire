@@ -47,8 +47,12 @@ click, the agent's ``send_message`` and ``resolve_gap``).
   than once (a follow-up already spent it here). A single-answer session that
   starts on a spent budget (``resolve_gap``'s next call) never queues a
   question its next call would refuse.
-* **The re-ask.** Asked like the gap's first question (``_cluster_question``:
-  no new copy). Its answer follows the normal rules — a bare no or a naming
+* **The re-ask.** The question this answer answered, shown again word for
+  word (``_cluster_question`` returns it: no new copy, no writer call). A
+  freshly written question for the gap asked about the cluster's other open
+  member instead of the refused topic (Luna 2 of 2 on the captured food turn:
+  "packaging industry", not food), so the existing question is reused. Its
+  answer follows the normal rules — a bare no or a naming
   denial is stored, anything else stays refused — and the interview then
   moves on: no follow-up, no probe, no third ask.
 
@@ -65,6 +69,8 @@ QUEUED_KEY = "refusal_reask"
 SEEN_KEY = "refusal_seen"
 #: ``{gap_id: answered turns in this session}``.
 TURNS_KEY = "gap_turns_here"
+#: ``{gap_id: the question text the refusing answer answered}``.
+QUESTION_KEY = "refusal_reask_question"
 
 
 def count_turn(state: dict, gap: str) -> int:
@@ -130,9 +136,25 @@ def should_queue(state: dict, gap: str, *, first_refusal: bool, budget_left: int
     return budget_left > 0 or asks_here >= 2
 
 
-def queue(state: dict, gap: str) -> None:
-    """Append the gap's re-ask to the session's queue (one more question)."""
+def queue(state: dict, gap: str, question: str | None) -> None:
+    """Append the gap's re-ask to the session's queue (one more question),
+    keeping the question the refusing answer answered."""
     ids = [*(state.get("critical_gaps") or []), gap]
     state["critical_gaps"] = ids
     state[QUEUED_KEY] = {**(state.get(QUEUED_KEY) or {}), gap: len(ids) - 1}
+    if isinstance(question, str) and question.strip():
+        state[QUESTION_KEY] = {**(state.get(QUESTION_KEY) or {}), gap: question}
     state["hard_ceiling"] = int(state.get("hard_ceiling") or 0) + 1
+
+
+def reask_question(state: dict) -> str | None:
+    """The question to show when the session's current entry is a queued
+    re-ask: the one the refusing answer answered, word for word."""
+    idx = state.get("current_gap_index")
+    ids = state.get("critical_gaps") or []
+    if not isinstance(idx, int) or not 0 <= idx < len(ids):
+        return None
+    gap = ids[idx]
+    if not is_reask_turn(state, gap, idx):
+        return None
+    return (state.get(QUESTION_KEY) or {}).get(gap)

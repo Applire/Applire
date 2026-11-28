@@ -2545,6 +2545,11 @@ async def _cluster_question(
     transcripts, :func:`_prior_exchanges`). ``prior_exchanges`` is passed only
     when there is one, so a first-time cluster's call is unchanged."""
     user_id = resolve_user_id(user_id, site="session._cluster_question")
+    # RULING I-5: a queued re-ask shows the question the refusing answer
+    # answered, word for word — no writer call, no new copy.
+    reask = refusal_reask.reask_question(state)
+    if reask:
+        return {"question": reask, "choices": None}
     if state.get("mode") == "targeted":
         cluster_id = _current_gap_id(state)
         cluster = (state.get("gap_clusters_by_id") or {}).get(cluster_id) if cluster_id else None
@@ -5301,7 +5306,7 @@ async def _send_message_turn(
             reask_turn=reask_turn,
             excluded=left_open_now or scope_turn or bool((reask_cluster or {}).get("kind")),
         ):
-            refusal_reask.queue(state, current_gap)
+            refusal_reask.queue(state, current_gap, state.get("current_question"))
         skipped_set_updated = set(state.get("skipped_gaps", []))
         next_index = _next_valid_index(
             state["critical_gaps"], current_idx + 1, skipped_set_updated

@@ -296,7 +296,8 @@ async def test_a_named_co_denial_queues_one_reask_and_a_bare_no_on_it_is_stored(
                       _Reconciler(script=[[refused, "Blockchain"], ["GraphQL"], [refused]]), 6,
                       answers=[ANSWER, API_NO, BARE_NO], door=door)
     gaps = [c.get("gap") for c in writer.calls]
-    assert gaps == [_CRYPTO, _API, _CRYPTO], gaps
+    assert gaps == [_CRYPTO, _API], gaps  # the re-ask reuses Q1: no writer call
+    assert out[1].question == "Q1?", "the re-ask is the crypto question, word for word"
     assert len(out) == 3 and not out[0].complete and not out[1].complete and out[2].complete
     denied, refused_log = await _denied(db)
     assert refused in denied and "Blockchain" in denied
@@ -313,7 +314,8 @@ async def test_the_same_cross_language_answer_on_the_reask_leaves_it_open_with_n
                       _Reconciler(script=[["crypto", "Blockchain"], ["GraphQL"], ["crypto"]]), 6,
                       answers=[ANSWER, API_NO, ANSWER], door=door)
     gaps = [c.get("gap") for c in writer.calls]
-    assert gaps == [_CRYPTO, _API, _CRYPTO], gaps
+    assert gaps == [_CRYPTO, _API], gaps  # the re-ask reuses Q1: no writer call
+    assert out[1].question == "Q1?", "the re-ask is the crypto question, word for word"
     assert len(out) == 3 and out[-1].complete
     denied, refused_log = await _denied(db)
     assert "crypto" not in denied and refused_log[0] == ["crypto"] and refused_log[-1] == ["crypto"]
@@ -325,8 +327,8 @@ async def test_the_same_cross_language_answer_on_the_reask_leaves_it_open_with_n
 async def test_the_gap_click_asks_the_refused_topic_once_more_then_ends(db):
     created, writer = await _start(db, gap_click=True)
     out = await _walk(db, created, writer, _Reconciler(denials=["crypto", "Blockchain"]), 6)
-    assert [c.get("gap") for c in writer.calls] == [_CRYPTO, _CRYPTO]
-    assert len(out) == 2 and not out[0].complete and out[0].question and out[1].complete
+    assert [c.get("gap") for c in writer.calls] == [_CRYPTO]
+    assert len(out) == 2 and out[0].question == "Q1?" and not out[0].complete and out[1].complete
     denied, _r = await _denied(db)
     assert "crypto" not in denied
 
@@ -362,8 +364,8 @@ async def test_the_reask_is_one_question_even_with_budget_left(db, monkeypatch):
     out = await _walk(db, created, writer,
                       _Reconciler(script=[["crypto", "Blockchain"], ["GraphQL"], ["crypto"]]), 6,
                       answers=[ANSWER, API_NO, ANSWER])
-    assert [c.get("gap") for c in writer.calls] == [_CRYPTO, _API, _CRYPTO]
-    assert len(out) == 3 and out[-1].complete
+    assert [c.get("gap") for c in writer.calls] == [_CRYPTO, _API]
+    assert out[1].question == "Q1?" and len(out) == 3 and out[-1].complete
 
 
 @pytest.mark.asyncio
