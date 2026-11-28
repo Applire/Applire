@@ -160,8 +160,11 @@ async def test_a_red_delivered_audit_gets_one_author_round_and_is_audited_again(
     audits = await _drive(db, job, cl, stop_and_fix=[True, False, False], hold=hold)
     assert hold.await_count == 1
     assert len(audits) >= 2, audits
-    assert audits[-1] == FIXED, "the corrected letter is what the last audit read"
-    assert cl.letter_data == FIXED
+    # the corrected letter (composed: its code-owned date line and sign-off set)
+    # is what the last audit read and what is stored
+    assert audits[-1]["body"] == FIXED["body"], "the corrected letter is what the last audit read"
+    assert cl.letter_data["body"] == FIXED["body"]
+    assert audits[-1] == cl.letter_data
     assert cl.status == "ready"
 
 
@@ -185,7 +188,7 @@ async def test_a_clean_letter_gets_no_round(seeded, monkeypatch, caplog):
     await _drive(db, job, cl, stop_and_fix=lambda _cl: False, hold=hold)
     assert hold.await_count == 0
     assert not any("LETTER_HELD" in r.getMessage() for r in caplog.records)
-    assert cl.letter_data != FIXED
+    assert cl.letter_data["body"] != FIXED["body"]
 
 
 @pytest.mark.asyncio

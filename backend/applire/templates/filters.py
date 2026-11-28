@@ -398,6 +398,13 @@ def register_filters(env) -> None:
     env.filters["education_title"] = education_title
 
 
+def _finalize(value):
+    """Every printed expression: a null is printed as nothing (a stored optional
+    field the template prints without a guard), everything else through
+    :func:`bind_units`."""
+    return "" if value is None else bind_units(value)
+
+
 def build_template_env(templates_dir) -> Environment:
     """The one way to construct a Jinja environment for Applire's templates.
 
@@ -415,7 +422,8 @@ def build_template_env(templates_dir) -> Environment:
         # HTML templates; anything else added here would need its own env.
         autoescape=True,
         # #786: a figure and its unit never break across a line (bind_units).
-        finalize=bind_units,
+        # A null prints nothing: a template never shows the word "None".
+        finalize=_finalize,
     )
     register_filters(env)
     return env
