@@ -946,15 +946,19 @@ export function ReviewSurface({
         // RULING M-12: a figure given for another measured thing asks about the result, not the work.
         q: row.item?.detailKey === "figureOnOtherResult" ? t("delivery.qFigureResult") : t("delivery.qFigureSource"),
         why: oracleWhy,
-        answers: (
+        // RULING M-13: a take-out that could not be made cleanly says so first, then
+        // offers [Entfernen] [Ja, passt so] in that order.
+        answers: flow?.kind === "failed" ? (
+          <>
+            <p data-testid="review-figure-out-failed" className="text-sm text-on-surface-variant">
+              {t("delivery.figureOutFailed")}
+            </p>
+            {removeButton(row, "remove", false)}
+            {keepFigureButton}
+          </>
+        ) : (
           <>
             {keepFigureButton}
-            {flow?.kind === "failed" && (
-              <p data-testid="review-figure-out-failed" className="text-sm text-on-surface-variant">
-                {t("delivery.figureOutFailed")}
-              </p>
-            )}
-            {flow?.kind !== "failed" && (
             <button
               type="button"
               data-testid="review-answer-figure-out"
@@ -969,8 +973,7 @@ export function ReviewSurface({
                 <span className={sub}>{t("delivery.figureOutSub")}</span>
               </span>
             </button>
-            )}
-            {removeButton(row, "remove", flow?.kind !== "failed")}
+            {removeButton(row, "remove", true)}
           </>
         ),
       };

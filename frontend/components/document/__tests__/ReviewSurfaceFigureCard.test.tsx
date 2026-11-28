@@ -10,6 +10,7 @@
  * „Entfernen". The label follows the card: 1, 2, and 1 again after a take-out.
  */
 
+import type { FigureOutProposal } from "@/lib/api/document-review";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -185,7 +186,7 @@ describe("#856 RULING M-12 — the card for a figure given for another result", 
 
 describe("#856 RULING M-13 — figure out in two steps", () => {
   const LINE = "Connected the production MES with the laboratory systems.";
-  const proposal = { offered: true, before: MES, after: LINE, basis: "basis-12345678" };
+  const proposal: FigureOutProposal = { offered: true, before: MES, after: LINE, basis: "basis-12345678" };
   const done = { changes: [], still_listed: false, report: null, truthfulness: null, review_state: null };
 
   async function propose(locale: "de" | "en", p = proposal) {
@@ -240,6 +241,15 @@ describe("#856 RULING M-13 — figure out in two steps", () => {
     expect((await screen.findByTestId("review-figure-out-failed")).textContent).toBe("Die Zahl ließ sich nicht sauber herausnehmen.");
     expect(screen.queryByTestId("review-answer-figure-out")).toBeNull();
     expect(screen.queryByTestId("review-figure-out-proposal")).toBeNull();
+    // RULING M-13: the message first, then [Entfernen] [Ja, passt so], in that order.
+    const order = [
+      screen.getByTestId("review-figure-out-failed"),
+      screen.getByTestId("review-answer-remove"),
+      screen.getByTestId("review-answer-keep-figure"),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
     fireEvent.click(screen.getByTestId("review-answer-keep-figure"));
     await waitFor(() => expect(api.keepUnreviewed).toHaveBeenCalledWith("cv", "cv-1", true, HASH));
     fireEvent.click(screen.getByTestId("review-answer-remove"));
