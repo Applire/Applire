@@ -264,6 +264,12 @@ async def reconcile(
     denials, no_example = split_no_example(
         denials, _parse_denials(data.get("no_example")), new_info, source
     )
+    # #856 (Lead I's note) — an item that only names the missing figure
+    # ("Kennzahl als Ergebnis") is rule 14's no-figure statement, never the
+    # no-example follow-up ("Hast du damit gearbeitet …?" about a figure).
+    from applire.services.profile.reconcile import no_figure as _no_figure
+
+    no_example = [n for n in no_example if not _no_figure.is_missing_figure_item(n)]
     # #853 shape 1 (ruled) — a denial the person's answer can carry neither by
     # naming the item nor by a negation is refused. Before G-3, so a chip-only
     # answer's own rule still decides what remains.
@@ -348,6 +354,10 @@ async def reconcile(
     #
     # Appended LAST so a mixed turn ("Docker ja, Kubernetes nie angefasst")
     # resolves in the retraction's favour — never-claim beats claim (ADR-040).
+    # #856 RULINGS M-5b/M-5d/M-5e — "no figure" said in free text: after the
+    # code check, ONE question to the person per answer; nothing is written
+    # until they say yes (``apply._apply_resolve_confirmation``).
+    ops = list(ops) + _no_figure_asks(data.get("no_figure"), new_info, source, profile, ops)
     ops = list(ops) + demote_ops_for_denials(profile, denials)
     return ReconcileResult(
         ops=ops,
@@ -363,6 +373,33 @@ async def reconcile(
         no_example=no_example,
         refused_conflicts=refused_conflicts,
     )
+
+
+def _no_figure_asks(
+    raw: Any, new_info: Any, source: str, profile: MasterProfileData, ops: list[Any]
+) -> list[RequestConfirmation]:
+    """The confirmation(s) the reconciler's ``no_figure`` slot raises (#856)."""
+    from applire.services.profile.reconcile import no_figure as nf
+    from applire.services.profile.reconcile.confirmations import no_figure_confirmation
+
+    items = nf.parse_items(raw)
+    if not items:
+        return []
+    meta = profile.metadata
+    answered = set(meta.no_figure_answered) if meta is not None else set()
+    if meta is not None:
+        answered |= {
+            str((c.context or {}).get("answer_key") or "")
+            for c in meta.pending_confirmations
+            if (c.context or {}).get("kind") == nf.KIND
+        }
+        answered |= {
+            nf.answer_key(r.works, r.statement) for r in meta.unquantified_works if not r.withdrawn_at
+        }
+    contexts = nf.check_items(
+        items, new_info=new_info, source=source, profile=profile, ops=ops, answered=answered,
+    )
+    return [no_figure_confirmation(context=c) for c in contexts]
 
 
 #: The engagement sections whose ask carries an executable entity op

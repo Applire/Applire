@@ -265,6 +265,19 @@ def reconcile_response_schema() -> dict[str, Any]:
             # #853 shape 2 — optional like ``empty_reason``: the prompt says
             # "usually []", and an absent key reads as [] (``_parse_denials``).
             "no_example": {"type": "array", "items": {"type": "string"}},
+            # #856 rule 14 — optional, usually [] (``no_figure.parse_items``).
+            "no_figure": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "target": {"type": "string"},
+                        "works": {"type": "array", "items": {"type": "string"}},
+                        "words": {"type": "string"},
+                    },
+                    "required": ["target", "works", "words"],
+                },
+            },
             # #756: a plain string enum. The key is optional and the prompt
             # says "omit it", and `_parse_empty_reason` reads an absent key and
             # `null` alike — so `null` was never needed, and Anthropic's schema

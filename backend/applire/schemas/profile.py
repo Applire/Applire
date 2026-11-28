@@ -1687,6 +1687,36 @@ class WithdrawnDenial(DeniedConcept):
     withdrawn_at: str  # ISO date (YYYY-MM-DD)
 
 
+class UnquantifiedWork(BaseModel):
+    """#856 (ADR-101 amended 2026-11-27, RULINGS M-5a…e) — the person's own
+    statement that a piece of their work has no figure.
+
+    Written only from the person's act: the "Dazu habe ich keine Kennzahl"
+    switch on a gap question, or their "Ja, festhalten" to the confirmation a
+    free-text "keine Kennzahl" raises (never by a model alone). Read by the
+    writers (``vault_evidence.render_no_figure_block``) and the figure placement
+    judgement (``figure_placement``): no other statement's figure is written as
+    this work's result. Removed only by the person ("Zurücknehmen"), which
+    marks ``withdrawn_at``; a withdrawn record stays in the history and is never
+    read. Only ``reconcile.apply`` writes this list."""
+
+    id: str = Field(default_factory=lambda: __import__("uuid").uuid4().hex[:12])
+    #: The work / project entry the works belong to (``None`` when it could not
+    #: be resolved; the record is then shown but no judge reads it).
+    entry_id: str | None = None
+    #: The work, in the person's own words (quoted verbatim from their answer)
+    #: or, on the switch, the profile lines that turn wrote.
+    works: list[str] = Field(default_factory=list)
+    #: The person's own sentence (or, on the switch, their whole answer).
+    statement: str
+    #: The question the answer replied to, when there was one.
+    question: str | None = None
+    source: Literal["interview", "gap", "agent"] = "interview"
+    session_id: str | None = None
+    date: str  # ISO date (YYYY-MM-DD)
+    withdrawn_at: str | None = None
+
+
 def render_localized_confirmation(
     *,
     question: str,
@@ -1798,6 +1828,14 @@ class ProfileMetadata(BaseModel):
     # the same question again. A withdrawn denial (cv_holds) needs no entry: it
     # is gone from denied_concepts and cannot re-park.
     denial_scope_answered: list[str] = Field(default_factory=list)
+    # #856 (RULINGS M-5a…e) — the work the person said has no figure
+    # (:class:`UnquantifiedWork`). Typed so the record survives a load and a
+    # dump: an untyped key would be dropped at this seam.
+    unquantified_works: list[UnquantifiedWork] = Field(default_factory=list)
+    # #856 RULING M-5e — the free-text "no figure" questions the person answered
+    # (any answer, "Nein" included), keyed by ``no_figure.answer_key``: the same
+    # answer is never asked about again.
+    no_figure_answered: list[str] = Field(default_factory=list)
     # ADR-099 cl. 11 / ADR-046 am. (Hazelnut build 5, WP-A1, U-9) — two entries
     # the candidate keeps as SEPARATE entries: answered "Nein, getrennt" on the
     # duplicate-entry question, or "Beide behalten" on an entry dispute
@@ -2476,6 +2514,15 @@ class ResolveConfirmationRequest(BaseModel):
 
     confirmation_id: str = Field(min_length=1, max_length=200)
     chosen_option: str = Field(min_length=1, max_length=1000)
+
+
+class WithdrawNoFigureRequest(BaseModel):
+    """#856 RULING M-5c — the no-figure record the person takes back, by its id
+    (``metadata.unquantified_works[].id``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=100)
 
 
 class WithdrawDenialRequest(BaseModel):

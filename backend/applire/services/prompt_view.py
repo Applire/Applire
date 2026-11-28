@@ -96,6 +96,12 @@ PROMPT_EXCLUDED_METADATA_KEYS: frozenset[str] = frozenset(
         # reaches it as the entry's own ``not_yet_reached`` list.
         "aspiration_verdicts",
         "aspiration_answers",
+        # #856 — the no-figure records reach the writers through their own block
+        # (``vault_evidence.render_no_figure_block``) and the placement judge
+        # through ``figure_placement``, never through the dumped profile; the
+        # answered-question keys are bookkeeping.
+        "unquantified_works",
+        "no_figure_answered",
     }
 )
 

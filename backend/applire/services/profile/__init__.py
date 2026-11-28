@@ -894,6 +894,43 @@ async def withdraw_denial(
     return _to_response(result.record)
 
 
+class NoFigureNotFound(Exception):
+    """#856 — no live no-figure record with that id (already taken back)."""
+
+
+async def withdraw_no_figure(
+    db: AsyncSession,
+    *,
+    record_id: str,
+    user_id: uuid.UUID | None = None,
+) -> MasterProfileResponse:
+    """#856 RULING M-5c — the person's confirmed "Zurücknehmen" on the
+    "Wofür du keine Kennzahl hast" card: one ``WithdrawNoFigure`` through the
+    committer (source ``manual_edit``, the candidate's act). The record stays in
+    the history, marked ``withdrawn_at``, and is never read again."""
+    from applire.services.profile.reconcile.ops import WithdrawNoFigure
+
+    record = await _get_latest(db, user_id)
+    if not record:
+        raise LookupError("No profile found")
+    data = MasterProfileData.model_validate(record.profile_json)
+    meta = data.metadata
+    if meta is None or not any(r.id == record_id and not r.withdrawn_at for r in meta.unquantified_works):
+        raise NoFigureNotFound(record_id)
+    result = await commit_ops(
+        db,
+        [WithdrawNoFigure(id=record_id)],
+        CommitProvenance(source="manual_edit", intake="no_figure_withdraw", actor="candidate"),
+        record=record,
+        grounding=None,
+        snapshot=None,
+        llm_provider=None,
+    )
+    await db.commit()
+    await db.refresh(result.record)
+    return _to_response(result.record)
+
+
 async def record_availability(
     db: AsyncSession,
     *,

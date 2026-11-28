@@ -118,9 +118,17 @@ def _no_figure_records(profile: Any, owners: set[str]) -> list[tuple[str, str]]:
     for i, rec in enumerate(meta.get("unquantified_works") or []):
         if not isinstance(rec, dict):
             continue
-        if rec.get("entry_id") in owners and (rec.get("statement") or "").strip():
-            out.append((f"metadata.unquantified_works[{i}]", rec["statement"].strip()))
+        if rec.get("withdrawn_at") or not (rec.get("statement") or "").strip():
+            continue  # a withdrawn record stays in the history and is never read (M-5c)
+        if rec.get("entry_id") in owners:
+            works = "; ".join(w.strip() for w in rec.get("works") or [] if isinstance(w, str) and w.strip())
+            said = rec["statement"].strip()
+            out.append((f"metadata.unquantified_works[{i}]", f"{works} — {said}" if works else said))
     return out
+
+
+def _bare_text(text: str) -> str:
+    return " ".join(re.sub(r"[^\w%€$.,]+", " ", (text or "").casefold()).split()).strip(" .,")
 
 
 def collect_items(
@@ -140,10 +148,15 @@ def collect_items(
             continue
         matched = match_figures(extract_figures(claim.text), index).matched
         seen: set[str] = set()
+        own = _bare_text(claim.text)
         for fig, units in matched:
             if fig.kind == "year" or fig.raw in seen:
                 continue
             seen.add(fig.raw)
+            # A line that IS the unit holding its figure (the same words) has
+            # moved nothing: no judgement is needed (a fact, equality).
+            if any(_bare_text(u.text) == own for u in units):
+                continue
             listed = _listed_units(units, claim.source_experience_id, index)
             owners = set().union(*(set(u.owner_ids) for u in listed)) if listed else set()
             items.append(
