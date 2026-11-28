@@ -623,10 +623,12 @@ _PLACEMENT_ITEM_RE = re.compile(r'^\{"id": "(I\d+)"', re.MULTILINE)
 
 def _mock_figure_placement(prompt: str) -> dict[str, Any]:
     """#856 — hermetically stable and PERMISSIVE-SAFE: every item answers "the
-    statement presents the figure by itself" (no work), so the mock stack never
-    holds a document on this seam. Tests that need a hold use a stub provider."""
+    statement presents the figure by itself" (no work) and "every listed unit
+    states the same result", so the mock stack never holds a document on this
+    seam and never leaves it incomplete. Tests that need a hold use a stub provider."""
     ids = _PLACEMENT_ITEM_RE.findall(prompt) or ["I1"]
-    return {"items": [{"id": i, "works": []} for i in ids]}
+    units = re.findall(r"^(U\d+): ", prompt, re.MULTILINE)
+    return {"items": [{"id": i, "works": [], "result_words": "", "result_units": list(units)} for i in ids]}
 
 
 def _mock_oracle_triage(prompt: str) -> dict[str, Any]:

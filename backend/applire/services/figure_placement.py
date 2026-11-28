@@ -176,9 +176,9 @@ def collect_items(
     return items
 
 
-#: Whether the result answer is read for every item (case B) or only for a
-#: figure that more than one profile statement holds (case A).
-RESULT_ON_EVERY_ITEM = False
+#: Whether the result answer is read for every item (case B, RULING M-12) or
+#: only for a figure that more than one profile statement holds (case A).
+RESULT_ON_EVERY_ITEM = True
 
 
 def reads_result(item: PlacementItem) -> bool:
@@ -198,8 +198,8 @@ def decide(
     ids: dict[str, str],
     result_units: Any = None,
 ) -> str:
-    """The fact: ``placed`` / ``other_work`` / ``unquantified``, or
-    ``unanswered`` when the result answer this item needs is missing.
+    """The fact: ``placed`` / ``other_result`` / ``other_work`` /
+    ``unquantified``, or ``unanswered`` when the result answer is missing.
 
     *works* is the judge's answer for this item (already id-checked); *ids*
     maps the prompt's unit ids to vault paths. When the figure has several
@@ -213,7 +213,9 @@ def decide(
             return "unanswered"
         stating = _stating(item, result_units, ids)
         if not stating:
-            return "other_work"
+            # No statement holding the figure states this result (case B: another
+            # measured thing, the other direction): the figure measures something else.
+            return "other_result"
         allowed = frozenset().union(*(item.groups.get(h, frozenset({h})) for h in stating))
     if not works:
         return "placed"
@@ -229,8 +231,16 @@ def decide(
     return outcome
 
 
+def _result_words(answer_words: Any, statement: str) -> str:
+    """The judge's words for the measured thing when they are the statement's
+    own (a fact: substring), else the statement itself."""
+    w = " ".join(str(answer_words or "").split())
+    return w if w and w.casefold() in " ".join(statement.split()).casefold() else statement
+
+
 def _held_verdict(
-    item: PlacementItem, outcome: str, words: str, before: ClaimVerdict, stating: set[str] | None = None
+    item: PlacementItem, outcome: str, words: str, before: ClaimVerdict, stating: set[str] | None = None,
+    result: str = "",
 ) -> ClaimVerdict:
     # The card names the home that states the claimed result, when one does.
     named = [u for u in item.home if stating and u.path in stating] or item.home
@@ -242,6 +252,13 @@ def _held_verdict(
         detail_params={"figure": item.figure_raw, "work": words, "recorded": home_text},
         figures=[item.figure_raw],
     )
+    if outcome == "other_result":
+        return ClaimVerdict(
+            detail=(f"The figure {item.figure_raw} is given for \"{result}\"; the profile gives it for "
+                    f"another result: \"{home_text}\"."),
+            detail_key="figureOnOtherResult",
+            **{**common, "detail_params": {"figure": item.figure_raw, "result": result, "recorded": home_text}},
+        )
     if outcome == "unquantified":
         return ClaimVerdict(
             detail=(f"The figure {item.figure_raw} is written as the result of work the person said "
@@ -344,7 +361,8 @@ async def resolve_figure_placements(
                 out[it.result_index] = ClaimResult(
                     claim=results[it.result_index].claim,
                     verdict=_held_verdict(it, outcome, words, results[it.result_index].verdict,
-                                          _stating(it, a.get("result_units"), ids)),
+                                          _stating(it, a.get("result_units"), ids),
+                                          _result_words(a.get("result_words"), results[it.result_index].claim.text)),
                 )
                 held.add(it.result_index)
     unavailable = len((failed | (unanswered - answered)) - held)

@@ -40,7 +40,7 @@ const MES = "Connected the production MES with the laboratory systems; this shor
 const MAINT = "Introduced maintenance planning for the analysers, which cut their downtime by 25%.";
 const HASH = "aaaabbbbccccdddd";
 
-function claim(text: string, i: number) {
+function claim(text: string, i: number, key = "figureOnOtherWork") {
   return {
     claim: { text, location: `work_history[0].bullets[${i}]`, kind: "bullet" },
     verdict: {
@@ -48,8 +48,8 @@ function claim(text: string, i: number) {
       checker: "figure_placement_judgement",
       evidence: [],
       detail: "x",
-      detail_key: "figureOnOtherWork",
-      detail_params: { figure: i ? "25%" : "30%", work: "the work", recorded: "the statement" },
+      detail_key: key,
+      detail_params: { figure: i ? "25%" : "30%", work: "the work", result: "the error rate", recorded: "the statement" },
       figures: [i ? "25%" : "30%"],
       delivery_class: "A",
       resolver: "ask_figure_source",
@@ -58,7 +58,12 @@ function claim(text: string, i: number) {
 }
 
 function truth(...texts: string[]): TruthfulnessReport {
-  return { version: "2", document_kind: "cv", counts: {}, stated_limit: "", claims: texts.map(claim) };
+  return { version: "2", document_kind: "cv", counts: {}, stated_limit: "", claims: texts.map((t, i) => claim(t, i)) };
+}
+
+function truthOtherResult(...texts: string[]): TruthfulnessReport {
+  return { version: "2", document_kind: "cv", counts: {}, stated_limit: "",
+    claims: texts.map((t, i) => claim(t, i, "figureOnOtherResult")) };
 }
 
 function openCheck(texts: string[], hash = HASH): Check {
@@ -161,5 +166,26 @@ describe("#856 M-6 — the figure card's question and three answers", () => {
     expect(screen.getByTestId("review-open-points").textContent).toContain(
       "das Ergebnis und seine Zahl stammen aus einer anderen Aussage Deines Profils",
     );
+  });
+});
+
+describe("#856 RULING M-12 — the card for a figure given for another result", () => {
+  const BARE = "Cut the error rate of the interfaces by 30%.";
+
+  it("DE: the ruled question and sentence, the same three answers", () => {
+    render(withIntl(<ReviewSurface {...props([BARE], { truthReport: truthOtherResult(BARE) })} />, "de"));
+    expect(screen.getByTestId("review-card-question").textContent).toBe("Misst die Zahl genau dieses Ergebnis?");
+    expect(document.body.textContent).toContain(
+      "Nennt 30% für „the error rate“. Dein Profil nennt die Zahl für ein anderes Ergebnis: „the statement“.",
+    );
+    expect(screen.getByTestId("review-answer-keep-figure").textContent).toContain("Ja, passt so");
+    expect(screen.getByTestId("review-answer-figure-out").textContent).toContain("Nein, Zahl herausnehmen");
+    expect(screen.getByTestId("review-answer-remove").textContent).toContain("Entfernen");
+  });
+
+  it("EN copy", () => {
+    render(withIntl(<ReviewSurface {...props([BARE], { truthReport: truthOtherResult(BARE) })} />, "en"));
+    expect(screen.getByTestId("review-card-question").textContent).toBe("Does the figure measure exactly this result?");
+    expect(document.body.textContent).toContain("Gives 30% for “the error rate”.");
   });
 });

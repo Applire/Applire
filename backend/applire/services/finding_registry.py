@@ -181,6 +181,7 @@ _DOC: dict[str, Entry] = {
     # (the result clause leaves with its figure), "Entfernen" (the line leaves).
     "oracle:figureOnOtherWork": _e(_F, "ask_figure_source", "A"),
     "oracle:figureOnUnquantifiedWork": _e(_F, "ask_figure_source", "A"),
+    "oracle:figureOnOtherResult": _e(_F, "ask_figure_source", "A"),  # RULING M-12: „Misst die Zahl genau dieses Ergebnis?"
     **{f"oracle:{k}": _e(_F, "ask_true", "A") for k in (
         "credentialUnbacked", "identifierAbsent", "skillNoEvidence", "figuresNoEvidence",
         "tenureStartBeforeVault", "tenureExceedsVault", "subjectTenureExceeds",

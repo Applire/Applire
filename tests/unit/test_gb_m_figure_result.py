@@ -51,8 +51,8 @@ class Judge:
     """Answers every item: the work = units containing *work*; the result =
     units containing *result* (``None`` leaves the second answer out)."""
 
-    def __init__(self, work=None, result=None, raw_result=None):
-        self.work, self.result, self.raw_result = work, result, raw_result
+    def __init__(self, work=None, result=None, raw_result=None, result_words="the result"):
+        self.work, self.result, self.raw_result, self.result_words = work, result, raw_result, result_words
         self.calls, self.prompts, self.kw = 0, [], []
 
     async def aparse_json(self, prompt, **kw):
@@ -68,7 +68,7 @@ class Judge:
             if self.raw_result is not None:
                 a["result_units"] = self.raw_result
             elif self.result is not None:
-                a["result_words"] = "the result"
+                a["result_words"] = self.result_words
                 a["result_units"] = [u for u, t in units.items() if self.result in t]
             items.append(a)
         return {"items": items}
@@ -107,7 +107,7 @@ async def test_case_a_a_bare_result_one_home_states_is_placed():
 @pytest.mark.asyncio
 async def test_case_a_a_bare_result_no_home_states_is_held():
     v, _ = await _run("Raised laboratory throughput by 30 %.", Judge(work=None, result="no unit says this"))
-    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult"
 
 
 @pytest.mark.asyncio
@@ -151,3 +151,52 @@ async def test_the_second_question_rides_in_the_same_call():
     assert judge.calls == 1
     assert "result_units" in judge.kw[0]["system"]
     assert json.loads([ln for ln in judge.prompts[0].splitlines() if ln.startswith('{"id"')][0])["figure"] == "30 %"
+
+
+# ── case B (RULING M-12): a bare result with another quantity or direction ───
+
+ONE_HOME = _vault([TURNAROUND, "Introduced automated end-to-end tests for all system couplings."],
+                  ["Led a team of six employees."])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Cut the error rate of the interfaces by 30 %.",
+                                  "Lengthened turnaround time from sample to result by 30 %."],
+                         ids=["other-quantity", "other-direction"])
+async def test_case_b_a_bare_result_the_home_does_not_state_is_held_with_its_own_card(text):
+    words = text.split(" by ")[0]
+    v, unavailable = await _run(text, Judge(work=None, result="no unit says this", result_words=words), vault=ONE_HOME)
+    assert unavailable == 0
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult"
+    assert v.detail_params == {"figure": "30 %", "result": words, "recorded": TURNAROUND}
+
+
+@pytest.mark.asyncio
+async def test_case_b_the_same_result_reworded_is_placed():
+    v, _ = await _run("Shortened the time from sample to result by 30 %.",
+                      Judge(work=None, result="turnaround"), vault=ONE_HOME)
+    assert v.verdict == "grounded"
+
+
+@pytest.mark.asyncio
+async def test_case_b_result_words_that_are_not_the_statements_own_fall_back_to_the_statement():
+    text = "Cut the error rate of the interfaces by 30 %."
+    v, _ = await _run(text, Judge(work=None, result="nothing", result_words="Fehlerquote"), vault=ONE_HOME)
+    assert v.detail_params["result"] == text
+
+
+@pytest.mark.asyncio
+async def test_case_b_a_single_home_without_the_result_answer_is_incomplete():
+    v, unavailable = await _run("Cut the error rate of the interfaces by 30 %.", Judge(work=None), vault=ONE_HOME)
+    assert unavailable == 1 and v.verdict == "grounded"
+
+
+@pytest.mark.asyncio
+async def test_the_mock_provider_never_holds_and_never_leaves_the_seam_incomplete():
+    from applire.providers.llm.mock import MockLLMProvider
+
+    for vault, text in ((ONE_HOME, "Cut the error rate of the interfaces by 30 %."),
+                        (TWO_HOMES, "Introduced an approval process for new interfaces, which reduced turnaround by 30 %.")):
+        out, unavailable = await resolve_figure_placements(_results(text), _claimable_index(vault), vault,
+                                                           MockLLMProvider())
+        assert unavailable == 0 and out[0].verdict.verdict == "grounded"

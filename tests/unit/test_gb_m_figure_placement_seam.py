@@ -52,7 +52,8 @@ class Judge:
             m = re.match(r'^\{"id": "(I\d+)".*"statement": "([^"]*)"', line)
             if m:
                 bare = m.group(2).startswith("Reduced")
-                items.append({"id": m.group(1), "works": [] if bare else [{"words": "MES", "units": mes}]})
+                items.append({"id": m.group(1), "works": [] if bare else [{"words": "MES", "units": mes}],
+                              "result_units": list(units)})
         return {"items": items}
 
 

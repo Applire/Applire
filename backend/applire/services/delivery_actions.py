@@ -520,7 +520,7 @@ def _same_numbers(a: str, b: str) -> bool:
 
 
 #: #856: the figure-placement detail keys (``review_state.FIGURE_PLACEMENT_KEYS``).
-_FIGURE_PLACEMENT_KEYS = frozenset({"figureOnOtherWork", "figureOnUnquantifiedWork"})
+_FIGURE_PLACEMENT_KEYS = frozenset({"figureOnOtherWork", "figureOnUnquantifiedWork", "figureOnOtherResult"})
 
 
 def result_dropped(verdict: dict, after: str) -> bool:
