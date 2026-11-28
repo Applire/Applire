@@ -565,8 +565,14 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   a pronoun second sentence ("It processes about N a day") joined by Luna
   3/3 (was split 2/2). Records: ``Documents/Runs/Sorbet/gate-blockers/m/report-delivery.md``.
   Measured on its own arm at 33,784 characters; merged with the WP-I2 entry
-  above the text is 34,360. The two arms were measured separately: a replay
-  of the merged text on both arms' cases is owed before release.
+  above the text is 34,360. *Replayed on the merged text* (Luna stack flags
+  n=5, Sonnet 5.5 n=2): the 1.2M answer whole Luna 3/5, Sonnet 2/2; LIMS/MES
+  both works whole Luna 4/5, Sonnet 2/2; I2's reply calls stored as a claim
+  Katrin Luna 5/5, Sonnet 2/2, Priya Luna 3/5, Sonnet 2/2. Wrong-join check
+  (the M-9/M-10 population: EKS, LTIF, Feinplanung, MES; KB1-KB3; A094,
+  KC1-KC3; n=2 per model): wrong joins 0 on both models; right joins Luna
+  A 2 (Feinplanung) B 2 (KB2), Sonnet A 2 (EKS) B 2 (KB2); a team or plant
+  figure without its subject Luna 2/6, Sonnet 4/6 (today 4/6, 5/6).
 
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault

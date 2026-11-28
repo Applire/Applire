@@ -200,3 +200,208 @@ async def test_the_mock_provider_never_holds_and_never_leaves_the_seam_incomplet
         out, unavailable = await resolve_figure_placements(_results(text), _claimable_index(vault), vault,
                                                            MockLLMProvider())
         assert unavailable == 0 and out[0].verdict.verdict == "grounded"
+
+
+# ── RULING M-12b: case B only for a figure that states a change ──────────────
+# The delivery run's wrong holds: "… rose from 61% to 73% within 18 months." (the
+# period 18), "Industry 4.0", "14 injection moulding machines". The figure's kind
+# decides (the extractor's kinds; a percent, or a from-to pair), never the judge.
+
+from applire.services.figure_placement import change_figures  # noqa: E402
+
+PERIOD = "Raised OEE in injection moulding from 61 % to 73 % within 18 months."
+MACHINES = "Introduced machine data acquisition at 14 injection moulding machines."
+B_VAULT = _vault(["OEE im Spritzguss innerhalb von 18 Monaten von 61 % auf 73 % gesteigert.",
+                  "MES-System mit Betriebsdatenerfassung an 14 Spritzgussmaschinen eingeführt.",
+                  "Unfallrate (LTIF) im eigenen Bereich von 8,2 auf 3,1 gesenkt."])
+
+
+@pytest.mark.parametrize("text,changes", [
+    (PERIOD, {"61 %", "73 %"}),
+    ("Cut p95 latency from 1.8s to 240ms.", {"1.8s", "240ms"}),
+    ("Deploy time went from 45 to 8 minutes.", {"45", "8 minutes"}),
+    ("Unfallrate von 8,2 auf 3,1 gesenkt.", {"8,2", "3,1"}),
+    ("Reduced turnaround from 10 to 7 days.", {"10", "7"}),
+    ("Led the migration: 12 services over 9 months.", set()),
+    (MACHINES, set()),
+    ("Co-developed the Industry 4.0 roadmap.", set()),
+    ("Managed a budget of €6 million.", set()),
+], ids=["percent-pair+period", "duration-pair", "number-then-unit", "number-pair-de", "small-bare-pair", "two-counts", "count",
+        "name", "size"])
+def test_a_change_is_a_percent_or_a_from_to_pair_by_the_extractors_kinds(text, changes):
+    assert {r.rstrip(".") for r in change_figures(text)} == changes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Rolled out the MES pilot line within 18 months.", MACHINES], ids=["period", "count"])
+async def test_case_b_never_holds_a_figure_that_states_no_change(text):
+    """The judge names no unit for the result; for a period or a count that is
+    no "other result": the work rule decides (no work named → placed)."""
+    v, unavailable = await _run(text, Judge(work=None, result="no unit says this"), vault=B_VAULT)
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
+
+
+@pytest.mark.asyncio
+async def test_case_b_still_holds_a_from_to_pair_for_another_result():
+    v, _ = await _run("Cut the scrap rate from 8.2 to 3.1.", Judge(work=None, result="no unit says this"), vault=B_VAULT)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult"
+
+
+@pytest.mark.asyncio
+async def test_case_a_keeps_its_per_unit_rule_for_a_figure_that_states_no_change():
+    """Two statements hold the count 14: case A still asks which one this is,
+    for every figure (M-12b scopes case B only)."""
+    vault = _vault(["Led a shift of 14 employees.", "MES-System an 14 Spritzgussmaschinen eingeführt."])
+    held, unavailable = await _run(MACHINES, Judge(work=None, result="no unit says this"), vault=vault)
+    assert unavailable == 0 and held.verdict == "misattributed" and held.detail_key == "figureOnOtherResult"
+    placed, _ = await _run(MACHINES, Judge(work=None, result="Spritzgussmaschinen"), vault=vault)
+    assert placed.verdict == "grounded"
+
+
+@pytest.mark.asyncio
+async def test_case_b_asks_no_result_for_a_figure_that_states_no_change():
+    """A single home and no result answer: a count is never incomplete for a
+    missing second answer (the result question is asked only for a change)."""
+    v, unavailable = await _run(MACHINES, Judge(work=None), vault=B_VAULT)
+    assert unavailable == 0 and v.verdict == "grounded"
+    v, unavailable = await _run("Cut the scrap rate from 8.2 to 3.1.", Judge(work=None), vault=B_VAULT)
+    assert unavailable == 1, "a change without the second answer stays incomplete"
+
+
+# ── MD-GB14: the same statement stored twice is ONE home ─────────────────────
+# Shape of the delivery run's c7d0ff51 / 72ca2acd: a project achievement and its
+# signature-story mirror hold the same text (synthetic wording here). Identity is
+# a fact: equal after the Oracle's figure normalisation and the line comparison's
+# own casefold; a pair that differs in a word or a figure stays two homes.
+
+MIRROR = "Rüstzeiten an der Stanzlinie innerhalb von 14 Monaten von 52 auf 31 Minuten gesenkt."
+
+
+def _mirror_vault(outcome=MIRROR, achievement=MIRROR):
+    v = _vault(["Led a team of six employees."])
+    v["projects"] = [{"name": "Rüstzeit-Projekt", "achievements": [achievement]}]
+    v["signature_stories"] = [{"title": "Rüstzeit", "challenge": "Das Rüsten dauerte zu lange.",
+                               "mechanism": "SMED-Workshops an der Stanzlinie geleitet.", "outcome": outcome,
+                               "experience_refs": [WID]}]
+    return v
+
+
+PERIOD_LINE = "Introduced SMED workshops at the stamping line within 14 months."
+
+
+@pytest.mark.asyncio
+async def test_a_statement_and_its_story_mirror_are_one_home_for_a_period():
+    """Two units with the same text: one home, so the period 14 is case B and
+    asks no result question (the judge naming no unit holds nothing)."""
+    v, unavailable = await _run(PERIOD_LINE, Judge(work=None, result="no unit says this"), vault=_mirror_vault())
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
+
+
+@pytest.mark.asyncio
+async def test_a_mirrored_home_counts_when_the_judge_names_either_copy():
+    """A change figure on the mirrored statement: the judge naming only the
+    story copy as the result places it, and a work named in the story's own
+    parts is that home's work."""
+    text = "Led SMED workshops at the stamping line, cutting changeover time from 52 to 31 minutes."
+    v, _ = await _run(text, Judge(work="SMED-Workshops an der Stanzlinie", result="Rüstzeiten an der Stanzlinie"),
+                      vault=_mirror_vault())
+    assert v.verdict == "grounded", (v.verdict, v.detail_key)
+    held, _ = await _run(text, Judge(work=None, result="no unit says this"), vault=_mirror_vault())
+    assert held.verdict == "misattributed" and held.detail_key == "figureOnOtherResult"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [MIRROR.replace("gesenkt", "verkürzt"), MIRROR.replace("31 Minuten", "33 Minuten")],
+                         ids=["differs-in-a-word", "differs-in-a-figure"])
+async def test_a_near_identical_pair_stays_two_homes(outcome):
+    v, _ = await _run(PERIOD_LINE, Judge(work=None, result="no unit says this"), vault=_mirror_vault(outcome=outcome))
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult", "case A: two homes"
+
+
+@pytest.mark.asyncio
+async def test_letter_case_does_not_split_one_statement_into_two_homes():
+    v, _ = await _run(PERIOD_LINE, Judge(work=None, result="no unit says this"),
+                      vault=_mirror_vault(outcome=MIRROR.replace("Rüstzeiten", "RÜSTZEITEN")))
+    assert v.verdict == "grounded"
+
+
+class _OneCopy(Judge):
+    """Names only the *pick*-th unit holding the mirrored text as the result."""
+
+    def __init__(self, pick):
+        super().__init__(work=None)
+        self.pick = pick
+
+    async def aparse_json(self, prompt, **kw):
+        units = [u for u, t in re.findall(r"^(U\d+): (.*)$", prompt, re.MULTILINE) if t == MIRROR]
+        ids = re.findall(r'^\{"id": "(I\d+)"', prompt, re.MULTILINE)
+        assert len(units) == 2, "the judge is shown both copies, as today"
+        return {"items": [{"id": i, "works": [], "result_words": "Rüstzeiten", "result_units": [units[self.pick]]}
+                          for i in ids]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pick", [0, 1], ids=["first-copy", "second-copy"])
+async def test_naming_either_copy_of_one_statement_states_the_result(pick):
+    text = "Cut changeover time at the stamping line from 52 to 31 minutes."
+    v, unavailable = await _run(text, _OneCopy(pick), vault=_mirror_vault())
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
+
+
+# ── MD-GB15: a number that is part of a name gets no placement item ──────────
+# One implementation: the letter guard's identifier reading (which calls the
+# Oracle's standard-identifier exclusion and adds designations and versions).
+
+from applire.services.figure_placement import collect_items  # noqa: E402
+from applire.services.oracle.matchers.vault import build_vault_index  # noqa: E402
+
+LABEL_VAULT = _vault(["Erarbeitete die Industrie-4.0-Roadmap mit der Geschäftsführung.",
+                      "Industrie-4.0-Roadmap in 18 Monaten umgesetzt, Ausschuss um 12 % gesenkt."])
+LABEL_VAULT["skills"] = [{"name": "Industrie 4.0"}, {"name": "SAP PP"}]
+
+
+def _figures_judged(text, vault=LABEL_VAULT):
+    return [it.figure_raw for it in collect_items(_results(text), _claimable_index(vault), vault)]
+
+
+@pytest.mark.parametrize("text", [
+    "Meine Einführung der Fertigungsdaten und die Industrie-4.0-Roadmap bilden dafür eine tragfähige Grundlage.",
+    "Schwerpunkte: Industrie 4.0 und SAP PP.",
+    "Co-developed the Industry 4.0 roadmap with management.",
+], ids=["a3-sentence", "label-as-skill", "english-label"])
+def test_a_version_label_gets_no_placement_item(text):
+    assert _figures_judged(text) == []
+
+
+def test_a_real_figure_next_to_a_label_keeps_its_items():
+    got = _figures_judged("Industrie-4.0-Roadmap in 18 Monaten umgesetzt und den Ausschuss um 12 % gesenkt.")
+    assert "12 %" in got and "4.0" not in got and "4" not in got, got
+    assert any(f.startswith("18") for f in got), got
+
+
+@pytest.mark.asyncio
+async def test_the_label_line_is_never_held_whatever_the_judge_answers():
+    text = "Meine Einführung der Fertigungsdaten und die Industrie-4.0-Roadmap bilden dafür eine tragfähige Grundlage."
+    judge = Judge(work="Erarbeitete", result="SAP PP")
+    v, unavailable = await _run(text, judge, vault=LABEL_VAULT)
+    assert judge.calls == 0 and unavailable == 0 and v.verdict == "grounded"
+
+
+def test_a_label_in_a_profile_entry_is_no_home_for_a_real_figure():
+    vault = _vault(["Audit-Score der Lieferanten von 3.2 auf 4.0 verbessert."])
+    vault["skills"] = [{"name": "Industrie 4.0"}]
+    items = collect_items(_results("Raised the supplier audit score from 3.2 to 4.0."), _claimable_index(vault), vault)
+    homes = {it.figure_raw: [u.text for u in it.home] for it in items}
+    assert homes.get("4.0") == ["Audit-Score der Lieferanten von 3.2 auf 4.0 verbessert."], homes
+
+
+def test_a_figure_written_both_as_a_label_and_as_a_measure_keeps_its_item():
+    got = _figures_judged("Die Industrie-4.0-Roadmap umgesetzt; Kundenbewertung von 3.1 auf 4.0 gesteigert.",
+                          vault=_vault(["Kundenbewertung von 3.1 auf 4.0 gesteigert."]))
+    assert "4.0" in got, got
+
+
+def test_a_label_in_the_line_gets_no_item_even_when_a_profile_entry_measures_that_number():
+    got = _figures_judged("Schwerpunkt auf der Industrie-4.0-Roadmap.",
+                          vault=_vault(["Kundenbewertung von 3.1 auf 4.0 gesteigert."]))
+    assert got == [], got

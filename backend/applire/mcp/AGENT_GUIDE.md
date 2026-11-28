@@ -194,11 +194,17 @@ is `null` while the review is pending.
   put `plain` to the human, never the bare term. A line keyed
   `oracle.figure_placement` (#856) asks "Did exactly this work produce that
   result?": yes → `decide_open_points(keep=true)` (it keeps every open point of
-  this document, so name the count); no → render the line again without the
-  result and its figure, never without the number alone; or leave the line out.
-  A line keyed `oracle.figure_result` asks "Does the figure measure exactly this
+  this document, so name the count); no → call
+  `propose_figure_out(text=…)` (`text` exactly as the point shows it), show the
+  human the line exactly as it would read without the result and its figure, and
+  call `apply_figure_out` with that `line` and `basis` only on their yes. Nothing
+  in the document changes before the human accepts; a refusal that the line
+  changed means propose again. When the proposal is not offered
+  (`offered: false`), the human either leaves the line out (render it again
+  without it) or keeps it (`decide_open_points(keep=true)`). A line keyed
+  `oracle.figure_result` asks "Does the figure measure exactly this
   result?" (the profile gives that figure for another result) and takes the
-  same three answers.
+  same answers.
   Only truth holds a download:
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as

@@ -44,7 +44,8 @@ INSTANCE_SECRET_KEY = "auth.instance_secret"
 #: Purposes ``derive_key`` serves. Closed: a new purpose is a code change.
 #: instance-settings: ADR-093 cl. 4. user-provider-keys / allowance-subject: ADR-096 cl. 3/9.
 KeyPurpose = Literal[
-    "doc-link", "oidc-state", "instance-settings", "user-provider-keys", "allowance-subject"
+    "doc-link", "oidc-state", "instance-settings", "user-provider-keys", "allowance-subject",
+    "figure-out",
 ]
 KEY_PURPOSES: tuple[KeyPurpose, ...] = (
     "doc-link",
@@ -52,6 +53,7 @@ KEY_PURPOSES: tuple[KeyPurpose, ...] = (
     "instance-settings",
     "user-provider-keys",
     "allowance-subject",
+    "figure-out",  # #856 RULING M-13: the basis of a take-out proposal
 )
 #: ADR-096 cl. 3: the ONE purpose whose root is not the instance secret. Its root
 #: is ``PROVIDER_KEY_SECRET`` from the environment, so a database dump (which

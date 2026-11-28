@@ -87,6 +87,9 @@ EXPECTED_UNMARKED = {
     "get_guide",
     # WP-C (C-1 B): records the human's answer on open review points; no posting text.
     "decide_open_points",
+    # #856 M-13: the human's own document line (as open_points.findings[].text shows it).
+    "propose_figure_out",
+    "apply_figure_out",
     "get_profile",
     "update_profile",
     "import_cv",

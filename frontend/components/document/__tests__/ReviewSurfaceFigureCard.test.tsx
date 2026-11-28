@@ -10,6 +10,7 @@
  * „Entfernen". The label follows the card: 1, 2, and 1 again after a take-out.
  */
 
+import type { FigureOutProposal } from "@/lib/api/document-review";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +23,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const api = vi.hoisted(() => ({
   takeOut: vi.fn(),
-  takeFigureOut: vi.fn(),
+  proposeFigureOut: vi.fn(),
+  applyFigureOut: vi.fn(),
   keepUnreviewed: vi.fn(),
   rereadReview: vi.fn(),
   markWalked: vi.fn(),
@@ -153,14 +155,6 @@ describe("#856 M-6 — the figure card's question and three answers", () => {
     await waitFor(() => expect(api.rereadReview).toHaveBeenCalledWith("cv", "cv-1"));
   });
 
-  it("„Nein, Zahl herausnehmen“ calls the figure-out door with the row's key", async () => {
-    api.takeFigureOut.mockResolvedValue({ changes: [], still_listed: false, report: null, truthfulness: null, review_state: null });
-    render(withIntl(<ReviewSurface {...props([MES])} />, "de"));
-    fireEvent.click(screen.getByTestId("review-answer-figure-out"));
-    await waitFor(() => expect(api.takeFigureOut).toHaveBeenCalledWith("cv", "cv-1", expect.stringContaining("connected the production mes")));
-    expect(api.takeOut).not.toHaveBeenCalled();
-  });
-
   it("the open-points card names the figure point in the person's words", () => {
     render(withIntl(<ReviewSurface {...props([MES])} />, "de"));
     expect(screen.getByTestId("review-open-points").textContent).toContain(
@@ -187,5 +181,97 @@ describe("#856 RULING M-12 — the card for a figure given for another result", 
     render(withIntl(<ReviewSurface {...props([BARE], { truthReport: truthOtherResult(BARE) })} />, "en"));
     expect(screen.getByTestId("review-card-question").textContent).toBe("Does the figure measure exactly this result?");
     expect(document.body.textContent).toContain("Gives 30% for “the error rate”.");
+  });
+});
+
+describe("#856 RULING M-13 — figure out in two steps", () => {
+  const LINE = "Connected the production MES with the laboratory systems.";
+  const proposal: FigureOutProposal = { offered: true, before: MES, after: LINE, basis: "basis-12345678" };
+  const done = { changes: [], still_listed: false, report: null, truthfulness: null, review_state: null };
+
+  async function propose(locale: "de" | "en", p = proposal) {
+    api.proposeFigureOut.mockResolvedValue(p);
+    render(withIntl(<ReviewSurface {...props([MES])} />, locale));
+    fireEvent.click(screen.getByTestId("review-answer-figure-out"));
+    await waitFor(() => expect(api.proposeFigureOut).toHaveBeenCalledWith("cv", "cv-1", expect.stringContaining("connected the production mes")));
+  }
+
+  it("propose shows the line with Übernehmen / Abbrechen and does not apply", async () => {
+    await propose("de");
+    expect((await screen.findByTestId("review-figure-out-line")).textContent).toBe(LINE);
+    expect(screen.getByTestId("review-figure-out-proposal").textContent).toContain("So würde die Zeile lauten:");
+    expect(screen.getByTestId("review-figure-out-apply").textContent).toBe("Übernehmen");
+    expect(screen.getByTestId("review-figure-out-cancel").textContent).toBe("Abbrechen");
+    expect(api.applyFigureOut).not.toHaveBeenCalled();
+    expect(api.takeOut).not.toHaveBeenCalled();
+  });
+
+  it("EN copy of the proposal", async () => {
+    await propose("en");
+    await screen.findByTestId("review-figure-out-proposal");
+    expect(screen.getByTestId("review-figure-out-proposal").textContent).toContain("This is how the line would read:");
+    expect(screen.getByTestId("review-figure-out-apply").textContent).toBe("Apply");
+    expect(screen.getByTestId("review-figure-out-cancel").textContent).toBe("Cancel");
+  });
+
+  it("Übernehmen applies the line with its basis", async () => {
+    api.applyFigureOut.mockResolvedValue(done);
+    await propose("de");
+    fireEvent.click(await screen.findByTestId("review-figure-out-apply"));
+    await waitFor(() =>
+      expect(api.applyFigureOut).toHaveBeenCalledWith("cv", "cv-1", expect.stringContaining("connected"), LINE, "basis-12345678"),
+    );
+    await waitFor(() => expect(screen.queryByTestId("review-figure-out-proposal")).toBeNull());
+  });
+
+  it("Abbrechen returns to the three answers and calls nothing", async () => {
+    await propose("de");
+    fireEvent.click(await screen.findByTestId("review-figure-out-cancel"));
+    expect(screen.queryByTestId("review-figure-out-proposal")).toBeNull();
+    expect(screen.getByTestId("review-answer-keep-figure")).toBeTruthy();
+    expect(screen.getByTestId("review-answer-figure-out")).toBeTruthy();
+    expect(screen.getByTestId("review-answer-remove")).toBeTruthy();
+    expect(api.applyFigureOut).not.toHaveBeenCalled();
+  });
+
+  it("not offered: failure copy with Entfernen and Ja, passt so; no take-out button", async () => {
+    api.takeOut.mockResolvedValue(done);
+    api.keepUnreviewed.mockResolvedValue({ review_state: null });
+    await propose("de", { offered: false, before: MES, after: null, basis: null });
+    expect((await screen.findByTestId("review-figure-out-failed")).textContent).toBe("Die Zahl ließ sich nicht sauber herausnehmen.");
+    expect(screen.queryByTestId("review-answer-figure-out")).toBeNull();
+    expect(screen.queryByTestId("review-figure-out-proposal")).toBeNull();
+    // RULING M-13: the message first, then [Entfernen] [Ja, passt so], in that order.
+    const order = [
+      screen.getByTestId("review-figure-out-failed"),
+      screen.getByTestId("review-answer-remove"),
+      screen.getByTestId("review-answer-keep-figure"),
+    ];
+    for (let i = 1; i < order.length; i++) {
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    fireEvent.click(screen.getByTestId("review-answer-keep-figure"));
+    await waitFor(() => expect(api.keepUnreviewed).toHaveBeenCalledWith("cv", "cv-1", true, HASH));
+    fireEvent.click(screen.getByTestId("review-answer-remove"));
+    await waitFor(() => expect(api.takeOut).toHaveBeenCalled());
+  });
+
+  it("EN copy of the failure", async () => {
+    await propose("en", { offered: false, before: MES, after: null, basis: null });
+    expect((await screen.findByTestId("review-figure-out-failed")).textContent).toBe("The figure could not be taken out cleanly.");
+    expect(screen.getByTestId("review-answer-remove").textContent).toContain("Remove");
+    expect(screen.getByTestId("review-answer-keep-figure").textContent).toContain("Yes, keep it");
+  });
+
+  it("409 proposal_stale drops the proposal and re-reads the card", async () => {
+    const { ReviewActionError } = await import("@/lib/api/document-review");
+    api.applyFigureOut.mockRejectedValue(new ReviewActionError(409, "proposal_stale"));
+    api.rereadReview.mockResolvedValue({ report: ats([openCheck([MES])]), truthfulness: truth(MES), review_state: null });
+    await propose("de");
+    fireEvent.click(await screen.findByTestId("review-figure-out-apply"));
+    await waitFor(() => expect(api.rereadReview).toHaveBeenCalledWith("cv", "cv-1"));
+    await waitFor(() => expect(screen.queryByTestId("review-figure-out-proposal")).toBeNull());
+    expect(screen.getByTestId("review-answer-figure-out")).toBeTruthy();
+    expect(document.body.textContent).not.toContain(LINE);
   });
 });

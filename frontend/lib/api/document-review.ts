@@ -272,9 +272,21 @@ export function rewriteAsGoal(kind: ReviewDocumentKind, id: string, findingKey: 
   return post<TakeOutResponse>(kind, id, "as-goal", { finding_key: findingKey });
 }
 
-/** #856 RULING M-6 "Nein, Zahl herausnehmen" — the result clause leaves the line with its figure. */
-export function takeFigureOut(kind: ReviewDocumentKind, id: string, findingKey: string) {
-  return post<TakeOutResponse>(kind, id, "figure-out", { finding_key: findingKey });
+/** #856 RULING M-13 step 1 — "Nein, Zahl herausnehmen": the line as it would read; nothing is written. */
+export interface FigureOutProposal {
+  offered: boolean;
+  before: string;
+  after: string | null;
+  basis: string | null;
+}
+
+export function proposeFigureOut(kind: ReviewDocumentKind, id: string, findingKey: string) {
+  return post<FigureOutProposal>(kind, id, "figure-out", { finding_key: findingKey });
+}
+
+/** #856 RULING M-13 step 2 — [Übernehmen]: writes the proposed line under its basis (409 `proposal_stale` if outdated). */
+export function applyFigureOut(kind: ReviewDocumentKind, id: string, findingKey: string, line: string, basis: string) {
+  return post<TakeOutResponse>(kind, id, "figure-out-apply", { finding_key: findingKey, line, basis });
 }
 
 /** "Diese Stellen übersetzen" — only the named sentences; omitted = all of them. */

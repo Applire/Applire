@@ -30,6 +30,7 @@ from applire.schemas.oracle import ClaimResult, ClaimVerdict, EvidenceRef
 from applire.services.oracle.matchers.figures import extract_figures
 from applire.services.oracle.matchers.grounding import match_figures
 from applire.services.oracle.matchers.vault import EvidenceUnit, VaultIndex
+from applire.utils.figure_notation import normalise_figure_text
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,11 @@ class PlacementItem:
     no_figure: list[tuple[str, str]] = field(default_factory=list)  # (id, statement)
     #: Each home's own link group (the home plus its story's other parts).
     groups: dict[str, frozenset[str]] = field(default_factory=dict)
+    #: RULING M-12b: the figure states a change in the claim (``change_figures``).
+    change: bool = True
+    #: MD-GB14: every unit holding the figure -> the home it is (the first unit
+    #: with the same statement; a story mirror of an achievement is that home).
+    alias: dict[str, str] = field(default_factory=dict)
 
 
 def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
@@ -133,6 +139,29 @@ def _bare_text(text: str) -> str:
     return " ".join(re.sub(r"[^\w%€$.,]+", " ", (text or "").casefold()).split()).strip(" .,")
 
 
+def _same_statement(units: list[EvidenceUnit]) -> dict[str, str]:
+    """MD-GB14: each unit's path -> the path of the first unit stating the same
+    text (a fact: equal after the figure normalisation and ``_bare_text``). The
+    same statement stored twice (an achievement and its story mirror) is ONE
+    home; a pair that differs in a word or a figure stays two."""
+    first: dict[str, str] = {}
+    return {u.path: first.setdefault(_bare_text(normalise_figure_text(u.text)), u.path) for u in units}
+
+
+def _in_a_name(raw: str, text: str) -> bool:
+    """MD-GB15: every occurrence of *raw* in *text* lies inside a name's number —
+    a standard identifier, a designation or a version label ("ISO 45001",
+    "IFRS 16", "Industrie 4.0"). ONE implementation: the letter guard's reading
+    (ADR-052 am. 2026-10-16, 784:61), which calls the Oracle's own identifier
+    exclusion. Such a number is not a measurement and gets no placement item."""
+    from applire.services.letter_figure_guard import _fold_punct, _identifier_spans
+
+    folded = _fold_punct(text or "")
+    spans = _identifier_spans(folded)
+    hits = [m.start() for m in re.finditer(re.escape(raw), folded)] if raw else []
+    return bool(hits) and all(any(a <= h < b for a, b in spans) for h in hits)
+
+
 def collect_items(
     results: list[ClaimResult],
     index: VaultIndex,
@@ -151,26 +180,38 @@ def collect_items(
         matched = match_figures(extract_figures(claim.text), index).matched
         seen: set[str] = set()
         own = _bare_text(claim.text)
+        changes = change_figures(claim.text)
         for fig, units in matched:
             if fig.kind == "year" or fig.raw in seen:
                 continue
             seen.add(fig.raw)
+            if _in_a_name(fig.raw, claim.text):
+                continue  # MD-GB15: a number inside a name measures nothing
+            units = [u for u in units if not _in_a_name(fig.raw, u.text)]
+            if not units:
+                continue
             # A line that IS the unit holding its figure (the same words) has
             # moved nothing: no judgement is needed (a fact, equality).
             if any(_bare_text(u.text) == own for u in units):
                 continue
             listed = _listed_units(units, claim.source_experience_id, index)
+            alias = _same_statement(units)
+            groups: dict[str, frozenset[str]] = {}
+            for u in units:
+                groups[alias[u.path]] = groups.get(alias[u.path], frozenset()) | link_group([u], index)
             owners = set().union(*(set(u.owner_ids) for u in listed)) if listed else set()
             items.append(
                 PlacementItem(
                     result_index=ri,
                     figure_raw=fig.raw,
-                    home=list(units),
+                    home=[u for u in units if alias[u.path] == u.path],
                     group=link_group(list(units), index),
-                    groups={u.path: link_group([u], index) for u in units},
+                    groups=groups,
                     listed=listed,
                     paragraph=_paragraph_of(claim.location, letter_data),
                     no_figure=_no_figure_records(profile, owners),
+                    change=fig.raw in changes,
+                    alias=alias,
                 )
             )
     return items
@@ -180,16 +221,75 @@ def collect_items(
 #: only for a figure that more than one profile statement holds (case A).
 RESULT_ON_EVERY_ITEM = True
 
+#: RULING M-12b — the result answer counts only for a figure that states a
+#: change. Decided by the figure extractor's own kinds (``Figure.kind``:
+#: percent | currency | year | number | duration | datasize), never by words:
+#: a percent always; any other non-year kind only as one end of a from-to
+#: pair. A period, a count, a size, a target or a number inside a name is no
+#: change, and the profile giving it for another thing holds nothing.
+CHANGE_KINDS = frozenset({"percent"})
+#: A pair's first end may be a bare number whose unit the second end states
+#: once ("from 45 to 8 minutes", "von 4,1 auf 2,3 %").
+_UNIT_KINDS = frozenset({"percent", "currency", "duration", "datasize"})
+#: Between the two ends of a pair: at most one word and no figure ("to",
+#: "auf", "→", a dash).
+_PAIR_GAP = re.compile(r"^[^\w]*(?:[^\W\d]+[^\w]*)?$")
+
+
+_BARE_NUMBER = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?(?![\w])")
+_YEAR = re.compile(r"(?:19|20)\d\d")
+
+
+@dataclass(frozen=True)
+class _Bare:
+    raw: str
+    kind: str = "number"
+
+
+def change_figures(text: str) -> frozenset[str]:
+    """The figures of *text* that state a change (a fact, by the extractor's
+    kinds): every percent, and both ends of a from-to pair — two neighbouring
+    figures with at most one word between them, of the same kind or a bare
+    number followed by a figure with a unit."""
+    text = text or ""
+    spans: list[tuple[int, int, Any]] = []
+    taken: set[int] = set()
+    for f in extract_figures(text):
+        if f.kind == "year" or not f.raw:
+            continue
+        start = text.find(f.raw)
+        while start in taken and start >= 0:
+            start = text.find(f.raw, start + 1)
+        if start < 0:
+            continue
+        taken.add(start)
+        spans.append((start, start + len(f.raw), f))
+    # A small bare number the extractor leaves out ("from 10 to 7 days") still
+    # ends a pair: it reads as kind "number" (never a year, never inside a figure).
+    for m in _BARE_NUMBER.finditer(text):
+        if not any(a <= m.start() < b for a, b, _ in spans) and not _YEAR.fullmatch(m.group(0)):
+            spans.append((m.start(), m.end(), _Bare(m.group(0))))
+    spans.sort(key=lambda t: t[0])
+    out = {f.raw for _, _, f in spans if f.kind in CHANGE_KINDS}
+    for (s1, e1, a), (s2, e2, b) in zip(spans, spans[1:]):
+        same = a.kind == b.kind or (a.kind == "number" and b.kind in _UNIT_KINDS)
+        if same and s2 >= e1 and _PAIR_GAP.match(text[e1:s2]):
+            out |= {a.raw, b.raw}
+    return frozenset(out)
+
 
 def reads_result(item: PlacementItem) -> bool:
-    return RESULT_ON_EVERY_ITEM or len(item.home) > 1
+    """Case A (several homes) reads the result answer for every figure; case B
+    (one home) only for a figure that states a change (RULING M-12b)."""
+    return len(item.home) > 1 or (RESULT_ON_EVERY_ITEM and item.change)
 
 
 def _stating(item: PlacementItem, result_units: Any, ids: dict[str, str]) -> set[str]:
     """The homes the judge's result answer names (a fact: id intersection)."""
     if not isinstance(result_units, list):
         return set()
-    return {ids[u] for u in result_units if isinstance(u, str) and u in ids} & {u.path for u in item.home}
+    named = {ids[u] for u in result_units if isinstance(u, str) and u in ids}
+    return {item.alias.get(p, p) for p in named} & {u.path for u in item.home}
 
 
 def decide(
@@ -213,8 +313,9 @@ def decide(
             return "unanswered"
         stating = _stating(item, result_units, ids)
         if not stating:
-            # No statement holding the figure states this result (case B: another
-            # measured thing, the other direction): the figure measures something else.
+            # No statement holding the figure states this result (case A: any
+            # figure; case B: a change — another measured thing, the other
+            # direction): the figure measures something else.
             return "other_result"
         allowed = frozenset().union(*(item.groups.get(h, frozenset({h})) for h in stating))
     if not works:

@@ -2382,7 +2382,11 @@
       "keepFigureAll": "Yes, keep it – for all {n} open points",
       "keepFigureSub": "For this document only.",
       "figureOut": "No, take the figure out",
-      "figureOutSub": "The result leaves the line with its figure; its own statement stays in your profile."
+      "figureOutSub": "The result leaves the line with its figure; its own statement stays in your profile.",
+      "figureOutProposalIntro": "This is how the line would read:",
+      "figureOutApply": "Apply",
+      "figureOutCancel": "Cancel",
+      "figureOutFailed": "The figure could not be taken out cleanly."
     }
   },
   "upgradeNotice": {
