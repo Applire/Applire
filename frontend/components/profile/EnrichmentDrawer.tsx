@@ -34,6 +34,7 @@ import {
   skipGap,
   startEnrichSession,
 } from "@/lib/api/enrich";
+import { isNoFigureConfirmation } from "@/components/interview/NoFigureSwitch";
 
 interface Message {
   role: "assistant" | "user";
@@ -296,7 +297,9 @@ export function EnrichmentDrawer({ open, scope, onClose }: EnrichmentDrawerProps
                   data-testid="enrich-confirmation"
                   className="shrink-0 border-t border-gray-200 px-4 pt-3 flex flex-col gap-2"
                 >
-                  <p className="text-xs text-gray-400">{t("confirmHint")}</p>
+                  {!isNoFigureConfirmation(pendingConfirmations[0]) && (
+                    <p className="text-xs text-gray-400">{t("confirmHint")}</p>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {pendingConfirmations[0].options.map((option) => (
                       <Button

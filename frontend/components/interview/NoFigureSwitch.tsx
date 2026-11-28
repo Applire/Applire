@@ -94,3 +94,9 @@ export function NoFigureReceiptLine({
     </p>
   );
 }
+
+/** #856 — family 8, "no figure for this work, shall I note that?" (``context.kind``).
+ *  Its card carries no merge sub-line: it is a yes/no about one note. */
+export function isNoFigureConfirmation(confirmation: { context?: Record<string, unknown> }): boolean {
+  return confirmation.context?.kind === "no_figure";
+}
