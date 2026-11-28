@@ -76,7 +76,7 @@ def test_the_render_view_fills_a_missing_date_line_with_the_date_of_generation(l
     from applire.services import cover_letter as svc
 
     cl = _stored_letter(date=None)
-    view = svc.letter_render_view(cl, lang=lang, profile_json={"personal_info": {"location": "Kassel"}})
+    view = svc._letter_render_view(cl, lang=lang, profile_json={"personal_info": {"location": "Kassel"}})
     assert view["recipient"]["date"] == expected
     assert view["signature"]["closing"]  # the language's sign-off label
     assert cl.letter_data["recipient"]["date"] is None  # the stored row is not rewritten
@@ -86,7 +86,7 @@ def test_the_render_view_keeps_a_date_line_the_letter_has():
     from applire.services import cover_letter as svc
 
     cl = _stored_letter(date="Kassel, 9. Oktober 2026")
-    view = svc.letter_render_view(cl, lang="de", profile_json={"personal_info": {"location": "Berlin"}})
+    view = svc._letter_render_view(cl, lang="de", profile_json={"personal_info": {"location": "Berlin"}})
     assert view["recipient"]["date"] == "Kassel, 9. Oktober 2026"
 
 

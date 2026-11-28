@@ -591,7 +591,7 @@ async def get_cover_letter_html(
         from applire.utils.language_detection import resolve_document_language
 
         lang = resolve_document_language(application, job) if job else "de"
-    letter_data = letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
+    letter_data = _letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
     # F3 (blind PQ blocker) AC #3: the subject must reference the target role, not
     # just the bare word "Application"/"Bewerbung". Computed at render time (never
     # stored on letter_data) so it always reflects the job's current role_title —
@@ -770,7 +770,7 @@ async def _prepare_cover_letter_docx_render(
         )
         lang = resolve_document_language(application, job) if job else "de"
     letter = _coerce_stored_letter_data(
-        letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
+        _letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
     )
 
     # #359: resolved HERE, in the shared prep, so the ADR-079 clause 8 audit
@@ -1140,7 +1140,7 @@ def _inject_letter_date(
     return letter_data
 
 
-def letter_render_view(cl: "GeneratedCoverLetter", *, lang: str, profile_json: dict | None) -> dict:
+def _letter_render_view(cl: "GeneratedCoverLetter", *, lang: str, profile_json: dict | None) -> dict:
     """The stored letter as BOTH renderers read it (the HTML the PDF is printed
     from, and the Word export): the section overrides applied, and the chrome the
     composition site sets filled where the stored letter lacks it — a missing date
