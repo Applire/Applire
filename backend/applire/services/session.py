@@ -4541,6 +4541,7 @@ async def send_message(
         if before is not None and before.status != "complete" and not _no_figure_allowed(before.state):
             raise NoFigureNotOffered()
     token = _NO_FIGURE_RECEIPT.set({"door": door} if no_figure else None)
+    switch_token = no_figure_items.SWITCH_TURN.set(no_figure)
     try:
         response = await _send_message_turn(
             session_id, message, db, provider, user_id=user_id,
@@ -4548,6 +4549,7 @@ async def send_message(
         )
         receipt = _NO_FIGURE_RECEIPT.get()
     finally:
+        no_figure_items.SWITCH_TURN.reset(switch_token)
         _NO_FIGURE_RECEIPT.reset(token)
     if no_figure:
         receipt = dict(receipt or {})

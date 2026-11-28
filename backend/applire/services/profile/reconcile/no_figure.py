@@ -38,6 +38,7 @@ no-example follow-up.
 """
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import logging
 import re
@@ -50,6 +51,9 @@ logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
 
 KIND = "no_figure"
+#: Set for the length of a turn the person sent with the switch on: the switch
+#: is their yes, so the same answer's free-text slot asks nothing more.
+SWITCH_TURN: contextvars.ContextVar[bool] = contextvars.ContextVar("no_figure_switch_turn", default=False)
 YES, NO, ALL, NONE = "yes", "no", "all", "none"
 #: The ruled cut for a work quoted in the question (M-5e: "about 80 characters").
 WORK_CUT = 80

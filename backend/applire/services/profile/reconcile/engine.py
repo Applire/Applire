@@ -383,7 +383,7 @@ def _no_figure_asks(
     from applire.services.profile.reconcile.confirmations import no_figure_confirmation
 
     items = nf.parse_items(raw)
-    if not items:
+    if not items or nf.SWITCH_TURN.get():
         return []
     meta = profile.metadata
     answered = set(meta.no_figure_answered) if meta is not None else set()
