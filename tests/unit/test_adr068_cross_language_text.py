@@ -290,3 +290,19 @@ async def test_door_mcp_audit_document(seam_on, seeded):
         out = await mcp.call_tool("audit_document", {"document_id": str(cv_id)})
     blocks = out[0] if isinstance(out, tuple) else out
     assert _row(json.loads(blocks[0].text), TEST_BULLET)["detail_key"] == "crossLanguageEquivalent"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tail", ["\n      (position: Leiterin Labor-IT, Veltrup Diagnostik GmbH)", "\n      (pos", ""])
+async def test_a_quote_that_copies_the_rendered_position_line_is_the_units_own_text(seam_on, tail):
+    class Copying(Judge):
+        async def aparse_json(self, prompt, system=None, **kw):
+            out = await super().aparse_json(prompt, system=system, **kw)
+            for it in out.get("items", []):
+                if it.get("corresponds") is True:
+                    it["vault_quote"] = "[3] " + it["vault_quote"] + tail
+            return out
+
+    rep = await _audit(Copying())
+    assert _row(rep, TEST_BULLET)["detail_key"] == "crossLanguageEquivalent"
+    assert incomplete_reason(rep) is None

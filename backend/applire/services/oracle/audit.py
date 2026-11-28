@@ -821,9 +821,16 @@ def _cross_language_text_candidate(
 _EVIDENCE_INDEX_PREFIX_RE = re.compile(r"^\s*\[\d+\]\s*")
 
 
+#: The ``(position: …)`` context line the prompt renders below a unit (mode
+#: ``backing``) is ours, never the unit's text: a quote that copies it, whole or
+#: cut off, is cut back to the unit's own text (T-5 measurement, Luna 2026-11-28:
+#: 3 of 14 documents left incomplete by quotes ending "…Workshops.\n      (pos").
+_EVIDENCE_POSITION_LINE_RE = re.compile(r"\n\s*\(pos(?:ition:[^\n]*)?.*$", re.DOTALL)
+
+
 def _strip_evidence_index(quote: object) -> object:
     if isinstance(quote, str):
-        return _EVIDENCE_INDEX_PREFIX_RE.sub("", quote, count=1)
+        return _EVIDENCE_POSITION_LINE_RE.sub("", _EVIDENCE_INDEX_PREFIX_RE.sub("", quote, count=1))
     return quote
 
 
