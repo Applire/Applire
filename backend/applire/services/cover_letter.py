@@ -423,6 +423,8 @@ async def get_cover_letter_status(
     return CoverLetterStatusResponse(
         cover_letter_id=cl.id,
         status=status,
+        job_id=cl.job_analysis_id,
+        template=cl.template,
         html_url=html_url,
         pdf_url=pdf_url,
         # MD3-2 (WP-FR): a failed generation always carries an error_message.

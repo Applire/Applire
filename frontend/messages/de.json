@@ -1981,6 +1981,7 @@
     "letterFailed": "Anschreiben fehlgeschlagen",
     "letterExpired": "Anschreiben abgelaufen",
     "letterOpen": "Anschreiben öffnen",
+    "openFailed": "Das Dokument konnte nicht geöffnet werden. Bitte versuche es erneut.",
     "typeLetter": "Anschreiben"
   },
   "explainers": {

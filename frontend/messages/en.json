@@ -1981,6 +1981,7 @@
     "letterFailed": "Cover letter failed",
     "letterExpired": "Cover letter expired",
     "letterOpen": "Open cover letter",
+    "openFailed": "The document could not be opened. Please try again.",
     "typeLetter": "Cover letter"
   },
   "explainers": {

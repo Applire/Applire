@@ -94,13 +94,25 @@ export function resolveFlowRedirect(
 }
 
 /**
- * Where a document of the documents list opens. A CV is named by its id, so the
- * row opens THAT CV (its review card is where the person decides its open
- * points) whatever step the flow is at and whichever CV the flow recorded; the
- * letter opens on its side route, which shows the letter the flow points to.
+ * Where a document of the documents list opens: named by its id, so the row opens
+ * THAT document (its review card is where the person decides its open points)
+ * whatever step the flow is at and whichever document the flow recorded — an
+ * agent's letter is never recorded on the flow (RULING H-5).
  */
 export function documentHref(flowId: string, kind: "cv" | "cover_letter", documentId: string): string {
-  return kind === "cv"
-    ? `/flow/${flowId}/cv?cv=${encodeURIComponent(documentId)}`
-    : `/flow/${flowId}/cover-letter`;
+  const id = encodeURIComponent(documentId);
+  if (kind === "cv") return `/flow/${flowId}/cv?cv=${id}`;
+  return id ? `/flow/${flowId}/cover-letter?letter=${id}` : `/flow/${flowId}/cover-letter`;
+}
+
+/**
+ * A document named in the URL stops being the page's document once the page
+ * generates a new one: the name is dropped (other parameters stay) so a reload
+ * shows the new document, not the one the list opened.
+ */
+export function dropDocumentName(param: "cv" | "letter"): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(param)) return;
+  url.searchParams.delete(param);
+  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
 }
