@@ -436,6 +436,11 @@
       "footnote": "Angekreuzte Begriffe kommen als Kenntnisse in dein Profil und dürfen im Lebenslauf stehen. Was du nicht ankreuzt, steht dort nie als deine Kenntnis; deine eigenen Worte bleiben. Steht neben einem Begriff eine deiner Fähigkeiten, nennt der Lebenslauf für diese Stelle den Begriff an ihrer Stelle.",
       "receipt": "{count, plural, one {# Begriff aus der Stellenanzeige als deine Kenntnis übernommen: {terms}.} other {# Begriffe aus der Stellenanzeige als deine Kenntnisse übernommen: {terms}.}}",
       "saveFailed": "Deine Antwort konnte nicht gespeichert werden. Bitte versuche es noch einmal."
+    },
+    "noFigure": {
+      "toggle": "Dazu habe ich keine Kennzahl",
+      "noted": "Notiert: für diese Tätigkeit keine Kennzahl.",
+      "notNoted": "Nicht notiert: Die Antwort nennt keine Tätigkeit aus deinem Profil."
     }
   },
   "cv": {
@@ -1270,6 +1275,21 @@
       "byAgent": "Über deinen Agenten bestätigt am {date} · Wortlaut aus der Stellenanzeige {posting}",
       "aliasByYou": "„{name}“ von dir bestätigt · Wortlaut aus der Stellenanzeige {posting}",
       "aliasByAgent": "„{name}“ über deinen Agenten bestätigt · Wortlaut aus der Stellenanzeige {posting}"
+    },
+    "noFigure": {
+      "title": "Wofür du keine Kennzahl hast",
+      "intro": "Diese Tätigkeiten schreibt Applire ohne Ergebnis-Zahl. Eine Zahl aus einer anderen Aussage wird ihnen nie zugeschrieben. Wenn du doch eine Zahl hast, nimm den Eintrag zurück und ergänze sie.",
+      "youSaid": "„{works}“ – du sagtest: „{statement}“",
+      "source": {
+        "interview": "Aus deinem Gespräch am {date}",
+        "gap": "Aus der Lückenansicht am {date}",
+        "agent": "Über deinen Assistenten am {date}"
+      },
+      "withdraw": "Zurücknehmen",
+      "confirmBody": "Für diese Tätigkeit gilt dann wieder: Applire fragt nach einem Ergebnis, und eine Zahl, die du dazu nennst, darf mit ihr in einem Satz stehen. Der Eintrag bleibt in deinem Verlauf.",
+      "cancel": "Abbrechen",
+      "confirmWithdraw": "Zurücknehmen",
+      "error": "Das hat nicht geklappt. Bitte versuche es noch einmal."
     }
   },
   "health": {
@@ -1836,7 +1856,8 @@
         "audit-not_rechecked": "Applire konnte diese Fassung nicht prüfen; was vorher offen war, bleibt offen.",
         "review-incomplete": "Die Schlussprüfung wurde für die ausgelieferte Fassung nicht abgeschlossen.",
         "review-unverified": "Die Fassung wurde nach der letzten Prüfung noch geändert.",
-        "review-unnamed": "Unsere Schlussprüfung hat diese Fassung abgelehnt, ohne einen Grund zu nennen – auch auf Nachfrage nicht. Lies das Dokument einmal selbst und entscheide dann."
+        "review-unnamed": "Unsere Schlussprüfung hat diese Fassung abgelehnt, ohne einen Grund zu nennen – auch auf Nachfrage nicht. Lies das Dokument einmal selbst und entscheide dann.",
+        "oracle-figure_placement": "„{term}“ – das Ergebnis und seine Zahl stammen aus einer anderen Aussage Deines Profils."
       },
       "note": {
         "letter-limit_cut": "Wir haben einen Satz aus dem Anschreiben entfernt: Er sagte, Dir fehle etwas, das Du uns nie so gesagt hast. Entfernt: {terms}",
@@ -2080,7 +2101,9 @@
       "team_size_bullet_changed": "Zahl im Stichpunkt geändert: Du hast die korrigierte Teamgröße in diesen Stichpunkt übernommen.",
       "team_size_bullet_kept": "Stichpunkt gelassen: Der Lebenslauf zeigt für diese Rolle keine Teamgrößen-Zeile, damit nicht zwei Zahlen nebeneinander stehen.",
       "availability_recorded": "Deine Verfügbarkeit festgehalten.",
-      "availability_cleared": "Deine Verfügbarkeit entfernt."
+      "availability_cleared": "Deine Verfügbarkeit entfernt.",
+      "no_figure_recorded": "Notiert: Für diese Tätigkeit hast du keine Kennzahl.",
+      "no_figure_withdrawn": "Zurückgenommen: Für diese Tätigkeit gilt wieder die übliche Regel."
     }
   },
   "mergeGate": {
@@ -2348,7 +2371,13 @@
       "unaskedSend": "Antworten",
       "unaskedDone": "Danke – die nächste Fassung kann es verwenden.",
       "unaskedQuestion": "Applire fragt",
-      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese."
+      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese.",
+      "qFigureSource": "Hat genau diese Tätigkeit das Ergebnis gebracht?",
+      "keepFigure": "Ja, passt so",
+      "keepFigureAll": "Ja, passt so – für alle {n} offenen Punkte",
+      "keepFigureSub": "Nur für dieses Dokument.",
+      "figureOut": "Nein, Zahl herausnehmen",
+      "figureOutSub": "Das Ergebnis verlässt mit seiner Zahl die Zeile; die eigene Aussage bleibt in Deinem Profil."
     }
   },
   "upgradeNotice": {
@@ -3107,6 +3136,8 @@
     "triageCandidateLimit": "Eine ehrliche Grenze, die Du selbst nennst — es gibt nichts Positives, das Dein Profil belegen müsste.",
     "crossLanguageUnconfirmed": "Dieser Satz ist in einer anderen Sprache als Dein Profil. Wir konnten nicht sicher prüfen, ob er Deinen Profileintrag wiedergibt — deshalb nur ein Hinweis, kein Vorwurf.",
     "entailmentNarrow": "Die automatischen Prüfungen konnten das nicht eindeutig entscheiden; das Ergebnis stammt aus einer engen Inhaltsprüfung.",
+    "figureOnOtherWork": "Stellt {figure} als Ergebnis von „{work}“ dar. Dein Profil nennt die Zahl für sich: „{recorded}“. Lass es nur so, wenn genau diese Tätigkeit das Ergebnis gebracht hat — sonst schreib die Zahl zu ihrer eigenen Aussage.",
+    "figureOnUnquantifiedWork": "Stellt {figure} als Ergebnis von „{work}“ dar, wofür Du keine Kennzahl hast. Schreib die Tätigkeit ohne die Zahl, oder trag in Dein Profil ein, welches Ergebnis sie gebracht hat.",
     "figuresTrace": "Alle Zahlen sind in Deinem Profil belegt.",
     "noCheckableContent": "Nichts Prüfbares — eine allgemeine oder formelhafte Aussage.",
     "titleNotHeld": "Nennt den Titel „{title}“, den keine Position in Deinem Profil trägt – ein Titel ist Deiner nur, wenn Du ihn trägst oder getragen hast.",

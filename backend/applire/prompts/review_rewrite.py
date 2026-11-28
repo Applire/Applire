@@ -207,7 +207,8 @@ def build_review_rewrite_prompt(
 # sentence: move it to the station that owns the evidence, narrow it to what the
 # profile states, rewrite it as a goal, translate it. User-triggered, shown,
 # re-audited and reversible (the ADR-090 cl. 3 carve-out ADR-099 cl. 9 extends).
-# One prompt for the four modes so the shared rules exist once (ADR-066).
+# One prompt for the modes so the shared rules exist once (ADR-066); #856 adds
+# DROP RESULT ("Nein, Zahl herausnehmen").
 
 DELIVERY_EDIT_SYSTEM_PROMPT = """\
 You edit ONE sentence of a job-application document (a CV bullet or a sentence of a \
@@ -241,6 +242,13 @@ _DELIVERY_TASKS = {
     "as_goal": (
         "AS GOAL: the sentence states as achieved what the candidate has not achieved. "
         "Rewrite it as the aim or task the candidate works on, never as a result."
+    ),
+    "drop_result": (
+        "DROP RESULT: the result this sentence states (what it shortened, raised, saved "
+        "or improved, and by how much) belongs to other work. Remove that result clause "
+        "TOGETHER WITH its figure as one unit: never delete only the number and leave "
+        "the effect standing. Keep the work itself and every other fact of the sentence "
+        "word for word."
     ),
     "translate": (
         "TRANSLATE: the sentence is not written in the OUTPUT LANGUAGE. Translate it into "

@@ -33,6 +33,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Scissors,
   Trash2,
 } from "lucide-react";
 import type { GapHintItem } from "@/components/cv/ContentTab";
@@ -70,6 +71,7 @@ import {
   removalEvidence,
   ReviewActionError,
   rewriteAsGoal,
+  takeFigureOut,
   SEND_LANGUAGE_KEY,
   shortenLetter,
   takeOut,
@@ -222,7 +224,7 @@ export interface ReviewSurfaceProps {
   onOpenPins?: () => void;
 }
 
-type Busy = "keep" | "answer" | "remove" | "move" | "goal" | "undo" | "translate" | "recheck" | "page" | null;
+type Busy = "keep" | "answer" | "remove" | "move" | "goal" | "figure" | "undo" | "translate" | "recheck" | "page" | null;
 
 interface EditResult {
   key: string;
@@ -502,6 +504,9 @@ export function ReviewSurface({
     runEdit(row, "moved", "move", () => moveToStation(documentKind, documentId!, row.findingKey, stationId));
   const runAsGoal = (row: Group1Row) =>
     runEdit(row, "as_goal", "goal", () => rewriteAsGoal(documentKind, documentId!, row.findingKey));
+  /** #856 RULING M-6 "Nein, Zahl herausnehmen": the result clause leaves with its figure. */
+  const runFigureOut = (row: Group1Row) =>
+    runEdit(row, "taken_out", "figure", () => takeFigureOut(documentKind, documentId!, row.findingKey));
 
   /** "Ja, und zwar bei …" — testimony through the reconcile door (ADR-061). */
   const runAnswer = async (row: Group1Row) => {
@@ -826,6 +831,54 @@ export function ReviewSurface({
                 <span className={sub}>{t("delivery.asGoalSub")}</span>
               </span>
             </button>
+          </>
+        ),
+      };
+    }
+
+    if (resolver === "ask_figure_source") {
+      // #856 RULING M-6 (option A) + M-8 (option B): "Ja, passt so" IS the document's
+      // open-points "Passt so", sent with the basis the person reads on the card; with
+      // more than one open point the button names how many it keeps.
+      const op = view.openPoints && !view.openPoints.acknowledged ? view.openPoints : null;
+      const n = op?.count ?? 0;
+      return {
+        q: t("delivery.qFigureSource"),
+        why: oracleWhy,
+        answers: (
+          <>
+            {op && (
+              <button
+                type="button"
+                data-testid="review-answer-keep-figure"
+                data-open-points={n}
+                disabled={busy !== null || !documentId}
+                aria-busy={busy === "keep"}
+                onClick={() => void runKeepUnreviewed(true, op.check.open_points_hash ?? null)}
+                className={answerBtn}
+              >
+                {busy === "keep" ? spin : <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                <span>
+                  {n > 1 ? t("delivery.keepFigureAll", { n }) : t("delivery.keepFigure")}
+                  <span className={sub}>{t("delivery.keepFigureSub")}</span>
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="review-answer-figure-out"
+              disabled={busy !== null || !documentId}
+              aria-busy={busy === "figure"}
+              onClick={() => void runFigureOut(row)}
+              className={answerBtn}
+            >
+              {busy === "figure" ? spin : <Scissors className="h-4 w-4 shrink-0" aria-hidden="true" />}
+              <span>
+                {t("delivery.figureOut")}
+                <span className={sub}>{t("delivery.figureOutSub")}</span>
+              </span>
+            </button>
+            {removeButton(row, "remove", true)}
           </>
         ),
       };

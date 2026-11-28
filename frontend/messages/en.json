@@ -436,6 +436,11 @@
       "footnote": "Ticked terms are added to your profile as skills and may appear in your CV. Anything you leave unticked never appears there as your skill; your own words stay. If one of your skills is shown beside a term, the CV for this job names the term in its place.",
       "receipt": "{count, plural, one {# term from the job posting added as your skill: {terms}.} other {# terms from the job posting added as your skills: {terms}.}}",
       "saveFailed": "Your answer could not be saved. Please try again."
+    },
+    "noFigure": {
+      "toggle": "I have no figure for this",
+      "noted": "Noted: no figure for this work.",
+      "notNoted": "Not noted: the answer names no work from your profile."
     }
   },
   "cv": {
@@ -1270,6 +1275,21 @@
       "byAgent": "Confirmed via your agent on {date} · worded as in the job posting {posting}",
       "aliasByYou": "“{name}” confirmed by you · worded as in the job posting {posting}",
       "aliasByAgent": "“{name}” confirmed via your agent · worded as in the job posting {posting}"
+    },
+    "noFigure": {
+      "title": "What you have no figure for",
+      "intro": "Applire writes these pieces of work without a result figure. A figure from another statement is never attributed to them. If you do have a figure, take the entry back and add it.",
+      "youSaid": "“{works}” – you said: “{statement}”",
+      "source": {
+        "interview": "From your interview on {date}",
+        "gap": "From the gap view on {date}",
+        "agent": "Via your assistant on {date}"
+      },
+      "withdraw": "Take back",
+      "confirmBody": "For this work the usual rule applies again: Applire asks about a result, and a figure you give for it may stand with it in one sentence. The entry stays in your history.",
+      "cancel": "Cancel",
+      "confirmWithdraw": "Take back",
+      "error": "That did not work. Please try again."
     }
   },
   "health": {
@@ -1836,7 +1856,8 @@
         "audit-not_rechecked": "Applire could not check this version; what was open before stays open.",
         "review-incomplete": "The final review did not finish on the delivered version.",
         "review-unverified": "The document changed after its last review.",
-        "review-unnamed": "Our final check rejected this version without naming a reason, even when asked. Read the document once yourself, then decide."
+        "review-unnamed": "Our final check rejected this version without naming a reason, even when asked. Read the document once yourself, then decide.",
+        "oracle-figure_placement": "“{term}” — the result and its figure come from another statement of your profile."
       },
       "note": {
         "letter-limit_cut": "We removed a sentence from the letter: it said you lack something you never told us. Removed: {terms}",
@@ -2080,7 +2101,9 @@
       "team_size_bullet_changed": "Number in the bullet changed: you put the corrected team size into this bullet.",
       "team_size_bullet_kept": "Bullet left as is: the CV shows no team-size line for this role, so two numbers never stand side by side.",
       "availability_recorded": "Recorded your availability.",
-      "availability_cleared": "Removed your availability."
+      "availability_cleared": "Removed your availability.",
+      "no_figure_recorded": "Noted: you have no figure for this work.",
+      "no_figure_withdrawn": "Taken back: the usual rule applies to this work again."
     }
   },
   "mergeGate": {
@@ -2348,7 +2371,13 @@
       "unaskedSend": "Answer",
       "unaskedDone": "Thanks – the next version can use it.",
       "unaskedQuestion": "Applire asks",
-      "errorOpenPointsChanged": "The open points changed in the meantime. The card now shows the current ones: decide on those."
+      "errorOpenPointsChanged": "The open points changed in the meantime. The card now shows the current ones: decide on those.",
+      "qFigureSource": "Did exactly this work produce that result?",
+      "keepFigure": "Yes, keep it",
+      "keepFigureAll": "Yes, keep it – for all {n} open points",
+      "keepFigureSub": "For this document only.",
+      "figureOut": "No, take the figure out",
+      "figureOutSub": "The result leaves the line with its figure; its own statement stays in your profile."
     }
   },
   "upgradeNotice": {
@@ -3107,6 +3136,8 @@
     "triageCandidateLimit": "An honest limit you state yourself — there is nothing positive your profile would need to back.",
     "crossLanguageUnconfirmed": "This sentence is in a different language from your profile. We could not confirm that it restates your profile entry — so it is a note, not an accusation.",
     "entailmentNarrow": "The automatic checks could not decide this; the result comes from a narrow content check.",
+    "figureOnOtherWork": "Writes {figure} as the result of “{work}”. Your profile states the figure on its own: “{recorded}”. Keep it only if this work produced it — otherwise write the figure with its own statement.",
+    "figureOnUnquantifiedWork": "Writes {figure} as the result of “{work}”, for which you said you have no figure. Write the work without it, or tell your profile which result it produced.",
     "figuresTrace": "Every figure is backed by your profile.",
     "noCheckableContent": "Nothing to check — a general or formulaic statement.",
     "titleNotHeld": "States the title “{title}”, which no position in your profile holds — a title is yours only when you hold or held it.",

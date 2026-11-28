@@ -53,6 +53,8 @@ const JUDGEMENT_CHECKERS = new Set([
   // ADR-100 M-3: the judge, handed the ledger's verified backing quote first,
   // ruled the sentence a faithful restatement — still a model's opinion.
   "backing_judgement",
+  // ADR-101 am. (#856): a figure held because the judge read it on another work.
+  "figure_placement_judgement",
 ]);
 
 function isJudgementChecker(checker: string): boolean {

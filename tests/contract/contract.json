@@ -945,6 +945,12 @@
           "string"
         ]
       },
+      "no_figure": {
+        "required": false,
+        "types": [
+          "boolean"
+        ]
+      },
       "session_id": {
         "required": true,
         "types": [

@@ -61,6 +61,7 @@ from applire.schemas.profile import (
     SeparateMatchRequest,
     ResolveConfirmationRequest,
     WithdrawDenialRequest,
+    WithdrawNoFigureRequest,
     StagedResolveRequest,
     StagedResolveResponse,
     UndoLastMergeRequest,
@@ -104,6 +105,8 @@ from applire.services.profile import (
     confirm_match,
     withdraw_denial,
     DenialNotFound,
+    withdraw_no_figure,
+    NoFigureNotFound,
     get_import_summary,
     apply_restated,
     RestatedNotApplicable,
@@ -578,6 +581,27 @@ async def withdraw_denial_endpoint(
         return await withdraw_denial(db, concept=body.concept, user_id=_uid(current_user))
     except DenialNotFound:
         raise HTTPException(status_code=409, detail="denial_not_found")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="No profile found")
+
+
+@router.post(
+    "/no-figure/withdraw",
+    response_model=MasterProfileResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def withdraw_no_figure_endpoint(
+    body: WithdrawNoFigureRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+) -> MasterProfileResponse:
+    """#856 RULING M-5c — the person takes back one "no figure" note after the
+    confirm dialog. 404 = no profile; 409 ``no_figure_not_found`` = no live
+    record with that id (nothing written)."""
+    try:
+        return await withdraw_no_figure(db, record_id=body.id, user_id=_uid(current_user))
+    except NoFigureNotFound:
+        raise HTTPException(status_code=409, detail="no_figure_not_found")
     except LookupError:
         raise HTTPException(status_code=404, detail="No profile found")
 

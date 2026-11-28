@@ -4073,6 +4073,8 @@ _DENIAL_TEXT_METADATA_KEYS: tuple[str, ...] = (
     "withdrawn_denials",
     "pending_confirmations",
     "denial_scope_answered",
+    # #856 — the answered no-figure questions' keys (they restate the question).
+    "no_figure_answered",
 )
 
 

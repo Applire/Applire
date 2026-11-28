@@ -440,6 +440,18 @@ def build_truth_feedback(
     mis = [f for f in findings if f.family == "misattributed"]
     unb = [f for f in findings if f.family == "unbacked"]
     blocks: list[str] = []
+    # #856 (ADR-071 am. 2026-11-27): a figure on another work's line is not a wrong entry.
+    fig = [f for f in mis if (f.detail_key or "").startswith("figureOn")]
+    mis = [f for f in mis if f not in fig]
+    if fig:
+        blocks.append("FIGURE PLACEMENT (ADR-101): each line below writes a true result as the effect of work "
+                      "its own profile statement does not name. The result together with its figure (what it "
+                      "shortened, raised or saved, and by how much) leaves this line as ONE unit: never delete "
+                      "only the number and leave the effect standing. If you keep the result, write it only as "
+                      "its own sentence that states it the way the statement holding it does, never pointing "
+                      "back at this line's work (no \"this\", \"which\" or \"thereby\"). Keep the rest of "
+                      "the line; never move "
+                      "the line. Do not change anything else.\n" + "\n".join(f'- "{f.text}"' for f in fig))
     if mis and document == "cv":
         blocks.append(build_attribution_feedback(
             [MisattributionFinding(f.text, f.location, f.rendered_under_id, f.owner_ref) for f in mis],

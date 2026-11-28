@@ -15,6 +15,9 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
+# Prompt version: v8 (#856, 2026-11-27 — ONE ACHIEVEMENT IS ONE ITEM: a source line stating a
+#   work and its result stays one achievement, never a responsibility plus a bare result;
+#   ADR-046 amended 2026-11-27. Same rule in cv_extraction_segmented.py's detail prompt.)
 # Prompt version: v7 (M5.1.3, 2026-09-11 — JD_AWARE_CV_EXTRACTION_PROMPT and build_jd_aware_prompt
 #   deleted, not fixed. The constant was reachable from exactly one call site
 #   (services/profile/__init__.py, gated on job_id plus a live JobAnalysis row) that no shipped
@@ -197,6 +200,11 @@ Respond ONLY with valid JSON — no markdown fences, no commentary, no explanati
 Rules:
 - Extract everything stated or clearly implied; do not invent data.
 - Separate responsibilities (day-to-day duties) from achievements (outcomes with metrics) into their respective lists.
+- ONE ACHIEVEMENT IS ONE ITEM (#856): a source bullet or sentence that states a piece of work AND its result
+  ("Ticketsystem im Kundendienst eingeführt; Bearbeitungszeit von 5 auf 2 Tage gesenkt",
+  "Rebuilt the billing export. Result: month-end close three days faster") is ONE achievement, kept whole:
+  never split it into a responsibility plus a separate result, because the result then loses the work that
+  produced it. Never join two separate source bullets into one either.
 - KEEP THE SOURCE'S STANCE when prose becomes bullets (D-3, Hazelnut build 5): a sentence that
   says what exists, was built or is true ("The app runs fully offline", "the portal is multilingual:
   customers can switch between five languages") stays a statement of fact in the bullet ("App runs

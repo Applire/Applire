@@ -167,6 +167,8 @@ def test_confirmations_module_exposes_exactly_seven_builder_functions():
         # is its pre-#669 back-compat half, and `render_unmatched_answer_hint`
         # is what the candidate is told when their answer names no option.
         "match_skill_decision_text",
+        # #856 (RULINGS M-5d / M-5e) — family 8, "no figure for this work?".
+        "no_figure_confirmation",
         "position_title_confirmation",
         "project_parent_confirmation",
         "render_unmatched_answer_hint",

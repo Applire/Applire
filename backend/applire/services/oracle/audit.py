@@ -4172,6 +4172,18 @@ async def audit_document(
             logger.error("Oracle placement seam failed — every claim keeps its verdict (%s)", type(_exc).__name__)
             clog.debug("Oracle placement seam failed — every claim keeps its verdict", exc_info=True)
 
+    # #856 (ADR-101 am. 2026-11-27): a traced figure stays on its own statement's work.
+    # Stricter only; an unanswered item makes the audit incomplete (MD-G13).
+    from applire.services.figure_placement import resolve_figure_placements
+    try:
+        results, figure_unavailable = await resolve_figure_placements(
+            results, index, profile, provider, letter_data=letter_data)
+    except Exception as _exc:
+        figure_unavailable = 1
+        logger.error("Oracle figure placement failed (%s)", type(_exc).__name__)
+    placement_unavailable += figure_unavailable
+    judgement_unavailable += figure_unavailable
+
     # Sorbet WP-Q7 (ruling Q7-1, MD-Q15): the posting's words are not the person's
     # claim — a title the vault never holds (CV, same-language pair) and a posting
     # word for a partly met requirement. Stricter only; read after every arm.

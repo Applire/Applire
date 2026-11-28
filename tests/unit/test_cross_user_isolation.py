@@ -94,7 +94,7 @@ REST_BODIES: dict[tuple[str, str], dict] = {
     **{
         ("POST", f"/api/{kind}/{{doc_id}}/review/{action}"): dict(_FK)
         for kind in ("cv", "cover-letter")
-        for action in ("stations", "as-goal")
+        for action in ("stations", "as-goal", "figure-out")
     },
     **{
         ("POST", f"/api/{kind}/{{doc_id}}/review/move"): {**_FK, "station_id": "position::x"}

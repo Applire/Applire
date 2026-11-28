@@ -391,7 +391,7 @@ ADAPTER_ONLY_CONFIRMATION_FIELDS = (
 #: ``context["items"]`` on a yes. A model-emitted confirmation may carry "any
 #: helpful keys" (prompt rule 6) — never these. Stripped from its context at
 #: both raw paths, with the adapter-only fields above.
-CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title")
+CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title", "no_figure")
 CODE_ONLY_CONTEXT_KEYS = ("items",)
 
 
@@ -1280,6 +1280,39 @@ class AdoptNotApplied(BaseModel):
 
 
 _ADAPTER_ONLY = _ADAPTER_ONLY + (AdoptNotApplied,)
+
+
+class RecordNoFigure(BaseModel):
+    """#856 (RULINGS M-5a…e) — the person's own "no figure for this work" —
+    ADAPTER-ONLY, never model-emittable.
+
+    Reached from exactly two acts of the person: the "Dazu habe ich keine
+    Kennzahl" switch on a gap question (``works`` = the lines that answer wrote,
+    ``statement`` = the answer), and their yes to the confirmation a free-text
+    "keine Kennzahl" raises (``works`` quoted verbatim from their answer,
+    ``statement`` = their sentence). Appends one
+    ``metadata.unquantified_works`` record; an identical live record is not
+    written twice."""
+
+    op: Literal["record_no_figure"] = "record_no_figure"
+    entry_id: str | None = None
+    works: list[str] = Field(default_factory=list)
+    statement: str
+    question: str | None = None
+    source: Literal["interview", "gap", "agent"] = "interview"
+    session_id: str | None = None
+
+
+class WithdrawNoFigure(BaseModel):
+    """#856 RULING M-5c — the person's confirmed "Zurücknehmen" on the profile
+    card — ADAPTER-ONLY. Marks one record ``withdrawn_at`` (mark, don't erase);
+    a miss is a no-op."""
+
+    op: Literal["withdraw_no_figure"] = "withdraw_no_figure"
+    id: str
+
+
+_ADAPTER_ONLY = _ADAPTER_ONLY + (RecordNoFigure, WithdrawNoFigure)
 
 
 class AspirationVerdictItem(BaseModel):

@@ -120,6 +120,8 @@ from applire.services.profile.reconcile.ops import (
     SeparateMatch,
     ConfirmMatch,
     WithdrawDenial,
+    RecordNoFigure,
+    WithdrawNoFigure,
     SetAvailability,
     DismissAvailabilityReminder,
     MergeEntries,
@@ -777,6 +779,12 @@ def apply_ops(
             # G-5 (ADR-059 amended 2026-10-24) — the explicit un-denial act.
             # Receipts on the denial channel, never `changes`.
             _apply_withdraw_denial(op.concept, new_profile, denials)
+        elif isinstance(op, RecordNoFigure):
+            # #856 (RULING M-5a) — the person's "Dazu habe ich keine Kennzahl".
+            _apply_record_no_figure(op, new_profile, changes)
+        elif isinstance(op, WithdrawNoFigure):
+            # #856 (RULING M-5c) — "Zurücknehmen" on the profile card.
+            _apply_withdraw_no_figure(op, new_profile, changes)
         elif isinstance(op, MatchExisting):
             # #707 (ADR-046 amended 2026-09-16) — the model's "already there":
             # a receipt on `matched`, never a change, never a write.
@@ -2029,6 +2037,44 @@ def _apply_resolve_confirmation(
     # explicit choice on a question that names the denial is the confirmation
     # cl. 3 requires; no model and no import ever reaches this branch.
     context = entry.context or {}
+    # ── #856 family 8 — "no figure for this work, shall I note that?" ───────
+    # (RULINGS M-5d / M-5e.) Only the person's yes writes: one record per work
+    # it names (``all`` = every work, each with their own sentence); "Nein" /
+    # "Für keine davon" / an answer naming no option writes nothing. Any answer
+    # is remembered, so the same answer is never asked about again. MD-4: the
+    # proof that the code built the ask is its option keys, which the model
+    # cannot emit (`engine.strip_confirmation_extras`).
+    if context.get("kind") == "no_figure":
+        from applire.services.profile.reconcile import no_figure as _nf
+
+        works_ctx = [str(w) for w in context.get("works") or []]
+        if not works_ctx or list(entry.option_keys or []) != _nf.option_keys_for(works_ctx):
+            logger.warning(
+                "resolve_confirmation: a no_figure ask without the code-built option keys "
+                "(model-emitted?) — nothing written (MD-4)"
+            )
+            return
+        chosen_key = resolve_option_key(entry.model_dump(), op.chosen_option)
+        entry_id = context.get("entry_id") or _no_figure_entry_from_hint(
+            profile, context.get("entry_hint")
+        )
+        for work in _nf.plan_resolution(dict(context), chosen_key):
+            _apply_record_no_figure(
+                RecordNoFigure(
+                    entry_id=entry_id,
+                    works=[work],
+                    statement=str(context.get("statement") or ""),
+                    question=context.get("question"),
+                    source=context.get("door") or "interview",
+                    session_id=context.get("session_id"),
+                ),
+                profile,
+                changes,
+            )
+        key = str(context.get("answer_key") or "")
+        if metadata is not None and key and key not in metadata.no_figure_answered:
+            metadata.no_figure_answered.append(key)
+        return
     if context.get("kind") == "denial_scope" and context.get("conflict_kind") == "offered_choice":
         # A-1 heal (founder RULING A-1 = B, 2026-11-04) — the question names
         # every concept an offered "not yet in my profile" choice was recorded
@@ -2563,6 +2609,91 @@ def _apply_set_profile_meta(
             new_value=value,
             rationale="Marked this gap as not applicable to you.",
             rationale_key="gap_marked_na",
+        )
+    )
+
+
+def _no_figure_entry_from_hint(profile: MasterProfileData, hint: Any) -> str | None:
+    """#856 — the entry a no-figure ask on a NEW entity (a local ref at ask
+    time) belongs to, found by its employer and role once applied; ``None``
+    unless exactly one entry matches."""
+    if not isinstance(hint, dict):
+        return None
+    section = hint.get("section") or "work_experience"
+    name = _norm(str(hint.get("company") or ""))
+    role = _norm(str(hint.get("role") or ""))
+    found = []
+    for e in getattr(profile, section, None) or []:
+        label = _norm(str(getattr(e, "company", None) or getattr(e, "name", None) or ""))
+        if label == name and (not role or _norm(str(e.role or "")) == role):
+            found.append(e)
+    return str(found[0].id) if len(found) == 1 and getattr(found[0], "id", None) else None
+
+
+def _apply_record_no_figure(op: RecordNoFigure, profile: MasterProfileData, changes: list[FieldChange]) -> None:
+    """#856 — append one ``metadata.unquantified_works`` record; an identical
+    live record (same entry, works and sentence) is not written twice."""
+    import uuid as _uuid
+
+    from applire.schemas.profile import UnquantifiedWork
+    from applire.services.profile.reconcile import no_figure as _nf
+
+    metadata = profile.metadata
+    works = [w.strip() for w in op.works if isinstance(w, str) and w.strip()]
+    statement = (op.statement or "").strip()
+    if metadata is None or not works or not statement:
+        return
+    key = _nf.answer_key(works, statement)
+    if any(
+        not r.withdrawn_at and r.entry_id == op.entry_id and _nf.answer_key(r.works, r.statement) == key
+        for r in metadata.unquantified_works
+    ):
+        return
+    record = UnquantifiedWork(
+        id=_uuid.uuid4().hex[:12],
+        entry_id=op.entry_id,
+        works=works,
+        statement=statement,
+        question=op.question,
+        source=op.source,
+        session_id=op.session_id,
+        date=date.today().isoformat(),
+    )
+    metadata.unquantified_works.append(record)
+    changes.append(
+        FieldChange(
+            section="metadata",
+            field="unquantified_works",
+            action="added",
+            old_value=None,
+            new_value="; ".join(works),
+            rationale="Noted: you have no figure for this work.",
+            rationale_key="no_figure_recorded",
+        )
+    )
+
+
+def _apply_withdraw_no_figure(op: WithdrawNoFigure, profile: MasterProfileData, changes: list[FieldChange]) -> None:
+    """#856 RULING M-5c — mark one live record withdrawn (mark, don't erase)."""
+    metadata = profile.metadata
+    if metadata is None:
+        return
+    record = next(
+        (r for r in metadata.unquantified_works if r.id == op.id and not r.withdrawn_at), None
+    )
+    if record is None:
+        logger.info("apply_ops: withdraw_no_figure found no live record — no-op (#856)")
+        return
+    record.withdrawn_at = date.today().isoformat()
+    changes.append(
+        FieldChange(
+            section="metadata",
+            field="unquantified_works",
+            action="removed",
+            old_value="; ".join(record.works),
+            new_value=None,
+            rationale="Taken back: the no-figure note for this work.",
+            rationale_key="no_figure_withdrawn",
         )
     )
 

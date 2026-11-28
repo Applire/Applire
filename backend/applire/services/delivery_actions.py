@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
 
 Kind = Literal["cv", "cover_letter"]
-NarrowMode = Literal["remove", "narrow", "as_goal"]
+NarrowMode = Literal["remove", "narrow", "as_goal", "drop_result"]
 
 
 class ActionNotApplicable(LookupError):
@@ -237,7 +237,7 @@ async def narrow_or_remove(
     erreicht?" → Nein). Re-audits."""
     from applire.services.review_actions import load_document, patchable_sections
 
-    if mode not in ("remove", "narrow", "as_goal"):
+    if mode not in ("remove", "narrow", "as_goal", "drop_result"):
         raise ActionNotApplicable(f"unknown mode {mode!r}")
     record = await load_document(kind, doc_id, db, user_id=user_id)
     claim, verdict = _listed_claim(record, finding_key)
@@ -268,6 +268,8 @@ async def narrow_or_remove(
         return await _apply(kind, record, db, changes, finding_key, calls=calls)
     if mode == "as_goal" and verdict.get("verdict") != "inflated":
         raise ActionNotApplicable("as_goal answers an inflatedAspirational finding only")
+    if mode == "drop_result" and verdict.get("detail_key") not in _FIGURE_PLACEMENT_KEYS:
+        raise ActionNotApplicable("drop_result answers a figure-placement finding only")
     hit = _locate(sections, text)
     if hit is None:
         raise ActionNotApplicable("the sentence is no longer in the document")
@@ -277,6 +279,9 @@ async def narrow_or_remove(
                       profile_excerpt=excerpt)
     if new is None:
         raise RewriteFailed(f"the {mode} edit returned nothing usable")
+    if mode == "drop_result" and not result_dropped(verdict, new):
+        logger.info("DELIVERY_EDIT_REFUSED mode=drop_result reason=figure_kept")
+        raise RewriteFailed("the drop_result edit kept the figure")
     changes = [{"section_id": sid, "before": full, "after": _splice(full, start, end, new)}]
     return await _apply(kind, record, db, changes, finding_key, calls=1)
 
@@ -512,6 +517,20 @@ def _no_new_numbers(source: str, out: str) -> bool:
 
 def _same_numbers(a: str, b: str) -> bool:
     return sorted(_numbers(a)) == sorted(_numbers(b))
+
+
+#: #856: the figure-placement detail keys (``review_state.FIGURE_PLACEMENT_KEYS``).
+_FIGURE_PLACEMENT_KEYS = frozenset({"figureOnOtherWork", "figureOnUnquantifiedWork"})
+
+
+def result_dropped(verdict: dict, after: str) -> bool:
+    """#856 post-check of "Nein, Zahl herausnehmen": none of the verdict's figures is
+    left in the edited line (the no-new-number check runs in :func:`_edit`). Whether
+    the effect clause went with it is the prompt's task; no check reads it."""
+    from applire.services.review_rewrite import figure_present
+
+    figures = [str(f) for f in verdict.get("figures") or [] if f]
+    return bool(after.strip()) and not any(figure_present(f, after) for f in figures)
 
 
 async def _edit(provider, record, kind: Kind, mode: str, sentence: str, *, language: str,

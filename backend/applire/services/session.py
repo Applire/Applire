@@ -32,6 +32,7 @@ GET /api/session/{id}:
     load session → return SessionStateResponse for agent recovery / pause-resume
 """
 
+import contextvars
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -71,6 +72,7 @@ from applire.schemas.session import (
     InterviewState,
     SessionCreateRequest,
     SessionCreateResponse,
+    NoFigureRecorded,
     SessionMessageResponse,
     SessionStateResponse,
 )
@@ -80,6 +82,7 @@ from applire.services.ats_audit import surface_present
 from applire.services.gap import analyze_gaps, has_clustering_input
 from applire.services.gap_coverage import AnswerScope
 from applire.services.interview import no_example as no_example_follow_up
+from applire.services.profile.reconcile import no_figure as no_figure_items
 from applire.services.interview.budget import answered_question_count, derive_hard_ceiling
 from applire.services.interview.signals import is_termination_signal
 from applire.services.profile.reconcile.stance import (
@@ -2828,11 +2831,13 @@ async def create_session(
     """Create (or resume) a session — the one door wrapper that adds the
     UAT-2b/2c choice presentation to whichever create path answered."""
     response = await _create_session(request, db, provider, user_id=user_id)
-    if response.choices:
-        uid = resolve_user_id(user_id, site="session.create_session")
-        record = await owned_row(db, InterviewSession, response.session_id, uid)
-        if record is not None:
+    uid = resolve_user_id(user_id, site="session.create_session")
+    record = await owned_row(db, InterviewSession, response.session_id, uid)
+    if record is not None:
+        if response.choices:
             _with_choice_presentation(response, dict(record.state or {}))
+        # #856 RULING M-5a — whether the switch belongs under the first question.
+        response.no_figure_allowed = record.status != "complete" and _no_figure_allowed(record.state)
     return response
 
 
@@ -3059,6 +3064,68 @@ async def _record_kind_answer(
         grounding=None,
         snapshot=None,
     )
+
+
+async def _record_no_figure_switch(
+    db: AsyncSession,
+    record: InterviewSession,
+    profile_record: MasterProfile,
+    turn: object,
+    *,
+    message: str,
+    question: str | None,
+    cluster: dict | None,
+    door: str,
+) -> dict:
+    """#856 RULING M-5a — write the switch's record(s) through the committer.
+
+    The work stays in the person's words: the lines this answer wrote (per
+    entry); when it wrote none (the work is already held), the profile lines
+    the gap question's concepts name; when there are none either, nothing is
+    noted and the receipt says so. ``{"works": [...]}`` or ``{"works": [],
+    "reason": ...}``."""
+    from applire.services.profile.commit import CommitProvenance, commit_ops
+    from applire.services.profile.reconcile.ops import RecordNoFigure
+
+    by_entry: dict[str, list[str]] = {}
+    for change in getattr(turn, "changes", None) or []:
+        section = getattr(change, "section", None)
+        field = getattr(change, "field", None)
+        if section in ("work_experience", "projects") and field in ("responsibilities", "achievements"):
+            values = change.new_value if isinstance(change.new_value, list) else [change.new_value]
+            entity = getattr(change, "entity_id", None)
+            if entity:
+                by_entry.setdefault(str(entity), []).extend(
+                    str(v) for v in values if isinstance(v, str) and v.strip()
+                )
+    if not by_entry:
+        profile_json = profile_record.profile_json or {}
+        concepts = [str(c).strip().casefold() for c in (cluster or {}).get("gaps") or [] if str(c).strip()]
+        for section in ("work_experience", "projects"):
+            for entry in profile_json.get(section) or []:
+                if not isinstance(entry, dict) or not entry.get("id"):
+                    continue
+                for bullet in [*(entry.get("responsibilities") or []), *(entry.get("achievements") or [])]:
+                    if isinstance(bullet, str) and any(c in bullet.casefold() for c in concepts):
+                        by_entry.setdefault(str(entry["id"]), []).append(bullet)
+    if not by_entry:
+        logger.info("no_figure switch: the answer names no work Applire holds — nothing noted (session=%s)", record.id)
+        return {"works": [], "reason": "no_work_in_answer"}
+    ops = [
+        RecordNoFigure(
+            entry_id=entry_id, works=list(dict.fromkeys(works)), statement=message.strip(),
+            question=question or None, source=door if door in ("interview", "gap", "agent") else "interview",
+            session_id=str(record.id),
+        )
+        for entry_id, works in by_entry.items()
+    ]
+    await commit_ops(
+        db, ops,
+        CommitProvenance(source="interview", intake="no_figure_switch",
+                         session_id=str(record.id), actor="candidate"),
+        record=profile_record, grounding=None, snapshot=None,
+    )
+    return {"works": [w for o in ops for w in o.works]}
 
 
 async def _record_size_decision(
@@ -4405,6 +4472,43 @@ async def _upgrade_ledger_for_addressed_gap(
         gap.keyword_ledger = new_ledger
 
 
+class NoFigureNotOffered(ValueError):
+    """#856 RULING M-5a — ``no_figure`` was sent on a turn that is not a gap
+    question (a confirmation, a dispute, a section question, a closed question
+    or the closing turn). Nothing is read or written."""
+
+    def __init__(self) -> None:
+        super().__init__("no_figure applies to a gap question only")
+
+
+#: #856 — the switch's receipt for this turn, read by :func:`send_message`.
+_NO_FIGURE_RECEIPT: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "no_figure_receipt", default=None
+)
+
+
+def _no_figure_allowed(state: dict | None) -> bool:
+    """#856 RULING M-5a — whether the turn now on screen is a gap question,
+    the only turn the "Dazu habe ich keine Kennzahl" switch is offered on."""
+    state = state or {}
+    if state.get("entry") == "profile_review" or not state.get("critical_gaps"):
+        return False
+    current_gap = _current_gap_id(state)  # type: ignore[arg-type]
+    if current_gap is None or state.get("pending_interview_confirmation") is not None:
+        return False
+    if (
+        _gate_entry(state, current_gap) is not None  # type: ignore[arg-type]
+        or _conflict_entry(state, current_gap) is not None  # type: ignore[arg-type]
+        or _confirmation_entry(state, current_gap) is not None  # type: ignore[arg-type]
+    ):
+        return False
+    cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap) or {}
+    return not (
+        is_bullet_replace_cluster(cluster) or is_size_bullet_cluster(cluster)
+        or is_leadership_kind_cluster(cluster)
+    )
+
+
 async def send_message(
     session_id: uuid.UUID,
     message: str,
@@ -4414,6 +4518,8 @@ async def send_message(
     user_id: uuid.UUID | None = None,
     outcome: str | None = None,
     merged_text: str | None = None,
+    no_figure: bool = False,
+    door: str = "interview",
 ) -> SessionMessageResponse:
     """One interview turn. Every response carries the session's
     ``questions_asked`` (RULING 787:L7 — gap elicitation only), so the header
@@ -4422,14 +4528,37 @@ async def send_message(
 
     ADR-099 cl. 11 — ``outcome``/``merged_text`` answer a profile-review
     dispute structurally; the response names the next dispute
-    (``current_conflict``) and whether its one follow-up is spent."""
-    response = await _send_message_turn(
-        session_id, message, db, provider, user_id=user_id,
-        outcome=outcome, merged_text=merged_text,
-    )
+    (``current_conflict``) and whether its one follow-up is spent.
+
+    #856 RULING M-5a — ``no_figure`` marks this answer to a gap question as
+    "Dazu habe ich keine Kennzahl" (:class:`NoFigureNotOffered` on any other
+    turn); the response says what was noted (``no_figure_recorded``) and every
+    response says whether the switch belongs under the next question
+    (``no_figure_allowed``). ``door`` = ``agent`` on the MCP door."""
     uid = resolve_user_id(user_id, site="session.send_message")
+    if no_figure:
+        before = await owned_row(db, InterviewSession, session_id, uid)
+        if before is not None and before.status != "complete" and not _no_figure_allowed(before.state):
+            raise NoFigureNotOffered()
+    token = _NO_FIGURE_RECEIPT.set({"door": door} if no_figure else None)
+    try:
+        response = await _send_message_turn(
+            session_id, message, db, provider, user_id=user_id,
+            outcome=outcome, merged_text=merged_text,
+        )
+        receipt = _NO_FIGURE_RECEIPT.get()
+    finally:
+        _NO_FIGURE_RECEIPT.reset(token)
+    if no_figure:
+        receipt = dict(receipt or {})
+        response.no_figure_recorded = NoFigureRecorded(
+            recorded=bool(receipt.get("works")),
+            works=list(receipt.get("works") or []),
+            reason=None if receipt.get("works") else str(receipt.get("reason") or "no_work_in_answer"),
+        )
     record = await owned_row(db, InterviewSession, session_id, uid)
     if record is not None:
+        response.no_figure_allowed = (not response.complete) and _no_figure_allowed(record.state)
         if response.questions_asked is None:
             response.questions_asked = record.questions_asked
         state = dict(record.state or {})
@@ -4669,6 +4798,15 @@ async def _send_message_turn(
     if turn.changes and turn.no_write_receipt is not None:
         turn.no_write_receipt = None
     conflict_summaries = turn.conflict_summaries
+    # #856 RULING M-5a — the switch: note "no figure" for the work this answer
+    # names, in THIS turn's transaction (commit_ops flushes).
+    nf_receipt = _NO_FIGURE_RECEIPT.get()
+    if nf_receipt is not None and "works" not in nf_receipt:
+        nf_receipt.update(await _record_no_figure_switch(
+            db, record, profile_record, turn, message=reconcile_answer,
+            question=current_question, cluster=current_cluster,
+            door="gap" if nf_receipt.get("door") != "agent" and is_micro_session(record) else nf_receipt.get("door", "interview"),
+        ))
     # The reconciled profile feeds the next/follow-up question generator below.
     updated_profile = turn.profile_dict
     decisions = [
@@ -4953,7 +5091,12 @@ async def _send_message_turn(
     # ADR-064 probe and the coverage follow-ups: it is the question this answer
     # leaves open about X itself. ---
     no_example_item = (
-        no_example_follow_up.next_item(state, list(getattr(turn, "no_example", None) or []))
+        no_example_follow_up.next_item(state, [
+            # #856 (Lead I's note): a missing FIGURE is never asked about as
+            # "have you worked with it?" — it is the no-figure statement.
+            n for n in getattr(turn, "no_example", None) or []
+            if not no_figure_items.is_missing_figure_item(n)
+        ])
         if no_example_reply_item is None
         and not left_open_now
         and not resolving_confirmation

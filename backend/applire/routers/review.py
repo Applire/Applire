@@ -352,6 +352,23 @@ def _mount(prefix: str, kind: Kind) -> None:
             **await _reports(kind, doc_id, db, _auth.id),
         )
 
+    async def figure_out(
+        doc_id: uuid.UUID,
+        body: FindingKeyBody,
+        db: AsyncSession = Depends(get_db),
+        provider: LLMProvider = Depends(_get_provider),
+        _auth: User = Depends(require_user),
+    ) -> TakeOutResponse:
+        """#856 RULING M-6 — "Hat genau diese Tätigkeit das Ergebnis gebracht?" →
+        "Nein, Zahl herausnehmen": the result clause leaves the line with its
+        figure; re-audited, undoable."""
+        out = await _run(ra.figure_out(kind, doc_id, body.finding_key, db, provider, user_id=_auth.id))
+        return TakeOutResponse(
+            changes=[SectionChange(**c) for c in out.changes],
+            still_listed=out.still_listed,
+            **await _reports(kind, doc_id, db, _auth.id),
+        )
+
     async def translate(
         doc_id: uuid.UUID,
         body: TranslateBody,
@@ -429,6 +446,7 @@ def _mount(prefix: str, kind: Kind) -> None:
         ("stations", stations, StationsResponse),
         ("move", move, TakeOutResponse),
         ("as-goal", as_goal, TakeOutResponse),
+        ("figure-out", figure_out, TakeOutResponse),
         ("translate", translate, TakeOutResponse),
         ("recheck", recheck, ReviewReportResponse),
         ("removal-evidence", removal_evidence, RemovalEvidenceResponse),

@@ -37,6 +37,7 @@ import {
   type DeniedConceptItem,
   type WithdrawnDenialItem,
 } from "@/components/profile/DeniedConceptsCard";
+import { NoFigureCard, type UnquantifiedWorkItem } from "@/components/profile/NoFigureCard";
 import { EnrichmentDrawer } from "@/components/profile/EnrichmentDrawer";
 import { ProfileReviewDrawer } from "@/components/profile/ProfileReviewDrawer";
 import {
@@ -173,6 +174,8 @@ interface ProfileResponse {
     metadata?: {
       denied_concepts?: DeniedConceptItem[];
       withdrawn_denials?: WithdrawnDenialItem[];
+      // M-5c (#856) — work the candidate has no figure for.
+      unquantified_works?: UnquantifiedWorkItem[];
     };
   };
   completeness: number;
@@ -918,6 +921,16 @@ export default function ProfilePage() {
             <DeniedConceptsCard
               denied={profile.profile.metadata?.denied_concepts ?? []}
               withdrawn={profile.profile.metadata?.withdrawn_denials ?? []}
+              onWithdrawn={loadProfile}
+            />
+          )}
+
+          {/* M-5c (#856) — "Wofür du keine Kennzahl hast", with "Zurücknehmen". */}
+          {profile && (
+            <NoFigureCard
+              records={profile.profile.metadata?.unquantified_works ?? []}
+              workExperience={profile.profile.work_experience ?? []}
+              projects={profile.profile.projects ?? []}
               onWithdrawn={loadProfile}
             />
           )}

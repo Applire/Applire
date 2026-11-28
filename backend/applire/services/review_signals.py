@@ -249,6 +249,9 @@ _TRUTH_POINT_KEYS = {
     "unbacked": "oracle.unbacked",
 }
 _TRUTH_POINT_POSTING_TERM = "oracle.posting_term"
+#: #856 RULING M-6: a true figure written as the result of other work — the card asks
+#: the ruled question, so the agent relays the same one (never "under a different role").
+_TRUTH_POINT_FIGURE = "oracle.figure_placement"
 #: DH item 2 (delivery run 2026-11-25): a truth point is never a bare term at a door
 #: that has no catalog (the agent relayed "Maintenance" alone). The EN sentence of the
 #: web's catalog line (``ats.terminalReview.code.oracle-*``) rides as ``plain``.
@@ -257,6 +260,10 @@ _TRUTH_POINT_SENTENCES = {
     "oracle.inflated": "\u201c{term}\u201d \u2014 the profile backs this, but on a smaller scale than the sentence says.",
     "oracle.unbacked": "\u201c{term}\u201d \u2014 the profile does not back this statement.",
     "oracle.posting_term": "\u201c{term}\u201d is a word from the job posting that the profile does not back.",
+    "oracle.figure_placement": (
+        "\u201c{term}\u201d \u2014 the result and its figure come from another statement of the "
+        "profile. Did exactly this work produce that result?"
+    ),
 }
 #: DH item 2: the keys of the lines that ARE points of the decision (truth, audit and
 #: review-state lines). A terminal code fact (``cv.*``, ``letter.*`` — a deterministic
@@ -297,7 +304,9 @@ def truth_points(record) -> list[dict]:
     for f in rs.group_one_findings(ats if isinstance(ats, dict) else None, truth):
         if f.employer_sentence:  # listed, never counted (#803) — never held either
             continue
-        if f.claim_text:
+        if f.claim_text and f.claim_detail_key in rs.FIGURE_PLACEMENT_KEYS:
+            key, subject = _TRUTH_POINT_FIGURE, f.claim_text
+        elif f.claim_text:
             key = _TRUTH_POINT_KEYS.get(verdicts.get(rs.norm_quote(f.claim_text)) or "", "oracle.unbacked")
             subject = f.claim_text
         else:

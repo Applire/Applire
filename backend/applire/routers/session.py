@@ -56,6 +56,7 @@ from applire.exceptions import (
 from applire.schemas.profile import MergeProposalResponse
 from applire.services.session import (
     GapNotAskableError,
+    NoFigureNotOffered,
     OutcomeNotOffered,
     OutcomeRequired,
     UnknownRequirement,
@@ -267,6 +268,12 @@ async def post_message(
         return await send_message(
             session_id, body.message.strip(), db, provider, user_id=user.id,
             outcome=body.outcome, merged_text=body.merged_text,
+            no_figure=body.no_figure,
+        )
+    except NoFigureNotOffered:
+        # #856 RULING M-5a — the switch belongs under a gap question only.
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="no_figure_not_offered"
         )
     except AnswerIsOfferedOpening:
         # WP-Q4 (g) — an offered bridge opening sent unchanged; nothing was

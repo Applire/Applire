@@ -1729,6 +1729,12 @@ async def _render_cover_letter_body(
                     letter_constraint_only_limits(denied_concepts, named_gaps),
                     for_letter=True,
                 )
+                # #856: the work the person said has no figure (its own header and rule).
+                from applire.services.vault_evidence import render_no_figure_block
+
+                stated_limits_block = "\n\n".join(
+                    b for b in (stated_limits_block, render_no_figure_block(profile_json)) if b
+                )
                 gap_ladder_block = render_gap_ladder_block(
                     key_gaps, named_gaps, detected_language
                 )

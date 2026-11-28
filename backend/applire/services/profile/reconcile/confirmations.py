@@ -375,6 +375,44 @@ def position_title_confirmation(
     )
 
 
+def no_figure_confirmation(*, context: dict[str, Any]) -> RequestConfirmation:
+    """Family 8 — "no figure for this work, shall I note that?" (#856,
+    RULINGS M-5d / M-5e, wording ruled 2026-11-27).
+
+    One work: [„Ja, festhalten" ``yes``] [„Nein" ``no``]. Several works: one
+    option per work (``work:<i>``, the work quoted from the answer, cut at about
+    80 characters), then „Für alle genannten" (``all``), then „Für keine davon"
+    (``none``). ``no_figure.plan_resolution`` reads the keys; only a yes writes.
+    """
+    from applire.services.profile.reconcile import no_figure as nf
+
+    works = [str(w) for w in context.get("works") or []]
+    if len(works) == 1:
+        w = nf.cut(works[0])
+        return _build(
+            f"Für „{w}“ hast du keine Kennzahl – so festhalten?",
+            f"You have no figure for “{w}” – shall I note that?",
+            [
+                ({"de": "Ja, festhalten", "en": "Yes, note it"}, nf.YES),
+                ({"de": "Nein", "en": "No"}, nf.NO),
+            ],
+            context,
+        )
+    pairs: list[tuple[dict[str, str], str]] = [
+        ({"de": nf.cut(w), "en": nf.cut(w)}, nf.work_key(i)) for i, w in enumerate(works)
+    ]
+    pairs += [
+        ({"de": "Für alle genannten", "en": "For all of them"}, nf.ALL),
+        ({"de": "Für keine davon", "en": "None of these"}, nf.NONE),
+    ]
+    return _build(
+        "Für welche dieser Tätigkeiten hast du keine Kennzahl?",
+        "Which of these do you have no figure for?",
+        pairs,
+        context,
+    )
+
+
 def resolve_option_key(pending_conf: dict, chosen: str) -> str | None:
     """The stable key of the option the candidate picked (#669), or ``None``.
 

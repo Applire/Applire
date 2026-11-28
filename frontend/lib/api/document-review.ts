@@ -272,6 +272,11 @@ export function rewriteAsGoal(kind: ReviewDocumentKind, id: string, findingKey: 
   return post<TakeOutResponse>(kind, id, "as-goal", { finding_key: findingKey });
 }
 
+/** #856 RULING M-6 "Nein, Zahl herausnehmen" — the result clause leaves the line with its figure. */
+export function takeFigureOut(kind: ReviewDocumentKind, id: string, findingKey: string) {
+  return post<TakeOutResponse>(kind, id, "figure-out", { finding_key: findingKey });
+}
+
 /** "Diese Stellen übersetzen" — only the named sentences; omitted = all of them. */
 export function translateSpans(kind: ReviewDocumentKind, id: string, spans?: string[]) {
   return post<TakeOutResponse>(kind, id, "translate", spans ? { spans } : {});

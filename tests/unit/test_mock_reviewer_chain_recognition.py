@@ -200,3 +200,24 @@ async def test_mock_recognises_the_oracle_entailment_chain():
         "match in providers/llm/mock.py."
     )
     assert result.get("verdict") in ("grounded", "inflated", "unbacked", "unverifiable")
+
+
+@pytest.mark.asyncio
+async def test_mock_recognises_the_figure_placement_chain():
+    """#856 (ADR-101 amended 2026-11-27): the figure placement judgement. Unrecognised,
+    every mock-stack audit with a traced figure would end incomplete ("could not
+    check") and IQ/OQ/PQ would hold every CV that carries a figure."""
+    from applire.prompts.figure_placement import (
+        FIGURE_PLACEMENT_SYSTEM_PROMPT,
+        build_figure_placement_prompt,
+    )
+
+    prompt = build_figure_placement_prompt(
+        [{"id": "I1", "kind": "cv_bullet", "statement": "Cut backlog by 40 %.", "figure": "40 %"},
+         {"id": "I2", "kind": "cv_bullet", "statement": "Led a team of 6.", "figure": "6"}],
+        [("U1", "Rückstände um 40 % abgebaut.")],
+    )
+    result = await MockLLMProvider().aparse_json(prompt, system=FIGURE_PLACEMENT_SYSTEM_PROMPT)
+    assert "mock" not in result
+    assert [i["id"] for i in result["items"]] == ["I1", "I2"]
+    assert all(i["works"] == [] for i in result["items"])

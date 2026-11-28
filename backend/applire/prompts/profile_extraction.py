@@ -15,6 +15,9 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
+# Prompt version: v8 (#856, 2026-11-28 — rule 6: ONE ACHIEVEMENT IS ONE ITEM, the upload prompts'
+#   unit rule (cv_extraction v8): a duty stated with its result stays one achievement; ADR-046
+#   amended 2026-11-27.)
 # Prompt version: v7 (M5.1.2, 2026-09-11 — RULE-level parity, one layer past v6's field-level
 #   parity: rules 14 (PER-ENTRY GROUNDING FOR TECHNOLOGIES, #407) and 15 (VALID ENTRIES ONLY) are
 #   ported from cv_extraction.py, whose wording they reuse verbatim apart from work_experience →
@@ -109,7 +112,11 @@ STRICT EXTRACTION RULES — follow these before writing any output:
    a record, a "first", or a stated business result (e.g. "cut p95 latency from 1.8s to 240ms",
    "reduced manual effort by an estimated 70%", "first go-live across 3 sites in 7 months",
    "processing ~200k invoices/month"). When one bullet states both a duty and its measured outcome,
-   it is an achievement. An empty "achievements" list is correct ONLY when the source genuinely
+   it is an achievement, kept whole (#856, ONE ACHIEVEMENT IS ONE ITEM): never split it into a
+   responsibility plus a separate result, because the result then loses the work that produced it
+   ("Ticketsystem im Kundendienst eingeführt; Bearbeitungszeit von 5 auf 2 Tage gesenkt" is ONE
+   achievement). Never join two separate source bullets into one either.
+   An empty "achievements" list is correct ONLY when the source genuinely
    states no outcome for that role — it is not the safe default. Never invent a metric that the
    source does not state, and never move an unquantified duty into "achievements" to fill it.
 7. TECHNOLOGIES vs PRACTICES: a "technologies" list holds ONLY concrete tools, programming languages,

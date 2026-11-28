@@ -191,7 +191,12 @@ is `null` while the review is pending.
   `point`: `true` lines are the points `open_points.count` counts; `false` lines
   are advice beside them, not points of their own. A statement
   line names the statement or term in `text` and says what is wrong in `plain` —
-  put `plain` to the human, never the bare term. Only truth holds a download:
+  put `plain` to the human, never the bare term. A line keyed
+  `oracle.figure_placement` (#856) asks "Did exactly this work produce that
+  result?": yes → `decide_open_points(keep=true)` (it keeps every open point of
+  this document, so name the count); no → render the line again without the
+  result and its figure, never without the number alone; or leave the line out.
+  Only truth holds a download:
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as
   `open_points.advice` (`plain`, `blocks: false`). Advice never holds a download
@@ -770,6 +775,7 @@ apply it.
   the confirmation with the `keep` option first, then say it as a normal
   interview answer ("I have not led formal Scrum or SAFe delivery") — that is
   what records a denial; a confirmation answer never does.
+- **No figure for a piece of work** (#856): on a gap question (`no_figure_allowed` is true), when your user says they have no number or measured result for the work they describe, send their answer as usual with `no_figure: true`. Do not write "no figure" into `message` yourself, and never set it on their behalf. Applire then never writes a figure from another statement as that work's result. `no_figure_recorded` tells you what was noted; when `recorded` is false, tell your user why (`reason`). They can take the note back on their profile page. On any other turn the field is refused (`invalid_input`). If your user only says it in passing ("eine Kennzahl dazu habe ich nicht"), Applire may ask once whether to note it, or which of the works they named they meant: it comes back as `pending_confirmations` (`option_keys` `yes`/`no`, or one `work:<i>` per work plus `all` and `none`) — relay one option verbatim, like every confirmation.
 - **Replace question** (`current_gap_id` `bullet-replace-N`): its `choices` (`Ersetzen` / `Beide behalten`, `Replace` / `Keep both`) are closed answers, not openings to complete — send one of them alone, verbatim; any other message replaces nothing and the question comes back once.
 - **Repost hint**: `analyze_jd` may return `duplicate_of` — offer to open the
   existing application (`get_application`, `list_applications`) instead of

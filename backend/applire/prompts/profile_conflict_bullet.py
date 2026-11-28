@@ -41,6 +41,8 @@ Write the new bullet the profile would hold instead:
   "correction", no "inzwischen"/"by now", no address to the interviewer);
 - stating VALUE word for word;
 - with only facts the SENTENCE or the HELD bullet states; add nothing.
+- a piece of work and its result stated together stay together in the one
+  bullet (#856): never keep the result without the work that produced it.
 
 Respond ONLY with JSON: {"bullet": "<the new bullet>"}
 """
