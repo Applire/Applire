@@ -250,7 +250,7 @@ def test_every_mcp_tool_that_builds_a_provider_is_admitted():
                 assert admits is None and _calls_attr(name, LAYERED_TOOLS[name]), name
             else:
                 assert admits == "model_work", name
-    assert sum(1 for a in tools.values() if a) == 11
+    assert sum(1 for a in tools.values() if a) == 12  # + propose_figure_out (RULING M-13: an edit and a reviewer call)
 
 
 @pytest.mark.asyncio
