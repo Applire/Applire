@@ -428,6 +428,27 @@ export default function CVPage({
         }
         const fs: FlowState = await res.json();
         live.setFlowState(fs);
+        // Gate-blockers delivery finding 8: a CV named in the URL (the documents
+        // list's "Öffnen") is shown as it is — a ready CV of THIS posting, with
+        // its review card — whichever CV the flow recorded and at whatever step
+        // the flow stands. An agent keeps its own flow (AGENT_GUIDE); opening a
+        // document never advances it.
+        const namedCvId = new URLSearchParams(window.location.search).get("cv");
+        if (namedCvId && namedCvId !== fs.cv_summary?.cv_id) {
+          try {
+            const namedRes = await fetch(`${API_BASE}/api/cv?job_id=${fs.job_id}`);
+            if (namedRes.ok) {
+              const jobCvs: Array<{ cv_id: string; status: string }> = await namedRes.json();
+              if (jobCvs.some((c) => c.cv_id === namedCvId && c.status === "ready")) {
+                live.setCvId(namedCvId);
+                live.setPhase("preview");
+                return;
+              }
+            }
+          } catch {
+            // Non-fatal — the page opens as it would without the name
+          }
+        }
         if (fs.cv_summary?.cv_id) {
           live.setCvId(fs.cv_summary.cv_id);
           live.setPhase("preview");

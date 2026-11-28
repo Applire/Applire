@@ -71,6 +71,7 @@ export function resolveFlowRedirect(
   flowId: string,
   pathname: string,
   currentStep: string,
+  search = "",
 ): string | null {
   const expectedSegment = STEP_ROUTE[currentStep];
   if (expectedSegment === undefined) return null;
@@ -81,8 +82,25 @@ export function resolveFlowRedirect(
 
   if (currentSegment === expectedSegment) return null;
   if (SIDE_ROUTES.has(currentSegment)) return null;
+  // Gate-blockers delivery finding 8: a CV named in the URL (`?cv=<id>`, the
+  // documents list's link) is a document view, valid at any step. An agent keeps
+  // its own flow (AGENT_GUIDE), often at an earlier step with no CV recorded on
+  // it; the guard sent its CV to /gaps, or to the index, which advances the flow.
+  if (currentSegment === "cv" && new URLSearchParams(search).get("cv")) return null;
   if (currentSegment === "gaps" && GAP_VIEW_REVISIT_STEPS.has(currentStep)) return null;
   if (currentSegment === "interview" && INTERVIEW_REVISIT_STEPS.has(currentStep)) return null;
 
   return expectedSegment ? `${base}/${expectedSegment}` : base;
+}
+
+/**
+ * Where a document of the documents list opens. A CV is named by its id, so the
+ * row opens THAT CV (its review card is where the person decides its open
+ * points) whatever step the flow is at and whichever CV the flow recorded; the
+ * letter opens on its side route, which shows the letter the flow points to.
+ */
+export function documentHref(flowId: string, kind: "cv" | "cover_letter", documentId: string): string {
+  return kind === "cv"
+    ? `/flow/${flowId}/cv?cv=${encodeURIComponent(documentId)}`
+    : `/flow/${flowId}/cover-letter`;
 }

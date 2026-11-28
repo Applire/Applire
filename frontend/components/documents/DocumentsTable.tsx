@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@/lib/utils";
 import { formatUiDate } from "@/lib/format-date";
+import { documentHref } from "@/lib/flow-routing";
 
 export interface DocumentItem {
   /** 789:187 (additive): "cover_letter" for a letter whose posting has no CV —
@@ -361,7 +362,12 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
                           data-testid="documents-table-open-btn"
                           onClick={(e) => {
                             e.stopPropagation();
-                            router.push(`/flow/${item.flow_id}/${isLetter ? "cover-letter" : "cv"}`);
+                            if (!item.flow_id) return;
+                            router.push(
+                              isLetter || !item.cv_id
+                                ? documentHref(item.flow_id, "cover_letter", item.cover_letter?.cover_letter_id ?? "")
+                                : documentHref(item.flow_id, "cv", item.cv_id),
+                            );
                           }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 border-[1.5px] border-gray-200 rounded-lg text-[12px] font-semibold text-gray-600 hover:border-primary hover:text-primary hover:bg-surface-container transition-all"
                         >

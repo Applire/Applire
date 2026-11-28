@@ -37,7 +37,7 @@ import re
 import uuid
 import dataclasses
 from dataclasses import dataclass, field as dataclass_field
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import BackgroundTasks
@@ -572,7 +572,6 @@ async def get_cover_letter_html(
 
     color_ctx = await _letter_color_context(cl, db)
 
-    letter_data = _apply_section_overrides(cl.letter_data, cl.section_overrides or {})
     template_file = _TEMPLATE_FILES.get(cl.template, "lebenslauf_letter.html.j2")
     tmpl = _jinja_env.get_template(template_file)
     # #4 (ADR-038): the subject prefix + html lang follow the document's output language
@@ -590,6 +589,7 @@ async def get_cover_letter_html(
         from applire.utils.language_detection import resolve_document_language
 
         lang = resolve_document_language(application, job) if job else "de"
+    letter_data = letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
     # F3 (blind PQ blocker) AC #3: the subject must reference the target role, not
     # just the bare word "Application"/"Bewerbung". Computed at render time (never
     # stored on letter_data) so it always reflects the job's current role_title —
@@ -748,9 +748,6 @@ async def _prepare_cover_letter_docx_render(
 
     Returns (letter, lang, accent_color).
     """
-    letter_dict = _apply_section_overrides(cl.letter_data, cl.section_overrides or {})
-    letter = _coerce_stored_letter_data(letter_dict)
-
     # Same colour resolution as get_cover_letter_html: the CV's own cascade
     # (784:97 / L-2b, via _letter_color_context).
     color_ctx = await _letter_color_context(cl, db)
@@ -770,6 +767,9 @@ async def _prepare_cover_letter_docx_render(
             cl.job_analysis_id, cl.user_id, db
         )
         lang = resolve_document_language(application, job) if job else "de"
+    letter = _coerce_stored_letter_data(
+        letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
+    )
 
     # #359: resolved HERE, in the shared prep, so the ADR-079 clause 8 audit
     # renders the same bytes the user downloads (this function's whole reason).
@@ -1136,6 +1136,36 @@ def _inject_letter_date(
         line = format_letter_date(language, today)
     letter_data.setdefault("recipient", {})["date"] = line
     return letter_data
+
+
+def letter_render_view(cl: "GeneratedCoverLetter", *, lang: str, profile_json: dict | None) -> dict:
+    """The stored letter as BOTH renderers read it (the HTML the PDF is printed
+    from, and the Word export): the section overrides applied, and the chrome the
+    composition site sets filled where the stored letter lacks it — a missing date
+    line gets the date of generation (``created_at``) in the letter's language with
+    the sender's recorded place (:func:`_inject_letter_date`, DIN 5008 "Ort, Datum"),
+    a missing sign-off gets the language's label (:func:`_normalize_signature_closing`).
+    A copy; the stored row is not rewritten."""
+    view = _apply_section_overrides(cl.letter_data or {}, cl.section_overrides or {})
+    recipient = view.get("recipient")
+    if not isinstance(recipient, dict) or not str(recipient.get("date") or "").strip():
+        from applire.services.letter_v2 import sender_location
+
+        created = getattr(cl, "created_at", None)
+        view = _inject_letter_date(
+            view, lang, created.date() if isinstance(created, datetime) else None,
+            location=sender_location(profile_json or {}, None) or "",
+        )
+    signature = view.get("signature")
+    if signature is None or (isinstance(signature, dict) and not str(signature.get("closing") or "").strip()):
+        view = _normalize_signature_closing(view, lang)
+    return view
+
+
+async def _render_profile_json(cl: "GeneratedCoverLetter", db: AsyncSession) -> dict:
+    """The owner's vault, read only for the render view's date-line place."""
+    profile = await db.get(MasterProfile, cl.profile_id) if cl.profile_id else None
+    return (profile.profile_json or {}) if profile else {}
 
 
 def _normalize_signature_closing(letter_data: dict, language: str) -> dict:
@@ -2759,7 +2789,19 @@ async def _render_cover_letter_body(
                         if hold is None:
                             break
                         truth_round = _merge_truth_rounds(truth_round, hold)
-                        cl.letter_data = hold.draft
+                        # The author's corrected draft is a raw draft like every other
+                        # re-entry: it goes through the one composition site, so the
+                        # code-owned date line, sign-off and sender fields (which the
+                        # model never writes) are set on the letter that is persisted.
+                        cl.letter_data = _compose_letter(
+                            hold.draft,
+                            profile_json=profile.profile_json if profile else {},
+                            cv_data=cv_data,
+                            profile=profile,
+                            pre_gen=pre_gen,
+                            language=detected_language,
+                            pipeline=pipeline,
+                        )
                     else:
                         reentered += 1
                     # Re-render + re-measure the mutated content, then re-enter the
