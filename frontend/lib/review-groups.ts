@@ -839,6 +839,7 @@ export const QUESTION_RESOLVERS: ReadonlySet<string> = new Set([
   "ask_station",
   "ask_true",
   "ask_achieved",
+  "ask_figure_source",
   "remove_only",
 ]);
 

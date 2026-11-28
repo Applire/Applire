@@ -1856,7 +1856,8 @@
         "audit-not_rechecked": "Applire konnte diese Fassung nicht prüfen; was vorher offen war, bleibt offen.",
         "review-incomplete": "Die Schlussprüfung wurde für die ausgelieferte Fassung nicht abgeschlossen.",
         "review-unverified": "Die Fassung wurde nach der letzten Prüfung noch geändert.",
-        "review-unnamed": "Unsere Schlussprüfung hat diese Fassung abgelehnt, ohne einen Grund zu nennen – auch auf Nachfrage nicht. Lies das Dokument einmal selbst und entscheide dann."
+        "review-unnamed": "Unsere Schlussprüfung hat diese Fassung abgelehnt, ohne einen Grund zu nennen – auch auf Nachfrage nicht. Lies das Dokument einmal selbst und entscheide dann.",
+        "oracle-figure_placement": "„{term}“ – das Ergebnis und seine Zahl stammen aus einer anderen Aussage Deines Profils."
       },
       "note": {
         "letter-limit_cut": "Wir haben einen Satz aus dem Anschreiben entfernt: Er sagte, Dir fehle etwas, das Du uns nie so gesagt hast. Entfernt: {terms}",
@@ -2370,7 +2371,13 @@
       "unaskedSend": "Antworten",
       "unaskedDone": "Danke – die nächste Fassung kann es verwenden.",
       "unaskedQuestion": "Applire fragt",
-      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese."
+      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese.",
+      "qFigureSource": "Hat genau diese Tätigkeit das Ergebnis gebracht?",
+      "keepFigure": "Ja, passt so",
+      "keepFigureAll": "Ja, passt so – für alle {n} offenen Punkte",
+      "keepFigureSub": "Nur für dieses Dokument.",
+      "figureOut": "Nein, Zahl herausnehmen",
+      "figureOutSub": "Das Ergebnis verlässt mit seiner Zahl die Zeile; die eigene Aussage bleibt in Deinem Profil."
     }
   },
   "upgradeNotice": {

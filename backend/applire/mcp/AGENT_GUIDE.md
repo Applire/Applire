@@ -191,7 +191,12 @@ is `null` while the review is pending.
   `point`: `true` lines are the points `open_points.count` counts; `false` lines
   are advice beside them, not points of their own. A statement
   line names the statement or term in `text` and says what is wrong in `plain` —
-  put `plain` to the human, never the bare term. Only truth holds a download:
+  put `plain` to the human, never the bare term. A line keyed
+  `oracle.figure_placement` (#856) asks "Did exactly this work produce that
+  result?": yes → `decide_open_points(keep=true)` (it keeps every open point of
+  this document, so name the count); no → render the line again without the
+  result and its figure, never without the number alone; or leave the line out.
+  Only truth holds a download:
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as
   `open_points.advice` (`plain`, `blocks: false`). Advice never holds a download

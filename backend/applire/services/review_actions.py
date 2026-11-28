@@ -611,7 +611,14 @@ async def take_out(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, pr
         # RULING E-1 part 2: an Oracle finding whose verdict names figures
         # removes ONLY those figures (the rest of the claim is the candidate's
         # true prose); without the field it takes the whole-claim path.
-        figures_only = finding.producer == "oracle" and bool(finding.claim_figures)
+        # #856 (RULING M-6/M-8, approved fix): a figure-PLACEMENT verdict's figures are
+        # true but stand on the wrong work — removing the number alone leaves the
+        # moved result standing ("…; this shortened the turnaround time"). Its
+        # "Entfernen" takes the line out; "Nein, Zahl herausnehmen" is figure_out.
+        figures_only = (
+            finding.producer == "oracle" and bool(finding.claim_figures)
+            and finding.claim_detail_key not in rs.FIGURE_PLACEMENT_KEYS
+        )
         if figures_only:
             wording = list(finding.claim_figures)
         holds = _section_holds_figures if figures_only else _section_holds
@@ -938,6 +945,24 @@ async def as_goal(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, pro
         )
 
     return await _resolve_with_edit(kind, doc_id, key, "as_goal", call, db, owner=owner)
+
+
+async def figure_out(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, provider, *, user_id: uuid.UUID | None = None) -> ActionOutcome:
+    """#856 RULING M-6 — "Hat genau diese Tätigkeit das Ergebnis gebracht?" → "Nein,
+    Zahl herausnehmen": WP-B's ``narrow_or_remove(mode="drop_result")`` — the result
+    clause leaves the line together with its figure, the work stays; decision
+    ``taken_out`` with undo."""
+    from applire.services.owner_resolution import resolve_owner
+
+    owner = resolve_owner(user_id, site="review_actions.figure_out")
+    da = _delivery_actions()
+
+    async def call():
+        return await _call_delivery(
+            da.narrow_or_remove, kind, doc_id, key, db, provider, mode="drop_result", user_id=owner,
+        )
+
+    return await _resolve_with_edit(kind, doc_id, key, "taken_out", call, db, owner=owner)
 
 
 def _language_check_failed(record) -> bool:
