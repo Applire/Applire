@@ -66,6 +66,8 @@ class PlacementItem:
     listed: list[EvidenceUnit]
     paragraph: str | None = None
     no_figure: list[tuple[str, str]] = field(default_factory=list)  # (id, statement)
+    #: Each home's own link group (the home plus its story's other parts).
+    groups: dict[str, frozenset[str]] = field(default_factory=dict)
 
 
 def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
@@ -165,6 +167,7 @@ def collect_items(
                     figure_raw=fig.raw,
                     home=list(units),
                     group=link_group(list(units), index),
+                    groups={u.path: link_group([u], index) for u in units},
                     listed=listed,
                     paragraph=_paragraph_of(claim.location, letter_data),
                     no_figure=_no_figure_records(profile, owners),
@@ -173,18 +176,52 @@ def collect_items(
     return items
 
 
-def decide(item: PlacementItem, works: list[dict[str, Any]], ids: dict[str, str]) -> str:
-    """The fact: ``placed`` / ``other_work`` / ``unquantified``.
+#: Whether the result answer is read for every item (case B) or only for a
+#: figure that more than one profile statement holds (case A).
+RESULT_ON_EVERY_ITEM = False
+
+
+def reads_result(item: PlacementItem) -> bool:
+    return RESULT_ON_EVERY_ITEM or len(item.home) > 1
+
+
+def _stating(item: PlacementItem, result_units: Any, ids: dict[str, str]) -> set[str]:
+    """The homes the judge's result answer names (a fact: id intersection)."""
+    if not isinstance(result_units, list):
+        return set()
+    return {ids[u] for u in result_units if isinstance(u, str) and u in ids} & {u.path for u in item.home}
+
+
+def decide(
+    item: PlacementItem,
+    works: list[dict[str, Any]],
+    ids: dict[str, str],
+    result_units: Any = None,
+) -> str:
+    """The fact: ``placed`` / ``other_work`` / ``unquantified``, or
+    ``unanswered`` when the result answer this item needs is missing.
 
     *works* is the judge's answer for this item (already id-checked); *ids*
-    maps the prompt's unit ids to vault paths."""
+    maps the prompt's unit ids to vault paths. When the figure has several
+    homes (case A), it is placed only when ONE home states the same result
+    (*result_units*, the judge's second answer) and, if the statement names a
+    work, that home's own link group states the work: two statements that hold
+    the same value are never read as one."""
+    allowed = item.group
+    if reads_result(item):
+        if not isinstance(result_units, list) or any(not isinstance(u, str) or u not in ids for u in result_units):
+            return "unanswered"
+        stating = _stating(item, result_units, ids)
+        if not stating:
+            return "other_work"
+        allowed = frozenset().union(*(item.groups.get(h, frozenset({h})) for h in stating))
     if not works:
         return "placed"
     nf_paths = {p for p, _ in item.no_figure}
     outcome = "placed"
     for w in works:
         paths = {ids[u] for u in w.get("units") or [] if u in ids}
-        if paths & item.group:
+        if paths & allowed:
             continue
         outcome = "unquantified" if paths & nf_paths else (
             outcome if outcome == "unquantified" else "other_work"
@@ -192,8 +229,12 @@ def decide(item: PlacementItem, works: list[dict[str, Any]], ids: dict[str, str]
     return outcome
 
 
-def _held_verdict(item: PlacementItem, outcome: str, words: str, before: ClaimVerdict) -> ClaimVerdict:
-    home_text = item.home[0].text if item.home else ""
+def _held_verdict(
+    item: PlacementItem, outcome: str, words: str, before: ClaimVerdict, stating: set[str] | None = None
+) -> ClaimVerdict:
+    # The card names the home that states the claimed result, when one does.
+    named = [u for u in item.home if stating and u.path in stating] or item.home
+    home_text = named[0].text if named else ""
     common = dict(
         verdict="misattributed",
         checker=CHECKER,
@@ -293,13 +334,17 @@ async def resolve_figure_placements(
             ):
                 failed.add(it.result_index)
                 continue
-            outcome = decide(it, works, ids)
+            outcome = decide(it, works, ids, a.get("result_units"))
+            if outcome == "unanswered":
+                failed.add(it.result_index)
+                continue
             answered.add(it.result_index)
             if outcome != "placed" and it.result_index not in held:
                 words = "; ".join(str(w.get("words") or "") for w in works)
                 out[it.result_index] = ClaimResult(
                     claim=results[it.result_index].claim,
-                    verdict=_held_verdict(it, outcome, words, results[it.result_index].verdict),
+                    verdict=_held_verdict(it, outcome, words, results[it.result_index].verdict,
+                                          _stating(it, a.get("result_units"), ids)),
                 )
                 held.add(it.result_index)
     unavailable = len((failed | (unanswered - answered)) - held)

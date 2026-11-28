@@ -63,8 +63,30 @@ Which UNITS state that work:
 "words" are the statement's own words naming the work (copy them exactly from
 the statement or, for a pointing phrase, from the paragraph).
 
+Second question, for every ITEM: which UNITS state the same RESULT as the
+statement's FIGURE?
+- The same result is the same measured thing (what the figure counts or
+  measures: turnaround time, error rate, cost, team size, budget, users)
+  changing in the same direction (shortened / lengthened, cut / raised), with
+  this figure. Which work is named does not matter for this question.
+- "Cut turnaround by 30 %" and "Durchlaufzeit um 30 % verkürzt" are the same
+  result (any language, any wording). "Cut the error rate by 30 %" is not the
+  same result as "reduced turnaround by 30 %" (another measured thing);
+  "lengthened turnaround by 30 %" is not the same result as "shortened
+  turnaround by 30 %" (the other direction).
+- In "from 1.8 s to 240 ms" or "von 61 % auf 73 %" both figures state ONE
+  change: a unit that states that change states the result for either figure.
+- A figure that is not a change (a size, a count, a period, a target or a
+  number inside a name: "a team of six", "14 machines", "a EUR 2 m budget",
+  "in 18 months", "a 99.9 % target", "Industry 4.0") is the same result when
+  the unit gives the same figure for the same thing.
+- List the ids of EVERY unit that states the same result; an empty list when
+  none does. "result_words" are the statement's own words naming the measured
+  thing.
+
 Respond ONLY with JSON:
-{"items": [{"id": "I1", "works": [{"words": "...", "units": ["U3", "U5"]}]}]}
+{"items": [{"id": "I1", "works": [{"words": "...", "units": ["U3", "U5"]}],
+            "result_words": "...", "result_units": ["U2"]}]}
 One entry per ITEM id, in order. No other text.
 """
 
@@ -95,5 +117,6 @@ def build_figure_placement_prompt(
 
 
 def figure_placement_max_tokens(item_count: int) -> int:
-    """Output cap sized to the batch (ADR-068 cl. 6): 90 tokens per item, floor 400."""
-    return max(400, 90 * max(item_count, 1))
+    """Output cap sized to the batch (ADR-068 cl. 6): 120 tokens per item (the
+    work and the result answer), floor 500."""
+    return max(500, 120 * max(item_count, 1))
