@@ -710,8 +710,12 @@ async def test_agent_authored_letter_docx_is_marked_composite(seeded):
     )
     from applire.services.pdf_provenance import COMPOSITE_DIGITAL_SOURCE_TYPE
 
+    from applire.providers.llm.mock import MockLLMProvider
+
     p1, p2 = _letter_patches()
-    with p1, p2:
+    # A provider that answers: an unreachable one leaves this cross-language
+    # letter's truth audit incomplete, and the download is then held (MD-G13).
+    with p1, p2, patch("applire.services.cover_letter.get_provider", return_value=MockLLMProvider()):
         cl = await render_agent_letter(
             dict(AGENT_LETTER_CONTENT), seeded["job_id"], seeded["db"]
         )

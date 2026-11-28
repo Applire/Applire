@@ -418,6 +418,7 @@ async def test_alacarte_letter_render_docx_format(seeded):
     import base64 as b64
 
     from applire.mcp.server import render_document
+    from applire.providers.llm.mock import MockLLMProvider
     from applire.schemas.ats import ATSCheck, ATSKeywordCoverage, ATSReport
     from applire.services.office_export.extract import extract_docx_text
 
@@ -435,6 +436,9 @@ async def test_alacarte_letter_render_docx_format(seeded):
             new=AsyncMock(return_value=b"%PDF"),
         ),
         patch("applire.services.ats_audit.audit_cover_letter", return_value=report),
+        # A provider that answers: an unreachable one leaves this cross-language
+        # letter's truth audit incomplete, and the download is then held (MD-G13).
+        patch("applire.services.cover_letter.get_provider", return_value=MockLLMProvider()),
     ):
         result = await render_document(
             document_kind="cover_letter",

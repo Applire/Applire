@@ -84,6 +84,18 @@ LEDGER = [
 ]
 
 
+
+@pytest.fixture(autouse=True)
+def _m3_seam_alone(monkeypatch):
+    """These tests isolate the M-3 ledger-backing seam with a permissive judge. The
+    ADR-068 cl. 2a text attachment (T-5) offers a cross-language line its OWN
+    position's units, so a judge that grants everything would ground these lines
+    there; its own tests are in ``test_adr068_cross_language_text.py``."""
+    import applire.services.oracle.audit as _audit
+
+    monkeypatch.setattr(_audit, "CROSS_LANGUAGE_TEXT_SEAM_ON", False)
+
+
 class _Judge:
     """The equivalence judge, scripted. ``answer`` is ``True``/``False``/
     ``"uncertain"``; ``quote`` is ``"first"`` (the first evidence line, verbatim),
