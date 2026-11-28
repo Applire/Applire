@@ -714,9 +714,11 @@ def _backing_candidate(
 
 
 #: ADR-068 cl. 2a text attachment (RULING T-5) — founder condition: switched on
-#: only after the false-grant rate is measured on a larger set. While False the
-#: seam never opens and every audit grades exactly as before.
-CROSS_LANGUAGE_TEXT_SEAM_ON = False
+#: only after the false-grant rate is measured on a larger set. Measured
+#: 2026-11-28 (32 constructed upgrades, 4 personas, DE→EN and EN→DE, n = 3):
+#: Luna 2/96, Sonnet 5.5 0/96. False turns the seam off; every audit then grades
+#: exactly as before it.
+CROSS_LANGUAGE_TEXT_SEAM_ON = True
 #: The most units one cross-language line is offered (its own position's, or the
 #: whole profile's for a CV summary / an unanchored letter sentence).
 _CROSS_LANGUAGE_TEXT_MAX_UNITS = 10

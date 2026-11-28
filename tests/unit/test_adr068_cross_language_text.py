@@ -6,8 +6,8 @@
 A CV bullet, summary sentence or letter sentence that translates a profile line
 is offered to the ``backing`` judge with its own position's units. The check is
 grant-only, and an unanswered judgement leaves the audit incomplete (MD-G13).
-The seam ships switched off (founder condition) and is tested switched on, at
-every audit door.
+The seam is switched on after the founder's false-grant measurement; each test
+states the switch it needs, and the doors are tested switched on.
 """
 from __future__ import annotations
 
@@ -122,12 +122,17 @@ async def _audit(judge, *, data=CV, lang="en", vault=VAULT):
                                   entailment=False)
 
 
-def test_the_seam_ships_switched_off():
-    assert A.CROSS_LANGUAGE_TEXT_SEAM_ON is False
+@pytest.fixture
+def seam_off(monkeypatch):
+    monkeypatch.setattr(A, "CROSS_LANGUAGE_TEXT_SEAM_ON", False)
+
+
+def test_the_seam_ships_switched_on():
+    assert A.CROSS_LANGUAGE_TEXT_SEAM_ON is True
 
 
 @pytest.mark.asyncio
-async def test_switched_off_a_translated_bullet_is_never_offered():
+async def test_switched_off_a_translated_bullet_is_never_offered(seam_off):
     judge = Judge()
     rep = await _audit(judge)
     assert judge.backing() == []
