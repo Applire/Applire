@@ -25,12 +25,16 @@ import { cn } from "@/lib/utils";
 import { formatUiDate } from "@/lib/format-date";
 import { documentHref } from "@/lib/flow-routing";
 
+const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
+
 export interface DocumentItem {
   /** 789:187 (additive): "cover_letter" for a letter whose posting has no CV —
    *  then `cv_id` is null and `cover_letter` names the letter itself. */
   kind?: "cv" | "cover_letter";
   cv_id: string | null;
   flow_id: string | null;
+  /** RULING H-5 (additive): the row's application — a row without a flow starts it on "Öffnen". */
+  application_id?: string | null;
   role_title: string | null;
   company_name: string | null;
   template: string;
@@ -114,6 +118,33 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [sort, setSort] = useState<SortMode>("newest");
+  const [openFailed, setOpenFailed] = useState(false);
+
+  // RULING H-5 (founder 2026-11-28): a document whose application has no flow (an
+  // agent's application, not started) opens too — the click starts the guided
+  // flow (`POST /applications/{id}/start`, bookkeeping only: no work, no model
+  // call) and then opens the named document. Never on list load. A flow started
+  // meanwhile (409) is read back; any other failure says so and opens nothing.
+  async function openDocument(item: DocumentItem, kind: "cv" | "cover_letter", documentId: string) {
+    setOpenFailed(false);
+    let flowId = item.flow_id;
+    if (!flowId && item.application_id) {
+      const app = `${API_BASE}/api/applications/${encodeURIComponent(item.application_id)}`;
+      try {
+        let res = await fetch(`${app}/start`, { method: "POST" });
+        if (res.status === 409) res = await fetch(app);
+        if (res.ok) flowId = ((await res.json()) as { flow_session_id?: string | null }).flow_session_id ?? null;
+      } catch {
+        flowId = null;
+      }
+    }
+    if (!flowId) {
+      setOpenFailed(true);
+      return;
+    }
+    router.push(documentHref(flowId, kind, documentId));
+  }
+  const canOpen = (item: DocumentItem) => Boolean(item.flow_id || item.application_id);
 
   const filtered = useMemo(() => {
     let rows = [...items];
@@ -196,6 +227,11 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
           fire here. The AC's remedy is the literal one: wide content scrolls inside
           its own container. `min-w` keeps the columns at a readable width instead of
           letting auto-layout wrap "Senior Software Engineer" over three lines. */}
+      {openFailed && (
+        <p role="alert" data-testid="documents-open-error" className="mb-3 text-[12.5px] text-red-700">
+          {t("openFailed")}
+        </p>
+      )}
       <div className="bg-white rounded-[14px] border-[1.5px] border-gray-200 overflow-x-auto">
         <table className="w-full min-w-[680px] border-collapse">
           <thead>
@@ -260,8 +296,8 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
                             <LetterLine
                               status={item.cover_letter.status}
                               onOpen={
-                                item.cover_letter.status === "ready" && item.flow_id
-                                  ? () => router.push(`/flow/${item.flow_id}/cover-letter`)
+                                item.cover_letter.status === "ready" && canOpen(item)
+                                  ? () => void openDocument(item, "cover_letter", item.cover_letter!.cover_letter_id)
                                   : null
                               }
                               label={
@@ -357,17 +393,14 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
                       )}
                     </td>
                     <td className="px-4 py-3.5 text-right">
-                      {isReady && item.flow_id ? (
+                      {isReady && canOpen(item) ? (
                         <button
                           data-testid="documents-table-open-btn"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (!item.flow_id) return;
-                            router.push(
-                              isLetter || !item.cv_id
-                                ? documentHref(item.flow_id, "cover_letter", item.cover_letter?.cover_letter_id ?? "")
-                                : documentHref(item.flow_id, "cv", item.cv_id),
-                            );
+                            void (isLetter || !item.cv_id
+                              ? openDocument(item, "cover_letter", item.cover_letter?.cover_letter_id ?? "")
+                              : openDocument(item, "cv", item.cv_id));
                           }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 border-[1.5px] border-gray-200 rounded-lg text-[12px] font-semibold text-gray-600 hover:border-primary hover:text-primary hover:bg-surface-container transition-all"
                         >

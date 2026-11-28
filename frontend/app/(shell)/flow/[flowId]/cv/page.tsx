@@ -78,6 +78,7 @@ import { MobileCommandBar } from "@/components/cv/MobileCommandBar";
 import { PostingTermsGate, PostingTermsReceipt } from "@/components/interview/PostingTermsCard";
 import { fetchPostingTerms, termsBeforeGeneration, type PostingTermsState } from "@/lib/posting-terms";
 import { decodeGained, formatGained, type StaleCVGained } from "@/lib/stale-cv";
+import { dropDocumentName } from "@/lib/flow-routing";
 
 // ADR-090 cl. 2 — Show me where searches the preview iframe, looked up at call time.
 const CV_LOCATOR = makePreviewLocator(() => iframeDocument("cv-iframe"));
@@ -720,6 +721,7 @@ export default function CVPage({
       });
       if (!res.ok) return;
       const data: { cv_id: string; status: string; expires_at: string } = await res.json();
+      dropDocumentName("cv");
       setCvId(data.cv_id);
       setPhase("generating");
     } finally {

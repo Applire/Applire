@@ -92,6 +92,8 @@ export type DeliveryState = {
   removals: DeliveryRemoval[];
   /** INTERFACE B-2: the kinds the loop fixed — counted in "N Prüfungen bestanden" (ADR-099 cl. 3). */
   fixed?: string[] | null;
+  /** RULING D-AG1: the user's own agent wrote the document (`render_document`) — no Applire loop ran. */
+  authored_by_agent?: boolean;
 };
 
 /**

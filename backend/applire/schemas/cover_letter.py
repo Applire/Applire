@@ -124,6 +124,11 @@ class CoverLetterGenerateResponse(BaseModel):
 class CoverLetterStatusResponse(BaseModel):
     cover_letter_id: uuid.UUID
     status: CoverLetterStatus
+    #: RULING H-5 (additive): the letter's posting and template — the letter page
+    #: opens a letter named in its URL (My Documents) only when it belongs to the
+    #: flow's posting, and renders it in its own template.
+    job_id: Optional[uuid.UUID] = None
+    template: Optional[str] = None
     html_url: Optional[str] = None
     pdf_url: Optional[str] = None
     error_message: Optional[str] = None

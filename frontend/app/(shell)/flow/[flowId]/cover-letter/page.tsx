@@ -68,6 +68,7 @@ import {
 import { iframeDocument, makePreviewLocator } from "@/lib/locate-in-preview";
 import { extractFilenameFromContentDisposition } from "@/lib/download-filename";
 import { effectiveLetterBody } from "@/lib/letter-body";
+import { dropDocumentName } from "@/lib/flow-routing";
 
 type CLTemplate =
   | "classic_german"
@@ -264,7 +265,31 @@ export default function CoverLetterPage({
         cv_summary?: { cv_id?: string; expires_at?: string };
       };
 
-      const clSummary = flowData.cover_letter_summary;
+      // RULING H-5 (founder 2026-11-28): My Documents names the letter it opens
+      // (`?letter=<id>`). An agent's letter is never recorded on the flow, and a
+      // flow started on that click records none: the named letter is shown when it
+      // belongs to this flow's posting, else the flow's own letter as before.
+      let clSummary = flowData.cover_letter_summary;
+      let named: { id: string; data: unknown } | null = null;
+      const namedLetterId = new URLSearchParams(window.location.search).get("letter");
+      if (namedLetterId && namedLetterId !== clSummary?.cover_letter_id) {
+        try {
+          const namedRes = await fetch(`${API_BASE}/api/cover-letter/${namedLetterId}/status`);
+          if (namedRes.ok) {
+            const data = (await namedRes.json()) as { status: string; job_id?: string | null; template?: string | null };
+            if (data.job_id && data.job_id === flowData.job_id) {
+              named = { id: namedLetterId, data };
+              clSummary = {
+                cover_letter_id: namedLetterId,
+                status: data.status,
+                template: data.template ?? clSummary?.template ?? "classic_german",
+              };
+            }
+          }
+        } catch {
+          // Non-fatal — the page opens the flow's own letter
+        }
+      }
       if (!clSummary) {
         // F2 (blind PQ blocker): no letter has been generated yet — this is a
         // legitimate empty state, not an error. Keep jobId so the not_found view can
@@ -291,9 +316,13 @@ export default function CoverLetterPage({
       }
 
       const clId = clSummary.cover_letter_id;
-      const statusRes = await fetch(`${API_BASE}/api/cover-letter/${clId}/status`);
-      if (!statusRes.ok) { setPhase("not_found"); return; }
-      const statusData = await statusRes.json() as {
+      let statusJson: unknown = named?.id === clId ? named.data : null;
+      if (statusJson === null) {
+        const statusRes = await fetch(`${API_BASE}/api/cover-letter/${clId}/status`);
+        if (!statusRes.ok) { setPhase("not_found"); return; }
+        statusJson = await statusRes.json();
+      }
+      const statusData = statusJson as {
         status: string;
         letter_data?: Record<string, unknown> | null;
         section_overrides?: Record<string, unknown> | null;
@@ -701,6 +730,7 @@ export default function CoverLetterPage({
 
   function handleGenerated(newClId: string, inputs?: object) {
     setShowModal(false);
+    dropDocumentName("letter");
     setClState((prev) =>
       prev
         ? { ...prev, coverLetterId: newClId, status: "pending", preGenInputs: (inputs as Record<string, unknown> | undefined) ?? null }

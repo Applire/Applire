@@ -208,7 +208,7 @@ describe("DocumentsTable — #789 the letter belongs on the page too", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].textContent).toContain("letterReady");
     fireEvent.click(screen.getByTestId("documents-letter-open"));
-    expect(push).toHaveBeenCalledWith("/flow/flow-1/cover-letter");
+    expect(push).toHaveBeenCalledWith("/flow/flow-1/cover-letter?letter=cl-1");
   });
 
   it("a letter still being written has no open action", () => {
@@ -256,7 +256,7 @@ describe("DocumentsTable — 789:187 a letter with no CV is listed", () => {
     // the letter is the row, not a second line under it
     expect(screen.queryByTestId("documents-letter")).toBeNull();
     fireEvent.click(screen.getByTestId("documents-table-open-btn"));
-    expect(push).toHaveBeenCalledWith("/flow/flow-9/cover-letter");
+    expect(push).toHaveBeenCalledWith("/flow/flow-9/cover-letter?letter=cl-9");
   });
 
   it("CV rows keep their template label and open the CV", () => {

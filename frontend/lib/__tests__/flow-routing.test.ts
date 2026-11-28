@@ -16,7 +16,7 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, it, expect } from "vitest";
-import { resolveFlowRedirect, activeStepSegment, documentHref } from "../flow-routing";
+import { resolveFlowRedirect, activeStepSegment, documentHref, dropDocumentName } from "../flow-routing";
 
 const FLOW = "f1";
 
@@ -48,9 +48,19 @@ describe("resolveFlowRedirect", () => {
     expect(resolveFlowRedirect(FLOW, "/flow/f1/gaps", "jd_analysis", "?cv=cv-7")).toBe("/flow/f1");
   });
 
-  it("documentHref names the CV and keeps the letter on its side route", () => {
+  it("a new generation drops the document name and keeps other parameters", () => {
+    window.history.replaceState(null, "", "/flow/f1/cv?cv=cv-7&tab=edit");
+    dropDocumentName("cv");
+    expect(window.location.pathname + window.location.search).toBe("/flow/f1/cv?tab=edit");
+    window.history.replaceState(null, "", "/flow/f1/cover-letter?letter=cl-3");
+    dropDocumentName("letter");
+    expect(window.location.pathname + window.location.search).toBe("/flow/f1/cover-letter");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("documentHref names the document: the CV and the letter", () => {
     expect(documentHref("f1", "cv", "cv-7")).toBe("/flow/f1/cv?cv=cv-7");
-    expect(documentHref("f1", "cover_letter", "cl-3")).toBe("/flow/f1/cover-letter");
+    expect(documentHref("f1", "cover_letter", "cl-3")).toBe("/flow/f1/cover-letter?letter=cl-3");
   });
 
   // ── URL matches the backend step → no redirect ───────────────────────────
