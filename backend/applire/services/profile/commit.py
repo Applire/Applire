@@ -103,6 +103,7 @@ from applire.services.profile.reconcile.apply import (
     _ensure_loadable,
     apply_ops,
 )
+from applire.services.profile.reconcile.denial_grounding import refusal_reason
 from applire.services.profile.reconcile.import_bridge import _to_pending_confirmation
 from applire.services.profile.reconcile.ops import CommitOp, RequestConfirmation
 from applire.services.profile.reconcile.stance import (
@@ -830,7 +831,7 @@ async def commit_ops(
         extraction_review=applied.extraction_review,
         # #853 shape 1 (GARH) — a refused denial leaves its trace on the turn.
         refused_denials=[
-            RefusedDenial(concept=c.strip())
+            RefusedDenial(concept=c.strip(), reason=refusal_reason(grounding.text))
             for c in dict.fromkeys(grounding.refused_denials if grounding is not None else ())
             if isinstance(c, str) and c.strip()
         ],

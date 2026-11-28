@@ -399,3 +399,140 @@ async def test_seam_agent_claims_bridge_follow_up_speaks_the_door_language(db):
     await _set_ui_language(db, "de")
     res = await _door_claims(db, _Provider(_no_example_reply()), _NO_EXAMPLE_ANSWER)
     assert [(f.item, f.question) for f in res.results[0].follow_up_questions] == [(_ITEM, LINE_DE)]
+
+
+# --------------------------------------------------------------------------
+# #853 (negation hole, 2026-11-28) — a negation about something else keeps no
+# denial of an unnamed item; a bare denial still stores. One seam per door that
+# reaches the gate: the interview bridge, ``session.send_message`` (the web
+# interview, the gap click's micro-session and the agent's ``send_message`` /
+# ``resolve_gap`` all run it), the testimony bridge (web + MCP
+# ``submit_testimony``), the review card's ``add_evidence`` (the review door's
+# testimony), the agent-claims bridge (MCP ``submit_claims``), the enrich
+# router and the CV assist accept.
+# --------------------------------------------------------------------------
+
+ELSEWHERE_ANSWER = "We ran Docker containers, but not only locally, also in the cloud."
+BARE_ANSWER = "No, I have never worked with it."
+
+
+async def _door_session(db, provider, answer):
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import patch
+
+    from applire.models.job import JobAnalysis
+    from applire.models.session import InterviewSession
+    from applire.services.profile import _get_latest
+    from applire.services.session import send_message
+
+    record = await _get_latest(db, HARNESS_USER_ID)
+    job = JobAnalysis(
+        raw_text_hash=uuid.uuid4().hex, raw_text="Platform Engineer. Kubernetes.",
+        role_title="Platform Engineer", required_skills=["Kubernetes"], nice_to_have_skills=[],
+        keywords=[], seniority_level="Senior", company_culture_signals=[],
+        language_requirement="English", jd_language="en",
+    )
+    db.add(job)
+    await db.flush()
+    question = "Have you worked with Kubernetes?"
+    state = {
+        "mode": "targeted", "job_id": str(job.id), "gap_analysis_id": None,
+        "profile_id": str(record.id), "critical_gaps": ["Kubernetes"],
+        "gap_categories": {"Kubernetes": "C"},
+        "gap_clusters_by_id": {"Kubernetes": {"id": "Kubernetes", "label": "Kubernetes",
+                                              "gaps": ["Kubernetes"], "jd_skills": [], "jd_context": ""}},
+        "addressed_gaps": [], "current_gap_index": 0, "current_question": question,
+        "current_choices": [], "messages": [{"role": "assistant", "content": question}],
+        "questions_asked": 1, "hard_ceiling": 12, "questions_per_gap": {},
+        "skipped_gaps": [], "full_gaps": [],
+    }
+    session = InterviewSession(
+        job_analysis_id=job.id, gap_analysis_id=None, profile_id=record.id, mode="targeted",
+        status="active", state=state, hard_ceiling=12, questions_asked=1,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=30),
+    )
+    db.add(session)
+    await db.commit()
+    with (
+        patch("applire.services.session.question_generator_with_profile",
+              new=AsyncMock(return_value={"question": "Anything else?", "choices": None})),
+        patch("applire.services.session.analyze_gaps", new=AsyncMock()),
+    ):
+        return await send_message(session.id, answer, db, provider, user_id=HARNESS_USER_ID)
+
+
+async def _door_review(db, provider, answer, monkeypatch):
+    from types import SimpleNamespace
+
+    from applire.services import review_actions as ra
+
+    async def _load(kind, doc_id, db_, user_id=None):
+        return SimpleNamespace(review_state=None)
+
+    monkeypatch.setattr(ra, "load_document", _load)
+    monkeypatch.setattr(ra, "_listed_or_raise", lambda record, key: SimpleNamespace(
+        denials=[], employer_sentence=None, label="Kubernetes"))
+    monkeypatch.setattr(ra, "reaudit", AsyncMock())
+    monkeypatch.setattr(ra, "_reaudit_sibling", AsyncMock())
+    monkeypatch.setattr(ra, "_save_state", AsyncMock())
+    monkeypatch.setattr(ra, "findings_of", lambda record: [])
+    return await ra.add_evidence("cv", uuid.uuid4(), "ats:kubernetes", answer, db, provider, user_id=HARNESS_USER_ID)
+
+
+async def _run_853b(door, db, provider, answer, monkeypatch):
+    if door == "session":
+        return await _door_session(db, provider, answer)
+    if door == "review":
+        return await _door_review(db, provider, answer, monkeypatch)
+    return await _run(door, db, provider, answer, monkeypatch)
+
+
+def _refused_with_reason(meta) -> list[tuple[str, str]]:
+    return [(r["concept"], r["reason"]) for r in _last_record(meta).get("refused_denials") or []]
+
+
+async def _assert_negation_elsewhere_refused_and_bare_kept(door, db, monkeypatch):
+    await _seed_profile(db)
+    await _run_853b(door, db, _Provider(_deny("Kubernetes")), ELSEWHERE_ANSWER, monkeypatch)
+    meta = await _meta(db)
+    assert "Kubernetes" not in _denied(meta), "a negation about something else denies nothing"
+    assert _refused_with_reason(meta) == [("Kubernetes", "answer_negates_something_else")]
+    await _run_853b(door, db, _Provider(_deny("Kubernetes")), BARE_ANSWER, monkeypatch)
+    meta = await _meta(db)
+    assert "Kubernetes" in _denied(meta), "a bare denial is the person's no"
+    assert _refused_concepts(meta) == []
+
+
+@pytest.mark.asyncio
+async def test_seam_853b_interview_bridge(db, monkeypatch):
+    await _assert_negation_elsewhere_refused_and_bare_kept("interview", db, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_seam_853b_session_send_message_web_gap_click_and_agent(db, monkeypatch):
+    await _assert_negation_elsewhere_refused_and_bare_kept("session", db, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_seam_853b_testimony_bridge(db, monkeypatch):
+    await _assert_negation_elsewhere_refused_and_bare_kept("testimony", db, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_seam_853b_review_add_evidence(db, monkeypatch):
+    await _assert_negation_elsewhere_refused_and_bare_kept("review", db, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_seam_853b_agent_claims_bridge(db, monkeypatch):
+    await _assert_negation_elsewhere_refused_and_bare_kept("claims", db, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_seam_853b_enrich_router(db, monkeypatch):
+    await _assert_negation_elsewhere_refused_and_bare_kept("enrich", db, monkeypatch)
+
+
+@pytest.mark.asyncio
+async def test_seam_853b_cv_assist_accept(db, monkeypatch):
+    await _assert_negation_elsewhere_refused_and_bare_kept("cv_assist", db, monkeypatch)

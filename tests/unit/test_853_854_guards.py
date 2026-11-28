@@ -96,9 +96,17 @@ def test_gate_empty_answer_is_identity():
     assert unsaid_denial_gate(["Kubernetes"], {"answer": "  "}, src) == (["Kubernetes"], [])
 
 
-def test_gate_negation_keeps_all():
+def test_gate_negation_keeps_the_named_item_only():
+    # The negation hole (2026-11-28): a negation about Kubernetes no longer
+    # carries a denial of Rust, which the answer never names.
     src = sorted(STATEMENT_SOURCES)[0]
     info = {"answer": "Mit Kubernetes nie gearbeitet"}
+    assert unsaid_denial_gate(["Kubernetes", "Rust"], info, src) == (["Kubernetes"], ["Rust"])
+
+
+def test_gate_bare_negation_keeps_all():
+    src = sorted(STATEMENT_SOURCES)[0]
+    info = {"answer": "Nein, nie gearbeitet"}
     assert unsaid_denial_gate(["Kubernetes", "Rust"], info, src) == (["Kubernetes", "Rust"], [])
 
 

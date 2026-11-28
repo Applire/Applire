@@ -46,6 +46,24 @@ durable record (``EnrichmentRecord.refused_denials``, the reason included),
 and the interview leaves the topic open, so it is asked again. Nothing is
 shown to the person (ruled).
 
+**The negation hole (adversarial pass 2026-11-28):** "contains a negation"
+read as "the person said no" kept EVERY denial once the answer held any
+negation word, whatever it negated: "Wir haben Docker-Container betrieben,
+aber nicht nur lokal …" stored "no Kubernetes" (Luna 7/7 through the real
+engine). Prompt first: a rule-9 sentence ("A NEGATION DENIES ONLY WHAT IT
+NEGATES …") did not move Luna (the three emitting adversarial cases: 8/8
+before, 14/15 after; I2 replays); Sonnet 5.5 emits none of them as built,
+so it is category C. A
+negation now keeps an UNNAMED item's denial only when the answer is a BARE
+denial (:func:`answer_is_bare_denial`: a negation and no content word beside
+the asked words, function words and the denial frame — "Nein.", "Damit habe
+ich nie gearbeitet.", "Not yet."), or, on a reply about ONE concept
+(``answer_about``, rule 9), when the reply opens with a no ("nein, aber …").
+Everything else is refused on the same path (:data:`REFUSED_ELSEWHERE`).
+Measured (0 calls): of 1,420 captured denials, 19 were kept by the old branch
+for an unnamed item; two blind readers: 14 true (mostly cross-language, now
+asked again), 2 wrong, 3 unclear; 40 of 40 bare answers read as true denials.
+
 **Shape 2 (ruled):** "Zu Make-or-buy kann ich kein konkretes Beispiel nennen"
 is not a denial: the reconciler lists such an item under ``no_example`` and
 the interview asks ONE follow-up. :func:`split_no_example` keeps a
@@ -70,8 +88,10 @@ from applire.services.profile.reconcile.skill_names import ANSWER_SOURCES, _FUNC
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
 
-#: The one reason a shape-1 refusal carries on the durable record.
+#: The reason a shape-1 refusal carries on the durable record: no negation.
 REFUSED_UNSAID = "answer_names_neither_item_nor_negation"
+#: The reason when the answer negates, but something else (the negation hole).
+REFUSED_ELSEWHERE = "answer_negates_something_else"
 
 #: The doors whose NEW INFORMATION is the person's own answer (plus the agent's
 #: claims door, whose ``answer`` is the claim's statement).
@@ -83,6 +103,27 @@ _COMPOUND_HEAD = 6
 #: The shortest item word found inside a longer answer word ("Kubernetes" in
 #: "Kubernetes-Cluster" is split anyway; "Python" in "Python3").
 _INSIDE_MIN = 4
+#: A bare denial's tokens: an ``n't`` contraction stays one (negation) token.
+_BARE_TOKEN = re.compile(r"\w+n['\u2019]t\b|\w+[+#]*")
+#: English clitics that are no word of their own ("I've", "I'm", "it's").
+_CLITIC = re.compile(r"['\u2019](?:ve|m|ll|d|s|re)\b")
+#: The words a denial is SAID with, not a topic of their own: pronominal
+#: adverbs pointing back at the asked item, denial adverbs, and the experience
+#: frame. Closed on purpose and in the safe direction: a word missing here makes
+#: a true bare denial "content", so it is asked again — never a wrong denial.
+_DENIAL_FRAME = frozenset({
+    "damit", "dazu", "davon", "darin", "daran", "darauf", "dafür", "hiermit",
+    "dies", "diese", "diesem", "diesen", "dieser", "dieses", "etwas",
+    "bisher", "bislang", "je", "jemals", "leider", "wirklich", "gar", "überhaupt",
+    "selbst", "persönlich", "eigentlich", "hab",
+    "gearbeitet", "arbeiten", "erfahrung", "erfahrungen", "kontakt", "berührung",
+    "genutzt", "benutzt", "verwendet", "eingesetzt", "gehabt", "gehört",
+    "those", "them", "these", "its", "any", "anything", "something",
+    "yet", "ever", "really", "personally", "actually", "unfortunately", "sorry",
+    "all", "far", "worked", "work", "used", "use", "experience", "touched", "heard",
+})
+#: A reply that OPENS with one of these says no to what it is about.
+_OPENING_NO = ANSWER_NO_PARTICLES | {"no"}
 
 
 def _fold(text: Any) -> str:
@@ -138,6 +179,62 @@ def answer_has_negation(answer: str) -> bool:
     return CONTRACTION.search(_fold(answer)) is not None
 
 
+def _is_negation_token(t: str) -> bool:
+    return (
+        t in NEGATORS or t in ANSWER_NO_PARTICLES or t.startswith("kein")
+        or CONTRACTION.search(t) is not None
+    )
+
+
+def _bare_tokens(text: Any) -> list[str]:
+    return _BARE_TOKEN.findall(_CLITIC.sub("", _fold(text)))
+
+
+def _asked_words(new_info: Any) -> set[str]:
+    """The words Applire put on the table for this answer: the question, the
+    gap label and the concept a reply is about (``answer_about``)."""
+    if not isinstance(new_info, dict):
+        return set()
+    return {
+        t for key in ("question", "gap", "answer_about")
+        if isinstance(new_info.get(key), str) for t in _bare_tokens(new_info[key])
+    }
+
+
+def answer_is_bare_denial(answer: str, new_info: Any = None) -> bool:
+    """Is ``answer`` a BARE denial — a negation and nothing else of content?
+
+    A fact about words (ADR-062 cl. 1): the answer holds a negation, and every
+    other word is a function word (``skill_names._FUNCTION_WORDS``), a word of
+    the denial frame (:data:`_DENIAL_FRAME`) or an asked word (question, gap
+    label, ``answer_about``; the same word up to an inflection ending). "Nein.",
+    "Damit habe ich nie gearbeitet.", "No, I haven't." are bare; "Nein, wir
+    haben nur Docker benutzt." is not (Docker, nur), nor is "Kann ich so nicht
+    sagen." (sagen). Pure."""
+    tokens = _bare_tokens(answer)
+    if not any(_is_negation_token(t) for t in tokens):
+        return False
+    asked = _asked_words(new_info)
+    for t in tokens:
+        if _is_negation_token(t) or t in _FUNCTION_WORDS or t in _DENIAL_FRAME:
+            continue
+        if t in asked or any(_same_word(t, w) for w in asked):
+            continue
+        return False
+    return True
+
+
+def _opens_with_no(answer: str) -> bool:
+    tokens = _bare_tokens(answer)
+    return bool(tokens) and tokens[0] in _OPENING_NO
+
+
+def refusal_reason(answer: Any) -> str:
+    """Why a statement answer's denial was refused, from the answer alone:
+    it holds no negation at all, or it negates something else. Pure."""
+    return REFUSED_ELSEWHERE if answer_has_negation(str(answer or "")) else REFUSED_UNSAID
+
+
 def statement_answer(new_info: Any, source: str) -> str | None:
     """The person's own answer of a statement door, or None (imports, edits)."""
     if source not in STATEMENT_SOURCES or not isinstance(new_info, dict):
@@ -149,25 +246,38 @@ def statement_answer(new_info: Any, source: str) -> str | None:
 def unsaid_denial_gate(
     denials: list[str], new_info: Any, source: str
 ) -> tuple[list[str], list[str]]:
-    """#853 shape 1 — ``(kept, refused)``.
+    """#853 shape 1 + the negation hole — ``(kept, refused)``.
 
-    A denial is refused when the person's answer neither names the item nor
-    contains a negation. Off the statement doors (an import, an edit) and for an
-    empty answer it is the identity: there is no answer to read."""
+    A denial is kept when the person's answer names the item; for an item it
+    does not name, only when the answer is a bare denial
+    (:func:`answer_is_bare_denial`) or a reply about that ONE concept that
+    opens with a no (``answer_about``, rule 9: "nein, aber …" denies exactly
+    it). Every other denial is refused — the answer says nothing of the item,
+    or negates something else ("nicht nur lokal", "nie manuell"). Off the
+    statement doors (an import, an edit) and for an empty answer it is the
+    identity: there is no answer to read."""
     answer = statement_answer(new_info, source)
     if answer is None or not answer.strip() or not denials:
         return list(denials), []
-    if answer_has_negation(answer):
-        return list(denials), []
+    negation = answer_has_negation(answer)
+    bare = negation and answer_is_bare_denial(answer, new_info)
+    about = new_info.get("answer_about") if isinstance(new_info, dict) else None
+    opens_no = negation and isinstance(about, str) and bool(about.strip()) and _opens_with_no(answer)
     kept: list[str] = []
     refused: list[str] = []
     for d in denials:
-        (kept if answer_names_item(d, answer) else refused).append(d)
+        grounded = (
+            answer_names_item(d, answer)
+            or bare
+            or (opens_no and answer_names_item(d, about))
+        )
+        (kept if grounded else refused).append(d)
     if refused:
         logger.info(
-            "reconcile stance: %d denial(s) refused — the answer names neither the "
-            "item nor a negation (#853 shape 1); kept as stance vetoes, written on "
-            "the turn's record, the topic stays open", len(refused),
+            "reconcile stance: %d denial(s) refused — the answer names not the item "
+            "and is no bare denial of it (%s; #853 shape 1); kept as stance vetoes, "
+            "written on the turn's record, the topic stays open",
+            len(refused), refusal_reason(answer),
         )
         clog.debug("reconcile stance: denials refused (#853 shape 1): %r", refused)
     return kept, refused
