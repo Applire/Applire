@@ -311,3 +311,65 @@ async def test_a_quote_that_copies_the_rendered_position_line_is_the_units_own_t
     rep = await _audit(Copying())
     assert _row(rep, TEST_BULLET)["detail_key"] == "crossLanguageEquivalent"
     assert incomplete_reason(rep) is None
+
+
+@pytest.mark.asyncio
+async def test_another_positions_statement_is_never_offered_and_cannot_be_cited(seam_on):
+    """A fact (ids): Hansekontor's pipeline work printed under Veltrup is offered
+    Veltrup's units only; a judge quoting Hansekontor's unit is a dropped citation."""
+    moved = "Developed Python and SQL data pipelines between warehouse management and accounting."
+    data = json.loads(json.dumps(CV))
+    data["work_history"][0]["bullets"] = [moved]
+    data["work_history"][1]["bullets"] = []
+    foreign = VAULT["work_experience"][1]["achievements"][0]
+
+    class Foreign(Judge):
+        async def aparse_json(self, prompt, system=None, **kw):
+            out = await super().aparse_json(prompt, system=system, **kw)
+            for it in out.get("items", []):
+                if it.get("corresponds") is True:
+                    it["vault_quote"] = foreign
+            return out
+
+    judge = Foreign()
+    rep = await _audit(judge, data=data)
+    offered = [u for _m, c, u in judge.backing() if c == moved]
+    assert offered and all(foreign not in u for u in offered[0])
+    assert _row(rep, moved)["verdict"] != "grounded"
+
+
+@pytest.mark.asyncio
+async def test_a_cv_bullet_is_offered_its_own_entry_not_a_same_employer_sibling(seam_on):
+    """A fact (ids, FIG-3): on a CV bullet the rendered entry is explicit, so the
+    statement of an earlier role at the SAME company is not offered under the later
+    one. Earlier role's statement under its own entry: offered and granted."""
+    sibling = "Laborinformationssystem für die Mikrobiologie eingeführt und die Anwender geschult."
+    vault = json.loads(json.dumps(VAULT))
+    vault["work_experience"].insert(1, {
+        "id": "w-vd0", "company": "Veltrup Diagnostik GmbH", "role": "Laborinformatikerin",
+        "start_date": "2016-01", "end_date": "2018-12", "achievements": [sibling],
+    })
+    moved = "Introduced a laboratory information system for microbiology and trained its users."
+    data = json.loads(json.dumps(CV))
+    data["work_history"][0]["bullets"] = [moved]
+    data["work_history"][1]["bullets"] = []
+    class QuotesSibling(Judge):
+        async def aparse_json(self, prompt, system=None, **kw):
+            out = await super().aparse_json(prompt, system=system, **kw)
+            for it in out.get("items", []):
+                if it.get("corresponds") is True:
+                    it["vault_quote"] = sibling
+            return out
+
+    judge = QuotesSibling()
+    rep = await _audit(judge, data=data, vault=vault)
+    assert all(sibling not in u for _m, c, us in judge.backing() if c == moved for u in us)
+    assert _row(rep, moved)["verdict"] != "grounded"
+
+    data["work_history"].insert(1, {"id": "w-vd0", "company": "Veltrup Diagnostik GmbH",
+                                    "role": "Laborinformatikerin", "start_date": "2016-01",
+                                    "end_date": "2018-12", "bullets": [moved]})
+    data["work_history"][0]["bullets"] = []
+    judge = Judge()
+    rep = await _audit(judge, data=data, vault=vault)
+    assert _row(rep, moved)["verdict"] == "grounded"

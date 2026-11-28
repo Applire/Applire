@@ -744,9 +744,9 @@ def _cross_language_text_candidate(
     """ADR-068 cl. 2a, the text attachment (RULING T-5): a bullet, summary
     sentence or letter clause left at ``noCloseEvidence`` on a document written in
     another language than the vault's own goes to the ``backing`` judge with up to
-    ten units of its OWN position — the claim's anchor and its same-employer
-    siblings, else the one employer the sentence names, else the letter's named
-    employers; a CV summary or an unanchored letter sentence is offered the whole
+    ten units of its OWN position — a CV bullet's rendered entry alone (FIG-3: no
+    same-employer escape), a sentence's anchor and its same-employer siblings,
+    else the one employer the sentence names, else the letter's named employers; a CV summary or an unanchored letter sentence is offered the whole
     claimable content (lexical top units first). Skills, languages, personal
     data and label units (role, employer, dates, place, a bare tool name) are
     never offered. The deterministic lines stay code (ADR-100 M-3): a
@@ -775,8 +775,11 @@ def _cross_language_text_candidate(
     def _group(ids: "frozenset[str] | set[str]") -> frozenset[str]:
         return frozenset(i for n in ids for i in ({n} | set(idx.same_employer_ids.get(n, frozenset()))))
 
-    if source_id is not None:
-        allowed: frozenset[str] | None = _group({source_id})
+    if source_id is not None and claim.kind == "bullet":
+        # FIG-3: a CV bullet's rendered entry is explicit — no same-employer escape.
+        allowed: frozenset[str] | None = frozenset({source_id})
+    elif source_id is not None:
+        allowed = _group({source_id})
     elif named_here:
         allowed = _group(frozenset(named_here))
     elif letter_named_ids:
