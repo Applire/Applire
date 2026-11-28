@@ -3077,17 +3077,24 @@ async def _record_no_figure_switch(
     cluster: dict | None,
     door: str,
 ) -> dict:
-    """#856 RULING M-5a — write the switch's record(s) through the committer.
+    """#856 RULING M-5a / MD-GB11 — the switch, through the committer.
 
-    The work stays in the person's words: the lines this answer wrote (per
-    entry); when it wrote none (the work is already held), the profile lines
-    the gap question's concepts name; when there are none either, nothing is
-    noted and the receipt says so. ``{"works": [...]}`` or ``{"works": [],
-    "reason": ...}``."""
+    The lines THIS answer wrote (per entry) are noted directly, except a line
+    that itself carries a figure (MD-GB11 2: never "no figure"). When the
+    answer wrote no line, the switch writes nothing by itself (MD-GB11 1): the
+    held lines that name a gap concept as a whole word and carry no figure are
+    put to the person in the ``no_figure`` confirmation, and only their choice
+    writes. ``{"works": [...]}``, or ``{"works": [], "reason": ...}`` with
+    ``figure_in_answer`` / ``asked`` / ``no_work_in_answer``."""
     from applire.services.profile.commit import CommitProvenance, commit_ops
+    from applire.services.profile.reconcile import no_figure as nf
+    from applire.services.profile.reconcile.confirmations import no_figure_confirmation
     from applire.services.profile.reconcile.ops import RecordNoFigure
 
-    by_entry: dict[str, list[str]] = {}
+    source = door if door in ("interview", "gap", "agent") else "interview"
+    provenance = CommitProvenance(source="interview", intake="no_figure_switch",
+                                  session_id=str(record.id), actor="candidate")
+    written: dict[str, list[str]] = {}
     for change in getattr(turn, "changes", None) or []:
         section = getattr(change, "section", None)
         field = getattr(change, "field", None)
@@ -3095,37 +3102,55 @@ async def _record_no_figure_switch(
             values = change.new_value if isinstance(change.new_value, list) else [change.new_value]
             entity = getattr(change, "entity_id", None)
             if entity:
-                by_entry.setdefault(str(entity), []).extend(
+                written.setdefault(str(entity), []).extend(
                     str(v) for v in values if isinstance(v, str) and v.strip()
                 )
-    if not by_entry:
-        profile_json = profile_record.profile_json or {}
-        concepts = [str(c).strip().casefold() for c in (cluster or {}).get("gaps") or [] if str(c).strip()]
-        for section in ("work_experience", "projects"):
-            for entry in profile_json.get(section) or []:
-                if not isinstance(entry, dict) or not entry.get("id"):
-                    continue
-                for bullet in [*(entry.get("responsibilities") or []), *(entry.get("achievements") or [])]:
-                    if isinstance(bullet, str) and any(c in bullet.casefold() for c in concepts):
-                        by_entry.setdefault(str(entry["id"]), []).append(bullet)
-    if not by_entry:
+    if written:
+        by_entry = {e: [w for w in dict.fromkeys(ws) if not nf.carries_figure(w)] for e, ws in written.items()}
+        by_entry = {e: ws for e, ws in by_entry.items() if ws}
+        if not by_entry:
+            logger.info("no_figure switch: every line the answer wrote carries a figure — nothing noted "
+                        "(session=%s, MD-GB11)", record.id)
+            return {"works": [], "reason": "figure_in_answer"}
+        ops = [
+            RecordNoFigure(
+                entry_id=entry_id, works=works, statement=message.strip(),
+                question=question or None, source=source, session_id=str(record.id),
+            )
+            for entry_id, works in by_entry.items()
+        ]
+        await commit_ops(db, ops, provenance, record=profile_record, grounding=None, snapshot=None)
+        return {"works": [w for o in ops for w in o.works]}
+    concepts = [str(c).strip() for c in (cluster or {}).get("gaps") or [] if str(c).strip()]
+    candidates = nf.switch_candidates(profile_record.profile_json or {}, concepts)
+    works: list[str] = []
+    entry_ids: list[str] = []
+    for entry_id, lines in candidates.items():
+        for line in lines:
+            if line not in works:
+                works.append(line)
+                entry_ids.append(entry_id)
+    if not works:
         logger.info("no_figure switch: the answer names no work Applire holds — nothing noted (session=%s)", record.id)
         return {"works": [], "reason": "no_work_in_answer"}
-    ops = [
-        RecordNoFigure(
-            entry_id=entry_id, works=list(dict.fromkeys(works)), statement=message.strip(),
-            question=question or None, source=door if door in ("interview", "gap", "agent") else "interview",
-            session_id=str(record.id),
-        )
-        for entry_id, works in by_entry.items()
-    ]
-    await commit_ops(
-        db, ops,
-        CommitProvenance(source="interview", intake="no_figure_switch",
-                         session_id=str(record.id), actor="candidate"),
-        record=profile_record, grounding=None, snapshot=None,
-    )
-    return {"works": [w for o in ops for w in o.works]}
+    statement = message.strip()
+    ask = no_figure_confirmation(context={
+        "kind": "no_figure",
+        "answer_key": nf.answer_key(works, statement),
+        "works": works,
+        "statement": statement,
+        "entry_id": entry_ids[0],
+        "entry_ids": entry_ids,
+        "question": question or None,
+        "door": source,
+        "session_id": str(record.id),
+    })
+    result = await commit_ops(db, [ask], provenance, record=profile_record, grounding=None, snapshot=None)
+    pending = getattr(turn, "pending_confirmations", None)
+    if isinstance(pending, list):
+        pending.extend(c for c in result.pending_confirmations
+                       if c.confirmation_id not in {p.confirmation_id for p in pending})
+    return {"works": [], "reason": "asked"}
 
 
 async def _record_size_decision(

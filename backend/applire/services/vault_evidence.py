@@ -834,9 +834,14 @@ _NO_FIGURE_RULE = (
 def render_no_figure_block(profile_json: dict[str, Any] | None) -> str:
     """The person's stored no-figure answers (``metadata.unquantified_works``) for a
     writer prompt; ``""`` when there are none or every one was withdrawn."""
+    from applire.services.profile.reconcile.no_figure import work_still_held
+
     meta = (profile_json or {}).get("metadata") or {}
+    # F-5: a record whose entry is gone, or whose work line is no longer in
+    # that entry, says nothing about what the writer may write.
     records = [r for r in meta.get("unquantified_works") or []
-               if isinstance(r, dict) and not r.get("withdrawn_at") and (r.get("statement") or "").strip()]
+               if isinstance(r, dict) and not r.get("withdrawn_at") and (r.get("statement") or "").strip()
+               and work_still_held(r, profile_json)]
     if not records:
         return ""
     labels = {}

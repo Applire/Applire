@@ -2058,15 +2058,20 @@ def _apply_resolve_confirmation(
         entry_id = context.get("entry_id") or _no_figure_entry_from_hint(
             profile, context.get("entry_hint")
         )
+        # The switch's fallback ask (MD-GB11 1) may offer lines of several
+        # entries: ``entry_ids`` runs parallel to ``works``.
+        per_work = context.get("entry_ids") if isinstance(context.get("entry_ids"), list) else []
         for work in _nf.plan_resolution(dict(context), chosen_key):
+            i = works_ctx.index(work)
             _apply_record_no_figure(
                 RecordNoFigure(
-                    entry_id=entry_id,
+                    entry_id=str(per_work[i]) if i < len(per_work) and per_work[i] else entry_id,
                     works=[work],
                     statement=str(context.get("statement") or ""),
                     question=context.get("question"),
                     source=context.get("door") or "interview",
                     session_id=context.get("session_id"),
+                    answer_key=str(context.get("answer_key") or "") or None,
                 ),
                 profile,
                 changes,
@@ -2640,6 +2645,12 @@ def _apply_record_no_figure(op: RecordNoFigure, profile: MasterProfileData, chan
 
     metadata = profile.metadata
     works = [w.strip() for w in op.works if isinstance(w, str) and w.strip()]
+    # MD-GB11 (2): a line that itself carries a figure is never "no figure",
+    # whichever door sent it (the switch, a confirmed ask).
+    carrying = [w for w in works if _nf.carries_figure(w)]
+    if carrying:
+        logger.info("apply_ops: record_no_figure dropped %d work(s) that carry a figure (MD-GB11)", len(carrying))
+        works = [w for w in works if w not in carrying]
     statement = (op.statement or "").strip()
     if metadata is None or not works or not statement:
         return
@@ -2658,6 +2669,7 @@ def _apply_record_no_figure(op: RecordNoFigure, profile: MasterProfileData, chan
         source=op.source,
         session_id=op.session_id,
         date=date.today().isoformat(),
+        answer_key=op.answer_key,
     )
     metadata.unquantified_works.append(record)
     changes.append(
@@ -2685,6 +2697,11 @@ def _apply_withdraw_no_figure(op: WithdrawNoFigure, profile: MasterProfileData, 
         logger.info("apply_ops: withdraw_no_figure found no live record — no-op (#856)")
         return
     record.withdrawn_at = date.today().isoformat()
+    # F-4: the withdraw dialog promises that Applire asks again; the key of the
+    # confirmation this record answered leaves the answered list. A "no" has no
+    # record, so its key stays.
+    if record.answer_key and record.answer_key in metadata.no_figure_answered:
+        metadata.no_figure_answered = [k for k in metadata.no_figure_answered if k != record.answer_key]
     changes.append(
         FieldChange(
             section="metadata",

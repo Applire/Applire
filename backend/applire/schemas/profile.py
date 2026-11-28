@@ -1715,6 +1715,11 @@ class UnquantifiedWork(BaseModel):
     session_id: str | None = None
     date: str  # ISO date (YYYY-MM-DD)
     withdrawn_at: str | None = None
+    #: F-4 — the key of the confirmation this record answered (a confirmed ask,
+    #: never the switch on the answer's own lines): withdrawing the record
+    #: removes it from ``no_figure_answered``, so the same answer can be asked
+    #: again, as the withdraw dialog promises.
+    answer_key: str | None = None
 
 
 def render_localized_confirmation(

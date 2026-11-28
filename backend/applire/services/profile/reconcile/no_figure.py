@@ -78,6 +78,76 @@ def answer_key(works: list[str], statement: str) -> str:
     return "nf:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:20]
 
 
+def carries_figure(text: Any) -> bool:
+    """MD-GB11 (2) — a line that itself states a figure (the Oracle's figure
+    extractor; a year is not a result figure) is never a "no figure" work. A fact."""
+    from applire.services.oracle.matchers.figures import extract_figures
+
+    return any(f.kind != "year" for f in extract_figures(str(text or "")))
+
+
+def names_concept(line: Any, concept: Any) -> bool:
+    """A concept named as a whole word of the line, never as a substring of
+    another word ("MES" is not in "Messung"). A fact."""
+    c = fold(concept).strip()
+    if not c:
+        return False
+    return re.search(r"(?<!\w)" + re.escape(c) + r"(?!\w)", fold(line)) is not None
+
+
+#: At most this many held lines per entry are offered in one switch question.
+SWITCH_CANDIDATES_MAX = 5
+
+
+def switch_candidates(profile_json: Any, concepts: list[Any]) -> dict[str, list[str]]:
+    """MD-GB11 (1) — the held lines a switched answer that wrote none may be
+    about: lines of a work or project entry that name one of the gap's concepts
+    as a whole word and carry no figure, per entry. They are only OFFERED (the
+    ``no_figure`` confirmation); the person's choice writes. The gap cluster
+    names no position, so every entry is searched."""
+    pj = profile_json if isinstance(profile_json, dict) else {}
+    out: dict[str, list[str]] = {}
+    for section in ("work_experience", "projects"):
+        for entry in pj.get(section) or []:
+            if not isinstance(entry, dict) or not entry.get("id"):
+                continue
+            for line in [*(entry.get("responsibilities") or []), *(entry.get("achievements") or [])]:
+                if not isinstance(line, str) or not line.strip() or carries_figure(line):
+                    continue
+                if any(names_concept(line, c) for c in concepts):
+                    lines = out.setdefault(str(entry["id"]), [])
+                    if line not in lines and len(lines) < SWITCH_CANDIDATES_MAX:
+                        lines.append(line)
+    return out
+
+
+_WORK_WORD = re.compile(r"[^\W\d_]{4,}")
+
+
+def work_still_held(record: Any, profile_json: Any) -> bool:
+    """F-5 — whether a record's work is still in its entry: the entry exists
+    and, for every work, one line of the entry holds each of the work's words
+    of four or more letters (a quote "das MES an die Laborsysteme gekoppelt"
+    still finds "MES an die Laborsysteme gekoppelt"; a reworded or removed line
+    does not). A fact."""
+    rec = record if isinstance(record, dict) else {}
+    pj = profile_json if isinstance(profile_json, dict) else {}
+    entry = next(
+        (e for section in ("work_experience", "projects") for e in pj.get(section) or []
+         if isinstance(e, dict) and str(e.get("id")) == str(rec.get("entry_id"))),
+        None,
+    )
+    if entry is None:
+        return False
+    lines = [fold(x) for x in [*(entry.get("responsibilities") or []), *(entry.get("achievements") or [])]
+             if isinstance(x, str)]
+    for work in rec.get("works") or []:
+        words = _WORK_WORD.findall(fold(work))
+        if words and not any(all(re.search(r"(?<!\w)" + re.escape(w), line) for w in words) for line in lines):
+            return False
+    return True
+
+
 def parse_items(raw: Any) -> list[dict[str, Any]]:
     """The model's ``no_figure`` slot, defensively typed."""
     if not isinstance(raw, list):
@@ -146,6 +216,9 @@ def check_items(
     for item in items:
         words_ok = _bare(item["words"]) and _bare(item["words"]) in said
         works_ok = all(_bare(w) and _bare(w) in said for w in item["works"])
+        # MD-GB11 (2): a work that itself states a figure is never asked about.
+        item = {**item, "works": [w for w in item["works"] if not carries_figure(w)]}
+        works_ok = works_ok and bool(item["works"])
         entry_id, hint = _entry_hint(item["target"], ops, profile)
         if not (words_ok and works_ok and (entry_id or hint)):
             logger.info(
