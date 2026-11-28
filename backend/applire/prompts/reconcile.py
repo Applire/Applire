@@ -536,6 +536,15 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   misses). With it, on the full current prompt (Luna, 20 calls): real statements
   10/13 (1 reworded work dropped, 2 misses), a pointless question 1/7.
   Records: ``Documents/Runs/Sorbet/gate-blockers/m/report.md``.
+* **33,649 (Sorbet gate-blockers WP-M, 2026-11-28, #856 delivery finding 1).**
+  ONE ACHIEVEMENT IS ONE ITEM covers a figure for the work's size, volume or
+  reach, also in a clause after a colon or comma, not only its result: Luna
+  kept "work: …, about N a day, …" as a bare-figure achievement beside the
+  work. *Measured* on the captured delivery-run call (Luna, stack flags):
+  kept whole 0/5 -> 4/5; Sonnet 5.5 3/3 and 2/2 (unchanged); two other
+  one-sentence size answers (EN, DE) whole 2/2 before and after. A pronoun
+  second sentence ("It processes about N a day") is now joined by Luna 3/3
+  (was split 2/2). Records: ``Documents/Runs/Sorbet/gate-blockers/m/report-delivery.md``.
 
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
@@ -633,11 +642,19 @@ Operations:
   reached yet never goes in achievements. When the target already holds it, in
   any list including not_yet_reached, it is already there. Otherwise it goes in
   responsibilities, worded as the aim ("Targets a 30% shorter release cycle").
-  ONE ACHIEVEMENT IS ONE ITEM: a sentence that states a piece of work AND its
-  result ("Ich habe den Wareneingang auf Scanner umgestellt, dadurch sank die
-  Fehlerquote von 3 auf 1 %") is ONE achievement bullet, kept whole: never a
-  responsibility plus a separate bare result, which loses the work that
-  produced it. Never join two separate statements into one either.
+  ONE ACHIEVEMENT IS ONE ITEM: a sentence that states a piece of work AND a
+  figure for it is ONE bullet, kept whole with its figure. The figure may be
+  the work's result ("Ich habe den Wareneingang auf Scanner umgestellt,
+  dadurch sank die Fehlerquote von 3 auf 1 %") or its size, volume or reach,
+  also in a clause after a colon or a comma ("I built and ran the claims API:
+  requests come from 4 apps, about 300k a day, and feed the fraud service" ->
+  "Built and ran the claims API, serving about 300k requests a day from 4
+  apps to the fraud service"). Never a bullet of the work plus a separate
+  bare figure ("Handled about 300k requests a day."): a figure without its
+  work loses the work it belongs to. A result goes in achievements; a size or
+  volume stays with its work, in responsibilities too. A figure in ANOTHER
+  sentence is another statement: keep it apart, and never join two separate
+  statements into one.
   A bullet is a CV line, not a quote: no "I", "my" or "we", and an entry with
   an end_date takes the past tense ("Led the release train", never "I lead the
   release train").
