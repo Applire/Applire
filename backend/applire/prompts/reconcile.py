@@ -532,7 +532,9 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   captured reconcile calls (rule 14 appended; luna reasoning off, Sonnet 5.5):
   a pointless question on a phrase that means something else Luna 1/14, Sonnet
   2/14, multi-work negatives Luna 0/43; real statements Sonnet 12/12, Luna 7/13
-  before the word-for-word sentence (3 reworded works the check dropped).
+  before the word-for-word sentence (2 reworded works the check dropped, 4
+  misses). With it, on the full current prompt (Luna, 20 calls): real statements
+  10/13 (1 reworded work dropped, 2 misses), a pointless question 1/7.
   Records: ``Documents/Runs/Sorbet/gate-blockers/m/report.md``.
 
 Adding a rule here costs the model attention on every turn. Before you add one,
