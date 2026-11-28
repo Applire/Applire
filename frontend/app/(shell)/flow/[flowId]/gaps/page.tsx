@@ -36,6 +36,7 @@ import { cn } from "@/lib/utils";
 import { GapClusterCard } from "@/components/gaps/GapClusterCard";
 import { CvParseBanner } from "@/components/gaps/CvParseBanner";
 import { NoWriteReceiptLine } from "@/components/interview/NoWriteReceipt";
+import { NoFigureChip, NoFigureReceiptLine, type NoFigureRecorded } from "@/components/interview/NoFigureSwitch";
 import { LiabilityPanel, type LiabilityEntry } from "@/components/gaps/LiabilityPanel";
 import { ProfileDecisionsCard } from "@/components/gaps/ProfileDecisionsCard";
 import { getProfileChanges, hasMergeReview, type ProfileChanges } from "@/lib/api/review";
@@ -148,6 +149,12 @@ interface GapClickState {
   refusal: GapRefusalCode | null;
   /** #763 (ruling ADV-1) — the last answer wrote nothing: the receipt's reason. */
   receipt: string | null;
+  /** #856 (M-5a) — the backend allows the "no figure" chip under this question. */
+  noFigureAllowed: boolean;
+  /** The chip is on for the next send. */
+  noFigureOn: boolean;
+  /** What the last turn sent with the chip recorded (inline note). */
+  noFigureReceipt: NoFigureRecorded | null;
 }
 
 /** The slice of `SessionMessageResponse` the gaps page reads. */
@@ -164,6 +171,9 @@ interface SessionTurnResponse {
   follow_up_concepts?: string[] | null;
   /** #763 — the turn stated something and wrote nothing (the receipt's reason). */
   no_write_receipt?: string | null;
+  /** #856 — whether the chip belongs under the next question; what a chip turn noted. */
+  no_figure_allowed?: boolean | null;
+  no_figure_recorded?: NoFigureRecorded | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +220,21 @@ const EMPTY_GAP_STATE: GapClickState = {
   overlay: null,
   refusal: null,
   receipt: null,
+  noFigureAllowed: false,
+  noFigureOn: false,
+  noFigureReceipt: null,
 };
+
+/** #856 — a 422 whose detail says the chip was sent on a turn that is not a gap question. */
+async function noFigureRefused(res: Response): Promise<boolean> {
+  try {
+    const body = await res.clone().json();
+    const d = body?.detail;
+    return d === "no_figure_not_offered" || d?.error_code === "no_figure_not_offered" || d?.detail === "no_figure_not_offered";
+  } catch {
+    return false;
+  }
+}
 
 /** The contract's 409 `error_code`, when the body carries one. */
 async function refusalCodeOf(res: Response): Promise<GapRefusalCode | null> {
@@ -416,9 +440,10 @@ function GapClickPanel({
       return <p data-testid="gap-error" className="mt-2 text-xs text-critical">{state.error}</p>;
     }
     // #763 (ruling ADV-1): the session ended and the last answer wrote nothing.
-    return state.receipt ? (
-      <div data-testid="gap-receipt" className="mt-2">
-        <NoWriteReceiptLine reason={state.receipt} live />
+    return state.receipt || state.noFigureReceipt ? (
+      <div data-testid="gap-receipt" className="mt-2 space-y-1">
+        {state.receipt && <NoWriteReceiptLine reason={state.receipt} live />}
+        <NoFigureReceiptLine receipt={state.noFigureReceipt} live />
       </div>
     ) : null;
   }
@@ -441,6 +466,7 @@ function GapClickPanel({
           <NoWriteReceiptLine reason={state.receipt} live />
         </div>
       )}
+      {state.noFigureReceipt && <NoFigureReceiptLine receipt={state.noFigureReceipt} live />}
       {state.followUpOpen && state.followUpOpen.length > 0 && (
         <p data-testid="gap-follow-up-label" className="text-xs font-medium text-teal">
           {t("followUpLabel", { items: state.followUpOpen.join(", ") })}
@@ -486,7 +512,15 @@ function GapClickPanel({
         disabled={state.sending}
         rows={2}
       />
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {state.noFigureAllowed && (
+          <NoFigureChip
+            pressed={state.noFigureOn}
+            onToggle={() => onUpdate({ noFigureOn: !state.noFigureOn })}
+            disabled={state.sending}
+            className="mr-auto"
+          />
+        )}
         <Button size="sm" variant="outline" className="text-xs py-1 h-auto"
           disabled={state.sending}
           onClick={onCancel}>
@@ -945,6 +979,7 @@ export default function GapsPage({
         choices: data.choices ?? null,
         choiceAsks: data.choice_asks ?? null,
         choiceUnmentioned: data.choice_unmentioned ?? null,
+        noFigureAllowed: data.no_figure_allowed === true,
         followUpOpen: resumedFollowUp && cluster ? (data.follow_up_concepts ?? cluster.gaps) : null,
       });
     } catch (e: unknown) {
@@ -958,13 +993,15 @@ export default function GapsPage({
   async function sendGapAnswer(clusterId: string) {
     const st = gapStates[clusterId];
     if (!st?.sessionId || !st.answer.trim() || st.sending) return;
-    updateGapState(clusterId, { sending: true, error: "", receipt: null });
+    // #856 — the chip rides this one turn only; it is off again after each send.
+    const sendNoFigure = st.noFigureOn && st.noFigureAllowed;
+    updateGapState(clusterId, { sending: true, error: "", receipt: null, noFigureOn: false, noFigureReceipt: null });
     let data: SessionTurnResponse;
     try {
       const res = await fetch(`${API_BASE}/api/session/${st.sessionId}/message`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: st.answer.trim() }),
+        body: JSON.stringify(sendNoFigure ? { message: st.answer.trim(), no_figure: true } : { message: st.answer.trim() }),
       });
       // ADR-089 E2: opening another gap elsewhere (a second window, the agent
       // channel) closes this micro-session; the server then answers 409. Say
@@ -972,7 +1009,13 @@ export default function GapsPage({
       // backend detail.
       if (res.status === 409) throw new Error(t("sessionClosedElsewhere"));
       // R2-13: "not saved" (503) — localized, the draft stays in the box.
-      if (!res.ok) throw new Error(await apiErrorMessage(res, tErrors("answerNotSaved")));
+      if (!res.ok) {
+        // #856 — the chip was refused on a non-gap turn: the generic error, then the chip goes.
+        if (res.status === 422 && (await noFigureRefused(res))) {
+          updateGapState(clusterId, { noFigureAllowed: false });
+        }
+        throw new Error(await apiErrorMessage(res, tErrors("answerNotSaved")));
+      }
       data = (await res.json()) as SessionTurnResponse;
     } catch (e: unknown) {
       updateGapState(clusterId, {
@@ -1010,6 +1053,9 @@ export default function GapsPage({
         followUpOpen: !isConfirmation && turn ? (data.follow_up_concepts ?? turn.open_concepts) : null,
         overlay: turn ?? st.overlay,
         receipt: data.no_write_receipt ?? null,
+        noFigureAllowed: data.no_figure_allowed === true,
+        noFigureOn: false,
+        noFigureReceipt: sendNoFigure ? (data.no_figure_recorded ?? null) : null,
       });
       void reReadAnalysis();
       return;
@@ -1019,7 +1065,11 @@ export default function GapsPage({
     updateGapState(clusterId, { ...EMPTY_GAP_STATE, status: "refreshing", overlay: turn });
     await refreshAnalysis();
     // #763 (ruling ADV-1): a session that ended with nothing written says so.
-    updateGapState(clusterId, { status: "idle", receipt: data.no_write_receipt ?? null });
+    updateGapState(clusterId, {
+      status: "idle",
+      receipt: data.no_write_receipt ?? null,
+      noFigureReceipt: sendNoFigure ? (data.no_figure_recorded ?? null) : null,
+    });
   }
 
   function cancelGapSession(clusterId: string) {

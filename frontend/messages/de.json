@@ -436,6 +436,11 @@
       "footnote": "Angekreuzte Begriffe kommen als Kenntnisse in dein Profil und dürfen im Lebenslauf stehen. Was du nicht ankreuzt, steht dort nie als deine Kenntnis; deine eigenen Worte bleiben. Steht neben einem Begriff eine deiner Fähigkeiten, nennt der Lebenslauf für diese Stelle den Begriff an ihrer Stelle.",
       "receipt": "{count, plural, one {# Begriff aus der Stellenanzeige als deine Kenntnis übernommen: {terms}.} other {# Begriffe aus der Stellenanzeige als deine Kenntnisse übernommen: {terms}.}}",
       "saveFailed": "Deine Antwort konnte nicht gespeichert werden. Bitte versuche es noch einmal."
+    },
+    "noFigure": {
+      "toggle": "Dazu habe ich keine Kennzahl",
+      "noted": "Notiert: für diese Tätigkeit keine Kennzahl.",
+      "notNoted": "Nicht notiert: Die Antwort nennt keine Tätigkeit aus deinem Profil."
     }
   },
   "cv": {
@@ -1270,6 +1275,21 @@
       "byAgent": "Über deinen Agenten bestätigt am {date} · Wortlaut aus der Stellenanzeige {posting}",
       "aliasByYou": "„{name}“ von dir bestätigt · Wortlaut aus der Stellenanzeige {posting}",
       "aliasByAgent": "„{name}“ über deinen Agenten bestätigt · Wortlaut aus der Stellenanzeige {posting}"
+    },
+    "noFigure": {
+      "title": "Wofür du keine Kennzahl hast",
+      "intro": "Diese Tätigkeiten schreibt Applire ohne Ergebnis-Zahl. Eine Zahl aus einer anderen Aussage wird ihnen nie zugeschrieben. Wenn du doch eine Zahl hast, nimm den Eintrag zurück und ergänze sie.",
+      "youSaid": "„{works}“ – du sagtest: „{statement}“",
+      "source": {
+        "interview": "Aus deinem Gespräch am {date}",
+        "gap": "Aus der Lückenansicht am {date}",
+        "agent": "Über deinen Assistenten am {date}"
+      },
+      "withdraw": "Zurücknehmen",
+      "confirmBody": "Für diese Tätigkeit gilt dann wieder: Applire fragt nach einem Ergebnis, und eine Zahl, die du dazu nennst, darf mit ihr in einem Satz stehen. Der Eintrag bleibt in deinem Verlauf.",
+      "cancel": "Abbrechen",
+      "confirmWithdraw": "Zurücknehmen",
+      "error": "Das hat nicht geklappt. Bitte versuche es noch einmal."
     }
   },
   "health": {
@@ -2080,7 +2100,9 @@
       "team_size_bullet_changed": "Zahl im Stichpunkt geändert: Du hast die korrigierte Teamgröße in diesen Stichpunkt übernommen.",
       "team_size_bullet_kept": "Stichpunkt gelassen: Der Lebenslauf zeigt für diese Rolle keine Teamgrößen-Zeile, damit nicht zwei Zahlen nebeneinander stehen.",
       "availability_recorded": "Deine Verfügbarkeit festgehalten.",
-      "availability_cleared": "Deine Verfügbarkeit entfernt."
+      "availability_cleared": "Deine Verfügbarkeit entfernt.",
+      "no_figure_recorded": "Notiert: Für diese Tätigkeit hast du keine Kennzahl.",
+      "no_figure_withdrawn": "Zurückgenommen: Für diese Tätigkeit gilt wieder die übliche Regel."
     }
   },
   "mergeGate": {

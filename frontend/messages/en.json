@@ -436,6 +436,11 @@
       "footnote": "Ticked terms are added to your profile as skills and may appear in your CV. Anything you leave unticked never appears there as your skill; your own words stay. If one of your skills is shown beside a term, the CV for this job names the term in its place.",
       "receipt": "{count, plural, one {# term from the job posting added as your skill: {terms}.} other {# terms from the job posting added as your skills: {terms}.}}",
       "saveFailed": "Your answer could not be saved. Please try again."
+    },
+    "noFigure": {
+      "toggle": "I have no figure for this",
+      "noted": "Noted: no figure for this work.",
+      "notNoted": "Not noted: the answer names no work from your profile."
     }
   },
   "cv": {
@@ -1270,6 +1275,21 @@
       "byAgent": "Confirmed via your agent on {date} · worded as in the job posting {posting}",
       "aliasByYou": "“{name}” confirmed by you · worded as in the job posting {posting}",
       "aliasByAgent": "“{name}” confirmed via your agent · worded as in the job posting {posting}"
+    },
+    "noFigure": {
+      "title": "What you have no figure for",
+      "intro": "Applire writes these pieces of work without a result figure. A figure from another statement is never attributed to them. If you do have a figure, take the entry back and add it.",
+      "youSaid": "“{works}” – you said: “{statement}”",
+      "source": {
+        "interview": "From your interview on {date}",
+        "gap": "From the gap view on {date}",
+        "agent": "Via your assistant on {date}"
+      },
+      "withdraw": "Take back",
+      "confirmBody": "For this work the usual rule applies again: Applire asks about a result, and a figure you give for it may stand with it in one sentence. The entry stays in your history.",
+      "cancel": "Cancel",
+      "confirmWithdraw": "Take back",
+      "error": "That did not work. Please try again."
     }
   },
   "health": {
@@ -2080,7 +2100,9 @@
       "team_size_bullet_changed": "Number in the bullet changed: you put the corrected team size into this bullet.",
       "team_size_bullet_kept": "Bullet left as is: the CV shows no team-size line for this role, so two numbers never stand side by side.",
       "availability_recorded": "Recorded your availability.",
-      "availability_cleared": "Removed your availability."
+      "availability_cleared": "Removed your availability.",
+      "no_figure_recorded": "Noted: you have no figure for this work.",
+      "no_figure_withdrawn": "Taken back: the usual rule applies to this work again."
     }
   },
   "mergeGate": {

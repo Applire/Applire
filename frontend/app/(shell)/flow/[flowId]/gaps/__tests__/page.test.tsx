@@ -1267,3 +1267,46 @@ describe("UAT-2b/2c — an answer idea's button reads its ask, a click inserts i
     expect(within(card("k8s")).getByTestId("gap-answer-textarea")).toHaveValue("As platform lead I also wrote Helm charts.");
   });
 });
+
+describe("#856 (M-5a) — the no-figure switch under a gap question", () => {
+  const msgBodies = (fm: ReturnType<typeof vi.fn>) =>
+    calls(fm, (u, m) => /\/api\/session\/[^/]+\/message$/.test(u) && m === "POST").map(([, init]) =>
+      JSON.parse(String((init as RequestInit).body)),
+    );
+  const open = async (session: Json) => {
+    const fm = serve({
+      row: analysis([cl("k8s")]),
+      session: () => ({ status: 200, body: { session_id: "s1", question: "Q1?", choices: null, ...session } }),
+      turns: [
+        { complete: false, question: "Q2?", no_figure_allowed: true, no_figure_recorded: { recorded: true, works: ["Acme"], reason: null } },
+        { complete: false, question: "Q3?", no_figure_allowed: true },
+      ],
+    });
+    await renderPage();
+    fireEvent.click(await waitFor(() => card("k8s")));
+    await waitFor(() => expect(within(card("k8s")).getByTestId("gap-question")).toBeInTheDocument());
+    return fm;
+  };
+
+  it("renders no chip unless the backend says no_figure_allowed", async () => {
+    await open({ no_figure_allowed: false });
+    expect(within(card("k8s")).queryByTestId("no-figure-chip")).toBeNull();
+  });
+
+  it("sends no_figure:true with the text unchanged, resets after the send, shows the receipt", async () => {
+    const fm = await open({ no_figure_allowed: true });
+    const chip = within(card("k8s")).getByTestId("no-figure-chip");
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    await answer("k8s", "Ich habe Kubernetes betrieben.");
+    await waitFor(() => expect(within(card("k8s")).getByTestId("gap-question")).toHaveTextContent("Q2?"));
+    expect(msgBodies(fm)[0]).toEqual({ message: "Ich habe Kubernetes betrieben.", no_figure: true });
+    expect(within(card("k8s")).getByTestId("no-figure-receipt")).toHaveTextContent("interview.noFigure.noted");
+    expect(within(card("k8s")).getByTestId("no-figure-chip")).toHaveAttribute("aria-pressed", "false");
+    // the next send without the chip carries no flag
+    await answer("k8s", "Noch etwas.");
+    await waitFor(() => expect(msgBodies(fm)).toHaveLength(2));
+    expect(msgBodies(fm)[1]).toEqual({ message: "Noch etwas." });
+  });
+});
