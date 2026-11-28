@@ -200,3 +200,69 @@ async def test_the_mock_provider_never_holds_and_never_leaves_the_seam_incomplet
         out, unavailable = await resolve_figure_placements(_results(text), _claimable_index(vault), vault,
                                                            MockLLMProvider())
         assert unavailable == 0 and out[0].verdict.verdict == "grounded"
+
+
+# ── RULING M-12b: case B only for a figure that states a change ──────────────
+# The delivery run's wrong holds: "… rose from 61% to 73% within 18 months." (the
+# period 18), "Industry 4.0", "14 injection moulding machines". The figure's kind
+# decides (the extractor's kinds; a percent, or a from-to pair), never the judge.
+
+from applire.services.figure_placement import change_figures  # noqa: E402
+
+PERIOD = "Raised OEE in injection moulding from 61 % to 73 % within 18 months."
+MACHINES = "Introduced machine data acquisition at 14 injection moulding machines."
+B_VAULT = _vault(["OEE im Spritzguss innerhalb von 18 Monaten von 61 % auf 73 % gesteigert.",
+                  "MES-System mit Betriebsdatenerfassung an 14 Spritzgussmaschinen eingeführt.",
+                  "Unfallrate (LTIF) im eigenen Bereich von 8,2 auf 3,1 gesenkt."])
+
+
+@pytest.mark.parametrize("text,changes", [
+    (PERIOD, {"61 %", "73 %"}),
+    ("Cut p95 latency from 1.8s to 240ms.", {"1.8s", "240ms"}),
+    ("Deploy time went from 45 to 8 minutes.", {"45", "8 minutes"}),
+    ("Unfallrate von 8,2 auf 3,1 gesenkt.", {"8,2", "3,1"}),
+    ("Reduced turnaround from 10 to 7 days.", {"10", "7"}),
+    ("Led the migration: 12 services over 9 months.", set()),
+    (MACHINES, set()),
+    ("Co-developed the Industry 4.0 roadmap.", set()),
+    ("Managed a budget of €6 million.", set()),
+], ids=["percent-pair+period", "duration-pair", "number-then-unit", "number-pair-de", "small-bare-pair", "two-counts", "count",
+        "name", "size"])
+def test_a_change_is_a_percent_or_a_from_to_pair_by_the_extractors_kinds(text, changes):
+    assert {r.rstrip(".") for r in change_figures(text)} == changes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Rolled out the MES pilot line within 18 months.", MACHINES], ids=["period", "count"])
+async def test_case_b_never_holds_a_figure_that_states_no_change(text):
+    """The judge names no unit for the result; for a period or a count that is
+    no "other result": the work rule decides (no work named → placed)."""
+    v, unavailable = await _run(text, Judge(work=None, result="no unit says this"), vault=B_VAULT)
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
+
+
+@pytest.mark.asyncio
+async def test_case_b_still_holds_a_from_to_pair_for_another_result():
+    v, _ = await _run("Cut the scrap rate from 8.2 to 3.1.", Judge(work=None, result="no unit says this"), vault=B_VAULT)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult"
+
+
+@pytest.mark.asyncio
+async def test_case_a_keeps_its_per_unit_rule_for_a_figure_that_states_no_change():
+    """Two statements hold the count 14: case A still asks which one this is,
+    for every figure (M-12b scopes case B only)."""
+    vault = _vault(["Led a shift of 14 employees.", "MES-System an 14 Spritzgussmaschinen eingeführt."])
+    held, unavailable = await _run(MACHINES, Judge(work=None, result="no unit says this"), vault=vault)
+    assert unavailable == 0 and held.verdict == "misattributed" and held.detail_key == "figureOnOtherResult"
+    placed, _ = await _run(MACHINES, Judge(work=None, result="Spritzgussmaschinen"), vault=vault)
+    assert placed.verdict == "grounded"
+
+
+@pytest.mark.asyncio
+async def test_case_b_asks_no_result_for_a_figure_that_states_no_change():
+    """A single home and no result answer: a count is never incomplete for a
+    missing second answer (the result question is asked only for a change)."""
+    v, unavailable = await _run(MACHINES, Judge(work=None), vault=B_VAULT)
+    assert unavailable == 0 and v.verdict == "grounded"
+    v, unavailable = await _run("Cut the scrap rate from 8.2 to 3.1.", Judge(work=None), vault=B_VAULT)
+    assert unavailable == 1, "a change without the second answer stays incomplete"

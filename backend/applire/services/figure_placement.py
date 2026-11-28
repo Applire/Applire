@@ -68,6 +68,8 @@ class PlacementItem:
     no_figure: list[tuple[str, str]] = field(default_factory=list)  # (id, statement)
     #: Each home's own link group (the home plus its story's other parts).
     groups: dict[str, frozenset[str]] = field(default_factory=dict)
+    #: RULING M-12b: the figure states a change in the claim (``change_figures``).
+    change: bool = True
 
 
 def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
@@ -151,6 +153,7 @@ def collect_items(
         matched = match_figures(extract_figures(claim.text), index).matched
         seen: set[str] = set()
         own = _bare_text(claim.text)
+        changes = change_figures(claim.text)
         for fig, units in matched:
             if fig.kind == "year" or fig.raw in seen:
                 continue
@@ -171,6 +174,7 @@ def collect_items(
                     listed=listed,
                     paragraph=_paragraph_of(claim.location, letter_data),
                     no_figure=_no_figure_records(profile, owners),
+                    change=fig.raw in changes,
                 )
             )
     return items
@@ -180,9 +184,67 @@ def collect_items(
 #: only for a figure that more than one profile statement holds (case A).
 RESULT_ON_EVERY_ITEM = True
 
+#: RULING M-12b — the result answer counts only for a figure that states a
+#: change. Decided by the figure extractor's own kinds (``Figure.kind``:
+#: percent | currency | year | number | duration | datasize), never by words:
+#: a percent always; any other non-year kind only as one end of a from-to
+#: pair. A period, a count, a size, a target or a number inside a name is no
+#: change, and the profile giving it for another thing holds nothing.
+CHANGE_KINDS = frozenset({"percent"})
+#: A pair's first end may be a bare number whose unit the second end states
+#: once ("from 45 to 8 minutes", "von 4,1 auf 2,3 %").
+_UNIT_KINDS = frozenset({"percent", "currency", "duration", "datasize"})
+#: Between the two ends of a pair: at most one word and no figure ("to",
+#: "auf", "→", a dash).
+_PAIR_GAP = re.compile(r"^[^\w]*(?:[^\W\d]+[^\w]*)?$")
+
+
+_BARE_NUMBER = re.compile(r"(?<![\w.,])\d+(?:[.,]\d+)?(?![\w])")
+_YEAR = re.compile(r"(?:19|20)\d\d")
+
+
+@dataclass(frozen=True)
+class _Bare:
+    raw: str
+    kind: str = "number"
+
+
+def change_figures(text: str) -> frozenset[str]:
+    """The figures of *text* that state a change (a fact, by the extractor's
+    kinds): every percent, and both ends of a from-to pair — two neighbouring
+    figures with at most one word between them, of the same kind or a bare
+    number followed by a figure with a unit."""
+    text = text or ""
+    spans: list[tuple[int, int, Any]] = []
+    taken: set[int] = set()
+    for f in extract_figures(text):
+        if f.kind == "year" or not f.raw:
+            continue
+        start = text.find(f.raw)
+        while start in taken and start >= 0:
+            start = text.find(f.raw, start + 1)
+        if start < 0:
+            continue
+        taken.add(start)
+        spans.append((start, start + len(f.raw), f))
+    # A small bare number the extractor leaves out ("from 10 to 7 days") still
+    # ends a pair: it reads as kind "number" (never a year, never inside a figure).
+    for m in _BARE_NUMBER.finditer(text):
+        if not any(a <= m.start() < b for a, b, _ in spans) and not _YEAR.fullmatch(m.group(0)):
+            spans.append((m.start(), m.end(), _Bare(m.group(0))))
+    spans.sort(key=lambda t: t[0])
+    out = {f.raw for _, _, f in spans if f.kind in CHANGE_KINDS}
+    for (s1, e1, a), (s2, e2, b) in zip(spans, spans[1:]):
+        same = a.kind == b.kind or (a.kind == "number" and b.kind in _UNIT_KINDS)
+        if same and s2 >= e1 and _PAIR_GAP.match(text[e1:s2]):
+            out |= {a.raw, b.raw}
+    return frozenset(out)
+
 
 def reads_result(item: PlacementItem) -> bool:
-    return RESULT_ON_EVERY_ITEM or len(item.home) > 1
+    """Case A (several homes) reads the result answer for every figure; case B
+    (one home) only for a figure that states a change (RULING M-12b)."""
+    return len(item.home) > 1 or (RESULT_ON_EVERY_ITEM and item.change)
 
 
 def _stating(item: PlacementItem, result_units: Any, ids: dict[str, str]) -> set[str]:
@@ -213,8 +275,9 @@ def decide(
             return "unanswered"
         stating = _stating(item, result_units, ids)
         if not stating:
-            # No statement holding the figure states this result (case B: another
-            # measured thing, the other direction): the figure measures something else.
+            # No statement holding the figure states this result (case A: any
+            # figure; case B: a change — another measured thing, the other
+            # direction): the figure measures something else.
             return "other_result"
         allowed = frozenset().union(*(item.groups.get(h, frozenset({h})) for h in stating))
     if not works:
