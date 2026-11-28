@@ -159,4 +159,4 @@ NEW INFORMATION to reconcile into the profile:
   "answer": "We cut the batch-release turnaround for the individualized therapies by 65% — that was the big one for us."
 }
 
-Emit the JSON op batch now: {"ops": [...], "ambiguities": [...], "denials": [...]}.
+Emit the JSON op batch now: {"ops": [...], "ambiguities": [...], "denials": [...], "no_example": [...]}.

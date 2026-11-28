@@ -1466,3 +1466,16 @@ class ReconcileResult(BaseModel):
     # no-write witness, which maps it onto the receipt copy the candidate reads
     # and falls back to the pre-amendment `no_write` wording when it is absent.
     empty_reason: EmptyReason | None = None
+    # #853 shape 1 — denials the model emitted that the person's answer cannot
+    # carry (it names neither the item nor a negation;
+    # ``denial_grounding.unsaid_denial_gate``). NOT recorded and never demote
+    # anything; the stance guard still reads them as vetoes. The committer writes
+    # them on the turn's durable record (``EnrichmentRecord.refused_denials``).
+    refused_denials: list[str] = Field(default_factory=list)
+    # #853 shape 2 — items the person says they cannot name an example of,
+    # neither affirming nor denying having them (the reconciler's
+    # ``no_example`` array). Never a denial; the interview asks ONE follow-up.
+    no_example: list[str] = Field(default_factory=list)
+    # #854 — bullet conflicts not parked because their incoming bullet is the
+    # person's answer as spoken (``conflict_values.refuse_spoken_conflicts``).
+    refused_conflicts: list[FlagConflict] = Field(default_factory=list)

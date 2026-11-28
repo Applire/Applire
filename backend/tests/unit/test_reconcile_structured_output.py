@@ -50,13 +50,14 @@ def test_the_union_tag_survives_as_a_const_on_every_branch():
 
 
 def test_the_envelope_is_the_keys_the_engine_reads():
-    """Four keys, three required. `empty_reason` (ADR-046 amended 2026-09-11,
+    """Five keys, three required (`no_example`, #853, optional). `empty_reason` (ADR-046 amended 2026-09-11,
     ruling M5.1.4) is the one the prompt asks for ONLY on an empty batch, so
     putting it in `required` would contradict the prose on every ordinary turn —
     the same "second specification" discipline `_hide` applies in reverse."""
     schema = reconcile_response_schema()
+    # #853 shape 2: ``no_example`` is optional like ``empty_reason`` (usually []).
     assert list(schema["properties"]) == [
-        "ops", "ambiguities", "denials", "empty_reason",
+        "ops", "ambiguities", "denials", "no_example", "empty_reason",
     ]
     assert schema["required"] == ["ops", "ambiguities", "denials"]
     assert schema["properties"]["denials"]["items"] == {"type": "string"}

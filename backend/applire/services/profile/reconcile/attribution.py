@@ -115,6 +115,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from applire.utils.figure_notation import NUMBER_TOKEN_PATTERN, canonical_number, normalise_figure_text
 from applire.schemas.profile import MasterProfileData, ProjectEntry, WorkEntry
 from applire.services.ats_audit import skill_tokens
 from applire.services.profile.label_text import truncate_at_word
@@ -892,7 +893,14 @@ HELD_SCALAR_FIELDS = (
     "team_size", "budget_managed", "location", "start_date", "end_date", "industry_context",
 )
 
-_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+_NUMBER_RE = re.compile(NUMBER_TOKEN_PATTERN)
+
+
+def _holds_numbers(numbers: list[str], text: str) -> bool:
+    """#855: every number of the value is IN ``text`` by value (the one figure
+    normaliser: 1200 == "1.200" == "1 200"), not by its raw spelling."""
+    have = {canonical_number(n) for n in re.findall(r"(?<![\d.,])" + NUMBER_TOKEN_PATTERN, normalise_figure_text(text))}
+    return all(canonical_number(n) in have for n in numbers)
 
 
 def _value_sentence(value: Any, sentences: list[str]) -> str | None:
@@ -912,10 +920,7 @@ def _value_sentence_by_number(text: str, sentences: list[str]) -> str | None:
     numbers = _NUMBER_RE.findall(str(text))
     if not numbers:
         return None
-    hits = [
-        s for s in sentences
-        if all(re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d]|[.,]\d)", s) for n in numbers)
-    ]
+    hits = [s for s in sentences if _holds_numbers(numbers, s)]
     return hits[0] if len(hits) == 1 else None
 
 
@@ -943,10 +948,7 @@ def _clause_anchor(
     text = str(value)
     numbers = _NUMBER_RE.findall(text)
     if numbers:
-        hits = [
-            c for c in clauses
-            if all(re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d]|[.,]\d)", c) for n in numbers)
-        ]
+        hits = [c for c in clauses if _holds_numbers(numbers, c)]
     else:
         owning = _owning_sentence(text, clauses)
         hits = [owning] if owning is not None else []

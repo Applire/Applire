@@ -354,7 +354,13 @@ Editing a generated letter's sections is UI-only.
   handling — one submission, one `status`. `status` names the most actionable
   outcome, not whether the text was accepted: `conflict` beside a list of
   `changes` means those changes are saved and one dispute waits for the human.
-  `summary` says both in one sentence.
+  `summary` says both in one sentence. **"No example" is not a "no".** When the
+  person only said they cannot give an example of something ("Zu X kann ich
+  kein konkretes Beispiel nennen"), nothing is stored for it — neither a claim
+  nor a denial — and the result (here and on each `submit_claims` result)
+  carries `follow_up_questions`: `[{item, question}]`. Ask the person
+  `question` once, about `item`, and submit their reply as testimony that
+  names the item. Never record it as a denial yourself.
 - `resolve_gap` — resolve ONE gap cluster in a single call, the guided way:
   pass a `gap_id` from `analyze_gaps`' `gap_clusters` plus the candidate's
   testimony; Applire generates the scoped question, applies your answer
@@ -382,8 +388,11 @@ Editing a generated letter's sections is UI-only.
   `options`) is a conflict between two values — answer it through the profile
   review (`run_interview()` without `job_id`, see *Keeping the vault honest*).
   **Follow-ups.** When the gap asks one more question — an answer that
-  covered only part of it, one that added nothing, or a denial whose skill
-  area is worth one probe — the result carries `follow_up_question`. Put it
+  covered only part of it, one that added nothing, an answer that only said
+  "I can't give an example of X" (the question is then the fixed line "Have
+  you worked with it, even without a specific example?" / "Hast du damit
+  gearbeitet, auch ohne konkretes Beispiel?", asked once), or a denial whose
+  skill area is worth one probe — the result carries `follow_up_question`. Put it
   to the human and pass their answer as a NEW `resolve_gap` call on the SAME
   `gap_id`: that call IS the follow-up turn. Every gap has one question
   budget shared by every door (`INTERVIEW_MAX_QUESTIONS_PER_GAP`, default 2 —

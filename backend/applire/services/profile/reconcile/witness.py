@@ -185,6 +185,7 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Sequence
 
+from applire.utils.figure_notation import canonical_number
 from applire.schemas.profile import ImportNotApplied
 from applire.services.profile.label_text import truncate_at_word
 from applire.schemas.testimony import NotApplied
@@ -208,7 +209,7 @@ _DIGIT_RUN_RE = re.compile(r"\d+(?:[.,]\d+)*")
 _DE_DATE_RE = re.compile(r"^\d{1,2}\.\d{1,2}\.\d{2,4}$|^\d{1,2}\.\d{4}$")
 # Space- or NBSP-grouped thousands ("1 350 000") are one figure, not three
 # — folded into a plain digit run before extraction (same pass).
-_SPACE_GROUP_RE = re.compile(r"(?<=\d)[ \u00a0\u202f](?=\d{3}(?!\d))")
+_SPACE_GROUP_RE = re.compile(r"(?<=\d)[ \u00a0\u2007\u2009\u202f](?=\d{3}(?!\d))")  # #855: + thin/figure space
 
 # A small, independent DE/EN magnitude-word table (see module docstring for
 # why this is not imported from `services.oracle.matchers.figures`).
@@ -259,6 +260,7 @@ def _canonical_digit_variants(raw_digits: str) -> set[str]:
     variants = {
         raw_digits.replace(".", "").replace(",", ""),
         raw_digits.replace(".", "").replace(",", "."),
+        canonical_number(raw_digits),  # #855: the one normaliser's reading
     }
     # A single separator followed by anything but a 3-digit group is a DECIMAL
     # point in either locale ("1.5M", "2.75"): a thousands group is always

@@ -109,4 +109,4 @@ NEW INFORMATION to reconcile into the profile:
   "answer": "While I have not worked with insulin in particular, I have 15+ years of experience with manufacturing in the pharmaceutical industry - sterile injectables at aldmoor pharma, diagnostic kits at the lab network and now cell therapies and individualized cell therapies"
 }
 
-Emit the JSON op batch now: {"ops": [...], "ambiguities": [...], "denials": [...]}.
+Emit the JSON op batch now: {"ops": [...], "ambiguities": [...], "denials": [...], "no_example": [...]}.

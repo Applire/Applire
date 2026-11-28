@@ -44,6 +44,7 @@ import re
 
 from typing import Literal
 
+from applire.utils.figure_notation import NUMBER_TOKEN_PATTERN, canonical_number, normalise_figure_text
 from applire import constants
 from applire.schemas.profile import Conflict
 
@@ -94,7 +95,7 @@ def classify_reconciliation(
 _ACHIEVEMENT_FIELDS = frozenset(
     {"achievements", "responsibilities", "description", "outcome", "impact", "result"}
 )
-_FIGURE = re.compile(r"\d+(?:[.,]\d+)?")
+_FIGURE = re.compile(NUMBER_TOKEN_PATTERN)
 
 
 def _figures(value: object) -> set[str]:
@@ -105,7 +106,8 @@ def _figures(value: object) -> set[str]:
         return out
     if value is None:
         return set()
-    return {m.replace(",", ".") for m in _FIGURE.findall(str(value))}
+    # #855: one figure normaliser — "1.200" == "1,200" == "1 200" == 1200
+    return {canonical_number(m) for m in _FIGURE.findall(normalise_figure_text(str(value)))}
 
 
 def _figure_contradiction(conflict: Conflict) -> bool:

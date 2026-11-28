@@ -811,6 +811,12 @@ class MockLLMProvider(LLMProvider):
         if "you compare the certificates of one person's profile" in system_lower:
             return {"matches": []}
 
+        # #854 (Sorbet gate-blockers WP-I) — the spoken-conflict rewrite
+        # (`prompts/profile_conflict_bullet.py`). The cautious real shape: no
+        # bullet, so the conflict is refused (never parked as spoken).
+        if "you write one cv bullet. a person answered an interview question" in system_lower:
+            return {"bullet": ""}
+
         # Sorbet invite-gate WP-V — the bullet-replace loop
         # (`prompts/profile_replace.py`). The cautious answers in the real
         # shapes: the author withdraws (both bullets stay, nothing is asked),
