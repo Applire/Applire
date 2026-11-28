@@ -119,10 +119,12 @@ def test_the_single_separator_three_digit_form_is_a_thousands_grouping():
     assert _vals("1.800 ms") == _vals("1,800 ms") == [("duration", "1800")]
 
 
-def test_a_plain_ascii_space_is_not_a_thousands_separator():
-    """Only typographic spaces group digits: "10 200" in running text can be two
-    numbers, so it keeps its two readings."""
-    assert _vals("12 345") == [("number", "12"), ("number", "345")]
+def test_a_plain_ascii_space_groups_only_before_a_word_unit_or_sentence_end():
+    """D5 (2026-11-28) replaced "a plain ASCII space never groups": it groups in
+    the narrow DIN 5008 shape (``test_oracle_figure_notation_d5.py``); when
+    another number follows, the digits keep their separate readings."""
+    assert _vals("12 345 Kunden") == [("number", "12345")]
+    assert _vals("12 345 7 und 9") == [("number", "12"), ("number", "345")]
 
 
 def test_normalise_keeps_length_so_spans_map_back():

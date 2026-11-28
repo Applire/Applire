@@ -332,6 +332,39 @@ _PERCENT_RANGE_DASH_RE = re.compile(
 # time-to-value phrasing, not a percentage range).
 _RANGE_YEAR_RE = re.compile(r"(?:19|20)\d{2}")
 
+# D5 (#855 adversarial pass, 2026-11-28): the same German/English habit for a
+# DURATION range — "von 45 auf 8 Min", "from 45 to 8 minutes" — left the range
+# start a bare number 45 that a Vault "from 45 min to 8 min" could not back
+# (the #215 cross-kind refusal), so a true figure was held. The trailing time
+# unit is distributed onto the range start exactly as #412 does for percent
+# (word form only, preposition required, a year never receives it), and the
+# Vault keeps the bare reading too (``extract_range_bare_numbers``). Corpus
+# 2026-11-28: 117 distinct contexts state a duration range's unit once ("from
+# 45 to 8 minutes" in Vaults, documents and stored claims), 0 the dash form.
+_DURATION_RANGE_WORD_RE = re.compile(
+    r"\b(?i:von|from|zwischen|between)\s+(\d+(?:[.,]\d+)?)"
+    r"\s+(?i:auf|bis|und|to|and)\s+\d+(?:[.,]\d+)?\s?"
+    r"(?:(?P<s>s)(?![\w])(?!\s+of\b)|(?P<h>h)(?![\w])"
+    r"|(?P<word>(?i:" + "|".join(sorted(_DURATION_MS, key=lambda t: (-len(t), t))) + r"))\.?(?![\w]))"
+)
+
+
+def _duration_range_bare_spans(text: str) -> list[tuple[str, tuple[int, int], int]]:
+    """(raw, span, ms factor) of every bare leading duration-range number."""
+    out: list[tuple[str, tuple[int, int], int]] = []
+    for m in _DURATION_RANGE_WORD_RE.finditer(text):
+        raw = m.group(1)
+        if _RANGE_YEAR_RE.fullmatch(raw):
+            continue
+        if m.group("s"):
+            factor = 1000
+        elif m.group("h"):
+            factor = 3_600_000
+        else:
+            factor = _DURATION_MS[m.group("word").lower()]
+        out.append((raw, m.span(1), factor))
+    return out
+
 
 def _percent_range_bare_spans(text: str) -> list[tuple[str, tuple[int, int]]]:
     """(raw, span) of every bare leading range number owed a trailing %."""
@@ -557,6 +590,16 @@ def extract_figures(text: str) -> list[Figure]:
         if not _free(*span):
             continue
         figures.append(Figure("percent", _canonical_number(raw), original[span[0]:span[1]]))
+        consumed.append(span)
+
+    # D5: the same pre-pass for a duration range stating its unit once.
+    for raw, span, factor in _duration_range_bare_spans(text):
+        if not _free(*span) or _overlaps(span, identifier_spans) or _overlaps(span, exempt_spans):
+            continue
+        value = _scaled(_canonical_number(raw), factor)
+        if value is None:
+            continue
+        figures.append(Figure("duration", value, original[span[0]:span[1]]))
         consumed.append(span)
 
     for m in _PERCENT_RE.finditer(text):
@@ -843,6 +886,10 @@ def extract_range_bare_numbers(text: str) -> list[Figure]:
     """
     figures: list[Figure] = []
     for raw, _span in _percent_range_bare_spans(text):
+        if _NUMBER_RE.fullmatch(raw):
+            figures.append(Figure("number", _canonical_number(raw), raw))
+    # D5: a duration range start keeps its bare reading on the Vault side too.
+    for raw, _span, _factor in _duration_range_bare_spans(normalise_figure_text(text)):
         if _NUMBER_RE.fullmatch(raw):
             figures.append(Figure("number", _canonical_number(raw), raw))
     return figures

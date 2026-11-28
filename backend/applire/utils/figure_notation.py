@@ -60,8 +60,18 @@ _GROUPED_RE = re.compile(r"^\d{1,3}(?:[.,]\d{3})+$")
 # captured corpus (9 DB dumps, 2528 stored claims; 64 LLM logs): every
 # single-mark three-digit figure followed its language's grouping convention
 # ("200.000 Rechnungen", "200,000 invoices"); 0 three-decimal uses.
-# A plain ASCII space never groups digits — "10 200" in prose can be two
-# numbers.
+# A plain ASCII space groups digits only in the narrow DIN 5008 shape (D5,
+# adversarial pass 2026-11-28): a head of one to three digits that does not
+# start with 0 and does not follow a digit or a mark, then ONE space and
+# exactly three digits (repeated), then a word, a unit or the end of the
+# sentence ("40 000 Kunden", "40 000 €", "+40 000 Nutzer", "von 8 000 auf
+# 12 000 Nutzer", "stieg auf 40 000."). When another number follows, the
+# digits stay apart ("Werte 10 200 7"), and a phone number never joins
+# ("+49 261 0000000": digits follow; "089 123 456": a group never starts
+# with 0). Before, "40 000 Kunden" read as 40 and a Vault "40" backed
+# it. Measured on the captured corpus (27,460 Vault strings, 4,488 document
+# strings, 2,528 stored claims, 17,524 LLM responses): an unrestricted
+# space-group shape hits 15 contexts, all phone numbers; this shape hits 0.
 #
 # ADR-062 classification: FACT — the characters of one number token and the
 # token adjacent to it; no reading of the surrounding prose.
@@ -71,12 +81,17 @@ _SPACE_GROUP_RE = re.compile(
     r"(?<![\d.,])\d{1,3}(?:[" + _TYPO_SPACES + r"'’]\d{3})+(?![\d])(?P<tail>[.,]\d+)?"
 )
 _SPACE_GROUP_JOINT_RE = re.compile(r"[" + _TYPO_SPACES + r"'’]")
+_ASCII_GROUP_RE = re.compile(
+    r"(?<![\d.,])(?<!\d )(?!0)\d{1,3}(?: \d{3})+(?![\d])(?P<tail>[.,]\d+)?"
+    r"(?=\s?(?:[^\W\d_]|[€$£%])|[.,;:!?)]?(?:\s+[^\d\s]|\s*$))"
+)
 
 
 def normalise_figure_text(text: str) -> str:
     """``text`` with figure notation normalised, SAME LENGTH as ``text``.
 
     "40 000" → "40,000", "1 234,5" → "1.234,5", "40'000" → "40,000",
+    "40 000 Kunden" (ASCII space, a word after it) → "40,000 Kunden",
     "1,8 s" → "1,8 s"; everything else unchanged. See the block comment.
     """
     if not text:
@@ -88,7 +103,14 @@ def normalise_figure_text(text: str) -> str:
         body = m.group(0)[: len(m.group(0)) - len(tail)]
         return _SPACE_GROUP_JOINT_RE.sub(mark, body) + tail
 
-    return _SPACE_GROUP_RE.sub(_group, text).translate(_TYPO_SPACE_TABLE)
+    def _ascii_group(m: re.Match) -> str:
+        tail = m.group("tail") or ""
+        mark = "." if tail.startswith(",") else ","
+        body = m.group(0)[: len(m.group(0)) - len(tail)]
+        return body.replace(" ", mark) + tail
+
+    text = _SPACE_GROUP_RE.sub(_group, text).translate(_TYPO_SPACE_TABLE)
+    return _ASCII_GROUP_RE.sub(_ascii_group, text)
 
 
 def canonical_number(s: str) -> str:
