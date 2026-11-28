@@ -536,3 +536,37 @@ async def test_seam_853b_enrich_router(db, monkeypatch):
 @pytest.mark.asyncio
 async def test_seam_853b_cv_assist_accept(db, monkeypatch):
     await _assert_negation_elsewhere_refused_and_bare_kept("cv_assist", db, monkeypatch)
+
+
+# RULING I-4 — the one place an opening "Nein" counts: a reply about ONE
+# concept (``answer_about``, rule 9 / MD-Q11 F8) that opens with a no denies
+# exactly that concept; the same words without ``answer_about`` are refused.
+OPENING_NO = "Nein, aber Docker kenne ich gut."
+
+
+async def _door_interview_about(db, provider, answer, about):
+    from applire.services.profile import _get_latest
+    from applire.services.profile.reconcile.interview_bridge import reconcile_interview_turn
+
+    record = await _get_latest(db, HARNESS_USER_ID)
+    turn = await reconcile_interview_turn(
+        db, profile_record=record, gap="Kubernetes", question=LINE_DE,
+        answer=answer, provider=provider, session_id="seam-about", answer_about=about,
+    )
+    await db.commit()
+    return turn
+
+
+@pytest.mark.asyncio
+async def test_seam_i4_opening_no_on_an_answer_about_reply_denies_exactly_that_concept(db):
+    await _seed_profile(db)
+    turn = await _door_interview_about(db, _Provider(_deny("Kubernetes", "Helm")), OPENING_NO, "Kubernetes")
+    assert turn.denied_concepts == ["Kubernetes"] and turn.refused_denials == ["Helm"]
+    assert "Kubernetes" in _denied(await _meta(db))
+
+
+@pytest.mark.asyncio
+async def test_seam_i4_opening_no_without_answer_about_is_refused(db):
+    await _seed_profile(db)
+    turn = await _door_interview_about(db, _Provider(_deny("Kubernetes")), OPENING_NO, None)
+    assert turn.denied_concepts == [] and turn.refused_denials == ["Kubernetes"]
