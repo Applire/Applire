@@ -820,6 +820,11 @@ async def walked(kind: Kind, doc_id: uuid.UUID, db: AsyncSession, *, user_id: uu
 SEND_LANGUAGE_KEY = "send:document-language"
 
 
+class ProposalStale(Exception):
+    """#856 M-13: the take-out proposal no longer matches the document → 409
+    ``proposal_stale``; nothing was written, and the refusal carries no state."""
+
+
 class ResolverUnavailable(Exception):
     """WP-B's corrector action is not installed yet (stub raises
     ``NotImplementedError``) → 503; nothing was written."""
@@ -947,22 +952,36 @@ async def as_goal(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, pro
     return await _resolve_with_edit(kind, doc_id, key, "as_goal", call, db, owner=owner)
 
 
-async def figure_out(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, provider, *, user_id: uuid.UUID | None = None) -> ActionOutcome:
-    """#856 RULING M-6 — "Hat genau diese Tätigkeit das Ergebnis gebracht?" → "Nein,
-    Zahl herausnehmen": WP-B's ``narrow_or_remove(mode="drop_result")`` — the result
-    clause leaves the line together with its figure, the work stays; decision
-    ``taken_out`` with undo."""
+async def figure_out(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, provider, *, user_id: uuid.UUID | None = None):
+    """#856 RULING M-13 step 1 — "Nein, Zahl herausnehmen" PROPOSES the line as it
+    would read without the result (the v2 edit, the code checks, one reviewer
+    call). Nothing is written, stored or decided: an abandoned proposal leaves
+    no trace. Returns ``delivery_actions.FigureOutProposal``."""
     from applire.services.owner_resolution import resolve_owner
 
     owner = resolve_owner(user_id, site="review_actions.figure_out")
     da = _delivery_actions()
+    record = await load_document(kind, doc_id, db, user_id=owner)
+    _listed_or_raise(record, key)
+    return await _call_delivery(da.propose_figure_out, kind, doc_id, key, db, provider, user_id=owner)
+
+
+async def figure_out_apply(kind: Kind, doc_id: uuid.UUID, key: str, line: str, basis: str, db: AsyncSession, *, user_id: uuid.UUID | None = None) -> ActionOutcome:
+    """#856 RULING M-13 step 2 — [Übernehmen]: write the proposed line under its
+    basis; decision ``taken_out`` with undo. A stale basis is
+    :class:`ProposalStale` (409, no state, GB-6)."""
+    from applire.services.owner_resolution import resolve_owner
+
+    owner = resolve_owner(user_id, site="review_actions.figure_out_apply")
+    da = _delivery_actions()
 
     async def call():
-        return await _call_delivery(
-            da.narrow_or_remove, kind, doc_id, key, db, provider, mode="drop_result", user_id=owner,
-        )
+        try:
+            return await da.apply_figure_out(kind, doc_id, key, line, basis, db, user_id=owner)
+        except da.ProposalStale as exc:
+            raise ProposalStale(str(exc)) from exc
 
-    return await _resolve_with_edit(kind, doc_id, key, "taken_out", call, db, owner=owner)
+    return await _resolve_with_edit(kind, doc_id, key, "taken_out", call, db, owner=owner, listed_required=False)
 
 
 def _language_check_failed(record) -> bool:

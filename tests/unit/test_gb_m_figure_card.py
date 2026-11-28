@@ -122,10 +122,15 @@ class Judge:
 
 
 class Editor:
-    """The delivery editor double: DROP RESULT returns the line without its result."""
+    """The delivery editor double: DROP RESULT returns the line without its result;
+    the take-out reviewer (M-13) answers ``review``."""
 
-    def __init__(self, out=None):
-        self.out, self.prompts = out, []
+    def __init__(self, out=None, review="SAME_MINUS_RESULT"):
+        self.out, self.prompts, self.review, self.reviews = out, [], review, []
+
+    async def aparse_json(self, prompt, **kw):
+        self.reviews.append((prompt, kw))
+        return {"verdict": self.review}
 
     async def acomplete(self, prompt, **kw):
         self.prompts.append(prompt)
@@ -230,33 +235,110 @@ async def test_the_card_is_stamped_with_its_own_resolver(seeded, kind):
 # ── web card: the three answers ────────────────────────────────────────────────
 
 
+def _apply(seeded, record, proposal, key, **over):
+    body = {"finding_key": key, "line": proposal["after"], "basis": proposal["basis"], **over}
+    return _post(seeded, f"/api/cv/{record.id}/review/figure-out-apply", body)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", KINDS)
-async def test_no_take_the_figure_out_clears_the_web_card(seeded, kind):
+async def test_no_take_the_figure_out_proposes_first_and_applies_on_accept(seeded, kind):
+    """RULING M-13: step 1 shows the line as it would read and changes nothing;
+    step 2 ([Übernehmen]) writes exactly that line and clears the card."""
     await _vault(seeded["db"], _vault_for(kind))
     record = await _web_cv(seeded, _content(MES_EN))
+    key = _key(record, MES_EN)
+    state_before, rows_before = copy.deepcopy(record.review_state), _figure_rows(record)
     editor = Editor()
-    r = _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": _key(record, MES_EN)}, editor)
+    r = _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": key}, editor)
+    assert r.status_code == 200, r.text
+    proposal = r.json()
+    assert proposal["offered"] is True and proposal["after"] == MES_EN_WORK and proposal["before"] == MES_EN
+    assert "DROP RESULT" in editor.prompts[0] and "FIGURE: 30%" in editor.prompts[0]
+    assert len(editor.reviews) == 1, "one reviewer call per take-out"
+    await seeded["db"].refresh(record)
+    assert _figure_rows(record) == rows_before and record.review_state == state_before, "nothing written"
+
+    r = _apply(seeded, record, proposal, key)
     assert r.status_code == 200, r.text
     assert r.json()["still_listed"] is False
-    assert "DROP RESULT" in editor.prompts[0] and "TOGETHER WITH its figure" in editor.prompts[0]
     await seeded["db"].refresh(record)
     assert _figure_rows(record) == {}
-    bullets = record.section_overrides or {}
-    assert MES_EN_WORK in json.dumps(bullets, ensure_ascii=False)
+    assert MES_EN_WORK in json.dumps(record.section_overrides or {}, ensure_ascii=False)
 
 
 @pytest.mark.asyncio
-async def test_take_the_figure_out_refuses_an_edit_that_keeps_the_figure_or_adds_one(seeded):
+@pytest.mark.parametrize("out", [MES_EN_WORK[:-1] + "; turnaround fell by 30%.",
+                                 MES_EN_WORK[:-1] + " for 12 laboratories.",
+                                 "Connected the laboratory systems with the production MES.",
+                                 "<EMPTY>"],
+                         ids=["figure-kept", "new-number", "reordered", "nothing-left"])
+async def test_a_take_out_the_code_refuses_is_not_offered_and_the_reviewer_is_not_asked(seeded, out):
+    await _vault(seeded["db"], _vault_for("figureOnOtherWork"))
+    record = await _web_cv(seeded, _content(MES_EN))
+    editor = Editor(out)
+    r = _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": _key(record, MES_EN)}, editor)
+    assert r.status_code == 200, r.text
+    assert r.json()["offered"] is False and r.json()["after"] is None and r.json()["basis"] is None
+    assert editor.reviews == []
+    await seeded["db"].refresh(record)
+    assert MES_EN in _figure_rows(record), "nothing was written"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["LOST_FACT", "SAYS_NEW", "NOT_A_SENTENCE", "maybe"])
+async def test_a_take_out_the_reviewer_objects_to_is_not_offered(seeded, review):
+    await _vault(seeded["db"], _vault_for("figureOnOtherWork"))
+    record = await _web_cv(seeded, _content(MES_EN))
+    editor = Editor(review=review)
+    r = _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": _key(record, MES_EN)}, editor)
+    assert r.json()["offered"] is False, r.text
+    prompt, kw = editor.reviews[0]
+    assert "ORIGINAL:\n" + MES_EN in prompt and "EDITED:\n" + MES_EN_WORK in prompt
+    assert kw["temperature"] == 0.1
+
+
+@pytest.mark.asyncio
+async def test_the_reviewer_call_carries_its_own_stage_label(seeded):
+    from applire.providers.llm import debug_log
+
+    seen = []
+
+    class Labelled(Editor):
+        async def aparse_json(self, prompt, **kw):
+            seen.append(debug_log.current_call_labels() if hasattr(debug_log, "current_call_labels")
+                        else (debug_log._stage.get(), debug_log._review_role.get()))
+            return await super().aparse_json(prompt, **kw)
+
+    await _vault(seeded["db"], _vault_for("figureOnOtherWork"))
+    record = await _web_cv(seeded, _content(MES_EN))
+    _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": _key(record, MES_EN)}, Labelled())
+    assert seen and seen[0][0] == "review_figure_out" and seen[0][1] == "reviewer", seen
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tamper", ["line", "basis", "line-changed"])
+async def test_a_stale_or_foreign_proposal_is_refused_with_no_state(seeded, tamper):
+    """GB-6 for the take-out: the apply step re-derives the basis from the line as it
+    stands; another line, another basis, or a line edited meanwhile writes nothing."""
     await _vault(seeded["db"], _vault_for("figureOnOtherWork"))
     record = await _web_cv(seeded, _content(MES_EN))
     key = _key(record, MES_EN)
-    for out in (MES_EN_WORK[:-1] + "; turnaround fell by 30%.",
-                MES_EN_WORK[:-1] + " for 12 laboratories."):
-        r = _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": key}, Editor(out))
-        assert r.status_code >= 400, (out, r.text)
-        await seeded["db"].refresh(record)
-        assert MES_EN in _figure_rows(record), "nothing was written"
+    proposal = _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": key}, Editor()).json()
+    over = {}
+    if tamper == "line":
+        over = {"line": "Connected the production MES."}
+    elif tamper == "basis":
+        over = {"basis": "f" * 32}
+    else:
+        stale = await _web_cv(seeded, _content(MES_EN.replace("automatically", "nightly")))
+        record, key = stale, _key(stale, MES_EN.replace("automatically", "nightly"))
+    state_before = copy.deepcopy(record.review_state)
+    r = _apply(seeded, record, proposal, key, **over)
+    assert r.status_code == 409 and r.json()["detail"]["error"] == "proposal_stale", r.text
+    assert set(r.json()["detail"]) == {"error", "message"}
+    await seeded["db"].refresh(record)
+    assert record.review_state == state_before and _figure_rows(record), "nothing written"
 
 
 @pytest.mark.asyncio
@@ -333,7 +415,9 @@ async def test_keep_follows_the_card_one_two_and_after_one_was_taken_out(seeded)
     assert [p["key"] for p in check["notes"] if p.get("key") == "oracle.figure_placement"] == [
         "oracle.figure_placement"] * 2
 
-    r = _post(seeded, f"/api/cv/{two.id}/review/figure-out", {"finding_key": _key(two, MAINT_EN)}, Editor())
+    key = _key(two, MAINT_EN)
+    proposal = _post(seeded, f"/api/cv/{two.id}/review/figure-out", {"finding_key": key}, Editor()).json()
+    r = _apply(seeded, two, proposal, key)
     assert r.status_code == 200, r.text
     await seeded["db"].refresh(two)
     check, n = await _open_points(two)

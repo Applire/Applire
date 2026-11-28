@@ -34,7 +34,7 @@ MODEL_WORK = frozenset({
     "POST /api/cover-letter/generate",
     "POST /api/cover-letter/{doc_id}/review/add-evidence",
     "POST /api/cover-letter/{doc_id}/review/as-goal",
-    "POST /api/cover-letter/{doc_id}/review/figure-out",  # #856 M-6 "Nein, Zahl herausnehmen"
+    "POST /api/cover-letter/{doc_id}/review/figure-out",  # #856 M-6/M-13 "Nein, Zahl herausnehmen" (proposes)
     "POST /api/cover-letter/{doc_id}/review/move",
     "POST /api/cover-letter/{doc_id}/review/recheck",
     "POST /api/cover-letter/{doc_id}/review/removal-evidence",
@@ -48,7 +48,7 @@ MODEL_WORK = frozenset({
     "POST /api/cv/{cv_id}/sections/{section_id}/rewrite",
     "POST /api/cv/{doc_id}/review/add-evidence",
     "POST /api/cv/{doc_id}/review/as-goal",
-    "POST /api/cv/{doc_id}/review/figure-out",  # #856 M-6 "Nein, Zahl herausnehmen"
+    "POST /api/cv/{doc_id}/review/figure-out",  # #856 M-6/M-13 "Nein, Zahl herausnehmen" (proposes)
     "POST /api/cv/{doc_id}/review/move",
     "POST /api/cv/{doc_id}/review/recheck",
     "POST /api/cv/{doc_id}/review/removal-evidence",
@@ -77,12 +77,14 @@ MODEL_WORK = frozenset({
 LAYERED = frozenset({
     "PATCH /api/cover-letter/{cl_id}/section",
     "POST /api/cover-letter/{doc_id}/review/edited",
+    "POST /api/cover-letter/{doc_id}/review/figure-out-apply",  # #856 M-13 [Übernehmen]: write + re-audit
     "POST /api/cover-letter/{doc_id}/review/keep-length",
     "POST /api/cover-letter/{doc_id}/review/supported",
     "POST /api/cover-letter/{doc_id}/review/undo",
     "POST /api/cv/{cv_id}/page-overflow",
     "PATCH /api/cv/{cv_id}/sections/{section_id:path}",
     "POST /api/cv/{doc_id}/review/edited",
+    "POST /api/cv/{doc_id}/review/figure-out-apply",  # #856 M-13 [Übernehmen]: write + re-audit
     "POST /api/cv/{doc_id}/review/keep-length",
     "POST /api/cv/{doc_id}/review/supported",
     "POST /api/cv/{doc_id}/review/undo",
