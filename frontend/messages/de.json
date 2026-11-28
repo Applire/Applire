@@ -2380,7 +2380,11 @@
       "keepFigureAll": "Ja, passt so – für alle {n} offenen Punkte",
       "keepFigureSub": "Nur für dieses Dokument.",
       "figureOut": "Nein, Zahl herausnehmen",
-      "figureOutSub": "Das Ergebnis verlässt mit seiner Zahl die Zeile; die eigene Aussage bleibt in Deinem Profil."
+      "figureOutSub": "Das Ergebnis verlässt mit seiner Zahl die Zeile; die eigene Aussage bleibt in Deinem Profil.",
+      "figureOutProposalIntro": "So würde die Zeile lauten:",
+      "figureOutApply": "Übernehmen",
+      "figureOutCancel": "Abbrechen",
+      "figureOutFailed": "Die Zahl ließ sich nicht sauber herausnehmen."
     }
   },
   "upgradeNotice": {
