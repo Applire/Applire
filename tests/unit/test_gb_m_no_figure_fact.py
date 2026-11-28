@@ -308,6 +308,25 @@ async def test_the_switch_notes_the_lines_the_answer_wrote(db, door):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("door", DOORS, ids=["web", "agent"])
+async def test_the_switch_with_the_same_words_in_the_answer_asks_nothing_more(db, door):
+    """The switch is the person's yes: an answer that also SAYS it has no
+    figure is noted once and is never asked about again in the same turn
+    (found on the real walk, M-9 step 4: the record was written and the next
+    turn asked "… so festhalten?" about the same work)."""
+    created = await _start(db)
+    reply = _reply([WORK])
+    reply["ops"] = [{"op": "add_bullets", "target": W, "responsibilities": ["MES an die Laborsysteme gekoppelt"]}]
+    r = await door(db, created.session_id, ANSWER_ONE, _Provider(reply), no_figure=True)
+    rec = r["no_figure_recorded"] if isinstance(r, dict) else r.no_figure_recorded.model_dump()
+    assert rec["recorded"] is True
+    assert _q(r) != Q_ONE_DE
+    meta = await _meta(db)
+    assert [c for c in meta.get("pending_confirmations") or [] if (c.get("context") or {}).get("kind") == "no_figure"] == []
+    assert len(_live(meta)) == 1
+
+
+@pytest.mark.asyncio
 async def test_the_switch_falls_back_to_the_held_lines_the_question_names(db):
     created = await _start(db)
     # the answer adds nothing (the work is already held); the concept "MES" names no held line here
