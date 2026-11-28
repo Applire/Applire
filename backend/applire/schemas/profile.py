@@ -1447,14 +1447,17 @@ def extraction_review_from_settle(path: str | None, rounds: int, open_blocking: 
 class RefusedDenial(BaseModel):
     """#853 shape 1 (ruled 2026-11-26) — a denial the reconciler emitted that was
     NOT recorded, on the turn's durable record: the person's answer names
-    neither the item nor a negation (``reconcile.denial_grounding``). The
+    neither the item nor a negation, or (2026-11-28) it negates something
+    else and is no bare denial of the item (``reconcile.denial_grounding``). The
     trace GARH asks for — never shown to the person (ruled), never a
     :class:`FieldChange`: nothing in the vault changed."""
 
     model_config = ConfigDict(extra="forbid")
 
     concept: str
-    reason: Literal["answer_names_neither_item_nor_negation"] = (
+    #: ``answer_negates_something_else`` (2026-11-28): the answer holds a
+    #: negation, but it is no bare denial and names not the item.
+    reason: Literal["answer_names_neither_item_nor_negation", "answer_negates_something_else"] = (
         "answer_names_neither_item_nor_negation"
     )
 

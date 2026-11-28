@@ -1,0 +1,292 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# This file is part of Applire.
+#
+# Applire is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Applire is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+
+# along with Applire. If not, see <https://www.gnu.org/licenses/>.
+
+"""RULING I-4 (founder 2026-11-28, option A): a true denial with other content
+is refused and its topic asked again. The re-ask has to END.
+
+Walks the REAL ``send_message`` → interview bridge → ``engine.reconcile`` →
+gate → committer with a scripted reconciler reply. The person answers every
+question about the gap with the same cross-language sentence (the captured
+"keinerlei Erfahrung mit … Krypto" shape, denial "crypto"). Each turn's denial is refused again.
+The interview has to move on within the gap's question budget
+(``INTERVIEW_MAX_QUESTIONS_PER_GAP``), and it must store no denial and no claim
+for the topic. Synthetic data only.
+"""
+
+import copy  # noqa: F401
+import sys
+import uuid
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+_backend = Path(__file__).parent.parent.parent / "backend"
+if str(_backend) not in sys.path:
+    sys.path.insert(0, str(_backend))
+
+from applire.constants import INTERVIEW_MAX_QUESTIONS_PER_GAP  # noqa: E402
+from tests.support.profile_factory import make_master_profile, retire_live_profiles  # noqa: E402
+
+
+# --- the session harness of ``test_853_no_example_session`` (copied: test modules do not import each other) ---
+
+@pytest_asyncio.fixture
+async def db():
+    from applire.db.session import Base
+    import applire.models.application  # noqa: F401
+    import applire.models.color_profile  # noqa: F401
+    import applire.models.company  # noqa: F401
+    import applire.models.cover_letter  # noqa: F401
+    import applire.models.cv  # noqa: F401
+    import applire.models.flow  # noqa: F401
+    import applire.models.gap  # noqa: F401
+    import applire.models.job  # noqa: F401
+    import applire.models.profile  # noqa: F401
+    import applire.models.session  # noqa: F401
+    import applire.models.user  # noqa: F401
+    import applire.models.user_settings  # noqa: F401
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        yield session
+    await engine.dispose()
+
+
+def _row(concept: str, status: str = "gap", *, claimable: bool = False, sources=("required",)):
+    return {
+        "concept": concept, "surface_forms": [concept], "sources": list(sources),
+        "fit_weight": 1.0, "status": status, "evidence": "" if not claimable else "cv",
+        "claimable": claimable,
+    }
+
+
+def _cluster(cid: str, label: str, members: list[str], *, category: str = "C", outcome=None,
+             coverage: str = "open") -> dict:
+    return {
+        "id": cid, "label": label, "category": category, "gaps": list(members),
+        "jd_skills": list(members), "jd_context": "",
+        "outcome": outcome or {"asked": 0, "covered": [], "declined": [], "session_ids": []},
+        "coverage": coverage,
+    }
+
+
+async def _seed(db, *, clusters=None, ledger=None, jd_language="en"):
+    """Job + profile + ONE analysis row carrying a keyword ledger and clusters."""
+    from applire.models.gap import GapAnalysis
+    from applire.models.job import JobAnalysis
+
+    job = JobAnalysis(
+        raw_text_hash=uuid.uuid4().hex,
+        raw_text="Platform Engineer. Requirements: Kubernetes, Terraform, FastAPI.",
+        role_title="Platform Engineer",
+        required_skills=["Kubernetes", "Terraform", "FastAPI"],
+        nice_to_have_skills=[], keywords=[], seniority_level="Senior",
+        company_culture_signals=[], language_requirement="English", jd_language=jd_language,
+    )
+    await retire_live_profiles(db)  # one live vault per owner (ADR-092 cl. 2)
+    profile = make_master_profile(profile_json={
+        "personal_info": {"name": "Mara Test", "email": "mara@example.de"},
+        "skills": [{"name": "Python", "category": "technical"}],
+        "work_experience": [{"company": "Acme GmbH", "role": "Engineer", "start_date": "2020-01"}],
+    })
+    db.add_all([job, profile])
+    await db.flush()
+    row = GapAnalysis(
+        job_analysis_id=job.id, profile_id=profile.id, match_score=0.4,
+        critical_gaps=[], minor_gaps=[], strengths=["Python"], keyword_gaps=[],
+        category_a=["Python"], category_b=[], category_c=["Kubernetes", "Terraform", "FastAPI"],
+        keyword_ledger=ledger if ledger is not None else [
+            _row("Python", "direct", claimable=True),
+            _row("Kubernetes"), _row("Terraform"), _row("FastAPI"),
+        ],
+        gap_clusters=clusters if clusters is not None else [
+            _cluster(_INFRA, "Cloud infrastructure", ["Kubernetes", "Terraform"]),
+            _cluster(_API, "API development", ["FastAPI"]),
+        ],
+    )
+    db.add(row)
+    await db.commit()
+    return job, profile, row
+
+
+def _writer(*questions):
+    """The question writer double: returns the given questions in order and
+    records every call's kwargs."""
+    seq = list(questions) or ["Next question?"]
+    calls: list[dict] = []
+
+    async def _gen(state, profile, provider, **kwargs):
+        calls.append({"gap": state["critical_gaps"][state["current_gap_index"]], **kwargs})
+        q = seq.pop(0) if len(seq) > 1 else seq[0]
+        return {"question": q, "choices": [f"choice for {q}"]}
+
+    mock = AsyncMock(side_effect=_gen)
+    mock.calls = calls
+    return mock
+
+
+def _provider():
+    provider = MagicMock()
+    provider.acomplete = AsyncMock(return_value="unused")
+    provider.aparse_json = AsyncMock(return_value={"approved": True})
+    return provider
+
+
+_CRYPTO = "cluster-crypto"
+_API = "cluster-api"
+ANSWER = (
+    "Nein — ich habe keinerlei Erfahrung mit Blockchain oder Krypto und habe nicht mit "
+    "On-Chain-Settlement-Rails gearbeitet. Meine Zahlungserfahrung stammt von einem "
+    "Stripe-basierten Checkout bei Acme."
+)
+
+
+class _Reconciler:
+    """Scripted provider: the reconcile call always denies ``crypto`` (unnamed,
+    cross-language) and the named ``Blockchain``; every other call gets a
+    neutral reply."""
+
+    def __init__(self, denials=("crypto",), ops=()):
+        self.reconcile_calls = 0
+        self.denials, self.ops = list(denials), list(ops)
+
+    async def aparse_json(self, prompt, system=None, **kw):
+        from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
+
+        if system == RECONCILE_SYSTEM_PROMPT:
+            self.reconcile_calls += 1
+            reply = {"ops": list(self.ops), "ambiguities": [], "denials": list(self.denials)}
+            if not self.ops:
+                reply["empty_reason"] = "nothing_actionable"
+            return reply
+        return {}
+
+    async def acomplete(self, prompt, **kw):
+        return ""
+
+
+async def _seed_crypto(db):
+    ledger = [_row("Python", "direct", claimable=True), _row("crypto"), _row("FastAPI")]
+    clusters = [_cluster(_CRYPTO, "Crypto payments", ["crypto"]), _cluster(_API, "API development", ["FastAPI"])]
+    return await _seed(db, clusters=clusters, ledger=ledger)
+
+
+async def _walk(db, created, writer, provider, turns):
+    from unittest.mock import AsyncMock, patch
+
+    from applire.services.session import send_message
+
+    out = []
+    for _ in range(turns):
+        with (
+            patch("applire.services.session.question_generator_with_profile", new=writer),
+            patch("applire.services.session.analyze_gaps", new=AsyncMock()),
+        ):
+            resp = await send_message(created.session_id, ANSWER, db, provider)
+        out.append(resp)
+        if resp.complete:
+            break
+    return out
+
+
+async def _denied(db):
+    from sqlalchemy import select
+
+    from applire.models.profile import MasterProfile
+
+    db.expire_all()
+    rows = (await db.execute(select(MasterProfile))).scalars().all()
+    live = [r for r in rows if (r.profile_json or {}).get("metadata") is not None] or rows
+    meta = (live[-1].profile_json or {}).get("metadata") or {}
+    history = meta.get("enrichment_history") or []
+    return ([d["concept"] for d in meta.get("denied_concepts") or []],
+            [[r["concept"] for r in h.get("refused_denials") or []] for h in history])
+
+
+async def _start(db, *, gap_click=False):
+    from unittest.mock import patch
+
+    from applire.schemas.session import SessionCreateRequest
+    from applire.services.session import create_session
+
+    job, _p, _r = await _seed_crypto(db)
+    writer = _writer("Q1?", "Q2?", "Q3?", "Q4?")
+    req = SessionCreateRequest(job_id=job.id, mode="targeted", **({"target_gap": _CRYPTO} if gap_click else {}))
+    with patch("applire.services.session.question_generator_with_profile", new=writer):
+        created = await create_session(req, db, _provider())
+    return created, writer
+
+
+async def _crypto_cluster(db):
+    from sqlalchemy import select
+
+    from applire.models.gap import GapAnalysis
+
+    for row in (await db.execute(select(GapAnalysis))).scalars().all():
+        await db.refresh(row)
+        for c in row.gap_clusters or []:
+            if c["id"] == _CRYPTO:
+                return c, [x["status"] for x in row.keyword_ledger or [] if x["concept"] == "crypto"]
+    raise AssertionError("cluster not found")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ops", [[], [{"op": "upsert_skill", "name": "Stripe", "said": "Stripe",
+                                        "category": "technical", "status": "confirmed"}]],
+                         ids=["no_op", "with_op"])
+async def test_the_repeated_true_denial_is_asked_at_most_the_gap_budget_then_the_interview_moves_on(db, ops):
+    created, writer = await _start(db)
+    out = await _walk(db, created, writer, _Reconciler(denials=["crypto"], ops=ops), 6)
+    gaps = [c.get("gap") for c in writer.calls]
+    assert gaps.count(_CRYPTO) == INTERVIEW_MAX_QUESTIONS_PER_GAP == 2, gaps
+    assert gaps[:2] == [_CRYPTO, _CRYPTO] and _CRYPTO not in gaps[2:], "no loop: the next gap follows"
+    assert out[-1].complete
+    denied, refused = await _denied(db)
+    assert denied == [] and all(r == ["crypto"] for r in refused), "refused on every turn, never stored"
+    cluster, ledger = await _crypto_cluster(db)
+    assert cluster["outcome"]["asked"] == 2 and cluster["coverage"] == "open" and ledger == ["gap"]
+
+
+@pytest.mark.asyncio
+async def test_a_named_co_denial_on_the_same_turn_advances_without_a_second_ask(db):
+    # all 19 captured cases carry one (IFS/BRC, Blockchain): the turn records a
+    # denial, so the gap advances and the refused item is not asked again — it
+    # stays an open gap, its "no" only on the turn's record.
+    created, writer = await _start(db)
+    await _walk(db, created, writer, _Reconciler(denials=["crypto", "Blockchain"]), 6)
+    gaps = [c.get("gap") for c in writer.calls]
+    assert gaps.count(_CRYPTO) == 1, gaps
+    denied, refused = await _denied(db)
+    assert denied == ["Blockchain"] and refused[0] == ["crypto"]
+    cluster, ledger = await _crypto_cluster(db)
+    assert cluster["outcome"]["asked"] == 1 and cluster["coverage"] == "open" and ledger == ["gap"]
+
+
+@pytest.mark.asyncio
+async def test_the_gap_click_ends_after_the_budget_too(db):
+    created, writer = await _start(db, gap_click=True)
+    out = await _walk(db, created, writer, _Reconciler(denials=["crypto"]), 6)
+    assert len(out) == 2 and out[-1].complete
+    assert [c.get("gap") for c in writer.calls] == [_CRYPTO, _CRYPTO]
