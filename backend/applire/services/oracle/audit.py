@@ -271,6 +271,11 @@ class _SeamCandidate:
     # cite a unit this group OWNS — a role-agnostic unit (a bare skill) is
     # context for the judge, never the sole proof of an employer-bound claim.
     anchor_ids: frozenset[str] | None = None
+    # backing only, ADR-068 cl. 2a text attachment (RULING T-5): a cross-language
+    # line offered with its own position's units, not a ledger row. A grant reads
+    # as Seam A's (``cross_language_judgement``); an unanswered item leaves the
+    # audit incomplete (MD-G13), never a silent grant.
+    cross_language_text: bool = False
     # cross_language only (Sorbet WP-Q5 (a), MD-Q11): the owner-language
     # attribution check. Grant-only — the citation must be a whole offered unit
     # or a whole sentence of one, and every non-grant (including an unavailable
@@ -708,6 +713,105 @@ def _backing_candidate(
     return candidate
 
 
+#: ADR-068 cl. 2a text attachment (RULING T-5) — founder condition: switched on
+#: only after the false-grant rate is measured on a larger set. While False the
+#: seam never opens and every audit grades exactly as before.
+CROSS_LANGUAGE_TEXT_SEAM_ON = False
+#: The most units one cross-language line is offered (its own position's, or the
+#: whole profile's for a CV summary / an unanchored letter sentence).
+_CROSS_LANGUAGE_TEXT_MAX_UNITS = 10
+#: A position's role, employer, dates and place, and a bare tool name, are labels,
+#: not statements: never offered as the evidence a whole sentence may cite (the
+#: position label line beside each unit carries role and employer as context).
+_LABEL_UNIT_PATH = re.compile(r"\.(?:role|org|dates|location|title)$|\.technologies\[\d+\]$")
+
+
+def _cross_language_text_candidate(
+    claim: Claim,
+    profile: Any,
+    idx: VaultIndex,
+    *,
+    source_id: str | None,
+    letter_named_ids: frozenset[str] | None,
+    top_units: list[EvidenceUnit],
+    document_language: str | None,
+    fallback: ClaimVerdict,
+    provider: Any,
+    judgement_sink: "list[_SeamCandidate] | None",
+) -> "_SeamCandidate | None":
+    """ADR-068 cl. 2a, the text attachment (RULING T-5): a bullet, summary
+    sentence or letter clause left at ``noCloseEvidence`` on a document written in
+    another language than the vault's own goes to the ``backing`` judge with up to
+    ten units of its OWN position — the claim's anchor and its same-employer
+    siblings, else the one employer the sentence names, else the letter's named
+    employers; a CV summary or an unanchored letter sentence is offered the whole
+    claimable content (lexical top units first). Skills, languages, personal
+    data and label units (role, employer, dates, place, a bare tool name) are
+    never offered. The deterministic lines stay code (ADR-100 M-3): a
+    sentence touching a recorded denial is not offered, and every number,
+    ascribed credential and standard identifier must be in the offered units.
+    Grant-only; a grant needs a quote of at least three words from a unit the
+    anchor owns. ``None`` (the caller keeps ``fallback``) when the switch is off,
+    the pair is same-language, no provider or sink is wired, or nothing is left
+    to offer."""
+    if not CROSS_LANGUAGE_TEXT_SEAM_ON or provider is None or judgement_sink is None:
+        return None
+    if not _cross_language_trigger(document_language, idx) or _denial_covers(claim.text, idx):
+        return None
+    named_here = claim.sentence_named_ids
+    if source_id is None and not named_here:
+        try:
+            from applire.services.oracle.extract import (
+                _employer_anchor_candidates,
+                sentence_mentioned_ids,
+            )
+
+            named_here = sentence_mentioned_ids(claim.text, _employer_anchor_candidates(profile, loose=True))
+        except Exception:  # pragma: no cover — defensive: no names, the letter/any rules apply
+            named_here = frozenset()
+
+    def _group(ids: "frozenset[str] | set[str]") -> frozenset[str]:
+        return frozenset(i for n in ids for i in ({n} | set(idx.same_employer_ids.get(n, frozenset()))))
+
+    if source_id is not None:
+        allowed: frozenset[str] | None = _group({source_id})
+    elif named_here:
+        allowed = _group(frozenset(named_here))
+    elif letter_named_ids:
+        allowed = _group(frozenset(letter_named_ids))
+    else:
+        allowed = None
+    content = [
+        u for u in idx.units
+        if not u.path.startswith(("skills[", "personal_info", "languages["))
+        and not _LABEL_UNIT_PATH.search(u.path)
+    ]
+    if allowed is not None:
+        units = [u for u in content if u.owner_ids & allowed]
+    else:
+        units = [u for u in top_units if u in content] + [u for u in content if u not in top_units]
+    units = units[:_CROSS_LANGUAGE_TEXT_MAX_UNITS]
+    if not units or not _backing_facts_hold(claim, units):
+        return None
+    labels_by_id = _position_labels(profile)
+    candidate = _SeamCandidate(
+        seam="backing",
+        claim_text=claim.text,
+        units=units,
+        deny_verdict=fallback,
+        unavailable_verdict=fallback,
+        unit_labels=[
+            "; ".join(sorted({labels_by_id[o] for o in u.owner_ids if o in labels_by_id})) or None
+            for u in units
+        ],
+        anchor_ids=allowed,
+        cross_language_text=True,
+    )
+    logger.info("ORACLE_CROSS_LANGUAGE_TEXT_CANDIDATE location=%s units=%d", claim.location, len(units))
+    judgement_sink.append(candidate)
+    return candidate
+
+
 # The judgement prompt renders each evidence span as "  [j] text"
 # (prompts/oracle_judgement.build_judgement_user_prompt). A model that copies
 # the line, index included, cites a real span in OUR format: 790:90's luna probe
@@ -826,6 +930,14 @@ def _resolve_seam_candidate(
             ):
                 assert candidate.deny_verdict is not None
                 return candidate.deny_verdict, False, None
+            if candidate.cross_language_text:
+                return ClaimVerdict(
+                    verdict="grounded",
+                    checker="cross_language_judgement",
+                    evidence=_evidence_refs([matched_unit]),
+                    detail=f'Judged a faithful translation of your profile\'s statement: "{quote}".',
+                    detail_key="crossLanguageEquivalent",
+                ), False, None
             verdict = ClaimVerdict(
                 verdict="grounded",
                 checker="backing_judgement",
@@ -3718,6 +3830,18 @@ async def _verify_claim_unchecked(
             provider=provider,
             judgement_sink=judgement_sink,
         )
+        or _cross_language_text_candidate(
+            claim,
+            profile,
+            idx,
+            source_id=source_id,
+            letter_named_ids=letter_named_ids,
+            top_units=grounding.top_units,
+            document_language=document_language,
+            fallback=fallback,
+            provider=provider,
+            judgement_sink=judgement_sink,
+        )
         or fallback
     )
 
@@ -4137,12 +4261,17 @@ async def audit_document(
         logger.error("Oracle judgement batching failed — every pending claim stays fail-safe (%s)", type(_exc).__name__)
         clog.debug("Oracle judgement batching failed — every pending claim stays fail-safe", exc_info=True)
         resolved = [(c.unavailable_verdict, True) for c in judgement_sink]
+    # ADR-068 cl. 2a text attachment (T-5): an unanswered cross-language line
+    # leaves the audit incomplete — "not re-checked" (MD-G13), never clean.
+    cross_language_text_unavailable = 0
     for sink_idx, (verdict, unavailable) in enumerate(resolved):
         result_idx = pending_result_indices[sink_idx]
         claim = results[result_idx].claim
         results[result_idx] = ClaimResult(claim=claim, verdict=verdict)
         if unavailable:
             judgement_unavailable += 1
+            if judgement_sink[sink_idx].cross_language_text:
+                cross_language_text_unavailable += 1
 
     # D-6/D-7 (fix round after adv/holds): where a reader places a sentence that
     # names no employer is the placement seam's judgement; it runs on the graded
@@ -4216,5 +4345,5 @@ async def audit_document(
     # ADR-099 cl. 2 (WP-B): every verdict row carries its delivery class + resolver.
     return stamp_truthfulness_model(TruthfulnessReport.from_results(
         document_kind, results, judgement_unavailable=judgement_unavailable,
-        placement_unavailable=placement_unavailable,
+        placement_unavailable=placement_unavailable + cross_language_text_unavailable,
     ))
