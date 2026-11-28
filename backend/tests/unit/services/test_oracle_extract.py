@@ -850,3 +850,40 @@ def test_distinctive_token_fallback_existing_exact_and_legal_form_tests_unchange
     claims = extract_claims_from_letter(letter, PROFILE_WITH_TWO_EMPLOYERS)
     assert claims
     assert all(c.source_experience_id == "w-nordpharm" for c in claims)
+
+
+# ── Sorbet gate-blockers delivery run: abbreviations before a name, as words ──
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        # the delivered letter, synthetic names: "St." before a hospital's name
+        ("At St. Aldric's Hospital Trust, as Staff Nurse, I care for ventilated patients. "
+         "I also precept new nurses.",
+         ["At St. Aldric's Hospital Trust, as Staff Nurse, I care for ventilated patients.",
+          "I also precept new nurses."]),
+        ("I trained at Mt. Sinai West. Then I moved.", ["I trained at Mt. Sinai West.", "Then I moved."]),
+        ("Ich arbeitete mit Prof. Weber und Dr. Lang. Danach wechselte ich.",
+         ["Ich arbeitete mit Prof. Weber und Dr. Lang.", "Danach wechselte ich."]),
+        ("Station Nr. 4 und Haus No. 2 betreute ich. Später mehr.",
+         ["Station Nr. 4 und Haus No. 2 betreute ich.", "Später mehr."]),
+        ("Ich nutze z. B. Kafka, u. a. Python, ca. 40 Dienste bzw. Go. Gern mehr.",
+         ["Ich nutze z. B. Kafka, u. a. Python, ca. 40 Dienste bzw. Go.", "Gern mehr."]),
+        ("Bei der Muster GmbH & Co. KG habe ich Lager geführt. Danach Logistik.",
+         ["Bei der Muster GmbH & Co. KG habe ich Lager geführt.", "Danach Logistik."]),
+        ("At Acme Ltd. in Leeds I led the team. Later more.",
+         ["At Acme Ltd. in Leeds I led the team.", "Later more."]),
+        ("Hr. Meier und Fr. Schulz leiteten das Projekt. Ich half.",
+         ["Hr. Meier und Fr. Schulz leiteten das Projekt.", "Ich half."]),
+        # a real boundary after a company suffix before a capitalised sentence stays
+        ("Since 2019 I have worked at Acme Inc. Before that I studied.",
+         ["Since 2019 I have worked at Acme Inc.", "Before that I studied."]),
+        # an abbreviation is a WORD: the end of "Africa." / "America." is no "ca."
+        ("I worked across Africa. Then I moved to America. Now I lead.",
+         ["I worked across Africa.", "Then I moved to America.", "Now I lead."]),
+        ("We shipped to Casino. Then we stopped.", ["We shipped to Casino.", "Then we stopped."]),
+    ],
+)
+def test_split_sentences_reads_abbreviations_as_words(text, expected):
+    assert split_sentences(text) == expected
