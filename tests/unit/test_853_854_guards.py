@@ -292,4 +292,22 @@ def test_take_pending_other_gap_leaves_pending():
 def test_agent_follow_ups_dedupes():
     out = ne.agent_follow_ups(["A", "A", "B"], "de")
     assert [o["item"] for o in out] == ["A", "B"]
-    assert all(o["question"] == ne.follow_up_line("de") for o in out)
+    assert [o["question"] for o in out] == [
+        "Zu A: Hast du damit gearbeitet, auch ohne konkretes Beispiel?",
+        "Zu B: Hast du damit gearbeitet, auch ohne konkretes Beispiel?",
+    ]
+
+
+@pytest.mark.parametrize(("item", "lang", "line"), [
+    ("Make-or-buy-Entscheidungen", "de",
+     "Zu Make-or-buy-Entscheidungen: Hast du damit gearbeitet, auch ohne konkretes Beispiel?"),
+    ("adult  resuscitation\nevent", "en",
+     "About adult resuscitation event: have you worked with it, even without a specific example?"),
+    ("x" * 60, "en", "About " + "x" * 60 + ": have you worked with it, even without a specific example?"),
+    ("x" * 61, "en", "Have you worked with it, even without a specific example?"),   # too long: plain
+    ("   ", "de", "Hast du damit gearbeitet, auch ohne konkretes Beispiel?"),      # empty: plain
+    (None, "de", "Hast du damit gearbeitet, auch ohne konkretes Beispiel?"),
+    ("SBAR", "fr", "About SBAR: have you worked with it, even without a specific example?"),
+])
+def test_i6_the_item_stands_in_front_of_the_ruled_line(item, lang, line):
+    assert ne.follow_up_line(lang, item) == line

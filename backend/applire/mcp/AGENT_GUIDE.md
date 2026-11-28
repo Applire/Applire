@@ -366,9 +366,11 @@ Editing a generated letter's sections is UI-only.
   person only said they cannot give an example of something ("Zu X kann ich
   kein konkretes Beispiel nennen"), nothing is stored for it — neither a claim
   nor a denial — and the result (here and on each `submit_claims` result)
-  carries `follow_up_questions`: `[{item, question}]`. Ask the person
-  `question` once, about `item`, and submit their reply as testimony that
-  names the item. Never record it as a denial yourself.
+  carries `follow_up_questions`: `[{item, question}]`. `question` names the
+  item in front ("About X: have you worked with it, even without a specific
+  example?"; the plain sentence when the item is too long to lead with). Ask
+  the person `question` once and submit their reply as testimony that names
+  the item. Never record it as a denial yourself.
 - `resolve_gap` — resolve ONE gap cluster in a single call, the guided way:
   pass a `gap_id` from `analyze_gaps`' `gap_clusters` plus the candidate's
   testimony; Applire generates the scoped question, applies your answer

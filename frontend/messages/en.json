@@ -362,6 +362,7 @@
   },
   "interview": {
     "noExampleFollowUp": "Have you worked with it, even without a specific example?",
+    "noExampleFollowUpAbout": "About {item}: have you worked with it, even without a specific example?",
     "loading": "Starting interview…",
     "categoryBBadge": "We think you might have this experience based on your background — help us confirm.",
     "discrepancyDetected": "Discrepancy detected",

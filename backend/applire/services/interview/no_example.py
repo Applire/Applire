@@ -26,7 +26,9 @@ ruled line once, and the reply is reconciled ABOUT that item
 (``answer_about``, rule 9): "nein, nie" denies exactly it, "ja, aber ohne
 Beispiel" is experience with it, whatever the reply's own words name.
 
-Copy: German as ruled 2026-11-26, English RULING I-1 (2026-11-27). The line is
+Copy: German as ruled 2026-11-26, English RULING I-1 (2026-11-27), the item in
+front RULING I-6 (2026-11-28; ``FOLLOW_UP_ABOUT``, the plain line the fallback
+for an empty or over-long item). The line is
 the same on every surface: the web interview and the gap view show it as the
 next question, ``send_message`` / ``resolve_gap`` return it as the question /
 ``follow_up_question``, and the testimony and claims doors hand it to the agent
@@ -52,7 +54,27 @@ PENDING_KEY = "no_example_follow_up"
 ASKED_KEY = "no_example_asked"
 
 
-def follow_up_line(lang: str) -> str:
+#: RULING I-6 (founder 2026-11-28, option A): the topic in front, the ruled
+#: sentence unchanged — the card names what "damit" / "it" is about on every
+#: door (at 390 px after a reload it stood alone: delivery finding 12).
+FOLLOW_UP_ABOUT = {
+    "de": "Zu {item}: Hast du damit gearbeitet, auch ohne konkretes Beispiel?",
+    "en": "About {item}: have you worked with it, even without a specific example?",
+}
+#: The longest item put in front. The items are the person's own phrase as the
+#: reconciler named it — 25 to 42 characters on the captured turns
+#: ("Make-or-buy-Entscheidungen", "adult resuscitation event", "direkte
+#: Produktion für Lebensmittelkunden"). Past 60 characters the lead-in is a
+#: clause rather than a topic name and pushes the question below the first
+#: lines of a 390 px card; the unchanged sentence is asked instead.
+MAX_ITEM_CHARS = 60
+
+
+def follow_up_line(lang: str, item: str | None = None) -> str:
+    """The ruled line, with ``item`` in front when it is a usable topic name."""
+    name = " ".join(str(item or "").split())
+    if name and len(name) <= MAX_ITEM_CHARS:
+        return FOLLOW_UP_ABOUT.get(lang, FOLLOW_UP_ABOUT["en"]).format(item=name)
     return FOLLOW_UP.get(lang, FOLLOW_UP["en"])
 
 
@@ -88,5 +110,5 @@ def take_pending(state: dict, gap: str) -> str | None:
 def agent_follow_ups(items: list[str], lang: str) -> list[dict[str, str]]:
     """The testimony / claims doors' envelope entries: one per item, the ruled
     line beside the item it is about (the agent asks the person)."""
-    line = follow_up_line(lang)
-    return [{"item": i, "question": line} for i in dict.fromkeys(items) if isinstance(i, str) and i.strip()]
+    return [{"item": i, "question": follow_up_line(lang, i)}
+            for i in dict.fromkeys(items) if isinstance(i, str) and i.strip()]

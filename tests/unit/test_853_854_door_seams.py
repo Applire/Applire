@@ -53,6 +53,9 @@ ISO_ANSWER = "I led the ISO 9001 audits at Acme every year."
 NEVER_ANSWER = "I have never used Kubernetes."
 LINE_EN = "Have you worked with it, even without a specific example?"
 LINE_DE = "Hast du damit gearbeitet, auch ohne konkretes Beispiel?"
+# RULING I-6: the testimony / claims doors hand the agent the line with the item in front.
+ITEM_LINE_EN = "About Make-or-buy-Entscheidungen: have you worked with it, even without a specific example?"
+ITEM_LINE_DE = "Zu Make-or-buy-Entscheidungen: Hast du damit gearbeitet, auch ohne konkretes Beispiel?"
 
 
 @pytest_asyncio.fixture
@@ -372,7 +375,7 @@ def _no_example_reply():
 async def test_seam_testimony_bridge_returns_the_no_example_follow_up(db):
     await _seed_profile(db)
     res = await _door_testimony(db, _Provider(_no_example_reply()), _NO_EXAMPLE_ANSWER)
-    assert [(f.item, f.question) for f in res.follow_up_questions] == [(_ITEM, LINE_EN)]
+    assert [(f.item, f.question) for f in res.follow_up_questions] == [(_ITEM, ITEM_LINE_EN)]
     assert _denied(await _meta(db)) == [], "no denial is stored for a no-example item"
 
 
@@ -381,7 +384,7 @@ async def test_seam_agent_claims_bridge_returns_the_no_example_follow_up(db):
     await _seed_profile(db)
     res = await _door_claims(db, _Provider(_no_example_reply()), _NO_EXAMPLE_ANSWER)
     claim = res.results[0]
-    assert [(f.item, f.question) for f in claim.follow_up_questions] == [(_ITEM, LINE_EN)]
+    assert [(f.item, f.question) for f in claim.follow_up_questions] == [(_ITEM, ITEM_LINE_EN)]
     assert _denied(await _meta(db)) == []
 
 
@@ -390,7 +393,7 @@ async def test_seam_testimony_bridge_follow_up_speaks_the_door_language(db):
     await _seed_profile(db)
     await _set_ui_language(db, "de")
     res = await _door_testimony(db, _Provider(_no_example_reply()), _NO_EXAMPLE_ANSWER)
-    assert [(f.item, f.question) for f in res.follow_up_questions] == [(_ITEM, LINE_DE)]
+    assert [(f.item, f.question) for f in res.follow_up_questions] == [(_ITEM, ITEM_LINE_DE)]
 
 
 @pytest.mark.asyncio
@@ -398,7 +401,7 @@ async def test_seam_agent_claims_bridge_follow_up_speaks_the_door_language(db):
     await _seed_profile(db)
     await _set_ui_language(db, "de")
     res = await _door_claims(db, _Provider(_no_example_reply()), _NO_EXAMPLE_ANSWER)
-    assert [(f.item, f.question) for f in res.results[0].follow_up_questions] == [(_ITEM, LINE_DE)]
+    assert [(f.item, f.question) for f in res.results[0].follow_up_questions] == [(_ITEM, ITEM_LINE_DE)]
 
 
 # --------------------------------------------------------------------------

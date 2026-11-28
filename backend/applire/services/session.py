@@ -4244,7 +4244,7 @@ async def _ask_no_example_follow_up(
     qpg = dict(state.get("questions_per_gap", {}))
     qpg[current_gap] = int(qpg.get(current_gap, 1)) + 1
     state["questions_per_gap"] = qpg
-    question = no_example_follow_up.follow_up_line(lang)
+    question = no_example_follow_up.follow_up_line(lang, item)
     state["current_question"] = question
     state["current_choices"] = None
     state["messages"].append({"role": "assistant", "content": question})

@@ -239,8 +239,15 @@ async def _answer(db, session_id, text, bridge, writer, recompute=None, door="in
         return await send_message(session_id, text, db, _provider(), door=door)
 
 
-_EN = "Have you worked with it, even without a specific example?"
-_DE = "Hast du damit gearbeitet, auch ohne konkretes Beispiel?"
+# RULING I-6: the item in front, the ruled sentence unchanged.
+_EN = "About Kubernetes: have you worked with it, even without a specific example?"
+_DE = "Zu Kubernetes: Hast du damit gearbeitet, auch ohne konkretes Beispiel?"
+
+
+def _ruled(question) -> bool:
+    """Any form of the ruled line, whatever item stands in front."""
+    q = question or ""
+    return q.endswith("auch ohne konkretes Beispiel?") or q.endswith("even without a specific example?")
 _ANSWER = "I can't give a concrete example for Kubernetes."
 
 
@@ -286,7 +293,7 @@ async def test_the_reply_is_reconciled_about_the_item_and_never_asks_twice(db):
     reply_bridge = _writing_bridge(no_example=["Kubernetes"], addressed=False)
     resp = await _answer(db, created.session_id, "Ja, schon.", reply_bridge, writer)
     assert reply_bridge.calls[-1]["answer_about"] == "Kubernetes"
-    assert resp.question not in (_EN, _DE), "the reply turn never raises a second ruled line"
+    assert not _ruled(resp.question), "the reply turn never raises a second ruled line"
 
 
 @pytest.mark.asyncio
@@ -317,7 +324,7 @@ async def test_asked_once_per_session_even_on_a_later_gap_with_the_same_item(db)
     assert moved.current_gap_id == _API, "the reply spent gap 1; the interview moved on"
     later = await _answer(db, full.session_id, "No example for kubernetes either.",
                           _writing_bridge(no_example=["  kubernetes "], addressed=False), writer)
-    assert later.question not in (_EN, _DE)
+    assert not _ruled(later.question)
 
 
 @pytest.mark.asyncio
@@ -330,7 +337,7 @@ async def test_a_spent_budget_gets_no_ruled_line(db):
     job, created, writer = await _session(db, clusters=[spent, _cluster(_API, "API", ["FastAPI"])])
     resp = await _answer(db, created.session_id, _ANSWER,
                          _writing_bridge(no_example=["Kubernetes"], addressed=False), writer)
-    assert resp.question not in (_EN, _DE)
+    assert not _ruled(resp.question)
 
 
 @pytest.mark.asyncio
@@ -339,7 +346,7 @@ async def test_a_gap_left_open_gets_no_ruled_line(db):
     await _leave_open(db, job.id, _INFRA)
     resp = await _answer(db, created.session_id, _ANSWER,
                          _writing_bridge(no_example=["Kubernetes"], addressed=False), writer)
-    assert resp.question not in (_EN, _DE)
+    assert not _ruled(resp.question)
     assert resp.complete is True
 
 
@@ -394,5 +401,5 @@ async def test_a_turn_without_the_follow_up_still_says_nothing_was_taken_over(db
     job, created, writer = await _session(db)
     resp = await _answer(db, created.session_id, "Hmm.",
                          _writing_bridge(addressed=False, no_write_receipt="no_write"), writer, door=door)
-    assert resp.question not in (_EN, _DE)
+    assert not _ruled(resp.question)
     assert resp.no_write_receipt == "no_write"
