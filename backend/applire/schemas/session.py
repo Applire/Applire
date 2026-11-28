@@ -67,6 +67,9 @@ class SessionMessageRequest(BaseModel):
     message: str = ""
     outcome: ConflictOutcome | None = None
     merged_text: str | None = Field(default=None, max_length=2000)  # SEC-2
+    # #856 RULING M-5a (ADR-095: additive, optional) — the "Dazu habe ich keine
+    # Kennzahl" switch under a gap question; refused on any other turn.
+    no_figure: bool = False
 
 
 class MergeProposalRequest(BaseModel):
@@ -118,6 +121,9 @@ class InterpretedAnswer(BaseModel):
 
 class SessionCreateResponse(BaseModel):
     session_id: uuid.UUID
+    # #856 RULING M-5a (ADR-095: additive) — the first question is a gap
+    # question: the "no figure" switch belongs under it.
+    no_figure_allowed: bool | None = None
     mode: Literal["targeted", "guided"]
     first_question: str
     estimated_questions: int  # soft target mid-point for the resolved mode
@@ -244,6 +250,15 @@ class ClusterCoverage(BaseModel):
     budget_remaining: int = 0
 
 
+class NoFigureRecorded(BaseModel):
+    """#856 RULING M-5a — what the switch noted: the work lines (``works``), or
+    nothing and why (``reason``: ``no_work_in_answer``)."""
+
+    recorded: bool
+    works: list[str] = Field(default_factory=list)
+    reason: str | None = None
+
+
 class SessionMessageResponse(BaseModel):
     #: ADV-8 — the profile's ``updated_at`` right after a dispute answer
     #: wrote (a merge, or any outcome): the basis the drawer's Undo sends as
@@ -319,6 +334,11 @@ class SessionMessageResponse(BaseModel):
     # The follow-up label names THESE; `cluster_coverage.open_concepts` stays
     # the strict record. None on every other turn.
     follow_up_concepts: list[str] | None = None
+    # #856 RULING M-5a (ADR-095: additive, optional) — whether the next question
+    # is a gap question (the switch belongs under it), and, on a turn sent with
+    # ``no_figure``, what was noted.
+    no_figure_allowed: bool | None = None
+    no_figure_recorded: NoFigureRecorded | None = None
 
 
 class SessionStateResponse(BaseModel):

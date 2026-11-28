@@ -1320,7 +1320,7 @@ async def run_interview(job_id: str | None = None) -> dict:
         "with one of the listed 'options' VERBATIM (guide)."
     )
 )
-async def send_message(session_id: str, message: str) -> dict:
+async def send_message(session_id: str, message: str, no_figure: bool = False) -> dict:
     sid = _parse_uuid(session_id, "session_id")
     if not message.strip():
         raise invalid_input("message must not be empty")
@@ -1330,10 +1330,14 @@ async def send_message(session_id: str, message: str) -> dict:
         await _owned(db, InterviewSession, sid, "interview session")
         try:
             result = await session_svc.send_message(
-                sid, message.strip(), db, provider, user_id=uid
+                sid, message.strip(), db, provider, user_id=uid,
+                no_figure=bool(no_figure), door="agent",
             )
         except LookupError as exc:
             raise not_found(str(exc))
+        except session_svc.NoFigureNotOffered as exc:
+            # #856 RULING M-5a — a gap question only; nothing was read or written.
+            raise invalid_input(str(exc))
         except ReconcileFailedError:
             raise internal(_ANSWER_NOT_SAVED)
         except LLMResponseParseError:
