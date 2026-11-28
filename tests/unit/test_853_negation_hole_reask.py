@@ -168,16 +168,20 @@ class _Reconciler:
     cross-language) and the named ``Blockchain``; every other call gets a
     neutral reply."""
 
-    def __init__(self, denials=("crypto",), ops=()):
+    def __init__(self, denials=("crypto",), ops=(), script=None):
         self.reconcile_calls = 0
         self.denials, self.ops = list(denials), list(ops)
+        #: per reconcile call, the denials to emit (the last one repeats)
+        self.script = [list(d) for d in script] if script else None
 
     async def aparse_json(self, prompt, system=None, **kw):
         from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
 
         if system == RECONCILE_SYSTEM_PROMPT:
             self.reconcile_calls += 1
-            reply = {"ops": list(self.ops), "ambiguities": [], "denials": list(self.denials)}
+            denials = (self.script[min(self.reconcile_calls, len(self.script)) - 1]
+                       if self.script else self.denials)
+            reply = {"ops": list(self.ops), "ambiguities": [], "denials": list(denials)}
             if not self.ops:
                 reply["empty_reason"] = "nothing_actionable"
             return reply
@@ -187,24 +191,27 @@ class _Reconciler:
         return ""
 
 
-async def _seed_crypto(db):
+async def _seed_crypto(db, *, api_first=False):
     ledger = [_row("Python", "direct", claimable=True), _row("crypto"), _row("FastAPI")]
     clusters = [_cluster(_CRYPTO, "Crypto payments", ["crypto"]), _cluster(_API, "API development", ["FastAPI"])]
+    if api_first:
+        clusters.reverse()
     return await _seed(db, clusters=clusters, ledger=ledger)
 
 
-async def _walk(db, created, writer, provider, turns):
+async def _walk(db, created, writer, provider, turns, answers=None, door="interview"):
     from unittest.mock import AsyncMock, patch
 
     from applire.services.session import send_message
 
     out = []
-    for _ in range(turns):
+    for i in range(turns):
+        answer = (answers[min(i, len(answers) - 1)] if answers else ANSWER)
         with (
             patch("applire.services.session.question_generator_with_profile", new=writer),
             patch("applire.services.session.analyze_gaps", new=AsyncMock()),
         ):
-            resp = await send_message(created.session_id, ANSWER, db, provider)
+            resp = await send_message(created.session_id, answer, db, provider, door=door)
         out.append(resp)
         if resp.complete:
             break
@@ -225,13 +232,13 @@ async def _denied(db):
             [[r["concept"] for r in h.get("refused_denials") or []] for h in history])
 
 
-async def _start(db, *, gap_click=False):
+async def _start(db, *, gap_click=False, api_first=False):
     from unittest.mock import patch
 
     from applire.schemas.session import SessionCreateRequest
     from applire.services.session import create_session
 
-    job, _p, _r = await _seed_crypto(db)
+    job, _p, _r = await _seed_crypto(db, api_first=api_first)
     writer = _writer("Q1?", "Q2?", "Q3?", "Q4?")
     req = SessionCreateRequest(job_id=job.id, mode="targeted", **({"target_gap": _CRYPTO} if gap_click else {}))
     with patch("applire.services.session.question_generator_with_profile", new=writer):
@@ -269,19 +276,96 @@ async def test_the_repeated_true_denial_is_asked_at_most_the_gap_budget_then_the
     assert cluster["outcome"]["asked"] == 2 and cluster["coverage"] == "open" and ledger == ["gap"]
 
 
+# --- RULING I-5 (founder 2026-11-28): the refused topic is asked ONCE more,
+# later in the same session, also when a named denial on the same turn moved
+# the interview on (all 19 captured cases). Then it ends. ---
+
+BARE_NO = "Nein."
+OTHER = "DeFi-Protokolle"  # refused, names no member: its topic is the current gap
+API_NO = "Mit GraphQL habe ich nie gearbeitet."  # a named denial outside the cluster: no probe
+
+
 @pytest.mark.asyncio
-async def test_a_named_co_denial_on_the_same_turn_advances_without_a_second_ask(db):
-    # all 19 captured cases carry one (IFS/BRC, Blockchain): the turn records a
-    # denial, so the gap advances and the refused item is not asked again — it
-    # stays an open gap, its "no" only on the turn's record.
+@pytest.mark.parametrize("door", ["interview", "agent"])
+@pytest.mark.parametrize("refused", ["crypto", OTHER])
+async def test_a_named_co_denial_queues_one_reask_and_a_bare_no_on_it_is_stored(db, door, refused):
     created, writer = await _start(db)
-    await _walk(db, created, writer, _Reconciler(denials=["crypto", "Blockchain"]), 6)
+    # T1 crypto: refused + Blockchain stored; T2 API: a named denial (advances);
+    # T3 the re-ask: a bare no.
+    out = await _walk(db, created, writer,
+                      _Reconciler(script=[[refused, "Blockchain"], ["GraphQL"], [refused]]), 6,
+                      answers=[ANSWER, API_NO, BARE_NO], door=door)
     gaps = [c.get("gap") for c in writer.calls]
-    assert gaps.count(_CRYPTO) == 1, gaps
-    denied, refused = await _denied(db)
-    assert denied == ["Blockchain"] and refused[0] == ["crypto"]
+    assert gaps == [_CRYPTO, _API], gaps  # the re-ask reuses Q1: no writer call
+    assert out[1].question == "Q1?", "the re-ask is the crypto question, word for word"
+    assert len(out) == 3 and not out[0].complete and not out[1].complete and out[2].complete
+    denied, refused_log = await _denied(db)
+    assert refused in denied and "Blockchain" in denied
+    assert refused_log[0] == [refused]
+    cluster, _ledger = await _crypto_cluster(db)
+    assert cluster["outcome"]["asked"] == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["interview", "agent"])
+async def test_the_same_cross_language_answer_on_the_reask_leaves_it_open_with_no_third_ask(db, door):
+    created, writer = await _start(db)
+    out = await _walk(db, created, writer,
+                      _Reconciler(script=[["crypto", "Blockchain"], ["GraphQL"], ["crypto"]]), 6,
+                      answers=[ANSWER, API_NO, ANSWER], door=door)
+    gaps = [c.get("gap") for c in writer.calls]
+    assert gaps == [_CRYPTO, _API], gaps  # the re-ask reuses Q1: no writer call
+    assert out[1].question == "Q1?", "the re-ask is the crypto question, word for word"
+    assert len(out) == 3 and out[-1].complete
+    denied, refused_log = await _denied(db)
+    assert "crypto" not in denied and refused_log[0] == ["crypto"] and refused_log[-1] == ["crypto"]
     cluster, ledger = await _crypto_cluster(db)
-    assert cluster["outcome"]["asked"] == 1 and cluster["coverage"] == "open" and ledger == ["gap"]
+    assert cluster["outcome"]["asked"] == 2 and cluster["coverage"] == "open" and ledger == ["gap"]
+
+
+@pytest.mark.asyncio
+async def test_the_gap_click_asks_the_refused_topic_once_more_then_ends(db):
+    created, writer = await _start(db, gap_click=True)
+    out = await _walk(db, created, writer, _Reconciler(denials=["crypto", "Blockchain"]), 6)
+    assert [c.get("gap") for c in writer.calls] == [_CRYPTO]
+    assert len(out) == 2 and out[0].question == "Q1?" and not out[0].complete and out[1].complete
+    denied, _r = await _denied(db)
+    assert "crypto" not in denied
+
+
+@pytest.mark.asyncio
+async def test_a_refused_item_of_a_topic_not_asked_in_this_session_never_queues(db):
+    # API is asked first; its answer refuses "crypto" (a member of the crypto
+    # cluster, not yet asked): no API re-ask, and crypto is asked once, in turn.
+    created, writer = await _start(db, api_first=True)
+    out = await _walk(db, created, writer,
+                      _Reconciler(script=[["crypto", "Blockchain"], ["crypto"]]), 6,
+                      answers=[ANSWER, BARE_NO])
+    assert [c.get("gap") for c in writer.calls] == [_API, _CRYPTO]
+    assert out[-1].complete
+
+
+@pytest.mark.asyncio
+async def test_a_lone_refused_denial_is_still_asked_at_most_twice(db):
+    created, writer = await _start(db)
+    await _walk(db, created, writer, _Reconciler(denials=["crypto"]), 6)
+    gaps = [c.get("gap") for c in writer.calls]
+    assert gaps.count(_CRYPTO) == 2 and gaps[-1] == _API, gaps
+
+
+@pytest.mark.asyncio
+async def test_the_reask_is_one_question_even_with_budget_left(db, monkeypatch):
+    # With a per-gap budget of 3 the re-ask turn (asked 2) still has budget: it
+    # gets no follow-up, no retry — the interview ends after it.
+    import applire.services.session as session_mod
+
+    monkeypatch.setattr(session_mod, "INTERVIEW_MAX_QUESTIONS_PER_GAP", 3)
+    created, writer = await _start(db)
+    out = await _walk(db, created, writer,
+                      _Reconciler(script=[["crypto", "Blockchain"], ["GraphQL"], ["crypto"]]), 6,
+                      answers=[ANSWER, API_NO, ANSWER])
+    assert [c.get("gap") for c in writer.calls] == [_CRYPTO, _API]
+    assert out[1].question == "Q1?" and len(out) == 3 and out[-1].complete
 
 
 @pytest.mark.asyncio

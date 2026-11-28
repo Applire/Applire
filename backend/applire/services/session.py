@@ -82,6 +82,7 @@ from applire.services.ats_audit import surface_present
 from applire.services.gap import analyze_gaps, has_clustering_input
 from applire.services.gap_coverage import AnswerScope
 from applire.services.interview import no_example as no_example_follow_up
+from applire.services.interview import refusal_reask
 from applire.services.profile.reconcile import no_figure as no_figure_items
 from applire.services.interview.budget import answered_question_count, derive_hard_ceiling
 from applire.services.interview.signals import is_termination_signal
@@ -2544,6 +2545,11 @@ async def _cluster_question(
     transcripts, :func:`_prior_exchanges`). ``prior_exchanges`` is passed only
     when there is one, so a first-time cluster's call is unchanged."""
     user_id = resolve_user_id(user_id, site="session._cluster_question")
+    # RULING I-5: a queued re-ask shows the question the refusing answer
+    # answered, word for word — no writer call, no new copy.
+    reask = refusal_reask.reask_question(state)
+    if reask:
+        return {"question": reask, "choices": None}
     if state.get("mode") == "targeted":
         cluster_id = _current_gap_id(state)
         cluster = (state.get("gap_clusters_by_id") or {}).get(cluster_id) if cluster_id else None
@@ -4238,7 +4244,7 @@ async def _ask_no_example_follow_up(
     qpg = dict(state.get("questions_per_gap", {}))
     qpg[current_gap] = int(qpg.get(current_gap, 1)) + 1
     state["questions_per_gap"] = qpg
-    question = no_example_follow_up.follow_up_line(lang)
+    question = no_example_follow_up.follow_up_line(lang, item)
     state["current_question"] = question
     state["current_choices"] = None
     state["messages"].append({"role": "assistant", "content": question})
@@ -5078,6 +5084,17 @@ async def _send_message_turn(
             *(kind_entry_key(e) for e in kind_cluster.get("entries") or [] if isinstance(e, dict)),
         ]))
 
+    # --- RULING I-5: the refused-denial topic bookkeeping (``refusal_reask``).
+    # Counted on every turn that reaches here, so a refusal on a turn the gap's
+    # own follow-up answers is known as the second one. ---
+    reask_cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap)
+    asks_here = refusal_reask.count_turn(state, current_gap)
+    reask_turn = refusal_reask.is_reask_turn(state, current_gap, current_idx)
+    first_refusal = refusal_reask.note_refusal(
+        state, current_gap, list(getattr(turn, "refused_denials", None) or []),
+        state.get("gap_clusters_by_id") or {},
+    )
+
     # --- Hard ceiling check ---
     if questions_asked >= state["hard_ceiling"]:
         state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
@@ -5155,6 +5172,7 @@ async def _send_message_turn(
         and not left_open_now
         and not resolving_confirmation
         and not scope_turn
+        and not reask_turn
         and (
             gap_coverage.remaining_budget(recorded_cluster, INTERVIEW_MAX_QUESTIONS_PER_GAP) > 0
             if recorded_cluster is not None
@@ -5188,6 +5206,7 @@ async def _send_message_turn(
         and probing_concept is None
         and not resolving_confirmation
         and not left_open_now
+        and not reask_turn
         and questions_for_gap < INTERVIEW_MAX_QUESTIONS_PER_GAP
     ):
         probe_concept = await _select_denial_probe_concept(
@@ -5216,6 +5235,7 @@ async def _send_message_turn(
         and open_members
         and not resolving_confirmation
         and not left_open_now
+        and not reask_turn
         and gap_coverage.remaining_budget(recorded_cluster, INTERVIEW_MAX_QUESTIONS_PER_GAP) > 0
     ):
         follow_up = await _ask_partial_coverage_follow_up(
@@ -5239,6 +5259,7 @@ async def _send_message_turn(
         and not resolving_confirmation
         and not left_open_now
         and not scope_turn
+        and not reask_turn
         and questions_for_gap < INTERVIEW_MAX_QUESTIONS_PER_GAP
         and recorded_cluster is not None
         and cluster_coverage is not None
@@ -5261,6 +5282,7 @@ async def _send_message_turn(
         or retry_judged_covered
         or left_open_now
         or scope_turn
+        or reask_turn
     ):
         # Advance to next gap
         state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
@@ -5270,6 +5292,21 @@ async def _send_message_turn(
         queue_size_bullet_asks(state, updated_profile, current_idx)
         # F-1: the replace re-ask stays the very next question.
         keep_reask_next(state, current_idx)
+        # RULING I-5: leaving a gap whose denial this turn refused queues its
+        # ONE re-ask at the end of the session's queue.
+        if refusal_reask.should_queue(
+            state, current_gap,
+            first_refusal=first_refusal,
+            budget_left=(
+                gap_coverage.remaining_budget(recorded_cluster, INTERVIEW_MAX_QUESTIONS_PER_GAP)
+                if recorded_cluster is not None
+                else max(0, INTERVIEW_MAX_QUESTIONS_PER_GAP - questions_for_gap)
+            ),
+            asks_here=asks_here,
+            reask_turn=reask_turn,
+            excluded=left_open_now or scope_turn or bool((reask_cluster or {}).get("kind")),
+        ):
+            refusal_reask.queue(state, current_gap, state.get("current_question"))
         skipped_set_updated = set(state.get("skipped_gaps", []))
         next_index = _next_valid_index(
             state["critical_gaps"], current_idx + 1, skipped_set_updated

@@ -452,4 +452,5 @@ async def test_a_figure_listed_as_no_example_gets_no_follow_up(db):
     reply = {"ops": [{"op": "add_bullets", "target": W, "achievements": ["MES an die Laborsysteme gekoppelt"]}],
              "no_example": ["Kennzahl als Ergebnis"]}
     r = await _web(db, created.session_id, ANSWER_ONE, _Provider(reply))
-    assert r.question != "Hast du damit gearbeitet, auch ohne konkretes Beispiel?"
+    # RULING I-6: the line may carry the item in front — match its ruled ending.
+    assert not (r.question or "").endswith("Hast du damit gearbeitet, auch ohne konkretes Beispiel?")

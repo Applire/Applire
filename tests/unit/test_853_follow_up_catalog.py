@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from applire.services.interview.no_example import FOLLOW_UP
+from applire.services.interview.no_example import FOLLOW_UP, FOLLOW_UP_ABOUT
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,3 +38,14 @@ def test_the_ruled_line_is_the_same_in_the_backend_and_the_catalog(lang, text):
     catalog = json.loads((ROOT / "frontend" / "messages" / f"{lang}.json").read_text(encoding="utf-8"))
     assert FOLLOW_UP[lang] == text
     assert catalog["interview"]["noExampleFollowUp"] == text
+
+
+@pytest.mark.parametrize("lang, text", [
+    ("de", "Zu {item}: Hast du damit gearbeitet, auch ohne konkretes Beispiel?"),
+    ("en", "About {item}: have you worked with it, even without a specific example?"),
+])
+def test_the_item_led_line_is_the_same_in_the_backend_and_the_catalog(lang, text):
+    """RULING I-6 (2026-11-28): the item in front, the ruled sentence unchanged."""
+    catalog = json.loads((ROOT / "frontend" / "messages" / f"{lang}.json").read_text(encoding="utf-8"))
+    assert FOLLOW_UP_ABOUT[lang] == text
+    assert catalog["interview"]["noExampleFollowUpAbout"] == text
