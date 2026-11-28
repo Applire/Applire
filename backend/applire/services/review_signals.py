@@ -287,7 +287,8 @@ def truth_points(record) -> list[dict]:
     """The document's open statements as card notes (``kind: code``), one per counted
     group-1 row of the LIVE reports — CV and letter alike (MD-G9, D-8), agent-authored
     or not (D-2); ``[]`` for an unavailable truthfulness report (an audit that did not
-    run holds through :mod:`audit_state`, not here) or a document whose check passes."""
+    run, and a stored report that cannot be read, hold through :mod:`audit_state` as
+    "not re-checked", not here) or a document whose check passes."""
     from applire.services.truthfulness_summary import summarize
 
     truth = getattr(record, "truthfulness_report", None)

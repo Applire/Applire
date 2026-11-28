@@ -28,7 +28,9 @@ None, "terminal": <terminal-review row> | None}``
   text, so a render crash may not erase it (D-5).
 
 MD-G9's rule: incomplete, refused, failed or pending never releases. NULL = not
-recorded (a row from before 0094): no audit-state hold, exactly as before.
+recorded (a row from before 0094): no audit-state hold, exactly as before — except
+that a stored truthfulness report that cannot be read holds as "not re-checked" on
+any row (:func:`report_unreadable`).
 """
 from __future__ import annotations
 
@@ -159,17 +161,42 @@ def pending(record) -> bool:
     return age is not None and age < PENDING_STALE_SECONDS
 
 
+#: The reason of the "not re-checked" state for a stored truthfulness report that is
+#: present but cannot be read.
+REPORT_UNREADABLE = "report_unreadable"
+
+
+def report_unreadable(record) -> bool:
+    """A truthfulness report is stored but cannot be read (it fails the report schema,
+    or is not an object): it describes nothing — unknown is never clean
+    (``truthfulness_summary.summarize``, the same reading the hold's points use)."""
+    truth = getattr(record, "truthfulness_report", None)
+    if truth is None:
+        return False
+    from applire.services.truthfulness_summary import summarize
+
+    return not summarize(truth, None).available
+
+
 def unchecked(record) -> dict[str, Any] | None:
     """The state when NO audit describes the current content and none is coming:
-    the re-audit did not run, a pending re-audit went stale, or the content changed
-    after the last audit without a marker. None otherwise (also for NULL)."""
+    the re-audit did not run, a pending re-audit went stale, the content changed
+    after the last audit without a marker, or the stored truthfulness report cannot
+    be read (also on a row without a recorded state). None otherwise — a pending
+    re-audit of this content is still coming, and NULL with no stored report or a
+    readable one is not recorded."""
     st = load(record)
-    if st is None:
-        return None
-    if st.get("basis") != fingerprint(record):
-        return {**st, "reason": st.get("reason") or "content_changed"}
-    if st.get("state") == NOT_RUN:
-        return st
-    if st.get("state") == PENDING and not pending(record):
-        return {**st, "reason": "audit_lost"}
+    if st is not None:
+        if st.get("basis") != fingerprint(record):
+            return {**st, "reason": st.get("reason") or "content_changed"}
+        if st.get("state") == NOT_RUN:
+            return st
+        if st.get("state") == PENDING:
+            return None if pending(record) else {**st, "reason": "audit_lost"}
+    if report_unreadable(record):
+        # A completed audit whose stored report cannot be read is an audit that could
+        # not be completed: it holds as "not re-checked" until a re-check writes a
+        # readable report, or the person decides.
+        return {**(st or {}), "basis": fingerprint(record), "reason": REPORT_UNREADABLE,
+                "carried": None, "carried_basis": None}
     return None
