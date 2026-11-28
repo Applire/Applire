@@ -125,13 +125,15 @@ class OpenPointsChanged(Exception):
         super().__init__("the open points changed since they were read")
 
 
-def decision_basis(check: dict) -> str | None:
+def decision_basis(check: dict) -> str:
     """What a "Passt so" on this check binds to: ``unreviewed_changes_hash`` for an
     unverified state (R-2b, ruling P-1), else ``open_points_hash`` — and, for a held
-    row persisted before it carried one, a hash of the row's state and notes."""
-    if check.get("details_key") in _UNVERIFIED_KEYS:
-        return check.get("unreviewed_changes_hash") or None
-    h = check.get("open_points_hash")
+    row that carries neither (persisted before it carried one, or an unverified row
+    whose delta was not measured), a hash of the row's state and notes. Never None
+    (GB-6): a keep always names the basis of the card it was read from."""
+    h = check.get(
+        "unreviewed_changes_hash" if check.get("details_key") in _UNVERIFIED_KEYS else "open_points_hash"
+    )
     if h:
         return h
     import hashlib
@@ -431,8 +433,12 @@ def open_points_check(record) -> dict | None:
         if base is None:
             return None
         served = dict(base)
-        if base.get("details_key") not in _UNVERIFIED_KEYS and not base.get("open_points_hash"):
-            served["open_points_hash"] = decision_basis(base)
+        # The served row names the basis the card's "Passt so" sends back (GB-6): an
+        # unverified card in ``unreviewed_changes_hash``, every other one in
+        # ``open_points_hash`` — also when the persisted row carries none.
+        basis_field = "unreviewed_changes_hash" if base_key in _UNVERIFIED_KEYS else "open_points_hash"
+        if not base.get(basis_field):
+            served[basis_field] = decision_basis(base)
         if base_key in _OPEN_KEYS and isinstance(base.get("notes"), list) and base.get("notes"):
             notes, count = _with_point_marks(
                 [n for n in (base.get("notes") or []) if isinstance(n, dict)], open_points_count(base)
