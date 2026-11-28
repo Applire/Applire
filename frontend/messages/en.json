@@ -440,7 +440,8 @@
     "noFigure": {
       "toggle": "I have no figure for this",
       "noted": "Noted: no figure for this work.",
-      "notNoted": "Not noted: the answer names no work from your profile."
+      "notNoted": "Not noted: the answer names no work from your profile.",
+      "notNotedFigure": "Not noted: your answer itself gives a figure."
     }
   },
   "cv": {

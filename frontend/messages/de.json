@@ -440,7 +440,8 @@
     "noFigure": {
       "toggle": "Dazu habe ich keine Kennzahl",
       "noted": "Notiert: für diese Tätigkeit keine Kennzahl.",
-      "notNoted": "Nicht notiert: Die Antwort nennt keine Tätigkeit aus deinem Profil."
+      "notNoted": "Nicht notiert: Die Antwort nennt keine Tätigkeit aus deinem Profil.",
+      "notNotedFigure": "Nicht notiert: Deine Antwort nennt selbst eine Zahl."
     }
   },
   "cv": {

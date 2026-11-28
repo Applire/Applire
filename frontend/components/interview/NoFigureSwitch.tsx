@@ -80,7 +80,9 @@ export function NoFigureReceiptLine({
   live?: boolean;
 }) {
   const t = useTranslations("interview.noFigure");
-  if (!receipt) return null;
+  // MD-GB11 (1): "asked" — the switch put held lines to the person; the
+  // question that follows is the whole answer, so no receipt line.
+  if (!receipt || (!receipt.recorded && receipt.reason === "asked")) return null;
   return (
     <p
       data-testid="no-figure-receipt"
@@ -88,7 +90,7 @@ export function NoFigureReceiptLine({
       role={live ? "status" : undefined}
       className={cn("text-xs leading-relaxed text-on-surface-variant", className)}
     >
-      {receipt.recorded ? t("noted") : t("notNoted")}
+      {receipt.recorded ? t("noted") : receipt.reason === "figure_in_answer" ? t("notNotedFigure") : t("notNoted")}
     </p>
   );
 }

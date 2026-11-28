@@ -56,6 +56,21 @@ describe("NoFigureReceiptLine", () => {
     expect(screen.getByTestId("no-figure-receipt")).toHaveTextContent(copy);
   });
 
+  it.each([
+    ["en", "Not noted: your answer itself gives a figure."],
+    ["de", "Nicht notiert: Deine Antwort nennt selbst eine Zahl."],
+  ] as const)("%s: a figure in the answer is said as such (MD-GB11)", (locale, copy) => {
+    render(
+      withIntl(<NoFigureReceiptLine receipt={{ recorded: false, works: [], reason: "figure_in_answer" }} />, locale),
+    );
+    expect(screen.getByTestId("no-figure-receipt")).toHaveTextContent(copy);
+  });
+
+  it("renders nothing when the switch put held lines to the person (the question follows)", () => {
+    render(withIntl(<NoFigureReceiptLine receipt={{ recorded: false, works: [], reason: "asked" }} />));
+    expect(screen.queryByTestId("no-figure-receipt")).toBeNull();
+  });
+
   it("renders nothing without a receipt", () => {
     render(withIntl(<NoFigureReceiptLine receipt={null} />));
     expect(screen.queryByTestId("no-figure-receipt")).toBeNull();
