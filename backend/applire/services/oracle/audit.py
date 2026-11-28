@@ -1828,6 +1828,8 @@ def _unattributable_evidence_flag(
     sentence_named_ids: frozenset[str],
     units: list[EvidenceUnit],
     judgement_sink: "list[_SeamCandidate] | None" = None,
+    *,
+    judge_units: list[EvidenceUnit] | None = None,
 ) -> "ClaimVerdict | _SeamCandidate | None":
     """#243-adjacent / #248 — the letter ownership check (module docstring).
 
@@ -1931,7 +1933,7 @@ def _unattributable_evidence_flag(
     if _all_same_employer(letter_named_ids, index) and letter_named_ids & owners:
         return None
     if _owner_scoped_coverage(claim_text, index, owners) < _UNATTRIBUTABLE_CONTENT_FLOOR:
-        return _restatement_candidate(claim_text, units, judgement_sink)
+        return _restatement_candidate(claim_text, judge_units or units, judgement_sink)
     return ClaimVerdict(
         verdict="unverifiable",
         checker="attribution",
@@ -2544,6 +2546,79 @@ def scope_steps_from_ledger(
                                    limit_id=lid.strip(), kind=str(bar.get("kind") or ""),
                                    source=source, label=label))
     return steps
+
+
+def _cross_language_step_candidate(
+    claim_text: str,
+    fig_match: Any,
+    idx: VaultIndex,
+    scope_steps: list[ScopeStep] | None,
+    document_language: str | None,
+    provider: Any,
+    judgement_sink: "list[_SeamCandidate] | None",
+    deny: ClaimVerdict,
+) -> "_SeamCandidate | None":
+    """Delivery run 3, finding 3 (ADR-068 cl. 2a on the scope-step rail): the
+    person's recorded limit is in one language, the letter in the other. The rail
+    reads the person's OWN words (MD-Q13 N1), so a translation never matches it
+    and the posting's figure stood unbacked: "A permanent span of 120 would be the
+    next step for me" against "… die dauerhafte Spanne von 120 wäre für mich der
+    nächste Schritt …".
+
+    The facts stay code: every unmatched figure is a bound step's figure (a live
+    denial, or a stored scope answer that is itself step-framed), the statement
+    is in the other language, every clause carrying the figure is step-framed,
+    no other figure is claimed, the claim adds no negation, past or attainment
+    and points nothing back at the step. Then the ``backing`` judge, offered the
+    statement alone, decides whether the WHOLE claim restates it — grant-only:
+    every other answer, and an unanswered item (MD-G13), keeps ``deny``."""
+    if not CROSS_LANGUAGE_TEXT_SEAM_ON or provider is None or judgement_sink is None:
+        return None
+    if not scope_steps or fig_match.matched or document_language not in ("de", "en"):
+        return None
+    if set(_words(_STEP_FRAME_NEGATION_RE.sub(" ", claim_text.casefold()))) & _STEP_ADDED_MARKERS:
+        return None
+    if not _scope_step_sentence_ok(claim_text, set(), set()):
+        return None
+    from applire.utils.language_detection import detect_language
+
+    live = {_norm(u.text): u for u in idx.denial_units}
+    units: list[EvidenceUnit] = []
+    for fig in fig_match.unmatched:
+        if fig.kind not in ("number", "currency"):
+            return None
+        clauses = _denial_carrying_clauses(claim_text, fig, claim_side=True)
+        if not clauses or not all(_scope_step_framed(c) for c in clauses):
+            return None
+        unit = None
+        for step in scope_steps:
+            from_answer = step.source == SCOPE_ANSWER_STEP_SOURCE
+            if fig.value not in step.figures or detect_language(step.statement) == document_language:
+                continue
+            if from_answer and _scope_step_framed(step.statement):
+                unit = EvidenceUnit(path=f"scope_answer:{step.kind or 'bar'}", text=step.statement,
+                                    text_norm=_norm(step.statement))
+            elif not from_answer and _norm(step.statement) in live:
+                unit = live[_norm(step.statement)]
+            if unit is not None:
+                break
+        if unit is None:
+            return None
+        if unit not in units:
+            units.append(unit)
+    candidate = _SeamCandidate(
+        seam="backing",
+        claim_text=claim_text,
+        units=units,
+        deny_verdict=deny,
+        unavailable_verdict=deny,
+        unit_labels=[None] * len(units),
+        anchor_ids=None,
+        cross_language_text=True,
+    )
+    logger.info("ORACLE_CROSS_LANGUAGE_STEP_CANDIDATE units=%d", len(units))
+    judgement_sink.append(candidate)
+    return candidate
 
 
 def _scope_step_backing(
@@ -3508,7 +3583,7 @@ async def _verify_claim_unchecked(
             scope_absorbed = absorbed is not None
         if absorbed is None:
             missing = ", ".join(f.raw for f in fig_match.unmatched)
-            return ClaimVerdict(
+            unbacked = ClaimVerdict(
                 verdict="unbacked",
                 checker="numbers",
                 detail=f"No vault evidence for figure(s): {missing}.",
@@ -3516,6 +3591,10 @@ async def _verify_claim_unchecked(
                 detail_params={"figures": missing},
                 figures=[f.raw for f in fig_match.unmatched],
             )
+            return _cross_language_step_candidate(
+                claim.text, fig_match, idx, scope_steps, document_language,
+                provider, judgement_sink, unbacked,
+            ) or unbacked
         denial_backing = absorbed
         if scope_absorbed:
             # Wave 1b: the step backs ITS clause only. Every other clause of the
@@ -3592,6 +3671,14 @@ async def _verify_claim_unchecked(
             if flag is not None:
                 return flag
         # ── 2c. unattributable figure (unanchored letter claim, #243-adjacent)
+        # Delivery run 3, finding 3: the gates stay per figure, but the
+        # restatement judge reads the WHOLE claim, so it is offered every
+        # figure's evidence — one figure's line alone made "leading 38 … and …
+        # around 90 …" read as not restating it.
+        claim_fig_units: list[EvidenceUnit] = []
+        for fig, fig_units in fig_match.matched:
+            if fig.kind != "year":
+                claim_fig_units += [u for u in fig_units if u not in claim_fig_units]
         for fig, fig_units in fig_match.matched:
             if fig.kind == "year":
                 continue
@@ -3603,6 +3690,7 @@ async def _verify_claim_unchecked(
                 claim.sentence_named_ids,
                 fig_units,
                 judgement_sink,
+                judge_units=claim_fig_units,
             )
             if flag is not None:
                 return flag
