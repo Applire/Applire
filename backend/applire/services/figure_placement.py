@@ -30,6 +30,7 @@ from applire.schemas.oracle import ClaimResult, ClaimVerdict, EvidenceRef
 from applire.services.oracle.matchers.figures import extract_figures
 from applire.services.oracle.matchers.grounding import match_figures
 from applire.services.oracle.matchers.vault import EvidenceUnit, VaultIndex
+from applire.utils.figure_notation import normalise_figure_text
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,9 @@ class PlacementItem:
     groups: dict[str, frozenset[str]] = field(default_factory=dict)
     #: RULING M-12b: the figure states a change in the claim (``change_figures``).
     change: bool = True
+    #: MD-GB14: every unit holding the figure -> the home it is (the first unit
+    #: with the same statement; a story mirror of an achievement is that home).
+    alias: dict[str, str] = field(default_factory=dict)
 
 
 def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
@@ -135,6 +139,15 @@ def _bare_text(text: str) -> str:
     return " ".join(re.sub(r"[^\w%€$.,]+", " ", (text or "").casefold()).split()).strip(" .,")
 
 
+def _same_statement(units: list[EvidenceUnit]) -> dict[str, str]:
+    """MD-GB14: each unit's path -> the path of the first unit stating the same
+    text (a fact: equal after the figure normalisation and ``_bare_text``). The
+    same statement stored twice (an achievement and its story mirror) is ONE
+    home; a pair that differs in a word or a figure stays two."""
+    first: dict[str, str] = {}
+    return {u.path: first.setdefault(_bare_text(normalise_figure_text(u.text)), u.path) for u in units}
+
+
 def collect_items(
     results: list[ClaimResult],
     index: VaultIndex,
@@ -163,18 +176,23 @@ def collect_items(
             if any(_bare_text(u.text) == own for u in units):
                 continue
             listed = _listed_units(units, claim.source_experience_id, index)
+            alias = _same_statement(units)
+            groups: dict[str, frozenset[str]] = {}
+            for u in units:
+                groups[alias[u.path]] = groups.get(alias[u.path], frozenset()) | link_group([u], index)
             owners = set().union(*(set(u.owner_ids) for u in listed)) if listed else set()
             items.append(
                 PlacementItem(
                     result_index=ri,
                     figure_raw=fig.raw,
-                    home=list(units),
+                    home=[u for u in units if alias[u.path] == u.path],
                     group=link_group(list(units), index),
-                    groups={u.path: link_group([u], index) for u in units},
+                    groups=groups,
                     listed=listed,
                     paragraph=_paragraph_of(claim.location, letter_data),
                     no_figure=_no_figure_records(profile, owners),
                     change=fig.raw in changes,
+                    alias=alias,
                 )
             )
     return items
@@ -251,7 +269,8 @@ def _stating(item: PlacementItem, result_units: Any, ids: dict[str, str]) -> set
     """The homes the judge's result answer names (a fact: id intersection)."""
     if not isinstance(result_units, list):
         return set()
-    return {ids[u] for u in result_units if isinstance(u, str) and u in ids} & {u.path for u in item.home}
+    named = {ids[u] for u in result_units if isinstance(u, str) and u in ids}
+    return {item.alias.get(p, p) for p in named} & {u.path for u in item.home}
 
 
 def decide(

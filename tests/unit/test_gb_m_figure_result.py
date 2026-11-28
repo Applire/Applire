@@ -266,3 +266,83 @@ async def test_case_b_asks_no_result_for_a_figure_that_states_no_change():
     assert unavailable == 0 and v.verdict == "grounded"
     v, unavailable = await _run("Cut the scrap rate from 8.2 to 3.1.", Judge(work=None), vault=B_VAULT)
     assert unavailable == 1, "a change without the second answer stays incomplete"
+
+
+# ── MD-GB14: the same statement stored twice is ONE home ─────────────────────
+# Shape of the delivery run's c7d0ff51 / 72ca2acd: a project achievement and its
+# signature-story mirror hold the same text (synthetic wording here). Identity is
+# a fact: equal after the Oracle's figure normalisation and the line comparison's
+# own casefold; a pair that differs in a word or a figure stays two homes.
+
+MIRROR = "Rüstzeiten an der Stanzlinie innerhalb von 14 Monaten von 52 auf 31 Minuten gesenkt."
+
+
+def _mirror_vault(outcome=MIRROR, achievement=MIRROR):
+    v = _vault(["Led a team of six employees."])
+    v["projects"] = [{"name": "Rüstzeit-Projekt", "achievements": [achievement]}]
+    v["signature_stories"] = [{"title": "Rüstzeit", "challenge": "Das Rüsten dauerte zu lange.",
+                               "mechanism": "SMED-Workshops an der Stanzlinie geleitet.", "outcome": outcome,
+                               "experience_refs": [WID]}]
+    return v
+
+
+PERIOD_LINE = "Introduced SMED workshops at the stamping line within 14 months."
+
+
+@pytest.mark.asyncio
+async def test_a_statement_and_its_story_mirror_are_one_home_for_a_period():
+    """Two units with the same text: one home, so the period 14 is case B and
+    asks no result question (the judge naming no unit holds nothing)."""
+    v, unavailable = await _run(PERIOD_LINE, Judge(work=None, result="no unit says this"), vault=_mirror_vault())
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
+
+
+@pytest.mark.asyncio
+async def test_a_mirrored_home_counts_when_the_judge_names_either_copy():
+    """A change figure on the mirrored statement: the judge naming only the
+    story copy as the result places it, and a work named in the story's own
+    parts is that home's work."""
+    text = "Led SMED workshops at the stamping line, cutting changeover time from 52 to 31 minutes."
+    v, _ = await _run(text, Judge(work="SMED-Workshops an der Stanzlinie", result="Rüstzeiten an der Stanzlinie"),
+                      vault=_mirror_vault())
+    assert v.verdict == "grounded", (v.verdict, v.detail_key)
+    held, _ = await _run(text, Judge(work=None, result="no unit says this"), vault=_mirror_vault())
+    assert held.verdict == "misattributed" and held.detail_key == "figureOnOtherResult"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", [MIRROR.replace("gesenkt", "verkürzt"), MIRROR.replace("31 Minuten", "33 Minuten")],
+                         ids=["differs-in-a-word", "differs-in-a-figure"])
+async def test_a_near_identical_pair_stays_two_homes(outcome):
+    v, _ = await _run(PERIOD_LINE, Judge(work=None, result="no unit says this"), vault=_mirror_vault(outcome=outcome))
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult", "case A: two homes"
+
+
+@pytest.mark.asyncio
+async def test_letter_case_does_not_split_one_statement_into_two_homes():
+    v, _ = await _run(PERIOD_LINE, Judge(work=None, result="no unit says this"),
+                      vault=_mirror_vault(outcome=MIRROR.replace("Rüstzeiten", "RÜSTZEITEN")))
+    assert v.verdict == "grounded"
+
+
+class _OneCopy(Judge):
+    """Names only the *pick*-th unit holding the mirrored text as the result."""
+
+    def __init__(self, pick):
+        super().__init__(work=None)
+        self.pick = pick
+
+    async def aparse_json(self, prompt, **kw):
+        units = [u for u, t in re.findall(r"^(U\d+): (.*)$", prompt, re.MULTILINE) if t == MIRROR]
+        ids = re.findall(r'^\{"id": "(I\d+)"', prompt, re.MULTILINE)
+        assert len(units) == 2, "the judge is shown both copies, as today"
+        return {"items": [{"id": i, "works": [], "result_words": "Rüstzeiten", "result_units": [units[self.pick]]}
+                          for i in ids]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pick", [0, 1], ids=["first-copy", "second-copy"])
+async def test_naming_either_copy_of_one_statement_states_the_result(pick):
+    text = "Cut changeover time at the stamping line from 52 to 31 minutes."
+    v, unavailable = await _run(text, _OneCopy(pick), vault=_mirror_vault())
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
