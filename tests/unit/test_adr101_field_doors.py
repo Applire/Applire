@@ -307,3 +307,47 @@ async def test_the_oracle_reads_the_cv_summary_and_the_letter_for_titles_and_lev
     rows = [(c.claim.location, c.verdict.detail_key, c.verdict.delivery_class) for c in report.claims
             if c.claim.location.endswith((".title", ".level", ".language"))]
     assert rows == [("body.paragraphs[0].title", "titleNotHeldAtPosition", "A")]
+
+
+# ── dates as the CV prints them (fix round: T-4 HARM, MD-GB12) ─────────────────
+
+
+def _with_dates(**over):
+    content = _content(company="Nordlicht Logistik")
+    content["work_history"][1].update(over)
+    return content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over", [{"end_date": None}, {"end_date": ""}, {"end_date": "DROP"}])
+async def test_an_ended_position_without_its_end_is_held_because_the_pdf_would_say_present(seeded, over):
+    """Repro of the holds adversarial pass: a past position (2016-01 to 2020-03)
+    rendered without its end prints "– Present"; the agent CV is held with the
+    recorded dates: no html link, and the pdf door answers 409 until decided."""
+    content = _with_dates(**({} if over.get("end_date") == "DROP" else over))
+    if over.get("end_date") == "DROP":
+        content["work_history"][1].pop("end_date")
+    result = await _render(seeded, content)
+    assert "html_url" not in result and result["open_points"]["decided"] is False
+    assert {f["text"] for f in result["open_points"]["findings"]} >= {"2016-01 – heute"}
+    rows = _field_rows(result["truthfulness_report"])
+    assert rows["work_history[1].dates"] == (
+        "unbacked", "datesNotRecorded", {"dates": "2016-01 – heute", "recorded": "2016-01 – 2020-03"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("over", [
+    {"start_date": "Q1 2016", "end_date": "Frühjahr 2020"}, {"start_date": "2016/01", "end_date": "03-2020"},
+    {"start_date": "Jan-2016", "end_date": "März 2020"}, {"end_date": None, "is_current": False},
+])
+async def test_dates_in_a_closed_form_or_an_ended_entry_without_its_end_download(seeded, over):
+    result = await _render(seeded, _with_dates(**over))
+    assert result.get("html_url"), result.get("open_points")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start", ["Feb-2016", "01/16", "Wintersemester 2016"])
+async def test_a_printed_date_that_names_another_month_or_cannot_be_read_is_held(seeded, start):
+    result = await _render(seeded, _with_dates(start_date=start))
+    assert "html_url" not in result
+    assert _field_rows(result["truthfulness_report"])["work_history[1].dates"][:2] == ("unbacked", "datesNotRecorded")

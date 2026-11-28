@@ -84,11 +84,25 @@ _SELF_EMPLOYED = frozenset({
     "independent consultant", "freie mitarbeit", "freier mitarbeiter", "freie mitarbeiterin",
 })
 _ALTERNATIVES = re.compile(r"\s+/\s+|\s*;\s*|\s+\|\s+")
+# The native family, one closed form per stem: every "muttersprach…" word
+# (Muttersprache, muttersprachlich, Muttersprachler(in), Muttersprachniveau) but
+# "…ähnlich"; "native" alone or with level / speaker / language / proficiency, never
+# "native-like"; mother tongue, first language, Erstsprache, bilingual, zweisprachig.
+# A form qualified by "near", "almost", "nahezu", … is not native (``_native_matches``).
 _NATIVE = re.compile(
-    r"(?<![\w-])(?:native(?:\s+speaker)?|mother[\s-]tongue|bilingual|muttersprache|muttersprachlich\w*"
-    r"|erstsprache|zweisprachig)(?![\w-])",
+    r"(?<![\w-])(?:native(?:[\s-](?:level|speaker|language|proficiency))?(?![\w-])"
+    r"|mother[\s-]tongue(?![\w-])|first\s+language(?![\w-])|erstsprache(?![\w-])"
+    r"|bilingual(?![\w-])|zweisprachig(?![\w-])|muttersprach(?!\w*ähnlich)\w*)",
     re.IGNORECASE,
 )
+_NATIVE_QUALIFIED = re.compile(
+    r"(?<!\w)(?:near(?:ly)?|almost|close\s+to|nahezu|annähernd|beinahe|fast|quasi)[\s-]*$", re.IGNORECASE
+)
+
+
+def _native_matches(text: str) -> list[re.Match]:
+    """The native markers of ``text`` that no "near" / "nahezu" / … qualifies."""
+    return [m for m in _NATIVE.finditer(text) if not _NATIVE_QUALIFIED.search(text[: m.start()])]
 _CEFR = re.compile(r"(?<![A-Za-z0-9])([ABC][12])(?![A-Za-z0-9])")
 
 
@@ -221,41 +235,119 @@ _MONTHS = {
 }
 
 
+_SPAN_WORDS = {
+    # seasons, quarters' and halves' German/English words → their month range
+    "frühjahr": (3, 4, 5), "frühling": (3, 4, 5), "spring": (3, 4, 5), "sommer": (6, 7, 8),
+    "summer": (6, 7, 8), "herbst": (9, 10, 11), "autumn": (9, 10, 11), "fall": (9, 10, 11),
+    "winter": (1, 2, 12), "anfang": (1, 2, 3, 4), "beginn": (1, 2, 3, 4), "early": (1, 2, 3, 4),
+    "beginning of": (1, 2, 3, 4), "mitte": (4, 5, 6, 7, 8, 9), "mid": (4, 5, 6, 7, 8, 9),
+    "ende": (9, 10, 11, 12), "late": (9, 10, 11, 12), "end of": (9, 10, 11, 12),
+}
+_QUARTER = {"1": (1, 2, 3), "2": (4, 5, 6), "3": (7, 8, 9), "4": (10, 11, 12)}
+_HALF = {"1": tuple(range(1, 7)), "2": tuple(range(7, 13))}
+_SEP = r"[\s,./-]*"
+
+
 def _when(value: object, current: bool = False) -> object:
-    """RULING T-4: a date as ``(year, month | None)``, ``"open"`` (current, or the
-    entry is marked current whatever end it carries), ``None`` (not given) or ``"?"``
-    (printed but unreadable — not compared, a named residual). Read: YYYY,
-    YYYY-MM(-DD), MM/YYYY, MM.YYYY, DD.MM.YYYY, "Jan 2016" / "März 2020", and the
-    present words."""
-    raw = str(value or "").strip()
+    """RULING T-4 / MD-GB12: a date as ``(year, months)`` — ``months`` ``None`` for a
+    bare year, else the frozenset of months it can mean (one for a month; three for
+    a quarter or a season; a half, "Anfang/Mitte/Ende 2019") — ``"open"`` (current,
+    or the entry is marked current), ``None`` (not given) or ``"?"`` (given but
+    unreadable). The closed set read: YYYY; numeric month and year in both orders
+    with ``/ - .`` (``02/2021``, ``2021/02``, ``02-2021``, ``2021-02(-DD)``,
+    ``DD.MM.YYYY``); German and English month names and abbreviations before or
+    after the year ("Feb-2021", "März 2020", "15. März 2020", "March 15, 2020");
+    "Q1 2019", "2019 Q1", "1. Quartal 2019", "H2 2019", "2. Halbjahr 2019";
+    seasons ("Frühjahr 2019", "Summer 2018"); "Anfang/Mitte/Ende 2019", "early /
+    mid / late 2019"; and the present words. A two-digit year is not read."""
+    raw = " ".join(str(value or "").split())
     if current:
         return "open"
     if not raw:
         return None
-    if raw.casefold().strip(" .") in _OPEN:
+    low = raw.casefold().strip(" .")
+    if low in _OPEN:
         return "open"
-    m = re.fullmatch(r"([A-Za-zÄÖÜäöü]+)\.?\s+(\d{4})", raw)
-    if m and m.group(1).casefold() in _MONTHS:
-        return m.group(2), str(_MONTHS[m.group(1).casefold()]).zfill(2)
-    m = re.fullmatch(r"\d{1,2}\.\s?(\d{1,2})\.\s?(\d{4})", raw)
-    if m:
-        return m.group(2), m.group(1).zfill(2)
-    m = re.fullmatch(r"(\d{4})(?:-(\d{1,2})(?:-\d{1,2})?)?", raw) or None
-    if m:
-        return m.group(1), (m.group(2).zfill(2) if m.group(2) else None)
-    m = re.fullmatch(r"(\d{1,2})[/.](\d{4})", raw)
-    if m:
-        return m.group(2), m.group(1).zfill(2)
+
+    def ym(year: str, months) -> tuple[str, frozenset | None]:
+        return year, (frozenset(months) if months is not None else None)
+
+    if m := re.fullmatch(r"\d{4}", low):
+        return ym(low, None)
+    if m := re.fullmatch(r"(\d{4})[-/.](\d{1,2})(?:[-/.]\d{1,2})?", low):
+        mo = int(m.group(2))
+        return ym(m.group(1), (mo,)) if 1 <= mo <= 12 else "?"
+    if m := re.fullmatch(r"(?:\d{1,2}\.\s?)?(\d{1,2})[-/.]\s?(\d{4})", low):
+        mo = int(m.group(1))
+        return ym(m.group(2), (mo,)) if 1 <= mo <= 12 else "?"
+    if (m := re.fullmatch(rf"(?:\d{{1,2}}\.?\s*)?([a-zäöü]+)\.?{_SEP}(?:\d{{1,2}},?\s+)?(\d{{4}})", low)) \
+            and m.group(1) in _MONTHS:
+        return ym(m.group(2), (_MONTHS[m.group(1)],))
+    if (m := re.fullmatch(rf"(\d{{4}}){_SEP}([a-zäöü]+)\.?", low)) and m.group(2) in _MONTHS:
+        return ym(m.group(1), (_MONTHS[m.group(2)],))
+    if m := (re.fullmatch(rf"q([1-4]){_SEP}(\d{{4}})", low) or re.fullmatch(rf"([1-4])\.\s*quartal{_SEP}(\d{{4}})", low)):
+        return ym(m.group(2), _QUARTER[m.group(1)])
+    if m := re.fullmatch(rf"(\d{{4}}){_SEP}q([1-4])", low):
+        return ym(m.group(1), _QUARTER[m.group(2)])
+    if m := (re.fullmatch(rf"h([12]){_SEP}(\d{{4}})", low) or re.fullmatch(rf"([12])\.\s*halbjahr{_SEP}(\d{{4}})", low)):
+        return ym(m.group(2), _HALF[m.group(1)])
+    if m := re.fullmatch(rf"([a-zäöü]+(?: of)?){_SEP}(\d{{4}})", low):
+        if m.group(1) in _SPAN_WORDS:
+            return ym(m.group(2), _SPAN_WORDS[m.group(1)])
     return "?"
 
 
 def _same_when(printed: object, recorded: object) -> bool:
-    if printed in (None, "?") or recorded in (None, "?"):
+    """The printed date against one recorded date, at the precision both give.
+    Nothing printed states nothing; an unreadable PRINTED date cannot be matched
+    to the recorded one and is a mismatch (MD-GB12: an unanswered check holds);
+    an unreadable or missing RECORDED date is the person's own and is not
+    compared."""
+    if printed is None or recorded in (None, "?"):
         return True
+    if printed == "?":
+        return False
     if printed == "open" or recorded == "open":
         return printed == recorded
     (py, pm), (ry, rm) = printed, recorded
-    return py == ry and (pm is None or rm is None or pm == rm)
+    return py == ry and (pm is None or rm is None or bool(pm & rm))
+
+
+_PRINTED_PRESENT = "\x00present"
+
+
+def _printed_dates(entry: dict) -> tuple[object, object, str, str]:
+    """What the CV will PRINT for an entry's dates — the renderers' one rule,
+    ``templates.filters.period`` — read back as ``(start, end)`` ``_when`` values
+    plus their text: an entry without an end that is not marked ended prints
+    "heute"/"Present"; one marked ended prints its start alone (nothing said about
+    the end); an end date prints as itself."""
+    from applire.templates.filters import period
+
+    shown = period(entry, _PRINTED_PRESENT)
+    raw_start = " ".join(str(entry.get("start_date") or "").split())
+    raw_end = " ".join(str(entry.get("end_date") or "").split())
+    ps = _when(raw_start)  # a start always prints as itself (``month_year``)
+    if shown["end"] == _PRINTED_PRESENT:
+        pe, end_text = "open", "heute"
+    elif shown["end"]:
+        pe, end_text = _when(raw_end), raw_end
+    else:
+        pe, end_text = None, "–"
+    return ps, pe, (raw_start or "–"), end_text
+
+
+def _recorded_ends(entry: dict) -> tuple[object, ...]:
+    """The end a profile entry records, in every reading it allows: a stored end
+    date (as the CV prints it), and "open" when the entry is marked current — a
+    profile can hold both (an imported end date on a role marked current), and
+    either printed reading is the person's own. No end and not marked current
+    records nothing (``None``: not compared)."""
+    end = _when(entry.get("end_date"))
+    current = entry.get("is_current") is True
+    if current and end not in (None, "open"):
+        return end, "open"
+    return ("open",) if current else (end,)
 
 
 def _span(start: object, end: object, current: bool = False) -> str:
@@ -269,15 +361,14 @@ def date_finding(i: int, printed: dict, placement: list[tuple[str, int, dict]]) 
     """RULING T-4: the printed start / end of a placed entry, compared at the
     precision both sides give with any position of the placement (start and end
     each at some position there)."""
-    current = printed.get("is_current") is True
-    ps, pe = _when(printed.get("start_date")), _when(printed.get("end_date"), current)
+    ps, pe, start_text, end_text = _printed_dates(printed)
     start_ok = any(_same_when(ps, _when(p[2].get("start_date"))) for p in placement)
-    end_ok = any(_same_when(pe, _when(p[2].get("end_date"), p[2].get("is_current") is True)) for p in placement)
+    end_ok = any(_same_when(pe, r) for p in placement for r in _recorded_ends(p[2]))
     if start_ok and end_ok:
         return None
     section, idx, entry = placement[0]
     recorded = _span(entry.get("start_date"), entry.get("end_date"), entry.get("is_current") is True)
-    dates = _span(printed.get("start_date"), printed.get("end_date"), current)
+    dates = f"{start_text} – {end_text}"
     return FieldFinding(
         location=f"work_history[{i}].dates", text=dates, verdict="unbacked", detail_key="datesNotRecorded",
         detail=f'Gives "{dates}" for this position; your profile records "{recorded}".',
@@ -374,12 +465,12 @@ def level_raised(printed: object, stored: object) -> bool:
     level is never exceeded. Level words without codes are not compared
     ("fließend" for "C1")."""
     p, s = str(printed or ""), str(stored or "")
-    if _NATIVE.search(s):
+    if _native_matches(s):
         return False  # a native level states every level
     got, have = set(_CEFR.findall(p.upper())), set(_CEFR.findall(s.upper()))
     if got - have or (got and have - got):
         return True
-    return bool(_NATIVE.search(p)) and not _NATIVE.search(s)
+    return bool(_native_matches(p))
 
 
 def _level_raised_at(printed: object, row: dict, vault: dict) -> bool:
@@ -648,7 +739,7 @@ def _stated_levels(text: str, lang_re: re.Pattern) -> list[tuple[re.Match, str]]
                 k = max((k for k, m in enumerate(mentions) if m.end() <= pos), default=None)
                 if k is not None and pos - mentions[k].end() <= 40:
                     stated[k].append(code)
-        for nat in _NATIVE.finditer(seg):
+        for nat in _native_matches(seg):
             pos, end = base + nat.start(), base + nat.end()
             for k, m in enumerate(mentions):
                 if m.end() <= pos and _NATIVE_GAP_AFTER.match(text[m.end():pos]) or \

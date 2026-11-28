@@ -66,7 +66,7 @@ def _cv(**over):
             {"id": "w-bb", "company": "Brückenbau Fintech GmbH", "role": "Senior Backend Engineer",
              "start_date": "2020-04", "bullets": ["Zahlungsdienste in Python und Go für 40 Partnerbanken entwickelt"]},
             {"id": "w-nl", "company": "Nordlicht Logistik AG", "role": "Backend Engineer",
-             "start_date": "2016-01", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]},
+             "start_date": "2016-01", "end_date": "2020-03", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]},
         ],
         "languages": [{"language": "Deutsch", "level": "Muttersprache"}, {"language": "Englisch", "level": "C1"}],
     }
@@ -179,6 +179,44 @@ def test_a_level_is_raised_by_codes_and_the_native_marker_only(printed, stored, 
     assert cp.level_raised(printed, stored) is raised
 
 
+@pytest.mark.parametrize("printed", [
+    "Muttersprache", "muttersprachlich", "Muttersprachler", "Muttersprachlerin", "Muttersprachler(in)",
+    "Muttersprachniveau", "C2 / muttersprachlich", "Native", "Native-level", "native level", "Native speaker",
+    "Native language", "Mother tongue", "mother-tongue", "Erstsprache", "First language", "Bilingual",
+    "Zweisprachig",
+])
+def test_every_usual_native_form_is_read_as_native(printed):
+    """A closed family, read in both directions: printed on a B1 row it raises the
+    level; stored, it states every level (a printed "Native" is not raised)."""
+    assert cp.level_raised(printed, "B1") is True
+    assert cp.level_raised("Native", printed) is False
+    assert cp.level_raised("Muttersprache", printed) is False
+
+
+@pytest.mark.parametrize("form", [
+    "verhandlungssicher", "fließend", "near native", "nearly native", "almost native", "near-native",
+    "native-like", "nahezu muttersprachlich", "annähernd muttersprachlich", "fast muttersprachlich",
+    "muttersprachähnlich", "close to native",
+])
+def test_a_qualified_or_business_level_is_not_native(form):
+    """Not native: stored, a printed "Native" raises it; printed, it is a level word
+    without a code and is not compared."""
+    assert cp.level_raised("Native", form) is True
+    assert cp.level_raised(form, "B1") is False
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("Englisch (Muttersprachlerin), Französisch B1.", [("Englisch", "Muttersprache")]),
+    ("Französisch (Muttersprachniveau).", [("Französisch", "Muttersprache")]),
+    ("Native-level English and some French.", [("English", "Muttersprache")]),
+    ("Near native English.", []),
+])
+def test_a_prose_native_form_is_read_as_native(text, expect):
+    got = [(f.params["language"], f.params["stated"]) for f in
+           cp.prose_findings([("summary[0]", text)], _pvault(), same_language=True) if f.detail_key == "levelNotRecorded"]
+    assert got == expect
+
+
 # ── the findings ──────────────────────────────────────────────────────────────
 
 
@@ -219,7 +257,7 @@ def test_an_entry_with_content_and_no_employer_is_a_finding():
 
 def test_no_employer_places_at_a_position_that_records_none():
     cv = _cv(work_history=[{"company": "", "role": "Freiberuflicher Entwickler", "start_date": "2013-01",
-                            "bullets": ["Webanwendungen für kleine Händler gebaut"]}])
+                            "end_date": "2014-09", "bullets": ["Webanwendungen für kleine Händler gebaut"]}])
     assert cp.field_findings(cv, VAULT, "de") == []
     assert [p[2]["id"] for p in cp.place_work_entry(cv["work_history"][0], VAULT)] == ["w-free"]
     empty = _cv(work_history=[{"company": "", "role": "", "bullets": []}])
@@ -231,14 +269,15 @@ def test_no_employer_places_at_a_position_that_records_none():
     "Softwareentwickler Backend", "Softwareentwicklerin Backend",
 ])
 def test_a_held_title_in_any_recorded_or_gendered_form_is_no_finding(role):
-    cv = _cv(work_history=[{"company": "Nordlicht", "role": role, "start_date": "2016-01"}
+    cv = _cv(work_history=[{"company": "Nordlicht", "role": role, "start_date": "2016-01", "end_date": "2020-03"}
                            if role.startswith("Software") else
                            {"company": "Brückenbau Fintech", "role": role}])
     assert cp.field_findings(cv, VAULT, "de") == []
 
 
 def test_a_title_held_at_another_employer_is_a_finding():
-    cv = _cv(work_history=[{"company": "Nordlicht Logistik AG", "role": "Senior Backend Engineer", "start_date": "2016-01"}])
+    cv = _cv(work_history=[{"company": "Nordlicht Logistik AG", "role": "Senior Backend Engineer", "start_date": "2016-01",
+                            "end_date": "2020-03"}])
     assert _keys(cp.field_findings(cv, VAULT, "de")) == [("titleNotHeldAtPosition", "work_history[0].role")]
 
 
@@ -386,7 +425,7 @@ def test_the_feminine_form_of_a_mann_title_is_the_same_title():
     vault = copy.deepcopy(VAULT)
     vault["work_experience"][1]["role"] = "Kaufmann für Büromanagement"
     cv = _cv(work_history=[{"company": "Nordlicht Logistik AG", "role": "Kauffrau für Büromanagement",
-                            "start_date": "2016-01"}])
+                            "start_date": "2016-01", "end_date": "2020-03"}])
     assert cp.field_findings(cv, vault, "de") == []
 
 
@@ -489,7 +528,7 @@ def _wh(**over):
 
 @pytest.mark.parametrize("over", [
     {}, {"start_date": "2016"}, {"end_date": "2020"}, {"start_date": "01/2016", "end_date": "03.2020"},
-    {"start_date": "2016-01-15"}, {"end_date": None}, {"start_date": "seit Jahren"}, {"start_date": "", "end_date": ""},
+    {"start_date": "2016-01-15"}, {"end_date": None, "is_current": False}, {"start_date": "", "end_date": ""},
 ])
 def test_dates_held_at_the_precision_both_give_or_unreadable_are_no_finding(over):
     assert [f.detail_key for f in cp.field_findings(_wh(**over), VAULT, "de")] == []
@@ -643,3 +682,82 @@ def test_a_level_a_recorded_language_certificate_states_is_recorded():
     assert cp.field_findings(cv, vault, "de") == []
     cv = _cv(languages=[{"language": "Italienisch", "level": "B2"}])
     assert [f.detail_key for f in cp.field_findings(cv, vault, "de")] == ["levelNotRecorded"]
+
+
+# --- fix round: what the CV PRINTS is compared (T-4 HARM), the closed date forms (MD-GB12) ---
+
+@pytest.mark.parametrize("over", [{"end_date": None}, {"end_date": ""}, {}, {"end_date": None, "is_current": None}])
+def test_an_ended_position_printed_without_its_end_reads_present_and_is_held(over):
+    """The renderers print a missing end on an entry not marked ended as "heute" /
+    "Present" (``templates.filters.period``): for a position the profile records as
+    ended, that is a finding with the recorded dates."""
+    e = {"id": "w-nl", "company": "Nordlicht Logistik AG", "role": "Backend Engineer", "start_date": "2016-01",
+         "bullets": ["Die Tourenplanung auf Kafka umgestellt"], **over}
+    found = cp.field_findings(_cv(work_history=[e]), VAULT, "de")
+    assert [(f.detail_key, f.params) for f in found] == [
+        ("datesNotRecorded", {"dates": "2016-01 – heute", "recorded": "2016-01 – 2020-03"})]
+
+
+def test_a_position_marked_ended_without_an_end_prints_its_start_alone_and_is_not_held():
+    assert cp.field_findings(_wh(end_date=None, is_current=False), VAULT, "de") == []
+
+
+@pytest.mark.parametrize("over", [{"end_date": None}, {"end_date": ""}, {"end_date": None, "is_current": True}])
+def test_a_current_position_printed_without_an_end_is_not_held(over):
+    cv = _cv()
+    cv["work_history"][0].pop("end_date", None)
+    cv["work_history"][0].update(over)
+    assert cp.field_findings(cv, VAULT, "de") == []
+
+
+def test_an_end_printed_on_an_entry_marked_current_is_compared_as_printed():
+    """The renderer prints the end date itself; that date is what is compared."""
+    assert cp.field_findings(_wh(is_current=True), VAULT, "de") == []
+    found = cp.field_findings(_wh(end_date="2021-06", is_current=True), VAULT, "de")
+    assert [f.params["dates"] for f in found] == ["2016-01 – 2021-06"]
+
+
+@pytest.mark.parametrize("start", [
+    "01/2016", "2016/01", "01-2016", "2016-01", "01.2016", "2016.01", "1/2016", "Jan 2016", "Jan. 2016",
+    "Jan-2016", "January 2016", "Januar 2016", "Jänner 2016", "2016 Jan", "15. Januar 2016", "January 15, 2016",
+    "Q1 2016", "Q1/2016", "q1-2016", "2016 Q1", "1. Quartal 2016", "H1 2016", "1. Halbjahr 2016", "Winter 2016",
+    "Anfang 2016", "early 2016", "beginning of 2016", "2016", "01.01.2016",
+])
+def test_the_closed_set_of_date_forms_reads_the_recorded_month(start):
+    assert cp.field_findings(_wh(start_date=start), VAULT, "de") == []
+
+
+@pytest.mark.parametrize("end", ["Frühjahr 2020", "Spring 2020", "Q1 2020", "Mar 2020", "März 2020", "03/2020",
+                                 "2020/03", "Anfang 2020"])
+def test_an_end_in_any_closed_form_reads_the_recorded_month(end):
+    assert cp.field_findings(_wh(end_date=end), VAULT, "de") == []
+
+
+@pytest.mark.parametrize("start", ["Q2 2016", "Sommer 2016", "02/2016", "2016/02", "Ende 2016", "Feb-2016",
+                                   "H2 2016", "mid-2016"])
+def test_a_closed_form_that_names_another_month_is_held(start):
+    assert [f.detail_key for f in cp.field_findings(_wh(start_date=start), VAULT, "de")] == ["datesNotRecorded"]
+
+
+@pytest.mark.parametrize("start", ["seit Jahren", "01/16", "été 2016", "Wintersemester 2016", "2016–2017", "13/2016"])
+def test_a_printed_date_that_cannot_be_read_is_held(start):
+    """MD-GB12: an unanswered check holds, never passes — the document's dates
+    could not be matched to the recorded ones."""
+    found = cp.field_findings(_wh(start_date=start), VAULT, "de")
+    assert [(f.detail_key, f.params["recorded"]) for f in found] == [("datesNotRecorded", "2016-01 – 2020-03")]
+
+
+def test_a_recorded_date_that_cannot_be_read_is_not_compared():
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["start_date"] = "Frühsommer 2016"
+    assert cp.field_findings(_wh(start_date="2016-01"), vault, "de") == []
+
+
+def test_a_profile_entry_marked_current_with_an_end_date_allows_either_printed_end():
+    """An imported end date on a role marked current: the composer prints the end
+    date; "heute" is the other reading the profile allows. Another end is held."""
+    vault = copy.deepcopy(VAULT)
+    vault["work_experience"][1]["is_current"] = True
+    assert cp.field_findings(_wh(), vault, "de") == []
+    assert cp.field_findings(_wh(end_date="heute"), vault, "de") == []
+    assert [f.detail_key for f in cp.field_findings(_wh(end_date="2021-06"), vault, "de")] == ["datesNotRecorded"]

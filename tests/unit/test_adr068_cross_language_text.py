@@ -373,3 +373,107 @@ async def test_a_cv_bullet_is_offered_its_own_entry_not_a_same_employer_sibling(
     judge = Judge()
     rep = await _audit(judge, data=data, vault=vault)
     assert _row(rep, moved)["verdict"] == "grounded"
+
+
+# ── spelled-out numbers, read before the judge (fix round D1) ─────────────────
+
+
+@pytest.mark.parametrize("text,tokens", [
+    ("a team of sixty", {"60"}), ("thirty sites", {"30"}), ("twenty-five people", {"25"}),
+    ("twenty five people", {"25"}), ("ninety-nine", {"99"}), ("a hundred users", {"100"}),
+    ("one hundred and twenty beds", {"120"}), ("two thousand five hundred", {"2500"}),
+    ("six employees", {"6"}), ("twelve years", {"12"}), ("fifteen", {"15"}),
+    ("fünfzig Mitarbeitende", {"50"}), ("sechzig", {"60"}), ("dreißig", {"30"}), ("dreissig", {"30"}),
+    ("fünfundzwanzig Betten", {"25"}), ("einundzwanzig", {"21"}), ("siebzehn", {"17"}),
+    ("sechzehn", {"16"}), ("hundert", {"100"}), ("einhundertzwanzig", {"120"}),
+    ("zweihundertfünfzig", {"250"}), ("dreitausend", {"3000"}), ("sechs Mitarbeitende", {"6"}),
+    ("zwölf", {"12"}), ("1,5 Mio.", {"15"}), ("Team von 6", {"6"}),
+    ("a five-person team", {"5"}), ("a ten-week rollout", {"10"}), ("Drei-Schicht-Betrieb", {"3"}),
+    ("one or two sites", {"2"}), ("sixty-six", {"66"}), ("Zehntausend", {"10000"}),
+    ("einhundertundzwanzig", {"120"}), ("a thousand", {"1000"}),
+    ("hundreds of users", {"~100"}), ("Hunderte Nutzer", {"~100"}), ("thousands", {"~1000"}),
+    ("Tausende", {"~1000"}), ("dozens of tests", {"~12"}), ("Dutzende Tests", {"~12"}),
+    # not numbers: a bare "one"/"ein", and words that only contain a number word
+    ("one of the teams", set()), ("ein Team", set()), ("eine Abteilung", set()),
+    ("Elfmeter", set()), ("often", set()), ("attention", set()), ("Achtung", set()),
+])
+def test_spelled_out_numbers_are_read_in_german_and_english(text, tokens):
+    assert A._number_tokens(text) == tokens
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("claim", [
+    "Led the laboratory IT with a team of sixty employees across three sites.",
+    "Led the laboratory IT with a team of twenty-six employees across three sites.",
+    "Led the laboratory IT with a team of hundreds of employees across three sites.",
+])
+async def test_a_spelled_number_the_position_does_not_hold_is_never_offered(seam_on, claim):
+    """A fact (numbers): "sixty" against a stored "sechs" is not offered, so a judge
+    that grants everything cannot ground it."""
+    data = json.loads(json.dumps(CV))
+    data["work_history"][0]["bullets"] = [claim]
+    judge = Judge()
+    rep = await _audit(judge, data=data)
+    assert all(c != claim for _m, c, _u in judge.backing())
+    assert _row(rep, claim)["verdict"] != "grounded"
+
+
+@pytest.mark.asyncio
+async def test_the_stored_spelled_number_still_backs_its_translation(seam_on):
+    claim = "Led the laboratory IT with a team of six employees across three sites."
+    data = json.loads(json.dumps(CV))
+    data["work_history"][0]["bullets"] = [claim]
+    judge = Judge()
+    rep = await _audit(judge, data=data)
+    assert _row(rep, claim)["verdict"] == "grounded"
+
+
+# ── a batch answer is matched by its own index (fix round D6) ─────────────────
+
+
+class Reindex(Judge):
+    """Grants like ``Judge``, then rewrites the answers' indices with ``fn``."""
+
+    def __init__(self, fn):
+        super().__init__("grant")
+        self.fn = fn
+
+    async def aparse_json(self, prompt, system=None, **kw):
+        out = await super().aparse_json(prompt, system=system, **kw)
+        if isinstance(out.get("items"), list):
+            out["items"] = self.fn(out["items"])
+        return out
+
+
+def _shift(items):
+    return [{**it, "index": it["index"] + 1} for it in items]
+
+
+def _no_index(items):
+    return [{k: v for k, v in it.items() if k != "index"} for it in items]
+
+
+def _conflicting_duplicate(items):
+    return items + [{**it, "corresponds": False} for it in items]
+
+
+def _identical_duplicate_and_extra(items):
+    return items + [dict(items[-1]), {**items[-1], "index": 99}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fn", [_shift, _no_index, _conflicting_duplicate])
+async def test_an_answer_not_carrying_its_items_index_is_never_applied(seam_on, fn):
+    """An answer is the item's only by its own index: a shifted or missing index,
+    or two different answers under one index, leave the item unanswered — the
+    audit is incomplete (MD-G13), never granted by position."""
+    rep = await _audit(Reindex(fn))
+    assert _row(rep, TEST_BULLET)["verdict"] != "grounded"
+    assert incomplete_reason(rep) == PLACEMENT_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+async def test_an_identical_repeat_or_an_extra_index_does_not_void_the_batch(seam_on):
+    rep = await _audit(Reindex(_identical_duplicate_and_extra))
+    assert _row(rep, TEST_BULLET)["verdict"] == "grounded"
+    assert incomplete_reason(rep) is None
