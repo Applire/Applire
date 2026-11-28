@@ -148,6 +148,20 @@ def _same_statement(units: list[EvidenceUnit]) -> dict[str, str]:
     return {u.path: first.setdefault(_bare_text(normalise_figure_text(u.text)), u.path) for u in units}
 
 
+def _in_a_name(raw: str, text: str) -> bool:
+    """MD-GB15: every occurrence of *raw* in *text* lies inside a name's number —
+    a standard identifier, a designation or a version label ("ISO 45001",
+    "IFRS 16", "Industrie 4.0"). ONE implementation: the letter guard's reading
+    (ADR-052 am. 2026-10-16, 784:61), which calls the Oracle's own identifier
+    exclusion. Such a number is not a measurement and gets no placement item."""
+    from applire.services.letter_figure_guard import _fold_punct, _identifier_spans
+
+    folded = _fold_punct(text or "")
+    spans = _identifier_spans(folded)
+    hits = [m.start() for m in re.finditer(re.escape(raw), folded)] if raw else []
+    return bool(hits) and all(any(a <= h < b for a, b in spans) for h in hits)
+
+
 def collect_items(
     results: list[ClaimResult],
     index: VaultIndex,
@@ -171,6 +185,11 @@ def collect_items(
             if fig.kind == "year" or fig.raw in seen:
                 continue
             seen.add(fig.raw)
+            if _in_a_name(fig.raw, claim.text):
+                continue  # MD-GB15: a number inside a name measures nothing
+            units = [u for u in units if not _in_a_name(fig.raw, u.text)]
+            if not units:
+                continue
             # A line that IS the unit holding its figure (the same words) has
             # moved nothing: no judgement is needed (a fact, equality).
             if any(_bare_text(u.text) == own for u in units):
