@@ -448,7 +448,9 @@ def build_truth_feedback(
                       "its own profile statement does not name. The result together with its figure (what it "
                       "shortened, raised or saved, and by how much) leaves this line as ONE unit: never delete "
                       "only the number and leave the effect standing. If you keep the result, write it only as "
-                      "its own sentence, with the statement that holds it. Keep the rest of the line; never move "
+                      "its own sentence that states it the way the statement holding it does, never pointing "
+                      "back at this line's work (no \"this\", \"which\" or \"thereby\"). Keep the rest of "
+                      "the line; never move "
                       "the line. Do not change anything else.\n" + "\n".join(f'- "{f.text}"' for f in fig))
     if mis and document == "cv":
         blocks.append(build_attribution_feedback(

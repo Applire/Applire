@@ -31,5 +31,8 @@ def test_the_result_and_its_figure_leave_the_line_as_one_unit():
         text = build_truth_feedback(truth_findings(REPORT, document=doc), PROFILE, document=doc)
         assert "The result together with its figure" in text
         assert "never delete only the number and leave the effect standing" in text
-        assert "its own sentence, with the statement that holds it" in text
+        # M-7 re-run (letter 2fcfbad8): kept "as its own sentence", the corrector wrote
+        # "This shortened … by 30%." — the anaphora carries the move into the next sentence.
+        assert "its own sentence that states it the way the statement holding it does" in text
+        assert 'never pointing back at this line\'s work (no "this", "which" or "thereby")' in text
         assert "or leave it out of this line" not in text
