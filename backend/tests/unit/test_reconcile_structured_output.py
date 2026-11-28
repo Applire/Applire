@@ -56,8 +56,9 @@ def test_the_envelope_is_the_keys_the_engine_reads():
     the same "second specification" discipline `_hide` applies in reverse."""
     schema = reconcile_response_schema()
     # #853 shape 2: ``no_example`` is optional like ``empty_reason`` (usually []).
+    # #856 rule 14: ``no_figure`` likewise.
     assert list(schema["properties"]) == [
-        "ops", "ambiguities", "denials", "no_example", "empty_reason",
+        "ops", "ambiguities", "denials", "no_example", "no_figure", "empty_reason",
     ]
     assert schema["required"] == ["ops", "ambiguities", "denials"]
     assert schema["properties"]["denials"]["items"] == {"type": "string"}

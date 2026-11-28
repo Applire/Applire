@@ -521,6 +521,20 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   category C, checked in ``conflict_values``). Records:
   ``Documents/Runs/Sorbet/gate-blockers/i/report.md``.
 
+* **33,088 (Sorbet gate-blockers WP-M, 2026-11-28, #856).** ADR-046 / ADR-101
+  amended 2026-11-27, RULINGS M-5b, M-5d, M-5e, MD-GB9. (1) add_bullets: ONE
+  ACHIEVEMENT IS ONE ITEM, the same unit rule as the upload prompts
+  (``cv_extraction``): an "action; result" sentence stays one achievement.
+  (2) Rule 14 and a ``no_figure`` output slot: a work the answer says has no
+  figure, quoted word for word; rule 9 points a missing figure there instead of
+  ``no_example``. Nothing is written from it: the code check
+  (``reconcile/no_figure``) and then the person's yes. *Measured* on the
+  captured reconcile calls (rule 14 appended; luna reasoning off, Sonnet 5.5):
+  a pointless question on a phrase that means something else Luna 1/14, Sonnet
+  2/14, multi-work negatives Luna 0/43; real statements Sonnet 12/12, Luna 7/13
+  before the word-for-word sentence (3 reworded works the check dropped).
+  Records: ``Documents/Runs/Sorbet/gate-blockers/m/report.md``.
+
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
 data 1.84:1 to 4.17:1, and the failure rates run the same way) and the
@@ -544,12 +558,14 @@ batch of typed operations.
 
 Output ONLY a single JSON object, with no prose and no markdown fences:
 
-  {"ops": [ ...operation objects... ], "ambiguities": [ ...request_confirmation objects... ], "denials": [ ...denied tokens... ], "no_example": [ ...items... ]}
+  {"ops": [ ...operation objects... ], "ambiguities": [ ...request_confirmation objects... ], "denials": [ ...denied tokens... ], "no_example": [ ...items... ], "no_figure": [ ...no-figure objects... ]}
 
 "denials" lists the name of every skill / technology / certification / language
 the new information explicitly DENIES or disclaims experience with (see rule 9).
 "no_example" lists every item the person only says they cannot give an example
 of, neither saying they have it nor that they lack it (see rule 9); usually [].
+"no_figure" lists each piece of work the new information says has no figure
+(see rule 14); usually [].
 If nothing in the new information should change the profile, output
 {"ops": [], "ambiguities": [], "denials": [...]}.
 
@@ -615,6 +631,11 @@ Operations:
   reached yet never goes in achievements. When the target already holds it, in
   any list including not_yet_reached, it is already there. Otherwise it goes in
   responsibilities, worded as the aim ("Targets a 30% shorter release cycle").
+  ONE ACHIEVEMENT IS ONE ITEM: a sentence that states a piece of work AND its
+  result ("Ich habe den Wareneingang auf Scanner umgestellt, dadurch sank die
+  Fehlerquote von 3 auf 1 %") is ONE achievement bullet, kept whole: never a
+  responsibility plus a separate bare result, which loses the work that
+  produced it. Never join two separate statements into one either.
   A bullet is a CV line, not a quote: no "I", "my" or "we", and an entry with
   an end_date takes the past tense ("Led the release train", never "I lead the
   release train").
@@ -891,7 +912,9 @@ Operations:
    with it. Name the item, never the missing evidence: "einen konkreten Fall
    mit Kennzahl zur Lieferantenbewertung kann ich nicht nennen" →
    "no_example": ["Lieferantenbewertung"], never "konkreter Fall mit Kennzahl"
-   in either list. Likewise a clause about what the PROFILE does not yet
+   in either list. A missing figure for work the answer DOES describe ("…
+   umgestellt. Eine Kennzahl dazu habe ich nicht") is neither a denial nor a
+   no_example item: it goes in "no_figure" (rule 14). Likewise a clause about what the PROFILE does not yet
    document ("..., but my profile does not yet document X or Y", "..., aber zu
    X und Y steht in meinem Profil noch nichts") says the record is silent, not
    that the person lacks X: no denial. "offered_choices" in the NEW
@@ -999,6 +1022,26 @@ Operations:
     lakehouse, streamlining vendor selection") → add_bullets;
     (c) a target and a result ("Aims to cut returns by 25%" / "The pilot cut
     returns by 18%") → add_bullets.
+
+14. NO FIGURE FOR A WORK (#856). When the new information says that the person
+    has no figure, number or measured result FOR A PIECE OF WORK it describes
+    ("… an die Laborsysteme gekoppelt. Eine Kennzahl dazu habe ich nicht.",
+    "… the clean-up I led. I have no figure for it."), record the work through
+    the ops as usual AND add to "no_figure":
+      {"target": <the id of the work's entry, or the ref of the entity op that
+                  creates it in this batch>,
+       "works": [<each piece of work the sentence applies to>],
+       "words": <the sentence saying there is no figure>}
+    Copy each work and the sentence WORD FOR WORD from the answer, never
+    rephrase, shorten into a noun or translate them: "die Lieferantenaudits habe
+    ich selbst geplant" stays exactly that, never "die Planung der
+    Lieferantenaudits". Applire asks the person before anything is noted.
+    Not "no_figure": the person lacks an experience, a responsibility, a licence
+    or an example ("Investitionsentscheidungen habe ich nicht verantwortet",
+    "ein konkretes Beispiel kann ich nicht nennen") — that is rule 9; a figure
+    the answer does give ("Das Ergebnis ist … Mehr Zahlen habe ich nicht" has a
+    figure); a statement about the employer or its products rather than the
+    person's own work.
 """
 
 
@@ -1098,5 +1141,5 @@ def build_reconcile_prompt(
         "NEW INFORMATION to reconcile into the profile:\n"
         f"{new_info_text}\n\n"
         "Emit the JSON op batch now: "
-        '{"ops": [...], "ambiguities": [...], "denials": [...], "no_example": [...]}.'
+        '{"ops": [...], "ambiguities": [...], "denials": [...], "no_example": [...], "no_figure": [...]}.'
     )
