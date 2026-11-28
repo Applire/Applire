@@ -179,6 +179,44 @@ def test_a_level_is_raised_by_codes_and_the_native_marker_only(printed, stored, 
     assert cp.level_raised(printed, stored) is raised
 
 
+@pytest.mark.parametrize("printed", [
+    "Muttersprache", "muttersprachlich", "Muttersprachler", "Muttersprachlerin", "Muttersprachler(in)",
+    "Muttersprachniveau", "C2 / muttersprachlich", "Native", "Native-level", "native level", "Native speaker",
+    "Native language", "Mother tongue", "mother-tongue", "Erstsprache", "First language", "Bilingual",
+    "Zweisprachig",
+])
+def test_every_usual_native_form_is_read_as_native(printed):
+    """A closed family, read in both directions: printed on a B1 row it raises the
+    level; stored, it states every level (a printed "Native" is not raised)."""
+    assert cp.level_raised(printed, "B1") is True
+    assert cp.level_raised("Native", printed) is False
+    assert cp.level_raised("Muttersprache", printed) is False
+
+
+@pytest.mark.parametrize("form", [
+    "verhandlungssicher", "fließend", "near native", "nearly native", "almost native", "near-native",
+    "native-like", "nahezu muttersprachlich", "annähernd muttersprachlich", "fast muttersprachlich",
+    "muttersprachähnlich", "close to native",
+])
+def test_a_qualified_or_business_level_is_not_native(form):
+    """Not native: stored, a printed "Native" raises it; printed, it is a level word
+    without a code and is not compared."""
+    assert cp.level_raised("Native", form) is True
+    assert cp.level_raised(form, "B1") is False
+
+
+@pytest.mark.parametrize("text,expect", [
+    ("Englisch (Muttersprachlerin), Französisch B1.", [("Englisch", "Muttersprache")]),
+    ("Französisch (Muttersprachniveau).", [("Französisch", "Muttersprache")]),
+    ("Native-level English and some French.", [("English", "Muttersprache")]),
+    ("Near native English.", []),
+])
+def test_a_prose_native_form_is_read_as_native(text, expect):
+    got = [(f.params["language"], f.params["stated"]) for f in
+           cp.prose_findings([("summary[0]", text)], _pvault(), same_language=True) if f.detail_key == "levelNotRecorded"]
+    assert got == expect
+
+
 # ── the findings ──────────────────────────────────────────────────────────────
 
 

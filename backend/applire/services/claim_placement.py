@@ -84,11 +84,25 @@ _SELF_EMPLOYED = frozenset({
     "independent consultant", "freie mitarbeit", "freier mitarbeiter", "freie mitarbeiterin",
 })
 _ALTERNATIVES = re.compile(r"\s+/\s+|\s*;\s*|\s+\|\s+")
+# The native family, one closed form per stem: every "muttersprach…" word
+# (Muttersprache, muttersprachlich, Muttersprachler(in), Muttersprachniveau) but
+# "…ähnlich"; "native" alone or with level / speaker / language / proficiency, never
+# "native-like"; mother tongue, first language, Erstsprache, bilingual, zweisprachig.
+# A form qualified by "near", "almost", "nahezu", … is not native (``_native_matches``).
 _NATIVE = re.compile(
-    r"(?<![\w-])(?:native(?:\s+speaker)?|mother[\s-]tongue|bilingual|muttersprache|muttersprachlich\w*"
-    r"|erstsprache|zweisprachig)(?![\w-])",
+    r"(?<![\w-])(?:native(?:[\s-](?:level|speaker|language|proficiency))?(?![\w-])"
+    r"|mother[\s-]tongue(?![\w-])|first\s+language(?![\w-])|erstsprache(?![\w-])"
+    r"|bilingual(?![\w-])|zweisprachig(?![\w-])|muttersprach(?!\w*ähnlich)\w*)",
     re.IGNORECASE,
 )
+_NATIVE_QUALIFIED = re.compile(
+    r"(?<!\w)(?:near(?:ly)?|almost|close\s+to|nahezu|annähernd|beinahe|fast|quasi)[\s-]*$", re.IGNORECASE
+)
+
+
+def _native_matches(text: str) -> list[re.Match]:
+    """The native markers of ``text`` that no "near" / "nahezu" / … qualifies."""
+    return [m for m in _NATIVE.finditer(text) if not _NATIVE_QUALIFIED.search(text[: m.start()])]
 _CEFR = re.compile(r"(?<![A-Za-z0-9])([ABC][12])(?![A-Za-z0-9])")
 
 
@@ -374,12 +388,12 @@ def level_raised(printed: object, stored: object) -> bool:
     level is never exceeded. Level words without codes are not compared
     ("fließend" for "C1")."""
     p, s = str(printed or ""), str(stored or "")
-    if _NATIVE.search(s):
+    if _native_matches(s):
         return False  # a native level states every level
     got, have = set(_CEFR.findall(p.upper())), set(_CEFR.findall(s.upper()))
     if got - have or (got and have - got):
         return True
-    return bool(_NATIVE.search(p)) and not _NATIVE.search(s)
+    return bool(_native_matches(p))
 
 
 def _level_raised_at(printed: object, row: dict, vault: dict) -> bool:
@@ -648,7 +662,7 @@ def _stated_levels(text: str, lang_re: re.Pattern) -> list[tuple[re.Match, str]]
                 k = max((k for k, m in enumerate(mentions) if m.end() <= pos), default=None)
                 if k is not None and pos - mentions[k].end() <= 40:
                     stated[k].append(code)
-        for nat in _NATIVE.finditer(seg):
+        for nat in _native_matches(seg):
             pos, end = base + nat.start(), base + nat.end()
             for k, m in enumerate(mentions):
                 if m.end() <= pos and _NATIVE_GAP_AFTER.match(text[m.end():pos]) or \
