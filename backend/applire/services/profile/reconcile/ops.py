@@ -1301,6 +1301,8 @@ class RecordNoFigure(BaseModel):
     question: str | None = None
     source: Literal["interview", "gap", "agent"] = "interview"
     session_id: str | None = None
+    #: The confirmation's key when the record answers one (F-4); ``None`` on the switch.
+    answer_key: str | None = None
 
 
 class WithdrawNoFigure(BaseModel):

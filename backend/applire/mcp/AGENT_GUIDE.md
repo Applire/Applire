@@ -196,6 +196,9 @@ is `null` while the review is pending.
   result?": yes → `decide_open_points(keep=true)` (it keeps every open point of
   this document, so name the count); no → render the line again without the
   result and its figure, never without the number alone; or leave the line out.
+  A line keyed `oracle.figure_result` asks "Does the figure measure exactly this
+  result?" (the profile gives that figure for another result) and takes the
+  same three answers.
   Only truth holds a download:
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as

@@ -843,7 +843,8 @@ export function ReviewSurface({
       const op = view.openPoints && !view.openPoints.acknowledged ? view.openPoints : null;
       const n = op?.count ?? 0;
       return {
-        q: t("delivery.qFigureSource"),
+        // RULING M-12: a figure given for another measured thing asks about the result, not the work.
+        q: row.item?.detailKey === "figureOnOtherResult" ? t("delivery.qFigureResult") : t("delivery.qFigureSource"),
         why: oracleWhy,
         answers: (
           <>

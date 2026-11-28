@@ -440,7 +440,8 @@
     "noFigure": {
       "toggle": "I have no figure for this",
       "noted": "Noted: no figure for this work.",
-      "notNoted": "Not noted: the answer names no work from your profile."
+      "notNoted": "Not noted: the answer names no work from your profile.",
+      "notNotedFigure": "Not noted: your answer itself gives a figure."
     }
   },
   "cv": {
@@ -1857,7 +1858,8 @@
         "review-incomplete": "The final review did not finish on the delivered version.",
         "review-unverified": "The document changed after its last review.",
         "review-unnamed": "Our final check rejected this version without naming a reason, even when asked. Read the document once yourself, then decide.",
-        "oracle-figure_placement": "“{term}” — the result and its figure come from another statement of your profile."
+        "oracle-figure_placement": "“{term}” — the result and its figure come from another statement of your profile.",
+        "oracle-figure_result": "“{term}” — your profile gives the figure for another result."
       },
       "note": {
         "letter-limit_cut": "We removed a sentence from the letter: it said you lack something you never told us. Removed: {terms}",
@@ -2373,6 +2375,7 @@
       "unaskedQuestion": "Applire asks",
       "errorOpenPointsChanged": "The open points changed in the meantime. The card now shows the current ones: decide on those.",
       "qFigureSource": "Did exactly this work produce that result?",
+      "qFigureResult": "Does the figure measure exactly this result?",
       "keepFigure": "Yes, keep it",
       "keepFigureAll": "Yes, keep it – for all {n} open points",
       "keepFigureSub": "For this document only.",
@@ -3138,6 +3141,7 @@
     "entailmentNarrow": "The automatic checks could not decide this; the result comes from a narrow content check.",
     "figureOnOtherWork": "Writes {figure} as the result of “{work}”. Your profile states the figure on its own: “{recorded}”. Keep it only if this work produced it — otherwise write the figure with its own statement.",
     "figureOnUnquantifiedWork": "Writes {figure} as the result of “{work}”, for which you said you have no figure. Write the work without it, or tell your profile which result it produced.",
+    "figureOnOtherResult": "Gives {figure} for “{result}”. Your profile gives the figure for another result: “{recorded}”. Keep it only if the figure measures exactly this result – otherwise write it with its own statement.",
     "figuresTrace": "Every figure is backed by your profile.",
     "noCheckableContent": "Nothing to check — a general or formulaic statement.",
     "titleNotHeld": "States the title “{title}”, which no position in your profile holds — a title is yours only when you hold or held it.",

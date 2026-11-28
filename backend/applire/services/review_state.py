@@ -180,7 +180,8 @@ def _flagged_claims(truth_report: dict | None, claimable_concepts: list[str]) ->
 
 #: #856 (ADR-101 figure placement): the verdicts whose figures are true but stand on
 #: the wrong work — taking out the figure alone would leave the moved result.
-FIGURE_PLACEMENT_KEYS: frozenset[str] = frozenset({"figureOnOtherWork", "figureOnUnquantifiedWork"})
+FIGURE_PLACEMENT_KEYS: frozenset[str] = frozenset(
+    {"figureOnOtherWork", "figureOnUnquantifiedWork", "figureOnOtherResult"})
 
 
 def _verdict_detail_key(claim_result: dict) -> str | None:

@@ -72,7 +72,9 @@ class Stub:
         ids = re.findall(r'^\{"id": "(I\d+)"', prompt, re.MULTILINE)
         hit = [u for u, t in units.items() if self.needle and self.needle in t]
         works = [{"words": "the work", "units": hit}] if self.needle else []
-        return {"items": [{"id": i, "works": works} for i in ids]}
+        # the result answer (task 2): every listed unit states the same result,
+        # so only the work answer decides here (test_gb_m_figure_result reads it)
+        return {"items": [{"id": i, "works": works, "result_units": list(units)} for i in ids]}
 
 
 @pytest.mark.asyncio

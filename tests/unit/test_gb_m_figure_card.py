@@ -48,7 +48,7 @@ from tests.support.mcp_door import mcp_signing_secret  # noqa: E402,F401 — aut
 from test_adr101_clearing_exits import _client, _vault, seeded  # noqa: E402,F401
 from test_mcp_render_document import _cv_patches, _db_cm, db  # noqa: E402,F401
 
-KINDS = ("figureOnOtherWork", "figureOnUnquantifiedWork")
+KINDS = ("figureOnOtherWork", "figureOnUnquantifiedWork", "figureOnOtherResult")
 WID = "w-lab"
 MES_DE = "Fertigungsleitsystem an die Laborsysteme gekoppelt, sodass Chargendaten automatisch übernommen werden."
 MAINT_DE = "Wartungsplanung für die Analysegeräte eingeführt."
@@ -85,7 +85,10 @@ def _content(*bullets):
 
 class Judge:
     """The placement judge: credits each figure to the unit naming the line's work.
-    With ``no_figure`` the MES coupling is the person's no-figure record."""
+    With ``no_figure`` the MES coupling is the person's no-figure record. With
+    ``other_result`` (RULING M-12) no unit states the MES line's result."""
+
+    other_result = False
 
     async def aparse_json(self, prompt, **kw):
         if "which piece of work is the FIGURE" not in (kw.get("system") or ""):
@@ -104,12 +107,14 @@ class Judge:
             s = m.group(2)
             if "MES" in s:
                 us = [u for u, t in units.items() if "Fertigungsleitsystem" in t]
-                items.append({"id": m.group(1), "works": [{"words": "production MES", "units": us}]})
+                items.append({"id": m.group(1), "works": [{"words": "production MES", "units": us}],
+                              "result_words": "sample-to-result turnaround",
+                              "result_units": [] if Judge.other_result else list(units)})
             elif "maintenance" in s:
                 us = [u for u, t in units.items() if "Wartungsplanung" in t]
-                items.append({"id": m.group(1), "works": [{"words": "maintenance planning", "units": us}]})
+                items.append({"id": m.group(1), "works": [{"words": "maintenance planning", "units": us}], "result_units": list(units)})
             else:
-                items.append({"id": m.group(1), "works": []})
+                items.append({"id": m.group(1), "works": [], "result_units": list(units)})
         return {"items": items}
 
     async def acomplete(self, prompt, **kw):
@@ -133,6 +138,7 @@ class Editor:
 
 
 def _vault_for(kind):
+    Judge.other_result = kind == "figureOnOtherResult"
     v = copy.deepcopy(VAULT)
     if kind == "figureOnUnquantifiedWork":
         v["metadata"] = {"unquantified_works": [{
@@ -198,7 +204,14 @@ def _key(record, text):
 # ── the registry ───────────────────────────────────────────────────────────────
 
 
-def test_both_kinds_are_registered_answer_cards():
+@pytest.fixture(autouse=True)
+def _judge_mode():
+    Judge.other_result = False
+    yield
+    Judge.other_result = False
+
+
+def test_every_figure_kind_is_a_registered_answer_card():
     from applire.services.finding_registry import REGISTRY, RESOLVERS, rendered_class
 
     assert "ask_figure_source" in RESOLVERS
@@ -368,8 +381,11 @@ async def test_agent_door_passt_so_releases_the_held_cv(seeded, kind):
     assert result["open_points"]["decided"] is False, result.get("open_points")
     record = await seeded["db"].get(GeneratedCV, uuid.UUID(result["document_id"]))
     notes = review_signals.open_points_check(record)["notes"]
-    plain = [n["plain"] for n in notes if n.get("key") == "oracle.figure_placement"]
-    assert plain and plain[0].endswith("Did exactly this work produce that result?"), notes
+    note_key, question = (("oracle.figure_result", "Does the figure measure exactly this result?")
+                          if kind == "figureOnOtherResult"
+                          else ("oracle.figure_placement", "Did exactly this work produce that result?"))
+    plain = [n["plain"] for n in notes if n.get("key") == note_key]
+    assert plain and plain[0].endswith(question), notes
     with patch("applire.mcp.server.get_db", return_value=_db_cm(seeded["db"])):
         out = await decide_open_points(cv_id=result["document_id"], keep=True, basis=result["open_points"]["basis"])
     assert out["open_points"]["decided"] is True

@@ -440,7 +440,8 @@
     "noFigure": {
       "toggle": "Dazu habe ich keine Kennzahl",
       "noted": "Notiert: für diese Tätigkeit keine Kennzahl.",
-      "notNoted": "Nicht notiert: Die Antwort nennt keine Tätigkeit aus deinem Profil."
+      "notNoted": "Nicht notiert: Die Antwort nennt keine Tätigkeit aus deinem Profil.",
+      "notNotedFigure": "Nicht notiert: Deine Antwort nennt selbst eine Zahl."
     }
   },
   "cv": {
@@ -1857,7 +1858,8 @@
         "review-incomplete": "Die Schlussprüfung wurde für die ausgelieferte Fassung nicht abgeschlossen.",
         "review-unverified": "Die Fassung wurde nach der letzten Prüfung noch geändert.",
         "review-unnamed": "Unsere Schlussprüfung hat diese Fassung abgelehnt, ohne einen Grund zu nennen – auch auf Nachfrage nicht. Lies das Dokument einmal selbst und entscheide dann.",
-        "oracle-figure_placement": "„{term}“ – das Ergebnis und seine Zahl stammen aus einer anderen Aussage Deines Profils."
+        "oracle-figure_placement": "„{term}“ – das Ergebnis und seine Zahl stammen aus einer anderen Aussage Deines Profils.",
+        "oracle-figure_result": "„{term}“ – Dein Profil nennt die Zahl für ein anderes Ergebnis."
       },
       "note": {
         "letter-limit_cut": "Wir haben einen Satz aus dem Anschreiben entfernt: Er sagte, Dir fehle etwas, das Du uns nie so gesagt hast. Entfernt: {terms}",
@@ -2373,6 +2375,7 @@
       "unaskedQuestion": "Applire fragt",
       "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese.",
       "qFigureSource": "Hat genau diese Tätigkeit das Ergebnis gebracht?",
+      "qFigureResult": "Misst die Zahl genau dieses Ergebnis?",
       "keepFigure": "Ja, passt so",
       "keepFigureAll": "Ja, passt so – für alle {n} offenen Punkte",
       "keepFigureSub": "Nur für dieses Dokument.",
@@ -3138,6 +3141,7 @@
     "entailmentNarrow": "Die automatischen Prüfungen konnten das nicht eindeutig entscheiden; das Ergebnis stammt aus einer engen Inhaltsprüfung.",
     "figureOnOtherWork": "Stellt {figure} als Ergebnis von „{work}“ dar. Dein Profil nennt die Zahl für sich: „{recorded}“. Lass es nur so, wenn genau diese Tätigkeit das Ergebnis gebracht hat — sonst schreib die Zahl zu ihrer eigenen Aussage.",
     "figureOnUnquantifiedWork": "Stellt {figure} als Ergebnis von „{work}“ dar, wofür Du keine Kennzahl hast. Schreib die Tätigkeit ohne die Zahl, oder trag in Dein Profil ein, welches Ergebnis sie gebracht hat.",
+    "figureOnOtherResult": "Nennt {figure} für „{result}“. Dein Profil nennt die Zahl für ein anderes Ergebnis: „{recorded}“. Lass es nur so, wenn die Zahl genau dieses Ergebnis misst – sonst schreib sie zu ihrer eigenen Aussage.",
     "figuresTrace": "Alle Zahlen sind in Deinem Profil belegt.",
     "noCheckableContent": "Nichts Prüfbares — eine allgemeine oder formelhafte Aussage.",
     "titleNotHeld": "Nennt den Titel „{title}“, den keine Position in Deinem Profil trägt – ein Titel ist Deiner nur, wenn Du ihn trägst oder getragen hast.",
