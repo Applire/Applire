@@ -504,6 +504,22 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   the employer it names, and the entry's name stood after its bullets). The
   employer guard (``reconcile/attribution``) stays as the backstop. Records:
   ``Documents/Runs/Sorbet/invite-gate/v/report.md``.
+* **31,070 (Sorbet gate-blockers WP-I, 2026-11-27, #853 shape 2 + #854).**
+  (1) A ``no_example`` output slot, and rule 9 says where it goes: an item the
+  person only says they cannot give an example of ("Zu Make-or-buy-Entscheidungen
+  kann ich kein konkretes Beispiel nennen") is neither claimed nor denied.
+  Category A: the output had only ``denials`` for it (a rule sentence alone, P5,
+  did not separate in the invite-gate dv replays; the slot did). *Measured*
+  (luna, reasoning off, temperature 0.1): the Katrin make-or-buy turn 5/5 in
+  ``no_example``, no denial; two variations 6/6; true denials kept 15/15 (dv
+  controls) and 6/6 (the turn's own "nie"/"no" variants). The interview asks the
+  ruled follow-up once (``services/interview/no_example``). (2) flag_conflict:
+  INCOMING is the bullet as add_bullets would write it, never the sentence as
+  spoken (+225 chars, the dv P3 text). Category B: "copy both sides verbatim"
+  asked for the spoken sentence. Katrin's correction turn: raw sentence 4/10 ->
+  0/10; the conflict itself stayed 10/10 (rule 13 (a) present and violated:
+  category C, checked in ``conflict_values``). Records:
+  ``Documents/Runs/Sorbet/gate-blockers/i/report.md``.
 
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
@@ -528,10 +544,12 @@ batch of typed operations.
 
 Output ONLY a single JSON object, with no prose and no markdown fences:
 
-  {"ops": [ ...operation objects... ], "ambiguities": [ ...request_confirmation objects... ], "denials": [ ...denied tokens... ]}
+  {"ops": [ ...operation objects... ], "ambiguities": [ ...request_confirmation objects... ], "denials": [ ...denied tokens... ], "no_example": [ ...items... ]}
 
 "denials" lists the name of every skill / technology / certification / language
 the new information explicitly DENIES or disclaims experience with (see rule 9).
+"no_example" lists every item the person only says they cannot give an example
+of, neither saying they have it nor that they lack it (see rule 9); usually [].
 If nothing in the new information should change the profile, output
 {"ops": [], "ambiguities": [], "denials": [...]}.
 
@@ -693,7 +711,9 @@ Operations:
       or "achievements") and put the two contradicting bullets — verbatim and
       in full — in "existing" and "incoming", and in "values" the two values
       rule 13's test names, each copied from its own bullet. See rule 13.
-  Copy both sides verbatim; the user is shown them side by side and picks one.
+  Copy EXISTING verbatim from the profile. For a bullet, INCOMING is the new bullet as you
+  would write it with add_bullets, never the person's sentence as spoken (no "ich"/"I", no
+  "Korrektur:"). The user is shown both side by side and picks one.
 
 - match_existing — the new information names an entity the profile ALREADY holds
   under another surface form — a translation ("English" for "Englisch"), a
@@ -863,7 +883,15 @@ Operations:
    nothing: put nothing in "denials" for it, and still record every fact the
    rest of the answer states. Contrast: "mit SAP MM habe ich nicht gearbeitet"
    → "denials": ["SAP MM"]; "konkrete Zahlen zum Projekt kann ich nicht nennen"
-   → no denial. Likewise a clause about what the PROFILE does not yet
+   → no denial. When the item ITSELF is otherwise unmentioned and the person
+   only says they cannot give an example of it ("Zu Make-or-buy-Entscheidungen
+   kann ich kein konkretes Beispiel nennen", "I can't give you an example of
+   SBAR"), they have neither claimed nor denied it: put the item in
+   "no_example", not in "denials"; Applire asks them once whether they worked
+   with it. Name the item, never the missing evidence: "einen konkreten Fall
+   mit Kennzahl zur Lieferantenbewertung kann ich nicht nennen" →
+   "no_example": ["Lieferantenbewertung"], never "konkreter Fall mit Kennzahl"
+   in either list. Likewise a clause about what the PROFILE does not yet
    document ("..., but my profile does not yet document X or Y", "..., aber zu
    X und Y steht in meinem Profil noch nichts") says the record is silent, not
    that the person lacks X: no denial. "offered_choices" in the NEW
@@ -1070,5 +1098,5 @@ def build_reconcile_prompt(
         "NEW INFORMATION to reconcile into the profile:\n"
         f"{new_info_text}\n\n"
         "Emit the JSON op batch now: "
-        '{"ops": [...], "ambiguities": [...], "denials": [...]}.'
+        '{"ops": [...], "ambiguities": [...], "denials": [...], "no_example": [...]}.'
     )

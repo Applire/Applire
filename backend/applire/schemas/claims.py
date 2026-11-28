@@ -30,6 +30,16 @@ from pydantic import BaseModel, Field
 
 from applire.schemas.profile import Conflict, FieldChange, PendingConfirmation
 
+
+class NoExampleFollowUp(BaseModel):
+    """#853 shape 2 (ruled) — the one question the person is owed about an
+    item they only said they cannot give an example of. Nothing was stored for
+    the item (no denial, no claim); the agent asks ``question`` once and sends
+    the reply back as testimony naming the item."""
+
+    item: str
+    question: str
+
 CLAIMS_SCHEMA_VERSION = "claims/1"
 
 
@@ -107,6 +117,8 @@ class ClaimResult(BaseModel):
     #: reconcile call failed after its retry and nothing was written for it
     #: (restate the same claim to retry); ``None`` otherwise.
     error_code: str | None = None
+    #: #853 shape 2 — additive: the no-example follow-up(s) this claim leaves.
+    follow_up_questions: list[NoExampleFollowUp] = Field(default_factory=list)
 
 
 class SubmissionResult(BaseModel):

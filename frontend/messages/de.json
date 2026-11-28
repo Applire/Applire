@@ -361,6 +361,7 @@
     "analysisKeyUnreadable": "Dein gespeicherter Schlüssel lässt sich gerade nicht lesen. Frag die Administration."
   },
   "interview": {
+    "noExampleFollowUp": "Hast du damit gearbeitet, auch ohne konkretes Beispiel?",
     "loading": "Interview wird gestartet…",
     "categoryBBadge": "Wir vermuten, dass du diese Erfahrung hast — hilf uns, das zu bestätigen.",
     "discrepancyDetected": "Abweichung festgestellt",

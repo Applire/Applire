@@ -177,6 +177,7 @@ async def submit_testimony(
     # token-matches FOR the thing it denies, the F4 fix) and set the
     # precedent of passing `keep=frozenset()` for exactly this reason.
     # Bookkeeping is never content, however plainly it repeats one.
+    from applire.services.interview.no_example import agent_follow_ups
     from applire.services.prompt_view import prompt_profile_view
 
     vault_text = json.dumps(
@@ -216,7 +217,11 @@ async def submit_testimony(
             turn_text=text,
             # M5.1.4 — see the interview door; same reason, same receipt.
             empty_reason=rc.empty_reason,
-            grounding=TurnGrounding(text=text, denials=list(rc.denials)),
+            grounding=TurnGrounding(
+                text=text, denials=list(rc.denials),
+                refused_denials=list(getattr(rc, "refused_denials", None) or ()),
+                refused_conflicts=list(getattr(rc, "refused_conflicts", None) or ()),
+            ),
             ambiguities=list(rc.ambiguities),
             snapshot=None,
             embedding_provider=None,
@@ -256,4 +261,7 @@ async def submit_testimony(
         confirmations=committed.pending_confirmations,
         conflicts=committed.conflicts,
         not_applied=not_applied,
+        # #853 shape 2 — the agent is the interviewer on this door: it is told
+        # the one question owed per no-example item (ruled copy).
+        follow_up_questions=agent_follow_ups(list(getattr(rc, "no_example", None) or ()), lang),
     )

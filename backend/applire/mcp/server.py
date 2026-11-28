@@ -1227,6 +1227,12 @@ def _testimony_summary(payload: dict) -> str:
         waiting.append(f"{len(payload['conflicts'])} conflict(s) for the person")
     if payload.get("not_applied"):
         waiting.append(f"{len(payload['not_applied'])} part(s) not applied (see not_applied)")
+    if payload.get("follow_up_questions"):
+        # #853 shape 2 — the person said they have no example; ask them once.
+        waiting.append(
+            f"{len(payload['follow_up_questions'])} question(s) for the person "
+            "(see follow_up_questions)"
+        )
     head = f"{applied} change(s) saved to the profile."
     if not waiting:
         return head

@@ -1,0 +1,92 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# This file is part of Applire.
+#
+# Applire is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Applire is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with Applire. If not, see <https://www.gnu.org/licenses/>.
+
+"""#853 shape 2 (ruled) — "I cannot name an example" gets ONE follow-up.
+
+"Zu Make-or-buy-Entscheidungen kann ich kein konkretes Beispiel nennen" says
+the person has no example to give, not that they never did it. The reconciler
+lists such an item under ``no_example`` (never as a denial,
+``reconcile.denial_grounding.split_no_example``); the interview then asks the
+ruled line once, and the reply is reconciled ABOUT that item
+(``answer_about``, rule 9): "nein, nie" denies exactly it, "ja, aber ohne
+Beispiel" is experience with it, whatever the reply's own words name.
+
+Copy: German as ruled 2026-11-26, English RULING I-1 (2026-11-27). The line is
+the same on every surface: the web interview and the gap view show it as the
+next question, ``send_message`` / ``resolve_gap`` return it as the question /
+``follow_up_question``, and the testimony and claims doors hand it to the agent
+as ``follow_up_questions`` (the agent is the interviewer there).
+
+Asked once: an item asked about in a session (``ASKED_KEY``) is never asked
+again in it, and the reply turn itself never raises a second follow-up.
+"""
+from __future__ import annotations
+
+import unicodedata
+from typing import Any
+
+#: The one follow-up line (DE ruled; EN RULING I-1).
+FOLLOW_UP = {
+    "de": "Hast du damit gearbeitet, auch ohne konkretes Beispiel?",
+    "en": "Have you worked with it, even without a specific example?",
+}
+
+#: Session state: the follow-up waiting for its reply, ``{"gap", "item"}``.
+PENDING_KEY = "no_example_follow_up"
+#: Session state: the items already asked about (folded), never asked twice.
+ASKED_KEY = "no_example_asked"
+
+
+def follow_up_line(lang: str) -> str:
+    return FOLLOW_UP.get(lang, FOLLOW_UP["en"])
+
+
+def _fold(text: Any) -> str:
+    return " ".join(unicodedata.normalize("NFKC", str(text or "")).casefold().split())
+
+
+def next_item(state: dict, items: list[str]) -> str | None:
+    """The first ``no_example`` item not yet asked about in this session."""
+    asked = set(state.get(ASKED_KEY) or [])
+    for item in items:
+        if isinstance(item, str) and item.strip() and _fold(item) not in asked:
+            return item.strip()
+    return None
+
+
+def mark_asked(state: dict, gap: str, item: str) -> None:
+    """Record the follow-up as asked (before it is shown) and waiting."""
+    state[ASKED_KEY] = list(dict.fromkeys([*(state.get(ASKED_KEY) or []), _fold(item)]))
+    state[PENDING_KEY] = {"gap": gap, "item": item}
+
+
+def take_pending(state: dict, gap: str) -> str | None:
+    """The item this turn's reply answers, popped (one-shot), or None."""
+    pending = state.get(PENDING_KEY)
+    if not isinstance(pending, dict) or pending.get("gap") != gap:
+        return None
+    state.pop(PENDING_KEY, None)
+    item = pending.get("item")
+    return item if isinstance(item, str) and item.strip() else None
+
+
+def agent_follow_ups(items: list[str], lang: str) -> list[dict[str, str]]:
+    """The testimony / claims doors' envelope entries: one per item, the ruled
+    line beside the item it is about (the agent asks the person)."""
+    line = follow_up_line(lang)
+    return [{"item": i, "question": line} for i in dict.fromkeys(items) if isinstance(i, str) and i.strip()]
