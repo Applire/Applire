@@ -45,6 +45,8 @@ System prompt fingerprints:
                                      (cross-language + restatement seams) (aparse_json → dict, prompt-keyed)
   "truthfulness oracle's sentence triage classifier" → ADR-068 (2026-08-08) sentence
                                      triage seam (aparse_json → dict, prompt-keyed)
+  "you review one edit of one line of a job-application document"
+                                   → #856 M-13 take-out reviewer (aparse_json → {"verdict": "SAME_MINUS_RESULT"})
   (acomplete, any)                 → interview question    (acomplete → str)
 """
 
@@ -753,6 +755,14 @@ class MockLLMProvider(LLMProvider):
 
         if "language reviewer" in system_lower:
             return {"approved": True, "issues": [], "feedback": ""}
+
+        # #856 RULING M-13 — the take-out reviewer (`delivery_actions.review_figure_out`,
+        # FIGURE_OUT_REVIEW_SYSTEM_PROMPT). Real shape, the "same minus result" verdict:
+        # the mock delivery edit only deletes figure tokens, so on the mock stack the
+        # proposal is offered and the two-step card walks end to end. Unrecognised, the
+        # generic fallback has no verdict and every take-out would be refused.
+        if "you review one edit of one line of a job-application document" in system_lower:
+            return {"verdict": "SAME_MINUS_RESULT"}
 
         # DH-1b — the open findings' class (`services/point_class`). The real shape, one
         # entry per indexed finding, every one `truth`: a mock-stack run keeps today's

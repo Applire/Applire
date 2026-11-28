@@ -268,6 +268,25 @@ async def test_no_take_the_figure_out_proposes_first_and_applies_on_accept(seede
 
 
 @pytest.mark.asyncio
+async def test_the_mock_provider_walks_the_two_step_take_out(seeded):
+    """The mock stack (IQ / OQ / PQ) offers the take-out: the mock edit passes the
+    figure-gone and only-deleted checks, the mock reviewer says SAME_MINUS_RESULT,
+    and the proposed line applies."""
+    from applire.providers.llm.mock import MockLLMProvider
+
+    await _vault(seeded["db"], _vault_for("figureOnOtherWork"))
+    record = await _web_cv(seeded, _content(MES_EN))
+    key = _key(record, MES_EN)
+    r = _post(seeded, f"/api/cv/{record.id}/review/figure-out", {"finding_key": key}, MockLLMProvider())
+    assert r.status_code == 200, r.text
+    proposal = r.json()
+    assert proposal["offered"] is True and "30" not in proposal["after"], proposal
+    r = _apply(seeded, record, proposal, key)
+    assert r.status_code == 200, r.text
+    assert r.json()["still_listed"] is False
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("out", [MES_EN_WORK[:-1] + "; turnaround fell by 30%.",
                                  MES_EN_WORK[:-1] + " for 12 laboratories.",
                                  "Connected the laboratory systems with the production MES.",
