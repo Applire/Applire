@@ -271,8 +271,9 @@ async def test_no_take_the_figure_out_proposes_first_and_applies_on_accept(seede
 @pytest.mark.parametrize("out", [MES_EN_WORK[:-1] + "; turnaround fell by 30%.",
                                  MES_EN_WORK[:-1] + " for 12 laboratories.",
                                  "Connected the laboratory systems with the production MES.",
-                                 "<EMPTY>"],
-                         ids=["figure-kept", "new-number", "reordered", "nothing-left"])
+                                 "<EMPTY>",
+                                 MES_EN.replace("sample-to-result ", "")],
+                         ids=["figure-kept", "new-number", "reordered", "nothing-left", "figure-kept-by-deletion"])
 async def test_a_take_out_the_code_refuses_is_not_offered_and_the_reviewer_is_not_asked(seeded, out):
     await _vault(seeded["db"], _vault_for("figureOnOtherWork"))
     record = await _web_cv(seeded, _content(MES_EN))
