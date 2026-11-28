@@ -61,7 +61,7 @@ _ABBREVIATIONS = tuple(
         (
             "z.B.", "z. B.", "d.h.", "d. h.", "u.a.", "u. a.", "bzw.", "ggf.",
             "inkl.", "ca.", "vs.", "e.g.", "i.e.", "etc.", "approx.",
-            "Dr.", "Prof.", "Nr.", "No.",
+            "Dr.", "Prof.", "Nr.", "No.", "St.", "Mt.", "Hr.", "Fr.",
             "Mio.", "Mrd.", "Tsd.", "Mr.", "Mrs.", "Ms.",
             "M.Sc.", "B.Sc.", "M.A.", "B.A.", "M.Eng.", "B.Eng.",
             "Dipl.-Ing.", "Dipl.-Kfm.", "Dipl.-Betriebsw.",
@@ -73,6 +73,16 @@ _ABBREVIATIONS = tuple(
     )
 )
 _SENTINEL = "\x00"
+# Each abbreviation is matched as a WORD (no letter or dot before it), longest
+# first — a literal replace read the end of "Africa." as "ca." and never split
+# after it. A company suffix ("Inc.", "Ltd.", "Co.", "Corp.") ends sentences
+# too, so it is protected only where no sentence can start after it: before a
+# lowercase word, a digit, "&", "(", "," or a legal-form word ("Co. KG").
+_ABBREVIATION_RE = re.compile(
+    r"(?<![\w.])(?:"
+    + "|".join(re.escape(a) for a in _ABBREVIATIONS)
+    + r"|(?:Inc|Ltd|Co|Corp)\.(?=\s+(?:[a-zäöüß0-9&(,]|(?:KG|OHG|AG|KGaA)\b)))"
+)
 
 _BULLET_RE = re.compile(r"^[-•*–—]\s+(.*)$")
 _DECIMAL_DOT_RE = re.compile(r"(?<=\d)\.(?=\d)")
@@ -1036,8 +1046,7 @@ def split_sentences(text: str) -> list[str]:
     if not t:
         return []
     protected = t
-    for abbrev in _ABBREVIATIONS:
-        protected = protected.replace(abbrev, abbrev.replace(".", _SENTINEL))
+    protected = _ABBREVIATION_RE.sub(lambda m: m.group(0).replace(".", _SENTINEL), protected)
     protected = _DECIMAL_DOT_RE.sub(_SENTINEL, protected)
     sentences = []
     for part in _SENTENCE_SPLIT_RE.split(protected):

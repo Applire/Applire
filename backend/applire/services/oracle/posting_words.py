@@ -92,9 +92,10 @@ def unheld_titles(text: str, profile_json: dict[str, Any] | None) -> list[str]:
         )
 
         out: list[str] = []
+        qualifications = _qualification_titles(profile_json)
         for _family, phrase in position_claims(text):
             hit = unheld_title_term(phrase, profile_json)
-            if hit and hit not in out:
+            if hit and hit not in out and not _is_recorded_qualification(_title_norm(hit), qualifications):
                 out.append(hit)
         return out
     except Exception as _exc:  # pragma: no cover — defensive: no finding
@@ -169,6 +170,51 @@ def _spans(needle: str, hay: str) -> list[tuple[int, int]]:
     return [m.span() for m in re.finditer(r"(?<!\w)" + re.escape(needle) + r"(?!\w)", hay)]
 
 
+#: Words that open a designation's own name and are no part of the title the
+#: person writes ("Geprüfte Bilanzbuchhalterin (IHK)", "Staatlich anerkannte
+#: Erzieherin", "examinierte Pflegefachkraft").
+_DESIGNATION_PREFIX = re.compile(
+    r"^(?:(?:staatlich\s+)?(?:geprüfte?[rs]?|anerkannte?[rs]?|examinierte?[rs]?)\s+)+"
+)
+_HEADLINE_PARTS = re.compile(r"\s+[/|—–-]\s+|\s*[,;|]\s*")
+
+
+def _qualification_titles(profile_json: dict[str, Any]) -> list[str]:
+    """Delivery run 3, finding 2: the designations the profile records as a
+    QUALIFICATION — a certification's name, an education entry's degree, a part of
+    the headline — in title form: a leading issuer acronym ("NMC") and the
+    designation's opening words ("Geprüfte", "Staatlich anerkannte") dropped; what
+    follows the designation ("(Adult)", "Metall (IHK)") is its field. A regulated designation
+    (Registered Nurse, Bilanzbuchhalterin, Industriemeister, Dipl.-Ing.) is a
+    qualification the person holds, not a position title."""
+    raw: list[str] = []
+    for c in profile_json.get("certifications") or []:
+        if isinstance(c, dict) and isinstance(c.get("name"), str):
+            raw.append(c["name"])
+    for e in profile_json.get("education") or []:
+        if isinstance(e, dict) and isinstance(e.get("degree"), str):
+            raw.append(e["degree"])
+    pi = profile_json.get("personal_info") if isinstance(profile_json.get("personal_info"), dict) else {}
+    for key in ("headline", "title"):
+        if isinstance(pi.get(key), str):
+            raw += _HEADLINE_PARTS.split(pi[key])
+    out: list[str] = []
+    for r in raw:
+        t = re.sub(r"^\s*(?:[A-Z]{2,6}\s+)+(?=[A-ZÄÖÜa-zäöü])", "", r)
+        n = _DESIGNATION_PREFIX.sub("", _title_norm(t)).strip()
+        if len(n) >= 3 and n not in out:
+            out.append(n)
+    return out
+
+
+def _is_recorded_qualification(form: str, qualifications: list[str]) -> bool:
+    """The title form IS a recorded designation, alone or with its field
+    ("Industriemeister" for "Industriemeister Metall"); a role name merely
+    inside a certificate's name ("Product Owner" in "Certified Scrum Product
+    Owner") is not."""
+    return any(q == form or q.startswith(form + " ") for q in qualifications)
+
+
 def posting_title_unheld(
     text: str, profile_json: dict[str, Any] | None, posting_titles: tuple[str, ...] | list[str]
 ) -> str | None:
@@ -187,9 +233,12 @@ def posting_title_unheld(
     if not forms:
         return None
     held = _held_titles(profile_json)
+    qualifications = _qualification_titles(profile_json)
     hay = _title_norm(text)
     held_spans = [sp for h in held for sp in _spans(h, hay)]
     for form in forms:
+        if _is_recorded_qualification(form, qualifications):
+            continue
         # A held title EQUAL to the form occupies the form's own span, so the
         # containment below accepts it; no separate equality branch is needed.
         for a, b in _spans(form, hay):
