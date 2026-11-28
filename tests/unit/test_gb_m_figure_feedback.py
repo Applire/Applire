@@ -17,6 +17,19 @@ PROFILE = {"work_experience": [{"id": "w1", "company": "Beispiel GmbH", "role": 
 def test_a_figure_finding_asks_to_move_the_figure_not_the_line():
     for doc in ("cv", "cover_letter"):
         text = build_truth_feedback(truth_findings(REPORT, document=doc), PROFILE, document=doc)
-        assert "FIGURE PLACEMENT" in text and "Never move the line" in text
+        assert "FIGURE PLACEMENT" in text and "never move the line" in text
         assert "ROLE OWNERSHIP" not in text
         assert "turnaround cut by 30%" in text
+
+
+def test_the_result_and_its_figure_leave_the_line_as_one_unit():
+    """MD-GB9 (M-7): the real run's letter fix round deleted only "by 30%" and
+    delivered "…; this shortened sample-to-result turnaround time", a moved
+    result no check can see. The feedback names the result and its figure as
+    one unit and never offers "leave the figure out" on its own."""
+    for doc in ("cv", "cover_letter"):
+        text = build_truth_feedback(truth_findings(REPORT, document=doc), PROFILE, document=doc)
+        assert "The result together with its figure" in text
+        assert "never delete only the number and leave the effect standing" in text
+        assert "its own sentence, with the statement that holds it" in text
+        assert "or leave it out of this line" not in text

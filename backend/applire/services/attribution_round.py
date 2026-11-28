@@ -444,10 +444,12 @@ def build_truth_feedback(
     fig = [f for f in mis if (f.detail_key or "").startswith("figureOn")]
     mis = [f for f in mis if f not in fig]
     if fig:
-        blocks.append("FIGURE PLACEMENT (ADR-101): each line below writes a true figure as the result of work "
-                      "its own profile statement does not name. Keep the line; write the figure only with the "
-                      "statement that holds it, or leave it out of this line. Never move the line. Do not change "
-                      "anything else.\n" + "\n".join(f'- "{f.text}"' for f in fig))
+        blocks.append("FIGURE PLACEMENT (ADR-101): each line below writes a true result as the effect of work "
+                      "its own profile statement does not name. The result together with its figure (what it "
+                      "shortened, raised or saved, and by how much) leaves this line as ONE unit: never delete "
+                      "only the number and leave the effect standing. If you keep the result, write it only as "
+                      "its own sentence, with the statement that holds it. Keep the rest of the line; never move "
+                      "the line. Do not change anything else.\n" + "\n".join(f'- "{f.text}"' for f in fig))
     if mis and document == "cv":
         blocks.append(build_attribution_feedback(
             [MisattributionFinding(f.text, f.location, f.rendered_under_id, f.owner_ref) for f in mis],
