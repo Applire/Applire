@@ -46,5 +46,11 @@ NEGATORS = frozenset({
 #: (``denial_grounding``) uses them: inside a bullet or a claim they never occur.
 ANSWER_NO_PARTICLES = frozenset({"nein", "nö", "nee", "nope"})
 
+#: The particles a reply OPENS with to say "yes" (delivery run 2026-11-28, F7).
+#: Only the ``answer_about`` reader (``skill_names``) uses them: a reply about ONE
+#: item that opens with one answers Applire's question about it with yes, whatever
+#: a later "ohne Beispiel" / "can't recall the details" negates (RULING I-1).
+ANSWER_YES_PARTICLES = frozenset({"ja", "jawohl", "jep", "jo", "doch", "yes", "yeah", "yep", "yup", "sure"})
+
 #: An English ``n't`` contraction, any stem ("can't", "won't", "isn’t").
 CONTRACTION = re.compile(r"\wn['\u2019]t\b", re.IGNORECASE)

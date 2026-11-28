@@ -4190,6 +4190,15 @@ async def _select_denial_probe_concept(
     return None
 
 
+def _follow_up_receipt(receipt: str | None) -> str | None:
+    """Delivery run 2026-11-28 finding 12 — the turn that asks the no-example
+    follow-up never says "nothing was taken over — say it again": the turn's
+    own question is what it does with the item (RULING I-1), so the repeat-it
+    receipt contradicts it at both doors. A truthful receipt ("already in your
+    profile") stays."""
+    return None if receipt == "no_write" else receipt
+
+
 async def _ask_no_example_follow_up(
     record: InterviewSession,
     state: InterviewState,
@@ -4232,7 +4241,7 @@ async def _ask_no_example_follow_up(
         current_gap_id=_current_gap_id(state),
         addressed_gap_ids=list(state.get("addressed_gaps", [])),
         denial_recorded=turn.denial_recorded,
-        no_write_receipt=turn.no_write_receipt,
+        no_write_receipt=_follow_up_receipt(turn.no_write_receipt),
         changes_applied=_turn_wrote(turn),
         profile_updated_at=getattr(turn, "written_at", None),
     )

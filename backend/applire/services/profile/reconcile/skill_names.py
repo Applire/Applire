@@ -57,7 +57,12 @@ import re
 import unicodedata
 from typing import Any, Sequence
 
-from applire.services.profile.reconcile.negation import ANSWER_NO_PARTICLES, CONTRACTION, NEGATORS
+from applire.services.profile.reconcile.negation import (
+    ANSWER_NO_PARTICLES,
+    ANSWER_YES_PARTICLES,
+    CONTRACTION,
+    NEGATORS,
+)
 from applire.services.profile.reconcile.ops import UpsertSkill
 
 logger = logging.getLogger(__name__)
@@ -207,13 +212,18 @@ def enforce_skill_names(ops: Sequence[Any], *, profile: Any, new_info: Any, sour
     # no-example follow-up "Hast du damit gearbeitet …?" or a clicked opening)
     # names it through "damit"/"ja": the item is the person's own earlier
     # phrase, so a skill named exactly that item is theirs. Not when the reply
-    # carries a negation ("nein, nie" is the denial, never a skill).
+    # carries a negation ("nein, nie" is the denial, never a skill) — unless it
+    # OPENS with a yes: "Ja, aber ohne Beispiel." / "Yes, but without a specific
+    # example." answer the follow-up with yes, and the negation is about the
+    # missing example (delivery run 2026-11-28 F7: the skill was dropped here
+    # 2 of 10 on Luna; RULING I-1 stores the reply as given).
     about = new_info.get("answer_about") if isinstance(new_info, dict) else None
     about_words = [w for w, _a, _b in _words(about)] if isinstance(about, str) else []
-    about_affirmed = bool(about_words) and not (
+    opens_yes = bool(hay) and hay[0][0] in ANSWER_YES_PARTICLES
+    about_affirmed = bool(about_words) and (opens_yes or not (
         any(w in _NEGATORS or w in ANSWER_NO_PARTICLES or w.startswith("kein") for w, _a, _b in hay)
         or CONTRACTION.search(answer) is not None
-    )
+    ))
 
     out: list[Any] = []
     for index, op in enumerate(ops):

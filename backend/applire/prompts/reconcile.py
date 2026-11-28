@@ -537,6 +537,21 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   10/13 (1 reworded work dropped, 2 misses), a pointless question 1/7.
   Records: ``Documents/Runs/Sorbet/gate-blockers/m/report.md``.
 
+* **33,664 (Sorbet gate-blockers WP-I2, 2026-11-28, delivery finding 7).**
+  RULING I-1: the reply to the no-example follow-up is stored as given; a yes
+  without an example claims the item. Rule 9 now says the reply comes back with
+  the item as ``answer_about`` and a yes there ("ja, aber ohne Beispiel") claims
+  it, never ``no_example`` or ``denials`` again; the ``answer_about`` paragraph
+  names the follow-up as its second origin. Category A: ``answer_about`` was
+  described as a clicked opening only, and the reply's "ohne Beispiel" matched
+  the ``no_example`` sentence word for word (the earlier replays' siblings
+  named the item or carried no "ohne"). *Measured* on the two captured reply
+  calls (luna reasoning off, T 0.1): as shipped 0/10 stored (10/10 the item
+  in ``no_example`` again; 2 skills the ``answer_about`` guard dropped on
+  "without"); with the sentence Katrin 8/8, Priya 3/5 (2 in ``no_example``);
+  siblings 6/6 stored, "Nein, nie." 2/2 denied; Sonnet 5.5 8/8. Records:
+  ``Documents/Runs/Sorbet/gate-blockers/i2/report.md``.
+
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
 data 1.84:1 to 4.17:1, and the failure rates run the same way) and the
@@ -911,7 +926,12 @@ Operations:
    kann ich kein konkretes Beispiel nennen", "I can't give you an example of
    SBAR"), they have neither claimed nor denied it: put the item in
    "no_example", not in "denials"; Applire asks them once whether they worked
-   with it. Name the item, never the missing evidence: "einen konkreten Fall
+   with it. Their reply comes back with that item as "answer_about": a reply
+   that opens with yes ("ja, schon", "ja, aber ohne Beispiel", "yes, but I
+   can't recall the details", "yes, but without a specific example") CLAIMS
+   the item; its "ohne"/"without" is about the example, never a denial — record
+   the skill named exactly as the item, and never list it in "no_example" or
+   "denials" again. Name the item, never the missing evidence: "einen konkreten Fall
    mit Kennzahl zur Lieferantenbewertung kann ich nicht nennen" →
    "no_example": ["Lieferantenbewertung"], never "konkreter Fall mit Kennzahl"
    in either list. A missing figure for work the answer DOES describe ("…
@@ -926,7 +946,9 @@ Operations:
    can deny or claim them.
    When the NEW INFORMATION carries "answer_about", the person clicked an
    opening on that concept ("Zu Kanban:") and the "answer" is what they wrote
-   after it: it is about THAT concept only, whatever else the question named.
+   after it — or they answered Applire's one follow-up about it ("Hast du
+   damit gearbeitet, auch ohne konkretes Beispiel?" / "Have you worked with it,
+   even without a specific example?") — : it is about THAT concept only, whatever else the question named.
    A bare no ("nein", "no", "nein, aber …") denies exactly that concept —
    "denials": ["Kanban"] — and nothing else. A yes or a description is
    experience WITH that concept: every fact you record from it names the

@@ -135,7 +135,8 @@ async def _seed(db, *, clusters=None, ledger=None, jd_language="en"):
     return job, profile, row
 
 
-def _writing_bridge(*, add_skills=(), deny=(), addressed=None, no_example=(), refused_denials=()):
+def _writing_bridge(*, add_skills=(), deny=(), addressed=None, no_example=(), refused_denials=(),
+                    no_write_receipt=None):
     """A faithful ``reconcile_interview_turn`` double: it WRITES the vault it
     reports (skills added / denials recorded), returns the turn result and
     records every call's kwargs on ``.calls``."""
@@ -171,6 +172,7 @@ def _writing_bridge(*, add_skills=(), deny=(), addressed=None, no_example=(), re
             denied_concepts=list(deny),
             refused_denials=list(refused_denials),
             no_example=list(no_example),
+            no_write_receipt=no_write_receipt,
         )
 
     mock = AsyncMock(side_effect=_run)
@@ -226,7 +228,7 @@ async def _gap_click(db, job, cid, writer):
         )
 
 
-async def _answer(db, session_id, text, bridge, writer, recompute=None):
+async def _answer(db, session_id, text, bridge, writer, recompute=None, door="interview"):
     from applire.services.session import send_message
 
     with (
@@ -234,7 +236,7 @@ async def _answer(db, session_id, text, bridge, writer, recompute=None):
         patch("applire.services.session.question_generator_with_profile", new=writer),
         patch("applire.services.session.analyze_gaps", new=recompute or AsyncMock()),
     ):
-        return await send_message(session_id, text, db, _provider())
+        return await send_message(session_id, text, db, _provider(), door=door)
 
 
 _EN = "Have you worked with it, even without a specific example?"
@@ -351,3 +353,46 @@ async def test_a_refused_denial_records_no_decline_and_keeps_the_topic_open(db):
     assert resp.complete is False, "an unsaid denial does not close the topic"
     persisted = await _latest_cluster(db, job.id, _INFRA)
     assert persisted["outcome"]["declined"] == []
+
+
+# ---------------------------------------------------------------------------
+# Delivery run 2026-11-28 finding 12 — the turn that asks the follow-up never
+# carries the "nothing was taken over — say it again" receipt (Katrin, web:
+# the restated Investitionsrechnungen sentence wrote nothing, and the notice
+# above the ruled line told her to repeat it). Both doors share this turn: the
+# web router passes ``door="interview"``, the MCP tool ``door="agent"``.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["interview", "agent"])
+async def test_the_follow_up_turn_never_says_nothing_was_taken_over(db, door):
+    job, created, writer = await _session(db, jd_language="de")
+    resp = await _answer(db, created.session_id,
+                         "Investitionsrechnungen habe ich erstellt. Zu Kubernetes kann ich kein Beispiel nennen.",
+                         _writing_bridge(no_example=["Kubernetes"], addressed=False, no_write_receipt="no_write"),
+                         writer, door=door)
+    assert resp.question == _DE
+    assert resp.no_write_receipt is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["interview", "agent"])
+async def test_the_follow_up_turn_keeps_a_truthful_already_known_receipt(db, door):
+    job, created, writer = await _session(db)
+    resp = await _answer(db, created.session_id, _ANSWER,
+                         _writing_bridge(no_example=["Kubernetes"], addressed=False,
+                                         no_write_receipt="no_write_already_known"),
+                         writer, door=door)
+    assert resp.question == _EN
+    assert resp.no_write_receipt == "no_write_already_known"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["interview", "agent"])
+async def test_a_turn_without_the_follow_up_still_says_nothing_was_taken_over(db, door):
+    job, created, writer = await _session(db)
+    resp = await _answer(db, created.session_id, "Hmm.",
+                         _writing_bridge(addressed=False, no_write_receipt="no_write"), writer, door=door)
+    assert resp.question not in (_EN, _DE)
+    assert resp.no_write_receipt == "no_write"
