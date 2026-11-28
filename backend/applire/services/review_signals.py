@@ -273,6 +273,8 @@ _TRUTH_POINT_SENTENCES = {
         "Does the figure measure exactly this result?"
     ),
 }
+#: A held field's line (a verdict that carries ``detail_params.recorded``).
+_TRUTH_POINT_RECORDED = "\u201c{term}\u201d \u2014 the profile records \u201c{recorded}\u201d here."
 #: DH item 2: the keys of the lines that ARE points of the decision (truth, audit and
 #: review-state lines). A terminal code fact (``cv.*``, ``letter.*`` — a deterministic
 #: check still open on the delivered draft) is context under "also open", never a
@@ -304,11 +306,17 @@ def truth_points(record) -> list[dict]:
     if summarize(truth, ats).stop_and_fix is not True:
         return []
     verdicts: dict[str, str] = {}
+    recorded: dict[str, str] = {}
     for c in (truth or {}).get("claims") or []:
         claim = (c or {}).get("claim") or {}
         v = ((c or {}).get("verdict") or {}).get("verdict")
         if isinstance(v, str):
             verdicts.setdefault(rs.norm_quote(claim.get("text")), v)
+        # a FIELD claim (ADR-101 ``entry``): a figure card's ``recorded`` is its own line
+        params = ((c or {}).get("verdict") or {}).get("detail_params") or {}
+        value = params.get("recorded") if isinstance(params, dict) and claim.get("kind") == "entry" else None
+        if isinstance(value, str) and value.strip() not in ("", "\u2013", "-"):
+            recorded.setdefault(rs.norm_quote(claim.get("text")), value.strip())
     points: list[dict] = []
     for f in rs.group_one_findings(ats if isinstance(ats, dict) else None, truth):
         if f.employer_sentence:  # listed, never counted (#803) — never held either
@@ -322,9 +330,14 @@ def truth_points(record) -> list[dict]:
             subject = f.claim_text
         else:
             key, subject = _TRUTH_POINT_POSTING_TERM, f.label
+        # Delivery run 3 (SF-MCP.14): a held FIELD (dates, title, institution, level)
+        # names the value the profile records for it — the person can correct it.
+        held_value = recorded.get(rs.norm_quote(f.claim_text)) if f.claim_text else None
+        plain = (_TRUTH_POINT_RECORDED.format(term=subject[:400], recorded=held_value[:200]) if held_value
+                 else _TRUTH_POINT_SENTENCES[key].format(term=subject[:400]))
         points.append({
             "kind": "code", "key": key, "subjects": [subject[:400]],
-            "text": subject[:400], "plain": _TRUTH_POINT_SENTENCES[key].format(term=subject[:400]),
+            "text": subject[:400], "plain": plain,
             "finding_key": f.key,
         })
     return points

@@ -308,3 +308,40 @@ async def test_no_limit_of_the_persons_own_in_the_other_language_offers_nothing(
     assert [c for m, c, _ in judge.items if m == "backing" and c == STEP] == []
     assert _v(rep, STEP).verdict == "unbacked"
 
+
+# ── finding 11: the agent's sentence for a held field names what the profile records ──
+
+def _held_field_points(vault=None, **cv_over):
+    from types import SimpleNamespace
+
+    from applire.services import claim_placement as cp, review_signals
+    from test_adr101_claim_placement import VAULT as FIELD_VAULT, _cv, _report
+
+    out = cp.with_field_claims(_report([("a", "grounded")]), _cv(**cv_over), vault or FIELD_VAULT, "de")
+    return review_signals.truth_points(SimpleNamespace(truthfulness_report=out, ats_report=None))
+
+
+@pytest.mark.parametrize("cv_over,text,recorded", [
+    ({"work_history": [{"id": "w-nl", "company": "Nordlicht Logistik AG", "role": "Backend Engineer",
+                        "start_date": "2016-01", "end_date": "2019-02", "bullets": ["Die Tourenplanung auf Kafka umgestellt"]}]},
+     "2016-01", "2020-03"),
+    ({"languages": [{"language": "Englisch", "level": "C2"}]}, "C2", "C1"),
+])
+def test_a_held_field_line_names_the_value_the_profile_records(cv_over, text, recorded):
+    points = _held_field_points(**cv_over)
+    assert points, "the field is held"
+    plain = next(p["plain"] for p in points if text in p["text"])
+    assert recorded in plain and "the profile records" in plain
+
+
+def test_a_held_line_without_a_recorded_value_keeps_its_sentence():
+    points = _held_field_points(work_history=[{"id": "w-pz", "company": "Polarstern GmbH", "role": "CTO", "bullets": ["x"]}])
+    assert points and all("records" not in p["plain"] for p in points)
+
+
+def test_a_level_the_profile_does_not_record_names_no_value():
+    from test_adr101_claim_placement import VAULT as FIELD_VAULT
+
+    vault = {**FIELD_VAULT, "languages": [*FIELD_VAULT.get("languages", []), {"language": "Italienisch"}]}
+    points = _held_field_points(vault, languages=[{"language": "Italienisch", "level": "B2"}])
+    assert points and all("the profile records" not in p["plain"] for p in points)
