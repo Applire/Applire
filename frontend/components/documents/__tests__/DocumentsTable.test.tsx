@@ -265,7 +265,8 @@ describe("DocumentsTable — 789:187 a letter with no CV is listed", () => {
     const rows = screen.getAllByTestId("documents-row");
     expect(rows.map((r) => r.getAttribute("data-kind"))).toEqual(["cv", "cover_letter"]);
     fireEvent.click(screen.getAllByTestId("documents-table-open-btn")[0]);
-    expect(push).toHaveBeenCalledWith("/flow/flow-1/cv");
+    // Gate-blockers delivery finding 8: the row opens ITS CV, at any flow step.
+    expect(push).toHaveBeenCalledWith("/flow/flow-1/cv?cv=cv-1");
   });
 });
 

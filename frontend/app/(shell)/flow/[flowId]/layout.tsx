@@ -79,7 +79,7 @@ export default function FlowLayout({
         // Redirect guard: ensure URL matches backend step.  At jd_analysis
         // this bounces sub-routes back to the flow index, which advances the
         // state machine — landing on a step page directly would desync it.
-        const redirect = resolveFlowRedirect(flowId, pathname, state.current_step);
+        const redirect = resolveFlowRedirect(flowId, pathname, state.current_step, window.location.search);
         if (redirect) {
           router.replace(redirect);
           return;
