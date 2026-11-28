@@ -83,7 +83,11 @@ from applire.services.profile.reconcile.negation import (
     NEGATORS,
 )
 from applire.services.profile.reconcile.restatement import _same_word
-from applire.services.profile.reconcile.skill_names import ANSWER_SOURCES, _FUNCTION_WORDS
+from applire.services.profile.reconcile.skill_names import (
+    _FUNCTION_WORDS,
+    _SENTENCE_END,
+    ANSWER_SOURCES,
+)
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -201,6 +205,29 @@ def _asked_words(new_info: Any) -> set[str]:
     }
 
 
+def _bare(text: str, asked: set[str]) -> bool:
+    tokens = _bare_tokens(text)
+    if not any(_is_negation_token(t) for t in tokens):
+        return False
+    for t in tokens:
+        if _is_negation_token(t) or t in _FUNCTION_WORDS or t in _DENIAL_FRAME:
+            continue
+        if t in asked or any(_same_word(t, w) for w in asked):
+            continue
+        return False
+    return True
+
+
+def _sentences(text: str) -> list[str]:
+    out, start = [], 0
+    for m in [*_SENTENCE_END.finditer(text), None]:
+        end = m.end() if m else len(text)
+        if text[start:end].strip():
+            out.append(text[start:end])
+        start = end
+    return out
+
+
 def answer_is_bare_denial(answer: str, new_info: Any = None) -> bool:
     """Is ``answer`` a BARE denial — a negation and nothing else of content?
 
@@ -210,18 +237,18 @@ def answer_is_bare_denial(answer: str, new_info: Any = None) -> bool:
     label, ``answer_about``; the same word up to an inflection ending). "Nein.",
     "Damit habe ich nie gearbeitet.", "No, I haven't." are bare; "Nein, wir
     haben nur Docker benutzt." is not (Docker, nur), nor is "Kann ich so nicht
-    sagen." (sagen). Pure."""
-    tokens = _bare_tokens(answer)
-    if not any(_is_negation_token(t) for t in tokens):
-        return False
-    asked = _asked_words(new_info)
-    for t in tokens:
-        if _is_negation_token(t) or t in _FUNCTION_WORDS or t in _DENIAL_FRAME:
-            continue
-        if t in asked or any(_same_word(t, w) for w in asked):
-            continue
-        return False
-    return True
+    sagen." (sagen).
+
+    Also bare: an answer ONE of whose sentences is a negation with only
+    function and frame words, no asked word ("Nein, damit habe ich nicht
+    gearbeitet. Bei Weberit sind es übrigens 45 Leute."): such a sentence can
+    only point back at the question. Asked words are not allowed there — a long
+    question's echo would make a sentence about something else "bare"
+    (measured: 44 of 495 distinct captured negation answers with asked words,
+    1 without; none of the 19 refused captured denials changes). Pure."""
+    if _bare(answer, _asked_words(new_info)):
+        return True
+    return any(_bare(s, set()) for s in _sentences(_fold(answer)))
 
 
 def _opens_with_no(answer: str) -> bool:

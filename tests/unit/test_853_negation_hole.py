@@ -98,6 +98,23 @@ def test_echoing_the_question_keeps_the_answer_bare():
     assert unsaid_denial_gate(["Kubernetes"], _info(a, q), "interview") == (["Kubernetes"], [])
 
 
+@pytest.mark.parametrize("answer", [
+    "Nein, damit habe ich nicht gearbeitet. Bei Weberit sind es übrigens inzwischen 45 Leute.",
+    "No. I ran the Docker hosts at Acme for three years.",
+])
+def test_one_bare_sentence_beside_other_content_is_a_bare_denial(answer):
+    assert answer_is_bare_denial(answer, _info(answer))
+    assert unsaid_denial_gate(["Kubernetes"], _info(answer), "interview") == (["Kubernetes"], [])
+
+
+def test_a_bare_sentence_may_not_lean_on_asked_words():
+    # one sentence that only echoes the question is not bare on its own beside
+    # other content: a long question's echo would make anything "bare"
+    q = "Hast du die Audits bei Acme mit Kubernetes automatisiert?"
+    a = "Die Audits bei Acme habe ich nicht automatisiert. Wir hatten ein Ticketsystem."
+    assert not answer_is_bare_denial(a, _info(a, q))
+
+
 def test_a_bare_denial_without_a_question_testimony_door():
     a = "Damit habe ich nie gearbeitet."
     assert unsaid_denial_gate(["Kubernetes"], {"answer": a}, "testimony") == (["Kubernetes"], [])
