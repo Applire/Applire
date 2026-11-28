@@ -34,6 +34,7 @@ MODEL_WORK = frozenset({
     "POST /api/cover-letter/generate",
     "POST /api/cover-letter/{doc_id}/review/add-evidence",
     "POST /api/cover-letter/{doc_id}/review/as-goal",
+    "POST /api/cover-letter/{doc_id}/review/figure-out",  # #856 M-6 "Nein, Zahl herausnehmen"
     "POST /api/cover-letter/{doc_id}/review/move",
     "POST /api/cover-letter/{doc_id}/review/recheck",
     "POST /api/cover-letter/{doc_id}/review/removal-evidence",
@@ -47,6 +48,7 @@ MODEL_WORK = frozenset({
     "POST /api/cv/{cv_id}/sections/{section_id}/rewrite",
     "POST /api/cv/{doc_id}/review/add-evidence",
     "POST /api/cv/{doc_id}/review/as-goal",
+    "POST /api/cv/{doc_id}/review/figure-out",  # #856 M-6 "Nein, Zahl herausnehmen"
     "POST /api/cv/{doc_id}/review/move",
     "POST /api/cv/{doc_id}/review/recheck",
     "POST /api/cv/{doc_id}/review/removal-evidence",
@@ -206,6 +208,7 @@ NO_MODEL_WORK = frozenset({
     "POST /api/profile/confirmations/resolve",
     "POST /api/profile/conflicts/{conflict_id}/resolve",
     "POST /api/profile/denials/withdraw",
+    "POST /api/profile/no-figure/withdraw",  # #856 M-5c
     "GET /api/profile/enrichment-history",
     "POST /api/profile/entries/keep-separate",
     "GET /api/profile/exists",
