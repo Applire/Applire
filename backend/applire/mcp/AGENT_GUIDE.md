@@ -209,7 +209,9 @@ is `null` while the review is pending.
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as
   `open_points.advice` (`plain`, `blocks: false`). Advice never holds a download
-  and needs no decision — offer it as a suggestion. A document with advice only
+  and needs no decision — offer it as a suggestion. An advice line with `why`
+  is a review finding whose words are not in the document as written: relay
+  `why` with it. A document with advice only
   has `open_points {count: 0, decided: true, advice}` and downloads normally.
 - `not_applicable` — **unknown, not clean and not failed**: no verdict was
   obtained, or the document was revised after the last verdict and the revision

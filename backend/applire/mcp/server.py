@@ -1729,10 +1729,17 @@ def _field_advice(record) -> list[dict]:
     ]
 
 
+#: Ruling T-6 (GB-16): why a final-review finding whose words are not in the delivered
+#: document is advice — the card's line, in English, for the agent to relay.
+ANCHOR_NOT_FOUND_WHY = "Refers to text that is not in your document as written. It does not hold the download."
+
+
 def _advice_line(note: dict) -> dict:
     """DH-1: one advice line for the agent — a sentence to relay, and ``blocks: false``
-    (coverage/form points and code facts never hold the download)."""
-    return {
+    (coverage/form points and code facts never hold the download). A finding whose words
+    the anchor check did not find in the document (``anchor_found: false``) carries
+    ``why``: the card's line."""
+    line = {
         "key": note.get("key") or note.get("kind"),
         "text": note.get("text"),
         # MD-G32 (X-9): a sentence for the person — never the corrector's instruction.
@@ -1740,6 +1747,9 @@ def _advice_line(note: dict) -> dict:
         "tag": note.get("tag"),
         "blocks": False,
     }
+    if note.get("kind") == "finding" and note.get("anchor_found") is False:
+        line["why"] = ANCHOR_NOT_FOUND_WHY
+    return line
 
 
 def _held_without_html(payload: dict) -> dict:

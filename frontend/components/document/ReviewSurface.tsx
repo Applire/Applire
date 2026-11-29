@@ -1540,7 +1540,15 @@ export function ReviewSurface({
           x.key === "more" ? (
             <li key={i} data-kind="more">{tTR("more", { count: x.count ?? 0 })}</li>
           ) : (
-            <li key={i}>{line(x)}</li>
+            <li key={i}>
+              {line(x)}
+              {x.kind === "finding" && x.anchor_found === false && (
+                // Ruling T-6 (GB-16): its words are not in the delivered document — shown, not held.
+                <span data-testid="review-anchor-not-found" className="block text-[12px] leading-snug text-on-surface-variant">
+                  {tTR("anchorNotFound")}
+                </span>
+              )}
+            </li>
           ),
         )}
       </ul>

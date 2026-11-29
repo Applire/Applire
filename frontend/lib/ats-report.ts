@@ -127,6 +127,13 @@ export type CheckNote = {
    */
   tag?: string | null;
   advice?: boolean;
+  /**
+   * GB-16: the document words a final-review finding names, and whether code found them
+   * in the delivered document. `anchor_found: false` (also after one re-ask) = the point
+   * is shown as advice and holds nothing (ruling T-6: one line under it says so).
+   */
+  anchor?: string | null;
+  anchor_found?: boolean | null;
   /** DH item 2: the group-1 row a truth point is (`oracle:…` / `ats:…`), so it is counted once. */
   finding_key?: string | null;
 };
