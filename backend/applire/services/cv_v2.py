@@ -1093,6 +1093,19 @@ def _claim_missing_findings(composed: "TailoredCVData", ctx: V2CheckContext) -> 
 #: share <= 0.25 with every bullet of their role, the restated ones >= 0.5 (or carry
 #: every figure of the sentence) — 0.4 sits in the gap.
 RESTATED_TOKEN_SHARE = 0.4
+#: GB-16 (re-probe efc9890c): the content tokens of a GERMAN vault sentence — its function
+#: words are no content, and counted they kept a role that restates the sentence in English
+#: below the share ("werden", "sodass" … in the denominator). Closed list.
+_GERMAN_FUNCTION_WORDS = frozenset({
+    "aber", "aller", "alle", "allen", "auch", "auf", "aus", "beim", "bei", "bis", "damit",
+    "dass", "sodass", "dabei", "dadurch", "dann", "dem", "den", "der", "des", "die", "das",
+    "durch", "eine", "einem", "einen", "einer", "eines", "für", "gegen", "habe", "haben",
+    "hatte", "hier", "ihre", "ihren", "ihrer", "immer", "jede", "jedem", "jeden", "jeder",
+    "jeweils", "kein", "keine", "mehr", "mit", "nach", "nicht", "noch", "nur", "oder",
+    "ohne", "seit", "sich", "sind", "sowie", "statt", "über", "unter", "und", "vom", "von",
+    "vor", "war", "waren", "was", "weil", "wenn", "werden", "wird", "wurde", "wurden",
+    "zum", "zur", "zwischen", "sodas", "wie", "als", "ist",
+})
 
 _DIGITS_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
@@ -1106,7 +1119,10 @@ def vault_sentence_restated(vault_text: str, bullets: Sequence[str]) -> bool:
     from applire.services.oracle.matchers.grounding import _NARRATIVE_STOPWORDS
 
     def toks(text: str) -> set[str]:
-        return {t for t in skill_tokens(text) - _NARRATIVE_STOPWORDS if len(t) >= 4 or any(ch.isdigit() for ch in t)}
+        return {
+            t for t in skill_tokens(text) - _NARRATIVE_STOPWORDS - _GERMAN_FUNCTION_WORDS
+            if len(t) >= 4 or any(ch.isdigit() for ch in t)
+        }
 
     vt = toks(vault_text)
     from applire.utils.figure_notation import NUMBER_TOKEN_PATTERN, canonical_number, normalise_figure_text

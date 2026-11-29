@@ -75,6 +75,72 @@ ADVICE_CODE_KEYS: dict[str, str] = {
 ADVICE_CLASSES = ("coverage", "form")
 
 
+#: Advisory code facts whose ``subjects`` are terms (a competence, a skill, a project) —
+#: a reviewer finding naming one of them restates the fact. Not the facts whose subjects
+#: are employers or pages (``cv.role_budget``, ``cv.page_length`` …): naming an employer
+#: restates nothing.
+_TERM_SUBJECT_KEYS = frozenset(
+    k for k, v in ADVICE_CODE_KEYS.items() if v.startswith("coverage")
+) | {"cv.skill_spelling", "cv.skill_duplicate", "cv.skills_cap", "cv.skills_cap_held"}
+
+
+def advisory_class(key: str) -> str:
+    """The class of an advisory code fact: ``coverage`` or ``form`` (its description's
+    first word; the composer facts are ``form``)."""
+    return "coverage" if ADVICE_CODE_KEYS.get(key, "").startswith("coverage") else "form"
+
+
+#: The words that join subjects in an anchor ("MES, API strategy, and integration
+#: governance"). Closed list.
+_JOINERS = frozenset({"and", "or", "und", "oder", "sowie", "as", "well", "&", "the", "die", "der", "das"})
+
+
+def _only_subjects(anchor_norm: str, subjects: list[str]) -> bool:
+    """Is the (normalised) anchor made of the subjects alone, joined by commas and
+    :data:`_JOINERS`? Longest subject first, each removed where it stands."""
+    import re as _re
+    from applire.services.ats_audit import _norm
+
+    rest = f" {anchor_norm} "
+    hit = False
+    for sub in sorted({_norm(x) for x in subjects if x.strip()}, key=len, reverse=True):
+        pattern = r"(?<!\w)" + _re.escape(sub) + r"(?!\w)"
+        if _re.search(pattern, rest):
+            rest, hit = _re.sub(pattern, " ", rest), True
+    left = [w for w in _re.findall(r"\w+|&", rest) if w not in _JOINERS]
+    return hit and not left
+
+
+def advisory_class_restated(text: str, notes: list[dict], anchor: str = "") -> str | None:
+    """GB-16: the class of the advisory code fact among ``notes`` that the finding
+    ``text`` restates, else ``None``. A finding restates a fact when its text names one
+    of the fact's term subjects (the product's presence reading) and its ``anchor`` —
+    the document words it is about, when it names them — is made of those subjects alone
+    (:func:`_only_subjects`): a finding anchored on other words (the bullet that states a
+    level, a title) is about those words and keeps its own class. ``coverage`` wins over
+    ``form``."""
+    from applire.services.ats_audit import _norm, surface_present, surface_present_whole_token
+
+    def _names(subject: str, t: str) -> bool:
+        # a short subject ("S3") only as a whole token
+        return (surface_present if len(subject.strip()) >= 4 else surface_present_whole_token)(subject, t)
+
+    t = _norm(text or "")
+    a = _norm(anchor or "")
+    found: set[str] = set()
+    for n in notes:
+        key = str(n.get("key") or "")
+        if n.get("kind") != "code" or key not in _TERM_SUBJECT_KEYS:
+            continue
+        subjects = [s for s in (n.get("subjects") or []) if isinstance(s, str) and len(s.strip()) >= 2]
+        named = [s for s in subjects if _names(s, t)]
+        if named and (not a or _only_subjects(a, subjects)):
+            found.add(advisory_class(key))
+    if not found:
+        return None
+    return "coverage" if "coverage" in found else "form"
+
+
 def is_advice(note: dict) -> bool:
     """An advice line: a finding classed coverage/form, a coverage/form code fact, or a
     "… and N more" line that hides advice only (stored with ``advice: true``)."""
@@ -82,6 +148,9 @@ def is_advice(note: dict) -> bool:
     if key == "more":
         return note.get("advice") is True
     if kind == "finding":
+        if note.get("anchor_found") is False:
+            # GB-16: its anchor is not in the delivered document, also after one re-ask
+            return True
         return str(note.get("tag") or "").strip().lower() in ADVICE_CLASSES
     if kind == "code":
         return key in ADVICE_CODE_KEYS

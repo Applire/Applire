@@ -493,6 +493,11 @@ class TerminalReviewOutcome:
     #: measured. Read by :func:`build_terminal_review_check` when the outcome's findings
     #: do not stand against the delivered draft.
     unreviewed_changes: list[dict] | None = field(default=None, compare=False)
+    #: GB-16: ``(issue text, anchor, found)`` from the final verdict's anchor check
+    #: (``ReviewSettle.anchor_facts``). A finding with ``found=False`` named words the
+    #: delivered document does not contain, also after one re-ask: its note carries
+    #: ``anchor_found: False`` and it holds nothing (``point_rules.is_advice``).
+    anchor_facts: tuple[tuple[str, str, bool], ...] = ()
 
     @property
     def findings_stand_against_delivered(self) -> bool:
@@ -656,6 +661,7 @@ class TerminalReviewOutcome:
                     point_tags=_fold_point_tags(winner.point_tags, loser.point_tags),
                     check_issues=_fold_check_issues(winner.check_issues, loser.check_issues),
                     reviewed_subject=winner.reviewed_subject,
+                    anchor_facts=winner.anchor_facts,
                 )
         order = {"fail": 2, "not_applicable": 1, "pass": 0}
 
@@ -688,6 +694,8 @@ class TerminalReviewOutcome:
             point_tags=_fold_point_tags(keep.point_tags, drop.point_tags),
             check_issues=_fold_check_issues(keep.check_issues, drop.check_issues),
             reviewed_subject=keep.reviewed_subject,
+            # the facts belong to the verdict whose findings are kept
+            anchor_facts=keep.anchor_facts,
         )
 
 
@@ -815,6 +823,7 @@ def settle_to_outcome(
         plain_notes=tuple(getattr(settle, "plain_notes", ()) or ()),
         check_issues=tuple(getattr(settle, "check_keys", ()) or ()),
         reviewed_subject=reviewed_subject,
+        anchor_facts=tuple(getattr(settle, "anchor_facts", ()) or ()),
     )
 
 
@@ -1352,6 +1361,7 @@ def _finding_note(
     plain: dict[str, str],
     point_tags: tuple[tuple[str, str], ...] = (),
     checks: dict[str, str] | None = None,
+    anchors: dict[str, tuple[str, bool]] | None = None,
 ) -> dict[str, Any]:
     key = (checks or {}).get(text)
     if key:
@@ -1364,6 +1374,13 @@ def _finding_note(
     if tag:
         # DH-1: the finding's class (services/point_class) — the delivery hold reads it (review_signals).
         out["tag"] = tag
+    anchor = (anchors or {}).get(text)
+    if anchor is not None:
+        # GB-16: the words of the delivered document the finding names; not found there
+        # (after one re-ask) = shown, never held.
+        out["anchor"] = anchor[0][:_NOTE_TEXT_MAX]
+        if not anchor[1]:
+            out["anchor_found"] = False
     return out
 
 
@@ -1376,7 +1393,8 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
     )
     plain = dict(outcome.plain_notes)
     checks = dict(outcome.check_issues)
-    findings = [_finding_note(t, plain, outcome.point_tags, checks) for t in raw if t and t.strip()]
+    anchors = {t: (a, bool(found)) for t, a, found in (outcome.anchor_facts or ())}
+    findings = [_finding_note(t, plain, outcome.point_tags, checks, anchors) for t in raw if t and t.strip()]
     pipeline: list[dict[str, Any]] = []
     for n in outcome.notes:
         if isinstance(n, TerminalNote):
@@ -1398,6 +1416,16 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
     delivered_keys = {x["key"] for x in pipeline if x["kind"] == "code"}
     findings = [x for x in findings if not (x["kind"] == "code" and x.get("key") in delivered_keys)]
     from applire.services import point_rules
+
+    # GB-16 (class rule): a reviewer finding that restates an ADVISORY code fact — it names
+    # that fact's subjects — keeps the fact's class. The fact is computed (the profile
+    # records it; the page shows it or not); the reviewer's rewording does not make it a
+    # truth point (re-probe efc9890c: "the summary names MES … no bullet shows it").
+    for x in findings:
+        if x["kind"] == "finding" and x.get("anchor_found") is not False:
+            cls = point_rules.advisory_class_restated(x["text"], pipeline, x.get("anchor") or "")
+            if cls:
+                x["tag"] = cls
 
     if _is_unnamed_open(outcome):
         pipeline.insert(0, {

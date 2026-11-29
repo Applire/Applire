@@ -147,6 +147,12 @@ class ReviewSettle:
     #: check produced (the letter's review-only round folds its code facts in). Set by
     #: that producer; the terminal-review report routes by it, never by the text.
     check_keys: tuple[tuple[str, str], ...] = ()
+    #: GB-16: ``(issue text, anchor, found)`` for the LAST verdict's blocking issues when
+    #: the final review checked their anchors (``services/review_anchor``: a separate
+    #: anchor call names them, code looks them up). ``found`` is False for an issue whose
+    #: anchor failed again after the one re-ask — shown on the card without holding.
+    #: Empty when no anchor check ran.
+    anchor_facts: tuple[tuple[str, str, bool], ...] = ()
 
     @property
     def ran(self) -> bool:

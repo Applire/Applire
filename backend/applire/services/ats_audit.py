@@ -190,8 +190,25 @@ _ADJ_STEM_SUFFIXES: tuple[str, ...] = (
     "end", "iert",
 )
 _ADJ_FOLD_MIN_STEM = 6
+#: GB-16 (re-probe 1a58ff83): the German past participle declines in front of its noun
+#: too — "ereignisgesteuerte Verarbeitungsketten" / "ereignisgesteuerter
+#: Verarbeitungsketten", "verteilte" / "verteilter Systeme", "datengetriebene" /
+#: "datengetriebener". A stem ending in ``-t`` or ``-en`` reads as one only when it carries
+#: the participle's ``ge`` or an inseparable prefix (closed list).
+_PARTICIPLE_PREFIXES: tuple[str, ...] = ("ver", "be", "er", "ent", "zer", "ge")
 #: At most this many declinable tokens are folded in one phrase (bounds the variants).
 _ADJ_FOLD_MAX_TOKENS = 2
+
+
+def _is_participle(stem: str) -> bool:
+    """``stem`` reads as a German past participle under the closed rule above."""
+    if stem.endswith("t"):
+        core = stem[:-1]
+    elif stem.endswith("en"):
+        core = stem[:-2]
+    else:
+        return False
+    return "ge" in core[:-1] or core.startswith(_PARTICIPLE_PREFIXES)
 
 
 def _adjective_declensions(token: str) -> list[str]:
@@ -201,7 +218,9 @@ def _adjective_declensions(token: str) -> list[str]:
         if not token.endswith(ending):
             continue
         stem = token[: -len(ending)]
-        if len(stem) >= _ADJ_FOLD_MIN_STEM and stem.isalpha() and stem.endswith(_ADJ_STEM_SUFFIXES):
+        if len(stem) >= _ADJ_FOLD_MIN_STEM and stem.isalpha() and (
+            stem.endswith(_ADJ_STEM_SUFFIXES) or _is_participle(stem)
+        ):
             return [stem + e for e in _ADJ_DECLENSION_ENDINGS if e != ending]
         return []
     return []

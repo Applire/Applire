@@ -1966,11 +1966,12 @@ def render_ledger_reviewer_block(
         lines += [
             "",
             "QUOTE CHECK (task): a profile quote above was verified by code only to EXIST "
-            "word for word in the profile, not to show the concept. For each quoted concept "
-            "the draft claims, confirm the quote shows that competence at the level the draft "
-            "states; if it does not (it shares a word but shows something else, or a bare "
-            "skill name is claimed as a practice), raise a finding quoting both the draft "
-            "sentence and the profile quote.",
+            "word for word in the profile, not to show the concept. For each quoted term "
+            "the draft's own text states, confirm the quote shows that competence at the level "
+            "the draft states; if it does not (it shares a word but shows something else, or a "
+            "bare skill name is claimed as a practice), raise a finding quoting both the draft "
+            "sentence and the profile quote. A term the draft's text does not contain is no "
+            "claim of the draft: raise nothing about it.",
         ]
 
     lines += [
