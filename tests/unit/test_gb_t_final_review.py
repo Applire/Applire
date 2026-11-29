@@ -309,6 +309,73 @@ def test_an_anchor_whose_words_stand_in_one_line_is_found_in_any_order():
     assert not anchor_in_text("alleinige Gesamtverantwortung als CFO", _norm(text))       # without lines
     # words spread over two lines are not one anchor
     assert not anchor_in_text("Präzision Monatsabschluss GmbH", _norm(text), lines)
+    # short words too: no content word to share, every word in one line
+    erp = "Schnittstellen zwischen SAP und MES betreut."
+    assert anchor_in_text("MES und SAP", _norm(erp), doc_lines(erp))
+
+
+#: gate-blockers G-2 measurement (ii), two delivered CV bullets (synthetic personas) whose right
+#: truth points the anchor call named with a noun or another form of the bullet's verb
+KPI_BULLET = (
+    "Shopfloor-Management und KVP-Routinen eingeführt und die Ausschussquote von 4,1 % auf 0,9 % gesenkt."
+)
+ONCALL_BULLET = (
+    "Led the production on-call rotation as engineering manager of a 10-person team and wrote the "
+    "team's incident runbook."
+)
+KAFKA_TOPICS = (
+    "Entwarf und betrieb eine Apache-Kafka-Ereignispipeline mit etwa 1,2 Mio. Ereignissen pro Tag "
+    "über sechs Themen."
+)
+
+
+def _found(anchor: str, text: str) -> bool:
+    return anchor_failure(anchor, False, _norm(text), lines=doc_lines(text)) is None
+
+
+@pytest.mark.parametrize("anchor,text", [
+    ("Senkung der Ausschussquote von 4,1 % auf 0,9 %", KPI_BULLET),
+    ("leading the production on-call rotation as engineering manager of a 10-person team", ONCALL_BULLET),
+])
+def test_the_delivered_anchors_of_a_right_point_are_found_by_their_figures(anchor, text):
+    doc = f"Weberit Kunststofftechnik GmbH\n{text}\nSprachen: Deutsch, Englisch"
+    assert _found(anchor, doc)
+    # the words alone are not the line's: the old lookup released both
+    assert anchor_failure(anchor, False, _norm(doc)) == NOT_FOUND
+
+
+def test_every_figure_of_the_anchor_must_stand_in_one_line():
+    assert not _found("Senkung von 4,1 % auf 0,5 %", KPI_BULLET)                  # one figure is not there
+    split = "Ausschussquote 2023: 4,1 %\nAusschussquote 2024: 0,9 %"
+    assert not _found("Senkung von 4,1 % auf 0,9 %", split)                       # two lines
+
+
+def test_an_anchor_without_figures_is_found_by_its_folded_words():
+    assert _found("mentoring two engineers", "Mentored two mid-level engineers on code review.")
+    assert _found("leading the production on-call rotation", ONCALL_BULLET)      # three of four words
+    assert not _found("sechs Topics", KAFKA_TOPICS)                                # one of two words
+    assert not _found("infrastructure-as-code", CEE_BULLET)                        # the re-probe's wrong point
+    assert not _found("Präzision Monatsabschluss GmbH",
+                      "Schwarzwald Präzision GmbH\nAls CFO alleinige Gesamtverantwortung für den Monatsabschluss.")
+
+
+@pytest.mark.parametrize("anchor,text", [
+    ("Audits und Zertifizierungen der Standorte", "Audits der Standorte und Zertifizierung nach ISO"),  # plural pair
+    ("Kafka mit ereignisgesteuerte Verarbeitungsketten", KAFKA_BULLET),                              # declension
+    ("Betrieb über Apache Kafka durch ereignisgesteuerte Verarbeitungsketten", KAFKA_BULLET),         # function words
+    ("also wrote this incident runbook", ONCALL_BULLET),                                              # narrative words
+])
+def test_folded_content_words_of_one_line_find_the_anchor(anchor, text):
+    assert _found(anchor, text)
+
+
+def test_short_words_never_count_toward_the_share():
+    assert _found("Helm charts and ArgoCD by the SRE team", CEE_BULLET)  # three of four content words
+
+
+def test_a_line_that_holds_the_words_finds_the_anchor_whatever_its_figures():
+    # fail closed: a point whose anchor misquotes a figure of a line it names keeps holding
+    assert _found("migration of 15 services to Kubernetes", CEE_BULLET)
 
 
 def test_a_point_not_found_is_shown_on_the_card_and_holds_nothing():
@@ -456,6 +523,13 @@ def test_in_the_loop_a_reordered_anchor_of_one_line_holds_without_a_reask():
     p = _Scripted([[reordered]])
     settle = _loop(p)
     assert _reasks(p) == 0 and settle.anchor_facts == ((reordered[0], reordered[1], True),)
+
+
+def test_in_the_loop_an_anchor_holding_the_lines_figure_holds_without_a_reask():
+    other_form = ("The bullet inflates the migration.", "leading the migration of 12 services to Kubernetes", False)
+    p = _Scripted([[other_form]])
+    settle = _loop(p)
+    assert _reasks(p) == 0 and settle.anchor_facts == ((other_form[0], other_form[1], True),)
 
 
 def test_an_anchor_listing_several_subjects_restates_the_fact():

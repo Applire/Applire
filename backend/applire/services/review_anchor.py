@@ -10,7 +10,10 @@ compute: is it in the document?
 
 * An ``anchor`` is found when its words are in the document (the product's presence
   reading, :func:`ats_audit.surface_present`, on the same normalisation; punctuation
-  and an elided middle ("…") are tolerated).
+  and an elided middle ("…") are tolerated), or when ONE line of the document holds
+  every figure of it ("Senkung … von 4,1 % auf 0,9 %" for "… von 4,1 % auf 0,9 %
+  gesenkt"), or most of its content words under the product's inflection folds
+  ("mentoring" for "Mentored"). Only an anchor no line holds is not found.
 * A ``missing`` term verifies when NO form of it is in the document: the term itself
   and every form of the keyword-ledger row it names.
 
@@ -28,9 +31,18 @@ person decides about, and it decides one point's hold, never the review's status
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Sequence
 
-from applire.services.ats_audit import _norm, surface_present
+from applire.services.ats_audit import (
+    _adjective_declensions,
+    _norm,
+    _suffix_pair_variants,
+    _verb_stem,
+    skill_tokens,
+    surface_present,
+)
+from applire.utils.figure_notation import NUMBER_TOKEN_PATTERN, canonical_number, normalise_figure_text
 
 #: Reasons a check can give (the re-ask names them to the reviewer).
 NO_ANCHOR = "no_anchor"
@@ -46,17 +58,85 @@ def _tokens(text_norm: str) -> str:
     return " ".join(_WORD.findall(text_norm))
 
 
-def doc_lines(text: str) -> list[frozenset[str]]:
-    """The word sets of the document's lines (one field, bullet or paragraph each)."""
-    return [frozenset(_WORD.findall(_norm(line))) for line in (text or "").splitlines() if line.strip()]
+#: The share of an anchor's content words ONE line must hold when its figures do not decide
+#: it. Re-decided on every recorded anchor answer (G-3 sets, G-2 (i)/(ii), the population):
+#: 0.5 finds the re-probe's wrong "sechs Topics" by one of its two words, 0.6 an anchor
+#: whose words stand two in one line and one in the next; 0.75 loses no right point.
+ANCHOR_WORD_SHARE = 0.75
+#: A content word has at least this many letters (shorter ones are articles and joiners).
+_CONTENT_MIN_LETTERS = 4
 
 
-def anchor_in_text(anchor: str, text_norm: str, lines: Sequence[frozenset[str]] = ()) -> bool:
-    """Are ``anchor``'s words in the normalised document text? Every part of an elided
-    anchor must be; punctuation never decides it. With ``lines`` (:func:`doc_lines`), a
-    part whose words all stand in ONE line of the document is found in any order (G-3:
-    "alleinige Gesamtverantwortung als CFO" for the line's "Als CFO alleinige
-    Gesamtverantwortung")."""
+@dataclass(frozen=True)
+class DocLine:
+    """One line of the document (a field, bullet or paragraph) as the lookup reads it."""
+
+    tokens: frozenset[str]   # every word token, unfolded
+    figures: frozenset[str]  # every number, canonical (``figure_notation``)
+    forms: frozenset[str]    # every folded form of its content words
+
+
+def _figures(text: str) -> frozenset[str]:
+    """The numbers of ``text`` as the product's figure reading resolves them."""
+    return frozenset(canonical_number(f) for f in re.findall(NUMBER_TOKEN_PATTERN, normalise_figure_text(text or "")))
+
+
+def _content_words(text: str) -> list[str]:
+    """The content words of ``text``: its skill tokens (``ats_audit.skill_tokens``) without
+    the narrative and German function words, alphabetic, at least four letters."""
+    from applire.services.cv_v2 import _GERMAN_FUNCTION_WORDS
+    from applire.services.oracle.matchers.grounding import _NARRATIVE_STOPWORDS
+
+    return sorted(t for t in skill_tokens(text) - _NARRATIVE_STOPWORDS - _GERMAN_FUNCTION_WORDS
+                  if t.isalpha() and len(t) >= _CONTENT_MIN_LETTERS)
+
+
+def _word_forms(word: str) -> frozenset[str]:
+    """``word`` and its forms under the product's inflection folds (``ats_audit``): the
+    verb-form stem, the closed suffix pairs, the adjective declensions."""
+    forms = {word, _verb_stem(word)}
+    forms.update(_verb_stem(v) for v in _suffix_pair_variants(word))
+    forms.update(_adjective_declensions(word))
+    return frozenset(forms)
+
+
+def doc_lines(text: str) -> list[DocLine]:
+    """The document's lines (one field, bullet or paragraph each), as the lookup reads them."""
+    out = []
+    for line in (text or "").splitlines():
+        if not line.strip():
+            continue
+        forms: set[str] = set()
+        for w in _content_words(line):
+            forms |= _word_forms(w)
+        out.append(DocLine(frozenset(_WORD.findall(_norm(line))), _figures(line), frozenset(forms)))
+    return out
+
+
+def _one_line_holds(anchor: str, lines: Sequence[DocLine]) -> bool:
+    """The anchor is about ONE line of the document: that line holds every figure of the
+    anchor (whatever its words), or at least :data:`ANCHOR_WORD_SHARE` of its content
+    words under the folds of :func:`_word_forms`. An anchor with neither is not found here."""
+    figures = _figures(anchor)
+    words = [_word_forms(w) for w in _content_words(anchor)]
+    if not figures and not words:
+        return False
+    for line in lines:
+        if figures and figures <= line.figures:
+            return True
+        if words and sum(1 for w in words if w & line.forms) / len(words) >= ANCHOR_WORD_SHARE:
+            return True
+    return False
+
+
+def anchor_in_text(anchor: str, text_norm: str, lines: Sequence[DocLine] = ()) -> bool:
+    """Is ``anchor`` about text of the document? Every part of an elided anchor is in the
+    normalised text, or its words all stand in ONE line in any order (G-3: "alleinige
+    Gesamtverantwortung als CFO" for the line's "Als CFO alleinige Gesamtverantwortung");
+    punctuation never decides it. Else, with ``lines`` (:func:`doc_lines`), the whole
+    anchor is found when one line holds it by :func:`_one_line_holds` (G-2 (ii): "Senkung
+    der Ausschussquote von 4,1 % auf 0,9 %" for the line's "… von 4,1 % auf 0,9 %
+    gesenkt"). Only an anchor no line holds is not found."""
     parts = [p.strip(_QUOTES + " ") for p in _ELISION.split(anchor.strip().strip(_QUOTES))]
     parts = [p for p in parts if p]
     if not parts:
@@ -71,8 +151,8 @@ def anchor_in_text(anchor: str, text_norm: str, lines: Sequence[frozenset[str]] 
         if toks and f" {toks} " in doc_tokens:
             continue
         words = frozenset(toks.split())
-        if not words or not any(words <= line for line in lines):
-            return False
+        if not words or not any(words <= line.tokens for line in lines):
+            return _one_line_holds(anchor, lines)
     return True
 
 
@@ -99,7 +179,7 @@ def anchor_failure(
     missing: bool,
     text_norm: str,
     forms_of: Callable[[str], Sequence[str]] | None = None,
-    lines: Sequence[frozenset[str]] = (),
+    lines: Sequence[DocLine] = (),
 ) -> str | None:
     """``None`` when the anchor verifies, else the reason (:data:`NO_ANCHOR`,
     :data:`NOT_FOUND`, :data:`MISSING_PRESENT`)."""
