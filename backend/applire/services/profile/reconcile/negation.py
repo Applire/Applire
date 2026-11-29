@@ -52,5 +52,17 @@ ANSWER_NO_PARTICLES = frozenset({"nein", "nö", "nee", "nope"})
 #: a later "ohne Beispiel" / "can't recall the details" negates (RULING I-1).
 ANSWER_YES_PARTICLES = frozenset({"ja", "jawohl", "jep", "jo", "doch", "yes", "yeah", "yep", "yup", "sure"})
 
+#: Negations that do NOT deny: the negation word belongs to a fixed phrase
+#: ("nicht nur … sondern auch", "not only … but also", "kein Wunder", "I can't
+#: say enough about"). A closed set, casefolded, matched on word boundaries.
+#: Only the answer-side clause reader (``denial_grounding.clause_states_lack``,
+#: delivery run 3, 2026-11-29) uses it: there a miss keeps a denial the
+#: reconciler emitted, so each phrase here is one the person says about a thing
+#: they DID ("Django haben wir nicht nur im Backend eingesetzt").
+NON_DENYING = frozenset({
+    "nicht nur", "nicht bloß", "not only", "not just", "kein wunder", "no wonder",
+    "can't say enough", "cannot say enough",
+})
+
 #: An English ``n't`` contraction, any stem ("can't", "won't", "isn’t").
 CONTRACTION = re.compile(r"\wn['\u2019]t\b", re.IGNORECASE)

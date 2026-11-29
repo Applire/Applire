@@ -598,9 +598,10 @@ async def test_seam_i4_opening_no_without_answer_about_is_refused(db):
 
 
 # --------------------------------------------------------------------------
-# MD-GB20 (2026-11-29): a denial of a profile-held skill is kept only as a
-# plain no; then it is stored AND demoted as today (#485). Delivery run 3:
-# "Not the whole platform, the Django monolith remains" denied Django.
+# Delivery run 3 (2026-11-29): "Not the whole platform, the Django monolith
+# remains" denied and demoted Django. The CLAUSE rule refuses it; a retraction
+# stated in a sentence still demotes on its turn (#485; MD-GB20 withdrawn,
+# MD-GB21: a held item is decided by the clause rule like any other).
 
 DJANGO_DELIVERED = (
     "I migrated two internal Frachtwerk services from Flask to FastAPI in 2024: async endpoints "
@@ -638,9 +639,11 @@ async def _profile_json(db) -> dict:
 @pytest.mark.parametrize("answer, stored", [
     (DJANGO_DELIVERED, False),
     ("Django haben wir nicht nur im Monolithen eingesetzt.", False),
+    ("Ich habe bei Frachtwerk Flask-Services gebaut. Mit Django habe ich wirklich nie gearbeitet, "
+     "das war ein anderes Team.", True),
     ("Nein.", True),
-], ids=["delivered", "lack_in_its_clause_not_a_plain_no", "plain_no"])
-async def test_seam_md_gb20_a_held_skill_is_denied_and_demoted_only_on_a_plain_no(db, door, answer, stored):
+], ids=["delivered", "non_denying_nicht_nur", "retraction_in_a_longer_answer", "plain_no"])
+async def test_seam_md_gb21_a_held_skill_is_denied_and_demoted_by_the_clause_rule(db, door, answer, stored):
     await _seed_django(db)
     await _run(door, db, _Provider(_deny("Django")), answer, None)
     meta = await _meta(db)
