@@ -363,7 +363,11 @@ async def test_seam_letter_render_persists_the_degraded_chain(db_with_cover_lett
     cl = await _render_letter(db_with_cover_letter, _timing_out_target(chain, seen), pipeline, monkeypatch)
     assert chain in seen, seen
     assert cl.status == "ready"
-    assert {"check": chain, "stage": "review", "reason": "timeout", "attempt": 1, "count": 1} in cl.review_degradation
+    # RULING G-2 (the CV's MD-G9 H-2 shape): a letter terminal review whose verdict never
+    # arrived gets ONE review-only call on the delivered letter; under a lasting outage
+    # that call fails too.
+    count = 2 if chain == "letter_terminal_review" else 1
+    assert {"check": chain, "stage": "review", "reason": "timeout", "attempt": 1, "count": count} in cl.review_degradation
 
 
 @pytest.mark.asyncio

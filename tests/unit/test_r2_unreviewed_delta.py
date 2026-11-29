@@ -274,6 +274,13 @@ async def test_letter_producer_wires_delta(db):
     async def settling_fake(**kwargs):
         if kwargs.get("chain_id") != "letter_terminal_review":
             return kwargs["draft"]
+        if kwargs.get("max_retries") == 0:
+            # RULING G-2's review-only round over the delivered letter: its call fails
+            # here, so the change after the last verdict stays unverified (and held).
+            kwargs["reviewer_prompt_fn"](kwargs["source"], kwargs["draft"])
+            kwargs["on_settle"](ReviewSettle(path="reviewer_call_failed", approved=False, blocking_issues=(),
+                                             minor_issues=(), rounds=0, settled=kwargs["draft"]))
+            return kwargs["draft"]
         reviewed = kwargs["draft"]
         kwargs["reviewer_prompt_fn"](kwargs["source"], reviewed)
         n["i"] += 1

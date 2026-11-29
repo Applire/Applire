@@ -107,6 +107,20 @@ def _terminal(state):
             _outcome("exhausted", (F_TRUTH, F_COVER, F_FORM)), unreviewed_changes=_CHANGES)
     if state == "unverified-clean":
         return build_terminal_review_check(_outcome("exhausted", ()), unreviewed_changes=_CHANGES[:1])
+    if state in ("review-only-truth", "review-only-coverage", "review-only-minor"):
+        # RULING G-2: the letter's review-only call read the delivered letter (settle path
+        # ``review_only``, the measured identity fact says it is the delivered draft).
+        from applire.services.terminal_review_outcome import CorrectionFacts
+
+        findings = {"review-only-truth": ((F_TRUTH, "truth"),), "review-only-coverage": ((F_COVER, "coverage"),),
+                    "review-only-minor": ()}[state]
+        outcome = TerminalReviewOutcome(
+            chain_id="letter_terminal_review", path="review_only" if findings else "minor_only",
+            approved=not findings, blocking_issues=tuple(f for f, _ in findings),
+            minor_issues=() if findings else (F_FORM,), rounds=1,
+            plain_notes=tuple((f, f) for f, _ in findings), point_tags=findings,
+            correction=CorrectionFacts(delivered_is_reviewed=True))
+        return build_terminal_review_check(outcome, document="cover_letter")
     raise AssertionError(state)
 
 
@@ -169,6 +183,9 @@ def _kinds():
         "oracle-partial": dict(unjudged=1),
         "ats-not-run": dict(ats=None),
         "letter-page-length": dict(doc="cover_letter", extra=(_LETTER_LENGTH,)),
+        "letter-review-only-truth": dict(doc="cover_letter", terminal="review-only-truth"),
+        "letter-review-only-coverage": dict(doc="cover_letter", terminal="review-only-coverage"),
+        "letter-review-only-minor": dict(doc="cover_letter", terminal="review-only-minor"),
     }
 
 
@@ -261,6 +278,9 @@ SERVER_HOLD = {
     "oracle-partial": None,
     "ats-not-run": None,
     "letter-page-length": None,
+    "letter-review-only-truth": 1,
+    "letter-review-only-coverage": None,
+    "letter-review-only-minor": None,
 }
 
 
