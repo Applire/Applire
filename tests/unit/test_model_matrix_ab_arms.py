@@ -16,6 +16,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "model_matrix.py"
 
@@ -32,6 +34,17 @@ def _load_harness():
 
 
 mm = _load_harness()
+
+
+@pytest.fixture(autouse=True)
+def _restore_harness_loggers():
+    """``mm.main`` / ``install_log_readers`` set ``applire.providers.llm``
+    non-propagating (and add a reader): put the loggers back, or every later caplog
+    test of an ``applire.providers.llm.*`` logger in this process reads nothing."""
+    from tests.support.logger_state import HARNESS_LOGGERS, restored_loggers
+
+    with restored_loggers(*HARNESS_LOGGERS):
+        yield
 
 
 def _run_mock(tmp_path: Path, monkeypatch, *extra: str) -> dict:

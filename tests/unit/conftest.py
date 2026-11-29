@@ -37,6 +37,11 @@ from tests.support.owners import configure_test_guard, harness_owner_context, re
 # tiers (marker ``real_settle`` opts out), and a failure mark has a ceiling.
 from tests.support.settle_window import bounded_settle_window, register_settle_marker  # noqa: E402,F401
 
+# Sorbet gate-blockers: a test that leaves an ``applire`` logger silenced fails, and
+# is put back, so caplog in a later test of this process (CI runs both unit trees
+# in one) reads what its logger wrote.
+from tests.support.logger_state import logger_propagation_ratchet  # noqa: E402,F401
+
 
 def pytest_configure(config):
     register_markers(config)
