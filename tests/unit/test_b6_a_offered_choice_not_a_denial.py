@@ -380,8 +380,11 @@ async def test_engine_drops_the_clause_denials_and_vetoes_a_claim_on_them():
 
 @pytest.mark.asyncio
 async def test_engine_without_the_fact_keeps_the_models_denials():
-    """The control: an edited chip carries no fact and the gate has nothing to
-    stand on — only rule 9 protects it (measured on real providers)."""
+    """The control: an edited chip carries no offered-choice fact, so G-3 has
+    nothing to stand on. Since delivery run 3 the clause rule refuses the items
+    whose clause holds no negation ("aber zu Boomi, Kafka, AWS, iPaaS"); the
+    last clause "ESB und Referenzarchitekturen steht … noch nichts" holds one,
+    so only rule 9 protects those two (measured on real providers)."""
     from applire.schemas.profile import MasterProfileData
     from applire.services.profile.reconcile.engine import reconcile
 
@@ -390,13 +393,32 @@ async def test_engine_without_the_fact_keeps_the_models_denials():
         MasterProfileData.model_validate(_PROFILE), _new_info(edited), "interview",
         _Reply(denials=TERMS), "de",
     )
-    assert result.denials == TERMS
+    assert result.denials == ["ESB", "Referenzarchitekturen"]
+    assert result.refused_denials == ["Boomi", "Kafka", "AWS", "iPaaS"]
 
 
 @pytest.mark.asyncio
-async def test_engine_keeps_a_typed_denial_beside_the_chip_and_demotes_on_it():
+async def test_engine_keeps_a_typed_denial_of_an_unheld_skill_beside_the_chip():
     """The measured model output for the mixed arm (both models, 10/10):
-    the typed Kafka only. Beside typed words the gate passes it through."""
+    the typed Kafka only. Beside typed words the gate passes it through.
+    Kafka is a typed denial of a skill the profile does NOT hold here; for a
+    held one see the MD-GB20 test below."""
+    from applire.schemas.profile import MasterProfileData
+    from applire.services.profile.reconcile.engine import reconcile
+
+    answer = CHIP + " Mit Kafka habe ich wirklich nie gearbeitet."
+    result = await reconcile(
+        MasterProfileData.model_validate(copy.deepcopy(_PROFILE)), _new_info(answer), "interview",
+        _Reply(denials=["Kafka"]), "de",
+    )
+    assert result.denials == ["Kafka"]
+
+
+@pytest.mark.asyncio
+async def test_md_gb20_a_typed_denial_of_a_held_skill_beside_the_chip_is_asked_again_not_demoted():
+    """MD-GB20 (2026-11-29): a denial of a CONFIRMED skill also demotes it
+    (#485), so it is kept only as a plain no to a question. A sentence inside a
+    longer answer is refused and asked again; the plain no then demotes."""
     from applire.schemas.profile import MasterProfileData
     from applire.services.profile.reconcile.engine import reconcile
 
@@ -407,8 +429,14 @@ async def test_engine_keeps_a_typed_denial_beside_the_chip_and_demotes_on_it():
         MasterProfileData.model_validate(prof), _new_info(answer), "interview",
         _Reply(denials=["Kafka"]), "de",
     )
-    assert result.denials == ["Kafka"]
-    assert [o.name for o in result.ops if type(o).__name__ == "DemoteSkill"] == ["Kafka"]
+    assert result.denials == [] and result.refused_denials == ["Kafka"]
+    assert [o for o in result.ops if type(o).__name__ == "DemoteSkill"] == []
+    plain = await reconcile(
+        MasterProfileData.model_validate(prof), _new_info("Nein."), "interview",
+        _Reply(denials=["Kafka"]), "de",
+    )
+    assert plain.denials == ["Kafka"]
+    assert [o.name for o in plain.ops if type(o).__name__ == "DemoteSkill"] == ["Kafka"]
 
 
 def test_the_offered_choices_never_become_grounding_text():
@@ -497,9 +525,12 @@ async def test_bridge_without_offered_choices_is_unchanged(db):
     the six denials (the as-built behaviour), and the NEW INFORMATION carries
     no `offered_choices` key at all."""
     out, provider = await _bridge_turn(db, CHIP, None)
-    assert sorted(out.denied_concepts) == sorted(TERMS)
+    # delivery run 3: the clause rule refuses the four whose clause holds no
+    # negation; rule 9 owns the last clause's two
+    kept = ["ESB", "Referenzarchitekturen"]
+    assert sorted(out.denied_concepts) == sorted(kept)
     recorded = [d["concept"] for d in out.profile_dict["metadata"]["denied_concepts"]]
-    assert sorted(recorded) == sorted(TERMS)
+    assert sorted(recorded) == sorted(kept)
     assert '"offered_choices"' not in provider.prompts[0]
 
 

@@ -56,6 +56,14 @@ click, the agent's ``send_message`` and ``resolve_gap``).
   denial is stored, anything else stays refused — and the interview then
   moves on: no follow-up, no probe, no third ask.
 
+* **Which entry.** The queue holds the gap twice (the first ask and the
+  re-ask), and other asks are inserted right after the current cluster
+  (bullet-replace, scope, leadership kind). The re-ask is therefore recorded
+  as the gap's N-th OCCURRENCE in ``critical_gaps``, never as an index: an
+  insertion in front of it moves its index, not its occurrence (delivery run
+  3, cross3 at the agent door: stored indices 9 and 10, the re-asks stood at 11
+  and 12, and a fresh writer question was asked both times).
+
 The testimony and claims doors have no next question: their refused items go
 back in the response's ``refused`` note, unchanged.
 """
@@ -82,9 +90,20 @@ def count_turn(state: dict, gap: str) -> int:
 
 
 def is_reask_turn(state: dict, gap: str, idx: int) -> bool:
-    """This turn answers the queued re-ask of ``gap``."""
+    """This turn answers the queued re-ask of ``gap``: the entry at ``idx`` is
+    ``gap``'s queued occurrence (``{"nth": n}``). A session queued before the
+    occurrence form stored the index itself (a bare int), read as before."""
     queued = (state.get(QUEUED_KEY) or {}).get(gap)
-    return isinstance(queued, int) and queued == idx
+    if isinstance(queued, bool):
+        return False
+    if isinstance(queued, int):
+        return queued == idx
+    if not isinstance(queued, dict) or not isinstance(queued.get("nth"), int):
+        return False
+    ids = state.get("critical_gaps") or []
+    if not isinstance(idx, int) or not 0 <= idx < len(ids) or ids[idx] != gap:
+        return False
+    return ids[: idx + 1].count(gap) == queued["nth"]
 
 
 def _members(cluster: Any) -> list[str]:
@@ -141,7 +160,7 @@ def queue(state: dict, gap: str, question: str | None) -> None:
     keeping the question the refusing answer answered."""
     ids = [*(state.get("critical_gaps") or []), gap]
     state["critical_gaps"] = ids
-    state[QUEUED_KEY] = {**(state.get(QUEUED_KEY) or {}), gap: len(ids) - 1}
+    state[QUEUED_KEY] = {**(state.get(QUEUED_KEY) or {}), gap: {"nth": ids.count(gap)}}
     if isinstance(question, str) and question.strip():
         state[QUESTION_KEY] = {**(state.get(QUESTION_KEY) or {}), gap: question}
     state["hard_ceiling"] = int(state.get("hard_ceiling") or 0) + 1

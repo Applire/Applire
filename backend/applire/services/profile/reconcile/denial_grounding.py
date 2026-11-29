@@ -66,6 +66,34 @@ Measured (0 calls): of 1,420 captured denials, 19 were kept by the old branch
 for an unnamed item; two blind readers: 14 true (mostly cross-language, now
 asked again), 2 wrong, 3 unclear; 40 of 40 bare answers read as true denials.
 
+**Naming is not denying (delivery run 3, 2026-11-29):** the old rule kept
+EVERY denial whose item the answer names, negation or not. The question asked
+about Django; the answer described a FastAPI migration and named Django only
+as context ("Not the whole platform, the Django monolith remains, but I've
+shipped and operated FastAPI in production"). The reconciler emitted
+``denials: ["Django"]`` and the gate stored it against a profile that lists
+Django. Prompt first: Luna emits it 5/5 on the stored call, and 5/5 with each of
+two rule-9 wordings ("a question about X answered with other work … is silent
+on X"; "in words saying the person lacks it"). Without the question's "with
+Django" it is 0/5, so the asked item is the trigger. Rule 9 already says "Only
+a statement that they have not done, used or known X … denies X": this is
+category C. A NAMED item is now kept only when a CLAUSE that names it holds a
+negation (:func:`clause_states_lack`; clauses end at a sentence end, at
+``, ; : — –`` or a spaced hyphen, and before but / aber / sondern / however).
+The bare and ``answer_about`` exits are unchanged. A refusal is the safe
+direction: the topic stays open and RULING I-5 asks it once more.
+
+**A held item (MD-GB20, main-session default 2026-11-29):** a denial of an
+item the PROFILE holds (a skill, a technology of a position or project, a
+bullet; :func:`profile_holds`) contradicts the vault the code can read. A kept
+one also demotes a confirmed skill (#485, ``stance.demote_ops_for_denials``), so
+a wrong one takes a true skill out of the profile. It is kept only as a plain no
+to a question: the bare-denial or ``answer_about``-opens-no exit. Anything
+else is refused and RULING I-5 asks it once more; a plain no then stores and
+demotes it as before. Measured (0 calls): 4 of 1,494 captured denials name a
+held item (the delivered Django and 3 the gate already refused), so this changes
+no captured decision. It guards the direction where the harm is.
+
 **Shape 2 (ruled):** "Zu Make-or-buy kann ich kein konkretes Beispiel nennen"
 is not a denial: the reconciler lists such an item under ``no_example`` and
 the interview asks ONE follow-up. :func:`split_no_example` keeps a
@@ -128,6 +156,13 @@ _DENIAL_FRAME = frozenset({
     "yet", "ever", "really", "personally", "actually", "unfortunately", "sorry",
     "all", "far", "worked", "work", "used", "use", "experience", "touched", "heard",
 })
+#: Where a clause ends: a sentence end, ``, ; : — –``, a spaced hyphen, and
+#: the four contrast words. A fact about punctuation and four words (ADR-062
+#: cl. 1). A hyphen inside a compound ("Kubernetes-Cluster") and a decimal
+#: point ("3.12") do not end a clause.
+_CLAUSE_BREAK = re.compile(
+    r"[,;:\u2014\u2013]|\s-\s|[.!?]+(?=\s|$)|\b(?:but|aber|sondern|however)\b"
+)
 #: A reply that OPENS with one of these says no to what it is about.
 _OPENING_NO = ANSWER_NO_PARTICLES | {"no"}
 
@@ -253,6 +288,65 @@ def answer_is_bare_denial(answer: str, new_info: Any = None) -> bool:
     return any(_bare(s, set()) for s in _sentences(_fold(answer)))
 
 
+def _clauses(text: str) -> list[str]:
+    return [c for c in _CLAUSE_BREAK.split(_fold(text)) if c.strip()]
+
+
+def clause_states_lack(item: str, answer: str) -> bool:
+    """Does a clause of ``answer`` that names ``item`` hold a negation?
+
+    The fact a NAMED denial needs: the person said a lack ABOUT the item.
+    "I have not used FastAPI" and "…but have no formal security certification"
+    do; "Not the whole platform, the Django monolith remains" does not (the
+    clause naming Django holds no negation). The negation markers are the
+    answer side's (``negation.NEGATORS``, the bare-reply particles, ``kein…``
+    forms, ``n't`` contractions). Pure."""
+    return any(
+        answer_names_item(item, c) and any(_is_negation_token(t) for t in _bare_tokens(c))
+        for c in _clauses(answer)
+    )
+
+
+def profile_holds(item: str, profile: Any) -> bool:
+    """Does ``profile`` hold ``item``? A fact read off the vault (ADR-062
+    cl. 1), with the stance guard's assert-half matcher (one instrument):
+
+    * a skill or a technology (of a position, or a project) that the item
+      DECLARES (``stance.declared_denial_matches``, aliases included): the
+      same matcher that decides a demotion (#485), so exactly the denials that
+      could take a held skill out are guarded. "Django" declares "Django";
+      "Django for the migrated services" and "Investitionen außer dem MES" do
+      not declare "Django" / "MES" (measured: matching either way round
+      refused 30 more captured TRUE denials of the "X beyond Y" shape, and
+      none of them could demote anything);
+    * a bullet (responsibility, achievement, project description) that
+      holds the item as a bounded word or phrase.
+
+    ``None`` holds nothing. Pure."""
+    if profile is None or not str(item or "").strip():
+        return False
+    from applire.services.profile.reconcile.stance import (
+        _bounded_present,
+        _norm,
+        declared_denial_matches,
+    )
+
+    names = [s.name for s in getattr(profile, "skills", None) or [] if getattr(s, "name", None)]
+    lines: list[str] = []
+    entries = [*(getattr(profile, "work_experience", None) or []), *(getattr(profile, "projects", None) or [])]
+    for e in entries:
+        names += [t for t in getattr(e, "technologies", None) or [] if isinstance(t, str)]
+        lines += [x for x in (*(getattr(e, "responsibilities", None) or []),
+                              *(getattr(e, "achievements", None) or []),
+                              getattr(e, "description", None)) if isinstance(x, str)]
+    norm = _norm(item)
+    if not norm:
+        return False
+    if any(declared_denial_matches(n, [item]) for n in names):
+        return True
+    return any(_bounded_present(norm, _norm(line)) for line in lines)
+
+
 def _opens_with_no(answer: str) -> bool:
     tokens = _bare_tokens(answer)
     return bool(tokens) and tokens[0] in _OPENING_NO
@@ -273,16 +367,19 @@ def statement_answer(new_info: Any, source: str) -> str | None:
 
 
 def unsaid_denial_gate(
-    denials: list[str], new_info: Any, source: str
+    denials: list[str], new_info: Any, source: str, profile: Any = None
 ) -> tuple[list[str], list[str]]:
     """#853 shape 1 + the negation hole — ``(kept, refused)``.
 
-    A denial is kept when the person's answer names the item; for an item it
-    does not name, only when the answer is a bare denial
+    A denial is kept when a clause of the person's answer names the item AND
+    holds a negation (:func:`clause_states_lack`; naming alone is not denying,
+    delivery run 3); otherwise only when the answer is a bare denial
     (:func:`answer_is_bare_denial`) or a reply about that ONE concept that
     opens with a no (``answer_about``, rule 9: "nein, aber …" denies exactly
     it). Every other denial is refused — the answer says nothing of the item,
-    or negates something else ("nicht nur lokal", "nie manuell"). Off the
+    or negates something else ("nicht nur lokal", "nie manuell"). An item
+    ``profile`` holds (:func:`profile_holds`, MD-GB20) is kept ONLY through the
+    bare or opening-no exit: a plain no to a question about it. Off the
     statement doors (an import, an edit) and for an empty answer it is the
     identity: there is no answer to read."""
     answer = statement_answer(new_info, source)
@@ -295,11 +392,8 @@ def unsaid_denial_gate(
     kept: list[str] = []
     refused: list[str] = []
     for d in denials:
-        grounded = (
-            answer_names_item(d, answer)
-            or bare
-            or (opens_no and answer_names_item(d, about))
-        )
+        plain_no = bare or (opens_no and answer_names_item(d, about))
+        grounded = plain_no or (not profile_holds(d, profile) and clause_states_lack(d, answer))
         (kept if grounded else refused).append(d)
     if refused:
         logger.info(
