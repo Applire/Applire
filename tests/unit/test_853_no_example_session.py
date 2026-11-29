@@ -587,3 +587,35 @@ def test_b4_an_owed_line_is_for_its_own_gap_only_and_once():
     fresh: dict = {}
     ne.owe(fresh, "g1", "Terraform")
     assert ne.take_owed(fresh, "g1") == "Terraform"
+
+
+# --- Delivery run 3 (cross3, agent door): the I-5 re-ask came back as a NEW
+# writer question because a bullet-replace ask queued after the refusal was
+# inserted in front of the queued re-ask and moved it off its stored index. ---
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["agent", "interview"])
+async def test_i5_the_reask_survives_a_replace_ask_inserted_in_front_of_it(db, door):
+    from applire.schemas.session import SessionCreateRequest
+    from applire.services.session import create_session
+
+    job, _p, _r = await _seed(db)
+    writer = _writer("Q1 infra?", "Q2 api?", "Q3 fresh?")
+    with patch("applire.services.session.question_generator_with_profile", new=writer):
+        created = await create_session(SessionCreateRequest(job_id=job.id, mode="targeted"), db, _provider())
+    assert created.question == "Q1 infra?"
+    # T1 infra: a named denial moves on, a refused one queues the re-ask
+    t1 = await _answer(db, created.session_id, "Kubernetes nie. Terraform-Module schreibt bei uns ein anderes Team.",
+                       _writing_bridge(deny=["Kubernetes"], refused_denials=["Terraform"]), writer, door=door)
+    assert t1.question == "Q2 api?"
+    # T2 api: content plus a bullet-replace proposal, queued right after the
+    # current cluster, i.e. IN FRONT of the queued re-ask
+    t2 = await _answer(db, created.session_id, "I built FastAPI services at Acme.",
+                       _writing_bridge(add_skills=["FastAPI"], replace_proposals=[_REPLACE]), writer, door=door)
+    assert t2.current_gap_id == "bullet-replace-1"
+    n = len(writer.calls)
+    t3 = await _answer(db, created.session_id, "Replace", _writing_bridge(), writer, door=door)
+    assert t3.current_gap_id == _INFRA
+    assert t3.question == "Q1 infra?", "the re-ask is the stored question, word for word"
+    assert len(writer.calls) == n, "no writer call for the re-ask"
