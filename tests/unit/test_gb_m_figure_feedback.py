@@ -33,6 +33,20 @@ def test_the_result_and_its_figure_leave_the_line_as_one_unit():
         assert "never delete only the number and leave the effect standing" in text
         # M-7 re-run (letter 2fcfbad8): kept "as its own sentence", the corrector wrote
         # "This shortened … by 30%." — the anaphora carries the move into the next sentence.
-        assert "its own sentence that states it the way the statement holding it does" in text
+        assert "the way the statement holding it does" in text
         assert 'never pointing back at this line\'s work (no "this", "which" or "thereby")' in text
         assert "or leave it out of this line" not in text
+
+
+def test_a_cv_keeps_the_result_as_a_bullet_of_its_own_a_letter_as_a_sentence():
+    """MD-GB19: in a CV a second sentence of the same bullet still reads as that
+    bullet's result (the placement judge holds it again), so the CV remedy is a
+    bullet of its own in the same entry; the stored rounds deleted the true result
+    4 of 5 times under the sentence remedy. The letter keeps its sentence remedy."""
+    cv = build_truth_feedback(truth_findings(REPORT, document="cv"), PROFILE, document="cv")
+    assert "write it as a bullet of its own in the same entry, right after this line" in cv
+    assert "a second sentence inside this line still reads as this line's result" in cv
+    assert "write it only as its own sentence" not in cv
+    letter = build_truth_feedback(truth_findings(REPORT, document="cover_letter"), PROFILE, document="cover_letter")
+    assert "write it only as its own sentence that states it the way the statement holding it does" in letter
+    assert "bullet of its own" not in letter
