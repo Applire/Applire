@@ -437,7 +437,12 @@ async def test_a_row_postgres_rejects_as_a_data_error_is_set_aside_and_the_rest_
     bad = [
         row(3, stage=stage + "x" * 80),  # longer than the column (22001)
         row(5, model="m\x00x"),  # a NUL byte (22021)
-        row(7, prompt_tokens=2**40),  # out of the column's range (22000/22003)
+        # A string too long for ANOTHER column (document_kind is String(16)): 22001 again.
+        # It used to be ``prompt_tokens=2**40`` (22003), but since GB-1 an implausible
+        # figure (> PLAUSIBLE_CALL_TOKENS) is zeroed by ``usage._set_aside`` BEFORE the
+        # write, so Postgres never sees it (see the test below). Every figure the sink
+        # still lets through fits the 32-bit column, so a token count cannot be the bad row.
+        row(7, document_kind="k" * 40),
     ]
     try:
         for b in bad:
@@ -461,8 +466,12 @@ async def test_a_row_postgres_rejects_as_a_data_error_is_set_aside_and_the_rest_
                     select(AllowanceDaily.tokens).where(AllowanceDaily.day == day, AllowanceDaily.subject_hash.is_(None))
                 )
             ).scalar_one()
+        # Rows written to llm_usage: the 3 rows after each bad one (1 token each, the bad row
+        # itself is rejected), the 120 + 179 good ones = 3 + 120 + 179 = 302.
         assert good == 3 + 120 + 179  # every good row written
-        assert daily == 3 + 120 + 179 + 3 + 5 + 7 + 11  # the set-aside rows' tokens still count
+        # allowance_daily counts the 302 good tokens PLUS the tokens of the 4 rejected rows
+        # (3 + 5 + 7 + 11 = 26): a rejected row is set aside but its tokens still count.
+        assert daily == 3 + 120 + 179 + 3 + 5 + 7 + 11
         assert elapsed < 8, elapsed
     finally:
         usage.reset_sink_state()
@@ -671,3 +680,46 @@ async def test_a_render_cancelled_mid_write_lets_go_of_its_row_before_the_failur
         await _end_abandoned_transactions(engine)  # so a red run fails instead of hanging its teardown
         await _drop_rows(engine, job, profile, letter)
         render_slots.reset_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_an_implausible_token_count_is_written_at_zero_not_rejected(engine, monkeypatch):
+    """GB-1 (ADR-096 cl. 8 amended): a figure above ``PLAUSIBLE_CALL_TOKENS`` is zeroed
+    before the write, so Postgres accepts the row: it is stored with 0 tokens (the call
+    stays in the log), counts 0 toward the day, and rides along as a set-aside note."""
+    from datetime import datetime, timezone
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from applire.models.allowance import AllowanceDaily
+    from applire.models.llm_usage import LlmUsage
+    from applire.providers.llm import usage
+    from applire.services.allowance import _today_local
+
+    monkeypatch.setattr("applire.db.session.AsyncSessionLocal", async_sessionmaker(engine, expire_on_commit=False))
+    monkeypatch.setattr(usage, "_autostart", False)
+    usage.reset_sink_state()
+    stage = f"pg-implausible-{uuid.uuid4().hex[:8]}"
+    at = datetime(2032, 6, 7, 10, 0, tzinfo=timezone.utc)  # its own day in allowance_daily
+    day = _today_local(at)
+    base = {"provider": "mock", "payer": "instance", "stage": stage, "created_at": at}
+    try:
+        await usage._persist({**base, "total_tokens": 2, "prompt_tokens": 2**40})  # absurd: 2**40 > 10 million
+        await usage._persist({**base, "total_tokens": 4})
+        assert await usage.drain(timeout=10) == 0
+        async with AsyncSession(engine) as db:
+            rows = (await db.execute(
+                select(LlmUsage.total_tokens, LlmUsage.prompt_tokens).where(LlmUsage.stage == stage)
+            )).all()
+            daily = (await db.execute(
+                select(AllowanceDaily.tokens).where(AllowanceDaily.day == day, AllowanceDaily.subject_hash.is_(None))
+            )).scalar_one()
+        assert sorted(rows) == [(0, 0), (4, 0)]  # stored (not rejected), the absurd one at zero
+        assert daily == 4  # only the plausible row counts
+        assert usage.sink_available() is True
+    finally:
+        usage.reset_sink_state()
+        async with AsyncSession(engine) as db:
+            await db.execute(delete(AllowanceDaily).where(AllowanceDaily.day == day, AllowanceDaily.subject_hash.is_(None)))
+            await db.execute(delete(LlmUsage).where(LlmUsage.stage == stage))
+            await db.commit()
