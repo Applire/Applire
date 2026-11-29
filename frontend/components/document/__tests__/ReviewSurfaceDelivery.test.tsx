@@ -721,6 +721,41 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     expect(count()).toBe("0");
   });
 
+  it("ruling T-6: a point whose words are not in the document says so under it, on both cards", () => {
+    const unanchored = {
+      kind: "finding", text: "raw u", plain: "Der Brief nennt ein Team von 30 Personen.", point: false, advice: true,
+      tag: "truth", anchor: "Team von 30", anchor_found: false,
+    };
+    const check = openCheck({
+      details_params: { count: 1 },
+      notes: [
+        { kind: "finding", text: "raw", plain: "Eine Zahl wirkt aufgebläht.", point: true, tag: "truth", anchor: "40 %" },
+        { kind: "finding", text: "raw 2", plain: "Mehrschichtbetrieb fehlt im Lebenslauf.", point: false, advice: true, tag: "coverage", anchor: "Mehrschichtbetrieb" },
+        unanchored,
+      ],
+    });
+    const { unmount } = render(withIntl(<ReviewSurface {...withOpen({}, check)} />, "de"));
+    const advice = within(screen.getByTestId("review-open-points")).getByTestId("review-open-points-advice");
+    const lines = within(advice).getAllByTestId("review-anchor-not-found");
+    expect(lines.map((x) => x.textContent)).toEqual([
+      "Bezieht sich auf Text, der so nicht in Deinem Dokument steht. Hält den Download nicht auf.",
+    ]);
+    expect(lines[0].closest("li")!.textContent).toContain("Der Brief nennt ein Team von 30 Personen.");
+    // a point that holds, and advice whose words were found, carry no such line
+    expect(within(screen.getByTestId("review-open-points-list")).queryByTestId("review-anchor-not-found")).toBeNull();
+    expect(count()).toBe("1");
+    unmount();
+    const onlyAdvice = {
+      id: "terminal-review", status: "pass", details_key: "terminal-review-advice", details_params: { count: 1 },
+      delivery_class: "S", resolver: null, notes: [unanchored],
+    } as unknown as NonNullable<ATSReport>["checks"][number];
+    render(withIntl(<ReviewSurface {...withOpen({}, onlyAdvice)} />, "en"));
+    expect(within(screen.getByTestId("review-advice")).getByTestId("review-anchor-not-found").textContent).toBe(
+      "Refers to text that is not in your document as written. It does not hold the download.",
+    );
+    expect(count()).toBe("0");
+  });
+
   it("the letter says „es“", () => {
     render(withIntl(<ReviewSurface {...withOpen({ documentKind: "cover-letter" })} />, "de"));
     expect(screen.getByTestId("review-open-points").querySelector("h4")!.textContent).toContain("Bevor Du es verschickst");

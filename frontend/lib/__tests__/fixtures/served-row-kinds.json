@@ -31,6 +31,8 @@
       "notes": [
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -45,6 +47,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -59,6 +63,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -837,6 +843,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": null,
@@ -851,6 +859,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -1721,6 +1731,983 @@
    "version": "2"
   }
  },
+ "letter-review-only-coverage": {
+  "ats": {
+   "document_id": "00000000-0000-0000-0000-000000c0ffee",
+   "report": {
+    "checks": [
+     {
+      "delivery_class": "S",
+      "details": null,
+      "details_key": null,
+      "details_params": null,
+      "driver": null,
+      "id": "contact-name",
+      "notes": null,
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     },
+     {
+      "delivery_class": "S",
+      "details": "The final check found nothing that holds the letter; 1 point(s) of advice for the person (coverage or form), which never hold the download.",
+      "details_key": "terminal-review-advice",
+      "details_params": {
+       "count": 1
+      },
+      "driver": null,
+      "id": "terminal-review",
+      "notes": [
+       {
+        "advice": true,
+        "anchor": null,
+        "anchor_found": null,
+        "count": null,
+        "delivery_class": "S",
+        "finding_key": null,
+        "key": null,
+        "kind": "finding",
+        "plain": "The CV does not show the posting's SAP PM requirement.",
+        "point": false,
+        "resolver": null,
+        "subjects": [],
+        "tag": "coverage",
+        "text": "The CV does not show the posting's SAP PM requirement."
+       }
+      ],
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     }
+    ],
+    "delivery": {
+     "authored_by_agent": false,
+     "fixed": [],
+     "loop_clean": true,
+     "removals": []
+    },
+    "document": "cover_letter",
+    "failed": 0,
+    "keywords": {
+     "claimable_concepts": [],
+     "delivery": {
+      "missing_claimable": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "missing_honest_gap": {
+       "delivery_class": "A",
+       "resolver": "open_gap_analysis"
+      },
+      "present_denied": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_other_language": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported": {
+       "delivery_class": "A",
+       "resolver": "ask_true"
+      },
+      "present_unsupported_denials": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_employer_sentence": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_form_input": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported_in_denial": {
+       "delivery_class": "S",
+       "resolver": null
+      }
+     },
+     "keyword_liability_concepts": [],
+     "missing": [],
+     "missing_claimable": [],
+     "missing_honest_gap": [],
+     "present": [],
+     "present_denied": [],
+     "present_denied_matches": null,
+     "present_other_language": [],
+     "present_unsupported": [],
+     "present_unsupported_denials": {},
+     "present_unsupported_employer_sentence": [],
+     "present_unsupported_form_input": [],
+     "present_unsupported_in_denial": [],
+     "present_unsupported_matches": null,
+     "present_unsupported_sentences": {}
+    },
+    "not_applicable": 0,
+    "passed": 2,
+    "pinned_facts": null,
+    "version": 1
+   },
+   "review_state": {
+    "decisions": [],
+    "walked_at": null
+   },
+   "status": "ready",
+   "truthfulness": {
+    "available": true,
+    "counts": {
+     "grounded": 2,
+     "inflated": 0,
+     "misattributed": 0,
+     "unbacked": 0,
+     "unverifiable": 0
+    },
+    "flagged": 0,
+    "stop_and_fix": false,
+    "unverifiable_dominated": false
+   }
+  },
+  "document": "cover_letter",
+  "server": {
+   "agent": null,
+   "http409": null,
+   "list": null
+  },
+  "truth": {
+   "claims": [
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "summary",
+      "text": "I mentor two junior engineers."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    },
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "w1.b2",
+      "text": "I run weekly reviews."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    }
+   ],
+   "counts": {
+    "grounded": 2,
+    "inflated": 0,
+    "misattributed": 0,
+    "unbacked": 0,
+    "unverifiable": 0
+   },
+   "document_kind": "cover_letter",
+   "version": "2"
+  }
+ },
+ "letter-review-only-minor": {
+  "ats": {
+   "document_id": "00000000-0000-0000-0000-000000c0ffee",
+   "report": {
+    "checks": [
+     {
+      "delivery_class": "S",
+      "details": null,
+      "details_key": null,
+      "details_params": null,
+      "driver": null,
+      "id": "contact-name",
+      "notes": null,
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     },
+     {
+      "delivery_class": "S",
+      "details": "The terminal review raised no blocking finding. Observations recorded for your judgement (never acted on automatically): The summary repeats the first bullet word for word.",
+      "details_key": "terminal-review-observations",
+      "details_params": {
+       "count": 1
+      },
+      "driver": null,
+      "id": "terminal-review",
+      "notes": [
+       {
+        "advice": null,
+        "anchor": null,
+        "anchor_found": null,
+        "count": null,
+        "delivery_class": "S",
+        "finding_key": null,
+        "key": null,
+        "kind": "finding",
+        "plain": null,
+        "point": null,
+        "resolver": null,
+        "subjects": [],
+        "tag": null,
+        "text": "The summary repeats the first bullet word for word."
+       }
+      ],
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     }
+    ],
+    "delivery": {
+     "authored_by_agent": false,
+     "fixed": [],
+     "loop_clean": true,
+     "removals": []
+    },
+    "document": "cover_letter",
+    "failed": 0,
+    "keywords": {
+     "claimable_concepts": [],
+     "delivery": {
+      "missing_claimable": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "missing_honest_gap": {
+       "delivery_class": "A",
+       "resolver": "open_gap_analysis"
+      },
+      "present_denied": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_other_language": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported": {
+       "delivery_class": "A",
+       "resolver": "ask_true"
+      },
+      "present_unsupported_denials": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_employer_sentence": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_form_input": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported_in_denial": {
+       "delivery_class": "S",
+       "resolver": null
+      }
+     },
+     "keyword_liability_concepts": [],
+     "missing": [],
+     "missing_claimable": [],
+     "missing_honest_gap": [],
+     "present": [],
+     "present_denied": [],
+     "present_denied_matches": null,
+     "present_other_language": [],
+     "present_unsupported": [],
+     "present_unsupported_denials": {},
+     "present_unsupported_employer_sentence": [],
+     "present_unsupported_form_input": [],
+     "present_unsupported_in_denial": [],
+     "present_unsupported_matches": null,
+     "present_unsupported_sentences": {}
+    },
+    "not_applicable": 0,
+    "passed": 1,
+    "pinned_facts": null,
+    "version": 1
+   },
+   "review_state": {
+    "decisions": [],
+    "walked_at": null
+   },
+   "status": "ready",
+   "truthfulness": {
+    "available": true,
+    "counts": {
+     "grounded": 2,
+     "inflated": 0,
+     "misattributed": 0,
+     "unbacked": 0,
+     "unverifiable": 0
+    },
+    "flagged": 0,
+    "stop_and_fix": false,
+    "unverifiable_dominated": false
+   }
+  },
+  "document": "cover_letter",
+  "server": {
+   "agent": null,
+   "http409": null,
+   "list": null
+  },
+  "truth": {
+   "claims": [
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "summary",
+      "text": "I mentor two junior engineers."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    },
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "w1.b2",
+      "text": "I run weekly reviews."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    }
+   ],
+   "counts": {
+    "grounded": 2,
+    "inflated": 0,
+    "misattributed": 0,
+    "unbacked": 0,
+    "unverifiable": 0
+   },
+   "document_kind": "cover_letter",
+   "version": "2"
+  }
+ },
+ "letter-review-only-one-anchored": {
+  "ats": {
+   "document_id": "00000000-0000-0000-0000-000000c0ffee",
+   "report": {
+    "checks": [
+     {
+      "delivery_class": "S",
+      "details": null,
+      "details_key": null,
+      "details_params": null,
+      "driver": null,
+      "id": "contact-name",
+      "notes": null,
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     },
+     {
+      "delivery_class": "A",
+      "details": "The terminal review settled with findings still open after 1 round(s). Open findings: w1: the bullet claims a budget of 2 Mio EUR the profile never states.; The third paragraph claims a team of 30 the profile never records.",
+      "details_key": "terminal-review-open",
+      "details_params": {
+       "count": 1
+      },
+      "driver": null,
+      "id": "terminal-review",
+      "notes": [
+       {
+        "advice": null,
+        "anchor": "the second paragraph",
+        "anchor_found": null,
+        "count": null,
+        "delivery_class": "S",
+        "finding_key": null,
+        "key": null,
+        "kind": "finding",
+        "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
+        "point": true,
+        "resolver": null,
+        "subjects": [],
+        "tag": "truth",
+        "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
+       },
+       {
+        "advice": true,
+        "anchor": "a team of 30",
+        "anchor_found": false,
+        "count": null,
+        "delivery_class": "S",
+        "finding_key": null,
+        "key": null,
+        "kind": "finding",
+        "plain": "The third paragraph claims a team of 30 the profile never records.",
+        "point": false,
+        "resolver": null,
+        "subjects": [],
+        "tag": "truth",
+        "text": "The third paragraph claims a team of 30 the profile never records."
+       }
+      ],
+      "open_points_hash": "c17f1bbcc79d55c4",
+      "resolver": "decide_open",
+      "signals": null,
+      "status": "fail",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     }
+    ],
+    "delivery": {
+     "authored_by_agent": false,
+     "fixed": [],
+     "loop_clean": true,
+     "removals": []
+    },
+    "document": "cover_letter",
+    "failed": 0,
+    "keywords": {
+     "claimable_concepts": [],
+     "delivery": {
+      "missing_claimable": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "missing_honest_gap": {
+       "delivery_class": "A",
+       "resolver": "open_gap_analysis"
+      },
+      "present_denied": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_other_language": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported": {
+       "delivery_class": "A",
+       "resolver": "ask_true"
+      },
+      "present_unsupported_denials": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_employer_sentence": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_form_input": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported_in_denial": {
+       "delivery_class": "S",
+       "resolver": null
+      }
+     },
+     "keyword_liability_concepts": [],
+     "missing": [],
+     "missing_claimable": [],
+     "missing_honest_gap": [],
+     "present": [],
+     "present_denied": [],
+     "present_denied_matches": null,
+     "present_other_language": [],
+     "present_unsupported": [],
+     "present_unsupported_denials": {},
+     "present_unsupported_employer_sentence": [],
+     "present_unsupported_form_input": [],
+     "present_unsupported_in_denial": [],
+     "present_unsupported_matches": null,
+     "present_unsupported_sentences": {}
+    },
+    "not_applicable": 0,
+    "passed": 1,
+    "pinned_facts": null,
+    "version": 1
+   },
+   "review_state": {
+    "decisions": [],
+    "walked_at": null
+   },
+   "status": "ready",
+   "truthfulness": {
+    "available": true,
+    "counts": {
+     "grounded": 2,
+     "inflated": 0,
+     "misattributed": 0,
+     "unbacked": 0,
+     "unverifiable": 0
+    },
+    "flagged": 0,
+    "stop_and_fix": false,
+    "unverifiable_dominated": false
+   }
+  },
+  "document": "cover_letter",
+  "server": {
+   "agent": 1,
+   "http409": 1,
+   "list": 1
+  },
+  "truth": {
+   "claims": [
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "summary",
+      "text": "I mentor two junior engineers."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    },
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "w1.b2",
+      "text": "I run weekly reviews."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    }
+   ],
+   "counts": {
+    "grounded": 2,
+    "inflated": 0,
+    "misattributed": 0,
+    "unbacked": 0,
+    "unverifiable": 0
+   },
+   "document_kind": "cover_letter",
+   "version": "2"
+  }
+ },
+ "letter-review-only-truth": {
+  "ats": {
+   "document_id": "00000000-0000-0000-0000-000000c0ffee",
+   "report": {
+    "checks": [
+     {
+      "delivery_class": "S",
+      "details": null,
+      "details_key": null,
+      "details_params": null,
+      "driver": null,
+      "id": "contact-name",
+      "notes": null,
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     },
+     {
+      "delivery_class": "A",
+      "details": "The terminal review settled with findings still open after 1 round(s). Open findings: w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
+      "details_key": "terminal-review-open",
+      "details_params": {
+       "count": 1
+      },
+      "driver": null,
+      "id": "terminal-review",
+      "notes": [
+       {
+        "advice": null,
+        "anchor": null,
+        "anchor_found": null,
+        "count": null,
+        "delivery_class": "S",
+        "finding_key": null,
+        "key": null,
+        "kind": "finding",
+        "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
+        "point": true,
+        "resolver": null,
+        "subjects": [],
+        "tag": "truth",
+        "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
+       }
+      ],
+      "open_points_hash": "369e874781848808",
+      "resolver": "decide_open",
+      "signals": null,
+      "status": "fail",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     }
+    ],
+    "delivery": {
+     "authored_by_agent": false,
+     "fixed": [],
+     "loop_clean": true,
+     "removals": []
+    },
+    "document": "cover_letter",
+    "failed": 0,
+    "keywords": {
+     "claimable_concepts": [],
+     "delivery": {
+      "missing_claimable": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "missing_honest_gap": {
+       "delivery_class": "A",
+       "resolver": "open_gap_analysis"
+      },
+      "present_denied": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_other_language": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported": {
+       "delivery_class": "A",
+       "resolver": "ask_true"
+      },
+      "present_unsupported_denials": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_employer_sentence": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_form_input": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported_in_denial": {
+       "delivery_class": "S",
+       "resolver": null
+      }
+     },
+     "keyword_liability_concepts": [],
+     "missing": [],
+     "missing_claimable": [],
+     "missing_honest_gap": [],
+     "present": [],
+     "present_denied": [],
+     "present_denied_matches": null,
+     "present_other_language": [],
+     "present_unsupported": [],
+     "present_unsupported_denials": {},
+     "present_unsupported_employer_sentence": [],
+     "present_unsupported_form_input": [],
+     "present_unsupported_in_denial": [],
+     "present_unsupported_matches": null,
+     "present_unsupported_sentences": {}
+    },
+    "not_applicable": 0,
+    "passed": 1,
+    "pinned_facts": null,
+    "version": 1
+   },
+   "review_state": {
+    "decisions": [],
+    "walked_at": null
+   },
+   "status": "ready",
+   "truthfulness": {
+    "available": true,
+    "counts": {
+     "grounded": 2,
+     "inflated": 0,
+     "misattributed": 0,
+     "unbacked": 0,
+     "unverifiable": 0
+    },
+    "flagged": 0,
+    "stop_and_fix": false,
+    "unverifiable_dominated": false
+   }
+  },
+  "document": "cover_letter",
+  "server": {
+   "agent": 1,
+   "http409": 1,
+   "list": 1
+  },
+  "truth": {
+   "claims": [
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "summary",
+      "text": "I mentor two junior engineers."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    },
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "w1.b2",
+      "text": "I run weekly reviews."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    }
+   ],
+   "counts": {
+    "grounded": 2,
+    "inflated": 0,
+    "misattributed": 0,
+    "unbacked": 0,
+    "unverifiable": 0
+   },
+   "document_kind": "cover_letter",
+   "version": "2"
+  }
+ },
+ "letter-review-only-unanchored": {
+  "ats": {
+   "document_id": "00000000-0000-0000-0000-000000c0ffee",
+   "report": {
+    "checks": [
+     {
+      "delivery_class": "S",
+      "details": null,
+      "details_key": null,
+      "details_params": null,
+      "driver": null,
+      "id": "contact-name",
+      "notes": null,
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     },
+     {
+      "delivery_class": "S",
+      "details": "The final check found nothing that holds the letter; 2 point(s) of advice for the person (coverage or form), which never hold the download.",
+      "details_key": "terminal-review-advice",
+      "details_params": {
+       "count": 2
+      },
+      "driver": null,
+      "id": "terminal-review",
+      "notes": [
+       {
+        "advice": true,
+        "anchor": "the second paragraph",
+        "anchor_found": false,
+        "count": null,
+        "delivery_class": "S",
+        "finding_key": null,
+        "key": null,
+        "kind": "finding",
+        "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
+        "point": false,
+        "resolver": null,
+        "subjects": [],
+        "tag": "truth",
+        "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
+       },
+       {
+        "advice": true,
+        "anchor": "a team of 30",
+        "anchor_found": false,
+        "count": null,
+        "delivery_class": "S",
+        "finding_key": null,
+        "key": null,
+        "kind": "finding",
+        "plain": "The third paragraph claims a team of 30 the profile never records.",
+        "point": false,
+        "resolver": null,
+        "subjects": [],
+        "tag": "truth",
+        "text": "The third paragraph claims a team of 30 the profile never records."
+       }
+      ],
+      "open_points_hash": null,
+      "resolver": null,
+      "signals": null,
+      "status": "pass",
+      "unreviewed_changes": null,
+      "unreviewed_changes_hash": null
+     }
+    ],
+    "delivery": {
+     "authored_by_agent": false,
+     "fixed": [],
+     "loop_clean": true,
+     "removals": []
+    },
+    "document": "cover_letter",
+    "failed": 0,
+    "keywords": {
+     "claimable_concepts": [],
+     "delivery": {
+      "missing_claimable": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "missing_honest_gap": {
+       "delivery_class": "A",
+       "resolver": "open_gap_analysis"
+      },
+      "present_denied": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_other_language": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported": {
+       "delivery_class": "A",
+       "resolver": "ask_true"
+      },
+      "present_unsupported_denials": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_employer_sentence": {
+       "delivery_class": "A",
+       "resolver": "remove_only"
+      },
+      "present_unsupported_form_input": {
+       "delivery_class": "S",
+       "resolver": null
+      },
+      "present_unsupported_in_denial": {
+       "delivery_class": "S",
+       "resolver": null
+      }
+     },
+     "keyword_liability_concepts": [],
+     "missing": [],
+     "missing_claimable": [],
+     "missing_honest_gap": [],
+     "present": [],
+     "present_denied": [],
+     "present_denied_matches": null,
+     "present_other_language": [],
+     "present_unsupported": [],
+     "present_unsupported_denials": {},
+     "present_unsupported_employer_sentence": [],
+     "present_unsupported_form_input": [],
+     "present_unsupported_in_denial": [],
+     "present_unsupported_matches": null,
+     "present_unsupported_sentences": {}
+    },
+    "not_applicable": 0,
+    "passed": 2,
+    "pinned_facts": null,
+    "version": 1
+   },
+   "review_state": {
+    "decisions": [],
+    "walked_at": null
+   },
+   "status": "ready",
+   "truthfulness": {
+    "available": true,
+    "counts": {
+     "grounded": 2,
+     "inflated": 0,
+     "misattributed": 0,
+     "unbacked": 0,
+     "unverifiable": 0
+    },
+    "flagged": 0,
+    "stop_and_fix": false,
+    "unverifiable_dominated": false
+   }
+  },
+  "document": "cover_letter",
+  "server": {
+   "agent": null,
+   "http409": null,
+   "list": null
+  },
+  "truth": {
+   "claims": [
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "summary",
+      "text": "I mentor two junior engineers."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    },
+    {
+     "claim": {
+      "kind": "sentence",
+      "location": "w1.b2",
+      "text": "I run weekly reviews."
+     },
+     "verdict": {
+      "checker": "grounding",
+      "delivery_class": "S",
+      "resolver": null,
+      "verdict": "grounded"
+     }
+    }
+   ],
+   "counts": {
+    "grounded": 2,
+    "inflated": 0,
+    "misattributed": 0,
+    "unbacked": 0,
+    "unverifiable": 0
+   },
+   "document_kind": "cover_letter",
+   "version": "2"
+  }
+ },
  "not-run": {
   "ats": {
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
@@ -1925,6 +2912,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -1939,6 +2928,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -1953,6 +2944,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -1969,6 +2962,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2158,6 +3153,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2172,6 +3169,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2186,6 +3185,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2202,6 +3203,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2218,6 +3221,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i led a team of 120 people at nordhafen logistik.",
@@ -2234,6 +3239,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i cut changeover time by 30 percent at lindenau fördertechnik.",
@@ -2449,6 +3456,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2463,6 +3472,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2477,6 +3488,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2493,6 +3506,8 @@
        },
        {
         "advice": true,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -2992,6 +4007,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "ats:maintenance",
@@ -3183,6 +4200,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "ats:maintenance",
@@ -3757,6 +4776,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i led a team of 120 people at nordhafen logistik.",
@@ -3773,6 +4794,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i cut changeover time by 30 percent at lindenau fördertechnik.",
@@ -3988,6 +5011,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i led a team of 120 people at nordhafen logistik.",
@@ -4004,6 +5029,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i cut changeover time by 30 percent at lindenau fördertechnik.",
@@ -4236,6 +5263,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -4250,6 +5279,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -4264,6 +5295,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -4462,6 +5495,8 @@
       "notes": [
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": null,
@@ -4476,6 +5511,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -4490,6 +5527,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -4504,6 +5543,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
@@ -4518,6 +5559,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i led a team of 120 people at nordhafen logistik.",
@@ -4534,6 +5577,8 @@
        },
        {
         "advice": null,
+        "anchor": null,
+        "anchor_found": null,
         "count": null,
         "delivery_class": null,
         "finding_key": "oracle:i cut changeover time by 30 percent at lindenau fördertechnik.",

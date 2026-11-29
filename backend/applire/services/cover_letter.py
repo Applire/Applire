@@ -2869,8 +2869,11 @@ async def _render_cover_letter_body(
                     from applire.services.point_class import classify_open_points
 
                     _classified = await classify_open_points(tr.outcome, document=tr.draft, provider=provider, profile=profile.profile_json if profile else None)
+                    # G-2: the re-entry's verdict on the letter that ships supersedes the
+                    # first invocation's (the CV's fold, ``TerminalReviewOutcome.after``);
+                    # without one, the worse of the two is kept as before.
                     terminal_outcome = (
-                        _classified.worse_of(terminal_outcome)
+                        _classified.after(terminal_outcome)
                         if _classified is not None
                         else terminal_outcome
                     )
@@ -3841,8 +3844,9 @@ async def _terminal_review_letter(
     ``cover_letter_condense`` chain's own 5-round loop with its own guard-tail
     copy. A corrector change re-composes, re-renders, re-measures and
     re-enters, bounded by ``LETTER_TERMINAL_REENTRY_MAX``; on bound
-    exhaustion the letter ships with the gap loudly logged (ship-and-report —
-    never a delivery gate).
+    exhaustion the letter ships, and (RULING G-2, the CV's shape) ONE review-only
+    call reads the delivered letter before the row is written (``_finish``), so the
+    person decides on that verdict's findings, never on an unread change.
 
     Reviewer stack: the SAME five deterministic wrappers as the drafting loop
     (``wrap_reviewer``), over the terminal base prompt — so the clause-6
@@ -3877,7 +3881,9 @@ async def _terminal_review_letter(
     ``review_and_refine`` invocations (was <= 4: up to 2 per
     ``_terminal_review_letter`` invocation from the loop, x2 invocations,
     +1 from the floor on the first invocation only), exactly <= 1
-    final-floor step per invocation."""
+    final-floor step per invocation. RULING G-2 adds at most one review-only
+    ``review_and_refine`` invocation (``max_retries=0``: one reviewer call, no
+    corrector) per invocation of this function."""
 
     def _canon(d: dict) -> str:
         return json.dumps(d, sort_keys=True, default=str)
@@ -4146,6 +4152,54 @@ async def _terminal_review_letter(
         _v2_checks = combine_signal_fns(v2_signal_fn, _page_check, _new_figure_check)
         _limit_signal_fn = None
 
+    async def _review_only_round(d: dict) -> None:
+        """RULING G-2 (founder, 2026-11-28; GB-16): ONE review-only call on the delivered
+        letter, the CV's shape (``cv._terminal_review._review_only_round``): the existing
+        terminal reviewer reads the draft that ships and gives its verdict; no corrector
+        runs after it (ADR-021 / ADR-068 bound), so its open findings go to the person on
+        the card. A verdict that arrived is the statement about the delivered letter:
+        the earlier rounds' verdicts read drafts that no longer ship and are not folded
+        in (the W3-3a precedent, ``_v2_review_only``). A call that fails or returns no
+        verdict records nothing that supersedes them: the letter stays held."""
+
+        def _on_settle(settle) -> None:
+            if getattr(settle, "verdict_draft", None) is not None:
+                outcome_cell["raw"].clear()
+            _record_settle(settle)
+
+        await review_and_refine(
+            source=grounding_source,
+            draft=d,
+            generator_prompt_fn=_terminal_corrector_prompt_fn,
+            generator_system=letter_loop_prompts(is_v2)[2],
+            reviewer_prompt_fn=_reviewer_prompt,
+            reviewer_system=letter_loop_prompts(is_v2)[1],
+            provider=provider,
+            max_retries=0,
+            final_review=True,
+            chain_id="letter_terminal_review",
+            draft_shape_ok=letter_shape_ok,
+            generator_max_tokens=CV_GENERATION_MAX_TOKENS,
+            signal_issues_fn=_limit_signal_fn,
+            checks_fn=_v2_checks,
+            on_settle=_on_settle,
+            # GB-16 (Lead T): the final verdict's anchors are looked up in the letter
+            # the reviewer read; a point whose words are not there holds nothing.
+            **anchor_kwargs,
+        )
+
+    def _read_by_no_verdict(delivered: dict) -> bool:
+        """G-2: the folded row would say the delivered letter changed after its last
+        review (unverified) or that no review finished on it (incomplete)."""
+        from applire.services.terminal_review_outcome import build_terminal_review_check
+
+        folded = _fold_terminal_outcome(delivered)
+        if folded is None:
+            return False
+        return build_terminal_review_check(folded, document="cover_letter").details_key in (
+            "terminal-review-unverified", "terminal-review-unverified-clean", "terminal-review-incomplete",
+        )
+
     async def _finish(
         *, current, rounds, reentry_exhausted, condense_state, floor_hits,
         final_floor_fired, final_floor_selection, outcome_cell, pdf_cell, measure_cell,
@@ -4165,8 +4219,23 @@ async def _terminal_review_letter(
         deletion only, never a replacement (founder ruling L-1 = A) — and the
         ADR-039 ``terminal-review`` check names what was removed and why, so the
         candidate reads it with their letter. Fail-open throughout: a cut that
-        would empty the body keeps the letter and still reports."""
+        would empty the body keeps the letter and still reports.
+
+        RULING G-2: before the row is folded, a delivered letter no verdict read (the
+        corrector's last revision at the re-entry bound, the floor round's patch, a
+        selection that restored a composition) gets ONE review-only call — at most one
+        per invocation of this function."""
         delivered = cl.letter_data
+        if reviews_enabled and _read_by_no_verdict(delivered):
+            logger.warning(
+                "Letter terminal review for %s after %d rounds: the delivered letter was "
+                "not read by a verdict — one review-only round reads it (G-2)", cl.id, rounds,
+            )
+            rounds += 1
+            # v2 reviews the composition of the raw draft (cached: the record); v1's
+            # reviewed draft is the dict handed to the reviewer, so it gets the record.
+            await _review_only_round(current if is_v2 else cl.letter_data)
+            delivered = cl.letter_data
         if is_v2:
             # Ruling W2-2: findings, never deletions. What the loop left open is
             # named on the delivered letter's terminal-review check.
@@ -4568,8 +4637,8 @@ async def _terminal_review_letter(
             reentry_exhausted = True
             logger.warning(
                 "Letter terminal review re-entry bound reached for %s after %d "
-                "rounds — delivering the recomposed letter; its final change "
-                "was not re-reviewed (ship-and-report, ADR-076 clause 3)",
+                "rounds — the recomposed letter ships; its final change is read "
+                "by one review-only round before the row is written (G-2)",
                 cl.id, rounds,
             )
             break

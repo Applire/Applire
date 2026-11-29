@@ -75,6 +75,24 @@ const TABLE: Record<string, Row> = {
   incomplete: { from: "incomplete", server: 2, web: 2, headline: 2, why: "—" },
   "unverified-clean": { from: "unverified-clean", server: 1, web: 1, headline: 1, why: "—" },
   "unverified+truth-points": { from: "unverified+truth-points", server: 6, web: 6, headline: 6, why: "—" },
+  // RULING G-2: the letter's review-only call read the delivered letter — "reviewed",
+  // held only by a point that holds (a coverage finding is advice, a minor one nothing).
+  "letter-review-only-truth": { from: "letter-review-only-truth", server: 1, web: 1, headline: 1, why: "—" },
+  "letter-review-only-coverage": {
+    from: "letter-review-only-coverage", server: null, web: null, headline: 0,
+    why: "coverage finding on the delivered letter: advice (DH-1)",
+  },
+  "letter-review-only-minor": { from: "letter-review-only-minor", server: null, web: null, headline: 0, why: "observation only" },
+  // GB-16 on the review-only verdict: a point whose words are not in the delivered letter
+  // (anchor_found false, also after one re-ask) is shown and holds nothing.
+  "letter-review-only-unanchored": {
+    from: "letter-review-only-unanchored", server: null, web: null, headline: 0,
+    why: "both points' words are not in the delivered letter: shown, not held (GB-16)",
+  },
+  "letter-review-only-one-anchored": {
+    from: "letter-review-only-one-anchored", server: 1, web: 1, headline: 1,
+    why: "the anchored point holds; the unanchored one is shown",
+  },
   // ── the hold's surfaces disagree (today's behaviour, reported; same on main f8221f80):
   //    server = the stored blocking findings (3), web = the changed passages (2),
   //    headline = the one "changed after the last check" row (1).

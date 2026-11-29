@@ -295,7 +295,9 @@ async def test_every_letter_review_and_refine_call_site_passes_the_budget(db):
         and isinstance(node.func, ast.Name)
         and node.func.id == "review_and_refine"
     ]
-    assert len(sites) == 3, f"expected 3 letter review_and_refine call sites, got {len(sites)}"
+    # 4 since RULING G-2: the review-only round over the delivered letter (it passes the
+    # budget like every other site, although with max_retries=0 no corrector runs).
+    assert len(sites) == 4, f"expected 4 letter review_and_refine call sites, got {len(sites)}"
     for site in sites:
         kwargs = {kw.arg for kw in site.keywords}
         assert "generator_max_tokens" in kwargs, (

@@ -1817,6 +1817,7 @@
       "codeHeadingLetter": "Im fertigen Anschreiben außerdem offen:",
       "more": "… und {count} weitere.",
       "adviceHeading": "Optional – kannst Du so lassen:",
+      "anchorNotFound": "Bezieht sich auf Text, der so nicht in Deinem Dokument steht. Hält den Download nicht auf.",
       "findingGeneric": "Ein Hinweis der Schlussprüfung – sieh Dir das Dokument an dieser Stelle selbst an.",
       "code": {
         "cv-claim_missing": "„{term}“ belegt Dein Profil, im Lebenslauf fehlt es.",

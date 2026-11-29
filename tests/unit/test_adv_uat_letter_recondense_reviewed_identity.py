@@ -217,6 +217,10 @@ async def _invoke(
 
     async def _fake_review(**kwargs):
         settled_draft, path = script.pop(0)
+        if kwargs.get("max_retries") == 0:
+            # RULING G-2's review-only round: one verdict over the draft it is handed,
+            # never a rewrite.
+            settled_draft = kwargs["draft"]
         # Mirrors the real `review_and_refine`: it calls the reviewer prompt
         # function with the draft the verdict was actually rendered over
         # (here: the settled draft itself — an "approved as-is" verdict),
@@ -229,7 +233,8 @@ async def _invoke(
                 ReviewSettle(
                     path=path,
                     approved=approved,
-                    blocking_issues=() if approved else ("a real finding",),
+                    # a reviewer call that failed names nothing (the real loop's shape)
+                    blocking_issues=() if approved or path == "reviewer_call_failed" else ("a real finding",),
                     minor_issues=(),
                     rounds=1,
                     settled=settled_draft,
@@ -316,6 +321,8 @@ async def test_a_never_reviewed_recondense_no_longer_reports_pass(db):
         review_script=[
             (seed, "approved"),      # terminal loop's own round: approved as-is
             (regrown, "approved"),   # floor's own round: approved, but re-grown
+            # G-2: the review-only round over the shipped recondense — its call fails
+            (recondensed, "reviewer_call_failed"),
         ],
         measures=[
             _measure(2, 320),   # seed: over norm -> floor triggers
@@ -348,8 +355,40 @@ async def test_a_never_reviewed_recondense_no_longer_reports_pass(db):
     )
     from applire.services.terminal_review_outcome import build_terminal_review_check
 
+    # G-2: no verdict arrived on the shipped text (the review-only call failed), so the
+    # row says no review finished on the delivered letter — held, never a clean pass.
     check = build_terminal_review_check(result.outcome, document="letter")
-    assert "UNVERIFIED" in (check.details or "")
+    assert check.details_key == "terminal-review-incomplete"
+    assert result.outcome.status == "not_applicable"
+
+
+@pytest.mark.asyncio
+async def test_the_recondense_that_ships_is_read_by_one_review_only_call(db):
+    """RULING G-2: the same path, with the review-only round's verdict arriving. The
+    verdict read the recondensed letter that ships, so the row is that verdict."""
+    cl = await _seed(db, unique_prefix="recond-g2")
+    seed = _letter("Ich verantworte die Fertigungssteuerung bei Vektorwerk.")
+    regrown = _letter(
+        "Ich verantworte die Fertigungssteuerung bei Vektorwerk.",
+        "Zusätzlich habe ich das ERP-Rollout-Programm geleitet.",
+    )
+    recondensed = _letter(_NEVER_REVIEWED_SENTENCE)
+    result = await _invoke(
+        db, cl,
+        draft=seed,
+        review_script=[(seed, "approved"), (regrown, "approved"), (recondensed, "review_only")],
+        measures=[_measure(2, 320), _measure(1, 240), _measure(2, 285), _measure(1, 230)],
+        condense_payloads=[_letter("FLOOR-CONDENSED placeholder"), recondensed],
+        condense_spent=True,
+    )
+    assert result.final_floor_selection == "recondensed_repair"
+    assert _NEVER_REVIEWED_SENTENCE in await _delivered_body(db, cl)
+    from applire.services.terminal_review_outcome import build_terminal_review_check
+
+    check = build_terminal_review_check(result.outcome, document="letter")
+    assert result.outcome.status == "fail"
+    assert check.details_key == "terminal-review-open"
+    assert "a real finding" in (check.details or "")
 
 
 @pytest.mark.asyncio
@@ -389,6 +428,7 @@ async def test_the_supersede_rule_no_longer_lets_a_recondense_bury_a_real_exhaus
         review_script=[
             (seed, "generator_call_failed"),  # round 1: a REAL exhaustion
             (regrown, "approved"),            # floor round: approved, regrown
+            (recondensed, "reviewer_call_failed"),  # G-2 review-only round: no verdict
         ],
         measures=[
             _measure(2, 320),
