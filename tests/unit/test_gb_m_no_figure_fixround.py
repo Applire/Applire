@@ -55,7 +55,7 @@ def _profile():
     }
 
 
-async def _seed2(db, concepts=("MES",)):
+async def _seed2(db, concepts=("MES",), profile=None):
     from applire.models.gap import GapAnalysis
     from applire.models.job import JobAnalysis
     from tests.support.owners_3c import link_job
@@ -66,7 +66,7 @@ async def _seed2(db, concepts=("MES",)):
         seniority_level="Senior", company_culture_signals=[], language_requirement="Deutsch", jd_language="de",
     )
     await retire_live_profiles(db)
-    profile = make_master_profile(profile_json=_profile())
+    profile = make_master_profile(profile_json=profile or _profile())
     db.add_all([job, profile])
     await db.flush()
     db.add(GapAnalysis(
@@ -86,11 +86,11 @@ async def _seed2(db, concepts=("MES",)):
     return job
 
 
-async def _start2(db, concepts=("MES",)):
+async def _start2(db, concepts=("MES",), profile=None):
     from applire.schemas.session import SessionCreateRequest
     from applire.services.session import create_session
 
-    job = await _seed2(db, concepts)
+    job = await _seed2(db, concepts, profile)
     with patch("applire.services.session.question_generator_with_profile", new=_writer()):
         return await create_session(
             SessionCreateRequest(job_id=job.id, mode="targeted", target_gap=CID), db, _Provider({}),
@@ -227,6 +227,102 @@ def test_the_candidate_lines_are_whole_word_and_figure_free():
     assert switch_candidates(pj, ["R"]) == {}
     assert switch_candidates(pj, ["Durchlaufzeit"]) == {}  # the only line carries 30 %
     assert switch_candidates(pj, ["Messung"]) == {W: [MEASURE_LINE]}
+
+
+# ── MD-GB11 fallback across languages: the held lines the ANSWER restates ──────
+# The delivery re-probe's turn (session ef287852, synthetic names here): German
+# answers, an English posting. The gap concepts are English ("API strategy",
+# "Integration governance"), the held lines German, so no concept names a line.
+# The answer restates two lines stored two turns earlier nearly word for word.
+
+W3 = "77777777-7777-4777-8777-777777777777"
+STRATEGY = ("Schnittstellenstrategie mit REST-Schnittstellen statt Dateiaustausch, Versionierung und einem "
+            "Katalog aller Systemschnittstellen erarbeitet.")
+APPROVAL = "Freigabeprozess für neue Schnittstellen mit Architekturprüfung und einer verantwortlichen Person je Schnittstelle eingeführt."
+RESTATE = ("Das ist die Schnittstellenstrategie bei Nordlab, die ich oben beschrieben habe: REST-Schnittstellen statt "
+           "Dateiaustausch, Versionierung, ein Katalog aller Systemschnittstellen und der Freigabeprozess mit "
+           "Architekturprüfung und einer verantwortlichen Person je Schnittstelle.")
+GOV = ("API strategy", "Integration governance")
+
+
+def _gov_profile(extra=()):
+    return {
+        "personal_info": {"name": "Lena Beispiel", "email": "lena@example.de"},
+        "work_experience": [
+            {"id": W3, "company": "Nordlab Diagnostik GmbH", "role": "Leitung Labor-IT", "start_date": "2019-01",
+             "responsibilities": ["Leitung der Labor-IT mit einem Team von sechs Mitarbeitenden an drei Standorten.",
+                                  "Automatisierte End-to-End-Tests für alle Systemkopplungen aufgebaut; sie laufen vor jedem Release.",
+                                  STRATEGY, APPROVAL, *extra],
+             "achievements": ["Durchlaufzeit von der Probe bis zum Befund um 30 % verkürzt."]},
+            {"id": W2, "company": "Muster Logistik AG", "role": "Systemintegration", "start_date": "2014-01",
+             "end_date": "2018-12", "responsibilities": ["Datenstrecken in Python und SQL zwischen Lager und Buchhaltung."],
+             "achievements": []},
+        ],
+    }
+
+
+def test_the_lines_an_answer_restates_are_candidates_across_languages():
+    from applire.services.profile.reconcile.no_figure import switch_candidates
+
+    pj = _gov_profile()
+    assert switch_candidates(pj, list(GOV)) == {}, "no English concept names a German line"
+    assert switch_candidates(pj, list(GOV), answer=RESTATE) == {W3: [STRATEGY, APPROVAL]}
+
+
+@pytest.mark.parametrize("line", [
+    "Katalog aller Systemschnittstellen gepflegt.",  # 3 of 4 words: too few words shared
+    ("Monitoring mit Alarmen, Dashboards, Lastprofilen und Eskalationsregeln für alle REST-Schnittstellen und "
+     "Systemschnittstellen statt Dateiaustausch im Rechenzentrum aufgebaut."),  # 6 words shared, under the share
+], ids=["few-words", "low-share"])
+def test_a_line_the_answer_only_touches_is_not_a_candidate(line):
+    from applire.services.profile.reconcile.no_figure import switch_candidates
+
+    got = switch_candidates(_gov_profile([line]), list(GOV), answer=RESTATE)
+    assert got == {W3: [STRATEGY, APPROVAL]}, got
+
+
+def test_a_word_inside_a_longer_word_of_the_answer_is_not_shared():
+    """Words are matched at a word start, as ``work_still_held`` reads them:
+    "Katalog" is not said by "Gesamtkatalog"."""
+    from applire.services.profile.reconcile.no_figure import restates
+
+    line = "Katalog, Versionierung, Schnittstellen, Prüfung und Freigabeprozess eingeführt."
+    assert restates("Katalog, Versionierung, Schnittstellen, Prüfung und Freigabeprozess habe ich eingeführt.", line)
+    assert not restates("Gesamtkatalog, Teilversionierung, Fremdschnittstellen, Vorabprüfung und "
+                        "Unterfreigabeprozess eingeführt.", line)
+
+
+def test_a_restated_line_that_carries_a_figure_is_never_a_candidate():
+    from applire.services.profile.reconcile.no_figure import switch_candidates
+
+    figure_line = STRATEGY[:-len(" erarbeitet.")] + " in 18 Monaten erarbeitet."
+    pj = _gov_profile()
+    pj["work_experience"][0]["responsibilities"][2] = figure_line
+    assert switch_candidates(pj, list(GOV), answer=RESTATE) == {W3: [APPROVAL]}
+
+
+def test_the_concept_match_still_offers_its_lines_beside_the_restated_ones():
+    from applire.services.profile.reconcile.no_figure import switch_candidates
+
+    got = switch_candidates(_gov_profile(), ["Python"], answer=RESTATE)
+    assert got == {W3: [STRATEGY, APPROVAL], W2: ["Datenstrecken in Python und SQL zwischen Lager und Buchhaltung."]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", DOORS, ids=["web", "agent"])
+async def test_the_delivered_turn_asks_which_restated_line_has_no_figure(db, door):
+    created = await _start2(db, concepts=GOV, profile=_gov_profile())
+    r = await door(db, created.session_id, RESTATE, _Provider({"empty_reason": "already_known"}), no_figure=True)
+    rec = _rec(r)
+    assert rec["recorded"] is False and rec["reason"] == "asked", rec
+    assert _live(await _meta(db)) == [], "the switch alone writes nothing in the fallback"
+    assert _q(r) == "Für welche dieser Tätigkeiten hast du keine Kennzahl?"
+    from applire.services.profile.reconcile.no_figure import cut
+
+    assert _choices(r)[:2] == [cut(STRATEGY), cut(APPROVAL)]
+    await door(db, created.session_id, "Für alle genannten", _Provider({}))
+    got = sorted((x["entry_id"], x["works"][0]) for x in _live(await _meta(db)))
+    assert got == sorted([(W3, STRATEGY), (W3, APPROVAL)])
 
 
 # ── F-4: a withdrawn record lets the same answer be asked again ────────────────

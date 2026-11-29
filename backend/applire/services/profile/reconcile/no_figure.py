@@ -99,12 +99,34 @@ def names_concept(line: Any, concept: Any) -> bool:
 SWITCH_CANDIDATES_MAX = 5
 
 
-def switch_candidates(profile_json: Any, concepts: list[Any]) -> dict[str, list[str]]:
+#: A held line the answer restates (MD-GB11 fallback across languages): the
+#: answer holds at least this share of the line's words AND at least this many
+#: of them (words of four or more letters, folded, matched at a word start as
+#: ``work_still_held`` reads them). Measured on the stored turns of the delivery
+#: re-probe (89 answers, 12 sessions): 0–3 lines per answer qualify; the
+#: delivered restatement holds 0.82 / 9 and 0.78 / 7 of its two lines.
+RESTATE_SHARE = 0.7
+RESTATE_WORDS = 5
+
+
+def restates(answer: Any, line: Any) -> bool:
+    """Whether *answer* restates *line* (a fact: shared words, above)."""
+    words = list(dict.fromkeys(_WORK_WORD.findall(fold(line))))
+    said = fold(answer)
+    if not words or not said:
+        return False
+    hit = sum(1 for w in words if re.search(r"(?<!\w)" + re.escape(w), said))
+    return hit >= RESTATE_WORDS and hit >= RESTATE_SHARE * len(words)
+
+
+def switch_candidates(profile_json: Any, concepts: list[Any], answer: str = "") -> dict[str, list[str]]:
     """MD-GB11 (1) — the held lines a switched answer that wrote none may be
-    about: lines of a work or project entry that name one of the gap's concepts
-    as a whole word and carry no figure, per entry. They are only OFFERED (the
-    ``no_figure`` confirmation); the person's choice writes. The gap cluster
-    names no position, so every entry is searched."""
+    about: lines of a work or project entry that carry no figure and either
+    name one of the gap's concepts as a whole word or are restated by the
+    answer itself (``restates``: a German line under an English gap concept),
+    per entry. They are only OFFERED (the ``no_figure`` confirmation); the
+    person's choice writes. The gap cluster names no position, so every entry
+    is searched."""
     pj = profile_json if isinstance(profile_json, dict) else {}
     out: dict[str, list[str]] = {}
     for section in ("work_experience", "projects"):
@@ -114,7 +136,7 @@ def switch_candidates(profile_json: Any, concepts: list[Any]) -> dict[str, list[
             for line in [*(entry.get("responsibilities") or []), *(entry.get("achievements") or [])]:
                 if not isinstance(line, str) or not line.strip() or carries_figure(line):
                     continue
-                if any(names_concept(line, c) for c in concepts):
+                if any(names_concept(line, c) for c in concepts) or restates(answer, line):
                     lines = out.setdefault(str(entry["id"]), [])
                     if line not in lines and len(lines) < SWITCH_CANDIDATES_MAX:
                         lines.append(line)
