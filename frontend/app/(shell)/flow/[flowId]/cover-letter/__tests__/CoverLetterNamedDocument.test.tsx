@@ -8,7 +8,7 @@
  * letter when it belongs to the flow's posting, else the flow's own letter.
  */
 import { Suspense } from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withIntl } from "@/lib/test-utils/with-intl";
 
