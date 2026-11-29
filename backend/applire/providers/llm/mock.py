@@ -47,6 +47,9 @@ System prompt fingerprints:
                                      triage seam (aparse_json → dict, prompt-keyed)
   "you review one edit of one line of a job-application document"
                                    → #856 M-13 take-out reviewer (aparse_json → {"verdict": "SAME_MINUS_RESULT"})
+  "the words of the document it is about"
+                                   → GB-16 final-review anchor call (aparse_json → {"anchors": [...]},
+                                     every point anchored on words the draft contains)
   (acomplete, any)                 → interview question    (acomplete → str)
 """
 
@@ -281,6 +284,18 @@ def _prompt_work_ids(prompt: str) -> list[str]:
             seen.add(i)
             out.append(i)
     return out
+
+
+def _mock_anchors(prompt: str) -> dict[str, Any]:
+    """GB-16: ``{"anchors": [{n, anchor, missing}]}`` for the anchor call's numbered
+    issues — each anchored on the first (at most 12) words of the delivered document's
+    first non-empty line, so the code check finds every anchor."""
+    head, _, issues = prompt.partition("\nISSUES:\n")
+    document = head.split("DELIVERED DOCUMENT:\n", 1)[-1]
+    first = next((ln.strip() for ln in document.splitlines() if ln.strip()), "")
+    anchor = " ".join(first.split()[:12])
+    numbers = [int(n) for n in re.findall(r"^(\d+)\. ", issues, flags=re.M)]
+    return {"anchors": [{"n": n, "anchor": anchor, "missing": False} for n in numbers]}
 
 
 def _mock_cv_tailoring(prompt: str) -> dict[str, Any]:
@@ -763,6 +778,15 @@ class MockLLMProvider(LLMProvider):
         # generic fallback has no verdict and every take-out would be refused.
         if "you review one edit of one line of a job-application document" in system_lower:
             return {"verdict": "SAME_MINUS_RESULT"}
+
+        # GB-16 — the final review's anchor call (`prompts/review_anchor`). The real shape,
+        # one entry per numbered issue, each anchored on words the delivered draft
+        # CONTAINS (the first words of its first line) and never "missing": every anchor
+        # verifies, nothing is released, and a mock-stack document holds exactly as it
+        # did before the anchor existed. (The mock reviewers approve, so on the mock
+        # personas the call does not even run; this branch keeps it honest when it does.)
+        if "the words of the document it is about" in system_lower:
+            return _mock_anchors(prompt)
 
         # DH-1b — the open findings' class (`services/point_class`). The real shape, one
         # entry per indexed finding, every one `truth`: a mock-stack run keeps today's
