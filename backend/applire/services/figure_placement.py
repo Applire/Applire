@@ -74,6 +74,10 @@ class PlacementItem:
     #: MD-GB14: every unit holding the figure -> the home it is (the first unit
     #: with the same statement; a story mirror of an achievement is that home).
     alias: dict[str, str] = field(default_factory=dict)
+    #: MD-GB16: for a figure that states no change, the change figures of the
+    #: same clause of the line, and the homes holding EVERY figure of that clause.
+    partners: frozenset[str] = frozenset()
+    joint: frozenset[str] = frozenset()
 
 
 def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
@@ -148,6 +152,15 @@ def _same_statement(units: list[EvidenceUnit]) -> dict[str, str]:
     return {u.path: first.setdefault(_bare_text(normalise_figure_text(u.text)), u.path) for u in units}
 
 
+_CLAUSE_END = re.compile(r";|(?<=[.!?])\s+")
+
+
+def _clause_of(raw: str, text: str) -> int:
+    """The index of the first clause of *text* (split at ";" and sentence ends)
+    that holds *raw*; -1 when none does."""
+    return next((i for i, c in enumerate(_CLAUSE_END.split(text or "")) if raw and raw in c), -1)
+
+
 def _in_a_name(raw: str, text: str) -> bool:
     """MD-GB15: every occurrence of *raw* in *text* lies inside a name's number —
     a standard identifier, a designation or a version label ("ISO 45001",
@@ -181,6 +194,14 @@ def collect_items(
         seen: set[str] = set()
         own = _bare_text(claim.text)
         changes = change_figures(claim.text)
+        # MD-GB16: every traced figure of the line, by clause, with the paths that hold it.
+        held_by: dict[str, tuple[int, frozenset[str]]] = {}
+        for fig, units in matched:
+            if fig.kind == "year" or fig.raw in held_by or _in_a_name(fig.raw, claim.text):
+                continue
+            paths = frozenset(u.path for u in units if not _in_a_name(fig.raw, u.text))
+            if paths:
+                held_by[fig.raw] = (_clause_of(fig.raw, claim.text), paths)
         for fig, units in matched:
             if fig.kind == "year" or fig.raw in seen:
                 continue
@@ -200,6 +221,14 @@ def collect_items(
             for u in units:
                 groups[alias[u.path]] = groups.get(alias[u.path], frozenset()) | link_group([u], index)
             owners = set().union(*(set(u.owner_ids) for u in listed)) if listed else set()
+            partners: frozenset[str] = frozenset()
+            joint: frozenset[str] = frozenset()
+            clause = held_by[fig.raw][0]
+            if fig.raw not in changes and clause >= 0:
+                same = {r: p for r, (c, p) in held_by.items() if c == clause}
+                partners = frozenset(r for r in same if r in changes)
+                if partners:
+                    joint = frozenset(alias[p] for p in frozenset.intersection(*same.values()))
             items.append(
                 PlacementItem(
                     result_index=ri,
@@ -212,6 +241,8 @@ def collect_items(
                     no_figure=_no_figure_records(profile, owners),
                     change=fig.raw in changes,
                     alias=alias,
+                    partners=partners,
+                    joint=joint,
                 )
             )
     return items
@@ -332,6 +363,30 @@ def decide(
     return outcome
 
 
+def _placed_with_its_change(
+    n: int, items: list[PlacementItem], decided: dict[int, tuple[str, list[dict[str, Any]], dict[str, Any], dict[str, str]]],
+) -> bool:
+    """MD-GB16 (a fact): a figure that states no change (a period, a count) is
+    placed when ONE profile statement holds every figure of its clause of the
+    line and the judge's result answer for every change figure of that clause
+    names that statement. The companion then asks no result question of its
+    own (the change's own verdict still decides the line: a change credited to
+    another work holds it with that card); a period moved next to another
+    change has no such statement and keeps its own question."""
+    it = items[n]
+    if not it.partners or not it.joint:
+        return False
+    common = set(it.joint)
+    for m, other in enumerate(items):
+        if other.result_index != it.result_index or other.figure_raw not in it.partners:
+            continue
+        if m not in decided:
+            return False
+        _, _, a, ids = decided[m]
+        common &= _stating(other, a.get("result_units"), ids)
+    return bool(common)
+
+
 def _result_words(answer_words: Any, statement: str) -> str:
     """The judge's words for the measured thing when they are the statement's
     own (a fact: substring), else the statement itself."""
@@ -397,9 +452,11 @@ async def resolve_figure_placements(
     held: set[int] = set()
     answered: set[int] = set()
     failed: set[int] = set()
+    # item index -> (outcome, works, answer, ids); the holds are written after
+    # every batch is decided (MD-GB16 reads a companion with its clause's change).
+    decided: dict[int, tuple[str, list[dict[str, Any]], dict[str, Any], dict[str, str]]] = {}
     for start in range(0, len(items), BATCH_SIZE):
         if start // BATCH_SIZE >= MAX_CALLS:
-            failed |= {it.result_index for it in items[start:]}
             break
         batch = items[start : start + BATCH_SIZE]
         uid_of: dict[str, str] = {}
@@ -434,7 +491,6 @@ async def resolve_figure_placements(
             )
         except Exception as exc:  # fail-safe: incomplete, never clean
             logger.info("ORACLE_JUDGEMENT_UNAVAILABLE reason=provider_error seam=figure_placement (%s)", type(exc).__name__)
-            failed |= {it.result_index for it in batch}
             continue
         if log is not None:
             log.append({"prompt": prompt, "response": response})
@@ -450,21 +506,27 @@ async def resolve_figure_placements(
                 not isinstance(w, dict) or any(u not in ids for u in (w.get("units") or []))
                 for w in works
             ):
-                failed.add(it.result_index)
                 continue
-            outcome = decide(it, works, ids, a.get("result_units"))
-            if outcome == "unanswered":
-                failed.add(it.result_index)
-                continue
-            answered.add(it.result_index)
-            if outcome != "placed" and it.result_index not in held:
-                words = "; ".join(str(w.get("words") or "") for w in works)
-                out[it.result_index] = ClaimResult(
-                    claim=results[it.result_index].claim,
-                    verdict=_held_verdict(it, outcome, words, results[it.result_index].verdict,
-                                          _stating(it, a.get("result_units"), ids),
-                                          _result_words(a.get("result_words"), results[it.result_index].claim.text)),
-                )
-                held.add(it.result_index)
+            decided[start + k] = (decide(it, works, ids, a.get("result_units")), works, a, ids)
+    for n, it in enumerate(items):
+        if n not in decided:  # a malformed answer or a failed call: incomplete
+            failed.add(it.result_index)
+            continue
+        outcome, works, a, ids = decided[n]
+        if outcome != "placed" and _placed_with_its_change(n, items, decided):
+            outcome = "placed"
+        if outcome == "unanswered":
+            failed.add(it.result_index)
+            continue
+        answered.add(it.result_index)
+        if outcome != "placed" and it.result_index not in held:
+            words = "; ".join(str(w.get("words") or "") for w in works)
+            out[it.result_index] = ClaimResult(
+                claim=results[it.result_index].claim,
+                verdict=_held_verdict(it, outcome, words, results[it.result_index].verdict,
+                                      _stating(it, a.get("result_units"), ids),
+                                      _result_words(a.get("result_words"), results[it.result_index].claim.text)),
+            )
+            held.add(it.result_index)
     unavailable = len((failed | (unanswered - answered)) - held)
     return out, unavailable
