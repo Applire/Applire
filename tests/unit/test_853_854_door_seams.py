@@ -388,6 +388,28 @@ async def test_seam_agent_claims_bridge_returns_the_no_example_follow_up(db):
     assert _denied(await _meta(db)) == []
 
 
+_AMBIGUITY = {"op": "request_confirmation", "question": "Add 'Offset bookkeeping' as a separate skill?",
+              "options": ["Add it as a separate skill", "Neither"], "context": {"incoming": "Offset bookkeeping"}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["testimony", "claims"])
+async def test_seam_b4_the_agent_doors_carry_the_follow_up_beside_a_confirmation(db, door):
+    """Delivery re-probe 2026-11-29 B4: on the session a confirmation took the
+    no-example turn; the testimony and claims doors hand the agent both on the
+    same result (the agent is the interviewer there)."""
+    await _seed_profile(db)
+    provider = _Provider({**_no_example_reply(), "ambiguities": [_AMBIGUITY]})
+    if door == "testimony":
+        res = await _door_testimony(db, provider, _NO_EXAMPLE_ANSWER)
+        follow, confirmations = res.follow_up_questions, res.confirmations
+    else:
+        res = await _door_claims(db, provider, _NO_EXAMPLE_ANSWER)
+        follow, confirmations = res.results[0].follow_up_questions, res.results[0].confirmations
+    assert confirmations, "fixture: the turn raised a confirmation"
+    assert [(f.item, f.question) for f in follow] == [(_ITEM, ITEM_LINE_EN)]
+
+
 @pytest.mark.asyncio
 async def test_seam_testimony_bridge_follow_up_speaks_the_door_language(db):
     await _seed_profile(db)

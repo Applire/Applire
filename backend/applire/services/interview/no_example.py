@@ -36,6 +36,12 @@ as ``follow_up_questions`` (the agent is the interviewer there).
 
 Asked once: an item asked about in a session (``ASKED_KEY``) is never asked
 again in it, and the reply turn itself never raises a second follow-up.
+
+A question of its own (delivery re-probe 2026-11-29, B4: asked for 1 of 4
+no-example answers): the gap's budget neither gates nor pays for it (the reply
+turn is not charged), a turn a confirmation takes parks it (``OWED_KEY``) and
+it is asked right after the confirmation is resolved, and the reply turn
+settles the item by the normal rules and moves on (no retry, no second line).
 """
 from __future__ import annotations
 
@@ -95,6 +101,29 @@ def mark_asked(state: dict, gap: str, item: str) -> None:
     """Record the follow-up as asked (before it is shown) and waiting."""
     state[ASKED_KEY] = list(dict.fromkeys([*(state.get(ASKED_KEY) or []), _fold(item)]))
     state[PENDING_KEY] = {"gap": gap, "item": item}
+
+
+#: Session state: a follow-up owed but not yet asked, ``{"gap", "item"}`` — the
+#: turn that raised it was taken by a confirmation (delivery re-probe
+#: 2026-11-29, B4); it is asked right after the confirmation is resolved.
+OWED_KEY = "no_example_owed"
+
+
+def owe(state: dict, gap: str, item: str) -> None:
+    """Park the follow-up a confirmation turn could not ask."""
+    state[OWED_KEY] = {"gap": gap, "item": item}
+
+
+def take_owed(state: dict, gap: str) -> str | None:
+    """The parked item for ``gap``, popped (one-shot); None when nothing is
+    owed, it is owed for another gap, or it was asked meanwhile."""
+    owed = state.pop(OWED_KEY, None)
+    if not isinstance(owed, dict) or owed.get("gap") != gap:
+        return None
+    item = owed.get("item")
+    if not isinstance(item, str) or not item.strip():
+        return None
+    return next_item(state, [item])
 
 
 def take_pending(state: dict, gap: str) -> str | None:
