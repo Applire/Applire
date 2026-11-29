@@ -5827,6 +5827,11 @@ async def _update_ats_report_letter(
             cl.id, exc_info=True,
         )
         cl.docx_ats_report = None
+    # T-7 (ADR-100 am.): a sentence that states a lack of an item the profile holds is a
+    # code fact about the delivered TEXT, not about the review that produced it — every
+    # audit door (generation, re-check, section edit, take-out, agent render) computes it
+    # on the text that ships; the hold reads it (review_signals.held_limit_points).
+    cl.ats_report = await _with_held_item_limits(cl, db)
     # ADR-099 cl. 4(d)/5 (WP-B): every audit door carries the delivery state;
     # cl. 7: a "behalten" on the letter's page card decides its length row.
     from applire.services.ats_audit import decide_kept_letter_page_length
@@ -5838,6 +5843,31 @@ async def _update_ats_report_letter(
         previous=previous_report, origin=getattr(cl, "origin", None),
     )
     await db.commit()
+
+
+async def _with_held_item_limits(cl: GeneratedCoverLetter, db: AsyncSession) -> dict | None:
+    """The letter's report with ``held_item_limits`` computed on the delivered text and
+    the letter's profile. A NULL report stays NULL (the "not re-checked" hold carries
+    the points that stood); a profile that cannot be read leaves the field unset —
+    never an empty list that would read as "none found"."""
+    report = cl.ats_report
+    if not isinstance(report, dict):
+        return report
+    out = {k: v for k, v in report.items() if k != "held_item_limits"}
+    try:
+        from applire.services.limit_grounding import held_limit_notes
+
+        profile_row = await db.get(MasterProfile, cl.profile_id)
+        if profile_row is None:
+            return out
+        out["held_item_limits"] = held_limit_notes(
+            _apply_section_overrides(cl.letter_data, cl.section_overrides or {}),
+            profile_row.profile_json,
+        )
+    except Exception as _exc:
+        logger.error("held-item limit check failed for cover letter %s (%s)", cl.id, type(_exc).__name__)
+        clog.debug("held-item limit check failed for cover letter %s", cl.id, exc_info=True)
+    return out
 
 
 async def _update_ats_report_letter_by_id(cl_id: uuid.UUID, *, user_id: uuid.UUID | None = None) -> None:

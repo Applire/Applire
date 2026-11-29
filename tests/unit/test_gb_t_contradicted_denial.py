@@ -475,7 +475,7 @@ class _GapProvider:
                  "denied_by": "PSD2 licence"},
                 {"requirement": "Payment settlement", "status": "gap", "surface_forms": ["Payment settlement"],
                  "reason": "the statement says no concrete example", "denied_by": "PSD2 licence"}],
-                "strengths": ["Django"], "keyword_gaps": []}
+                "strengths": ["Django"], "keyword_gaps": ["Django", "PSD2"]}
         return await self.inner.aparse_json(prompt, **kw)
 
     def __getattr__(self, name):
@@ -517,8 +517,7 @@ async def test_SEAM_gap_analysis_does_not_floor_a_held_item(db):
     assert provider.prompts and '"id": "Django"' not in provider.prompts[0]
 
 
-@pytest.mark.asyncio
-async def test_SEAM_agent_analyze_gaps_does_not_floor_a_held_item(db):
+async def _agent_gaps(db):
     from applire.mcp.server import mcp
 
     job, prof = await _seed_gap(db)
@@ -534,10 +533,25 @@ async def test_SEAM_agent_analyze_gaps_does_not_floor_a_held_item(db):
          patch("applire.mcp.server._owned_job", AsyncMock(return_value=None)):
         out = await mcp.call_tool("analyze_gaps", {"job_id": str(job.id)})
     blocks = out[0] if isinstance(out, tuple) else out
-    payload = json.loads(blocks[0].text)
+    return json.loads(blocks[0].text)
+
+
+@pytest.mark.asyncio
+async def test_SEAM_agent_analyze_gaps_does_not_floor_a_held_item(db):
+    payload = await _agent_gaps(db)
     status = {b["requirement"]: b["status"] for b in payload["requirement_breakdown"]}
     assert status["Django"] != "denied" and status["PSD2"] == "denied"
     assert status["Payment settlement"] != "denied"
+
+
+@pytest.mark.asyncio
+async def test_SEAM_agent_analyze_gaps_lists_no_held_item_as_a_keyword_gap(db):
+    """The reader the re-probe caught: ``keyword_gaps`` (the model's list) said "Django"
+    is missing while the ledger row is direct and claimable."""
+    payload = await _agent_gaps(db)
+    django = [r for r in payload["keyword_ledger"] if r["concept"] == "Django"]
+    assert django and django[0]["claimable"] is True
+    assert payload["keyword_gaps"] == ["PSD2"]
 
 
 # --------------------------------------------------------------------------- every door holds it

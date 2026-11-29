@@ -544,6 +544,20 @@ class HeldItemLimit:
         )
 
 
+#: The code key of :func:`held_item_limits` on the card (``point_rules.TRUTH_CODE_KEYS``).
+HELD_LIMIT_KEY = "letter.limit_held"
+
+
+def held_limit_notes(letter_data: dict[str, Any] | None, profile_json: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """:func:`held_item_limits` as the card notes the letter's audit persists
+    (``ATSReport.held_item_limits``) — the same key, subject and text the generation
+    loop's delivered-draft note carries, so the two are one line on the card."""
+    return [
+        {"kind": "code", "key": HELD_LIMIT_KEY, "subjects": [h.item], "text": h.issue_text()[:400]}
+        for h in held_item_limits(letter_data, profile_json)
+    ]
+
+
 def held_item_limits(letter_data: dict[str, Any] | None, profile_json: dict[str, Any] | None) -> list[HeldItemLimit]:
     """Every sentence of the letter body that states a lack (a denial clause,
     :func:`denial_segments`) of an item the profile holds as the person's own — a skill

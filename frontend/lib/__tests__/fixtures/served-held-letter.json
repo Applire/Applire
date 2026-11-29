@@ -207,6 +207,7 @@
    "delivery": null,
    "document": "cover_letter",
    "failed": 2,
+   "held_item_limits": null,
    "keywords": {
     "claimable_concepts": [],
     "delivery": {
