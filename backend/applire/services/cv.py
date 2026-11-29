@@ -7362,6 +7362,7 @@ async def _terminal_review(
         from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
         from applire.prompts.review_cv_tailoring import V2_TERMINAL_REVIEW_SYSTEM_PROMPT
         from applire.services.cv_v2 import carry_v2_fields, v2_writer_schema
+        from applire.services.load_bearing import stringify_draft
 
         terminal_generator_system = V2_TAILORING_REFINEMENT_PROMPT
         terminal_reviewer_system = V2_TERMINAL_REVIEW_SYSTEM_PROMPT
@@ -7371,6 +7372,10 @@ async def _terminal_review(
             checks_fn=v2.checks_fn(_subject_for),
             on_checks_settle=v2.on_checks_settle,
             generator_json_schema=v2_writer_schema(),
+            # GB-16: the final verdict's anchors (a separate anchor call) are looked up
+            # in the composed document the reviewer read.
+            anchor_text=lambda d: stringify_draft(_subject_for(d).model_dump(mode="json")),
+            anchor_ledger=keyword_ledger,
         )
     while True:
         rounds += 1
