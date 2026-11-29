@@ -37,6 +37,7 @@ TRUTH_CODE_KEYS: dict[str, str] = {
     "letter.critic_numeric": "a figure that differs from the one the profile records",
     "letter.availability": "an availability or start date the candidate did not give",
     "letter.limit": "a limit (a denial) the candidate never stated",
+    "letter.limit_held": "a lack of an item the profile holds as the candidate's own",
 }
 
 #: Code facts about COVERAGE or FORM: what the document shows of the posting, or its
@@ -203,6 +204,7 @@ CODE_SENTENCES: dict[str, str] = {
     "letter.closing": "The last paragraph is not a real closing (interest and an invitation to talk).",
     "letter.figure": "In your profile, the figure “{term}” belongs to a different role than the sentence names.",
     "letter.limit": "The letter says you lack “{term}” – you never told us that.",
+    "letter.limit_held": "The letter says you lack “{term}” – but your profile lists “{term}” as your experience. Change the sentence, or correct your profile.",
     "letter.names": "“{term}” is not the name your profile records for it.",
     "letter.identifier": "“{term}” is not written like this in your profile – check the spelling.",
     "letter.availability": "The letter names a start date you did not give.",

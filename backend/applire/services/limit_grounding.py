@@ -145,6 +145,14 @@ _DENIAL_MARKERS: tuple[str, ...] = (
     "not familiar with",
     "unfamiliar with",
     "without experience in",
+    # Delivery run 3 (daniel5, letter 64ec6ac9): "Django is new to me, but …" carried no
+    # marker, so neither the invented-limit fact nor the held-item fact read the sentence.
+    "is new to me",
+    "are new to me",
+    "ist neu für mich",
+    "sind neu für mich",
+    "ist für mich neu",
+    "sind für mich neu",
 )
 
 #: Clause boundaries INSIDE one sentence. A denial governs its own clause and
@@ -509,3 +517,77 @@ def limit_signal_issues_fn(
         ]
 
     return fn
+
+
+@dataclass(frozen=True)
+class HeldItemLimit:
+    """One sentence that states a lack of an item the profile holds as the person's own."""
+
+    item: str
+    held_at: tuple[str, ...]
+    sentence: str
+    paragraph_index: int
+
+    def where(self) -> str:
+        kinds = []
+        for path in self.held_at:
+            kind = "a skill" if path.startswith("skills") else "a technology of a position"
+            if kind not in kinds:
+                kinds.append(kind)
+        return " and ".join(kinds)
+
+    def issue_text(self) -> str:
+        return (
+            f"Stated lack of a held item: the letter says the candidate lacks '{self.item}', "
+            f"and their profile holds it as {self.where()}. Remove that denial; keep what the "
+            f"sentence says they bring. Sentence: \"{self.sentence}\""
+        )
+
+
+def held_item_limits(letter_data: dict[str, Any] | None, profile_json: dict[str, Any] | None) -> list[HeldItemLimit]:
+    """Every sentence of the letter body that states a lack (a denial clause,
+    :func:`denial_segments`) of an item the profile holds as the person's own — a skill
+    or a technology of a position or project (``denial_contradiction.held_items``; a skill
+    marked ``denied`` is the denial's trace and holds nothing). A lack the person stated
+    and the profile does not contradict is theirs: such an item is grounded by the writer
+    denials' labels and statement clauses, as :func:`ungrounded_limits` grounds a limit.
+    The item named after an exception word ("beyond Django") is affirmed, never lacked;
+    a longer held item covers a shorter one inside it ("AWS ECS" over "AWS").
+
+    A FACT (ADR-062 cl. 1): token presence in a marked clause. Pure; ``None``/malformed
+    tolerant."""
+    from applire.services.denial_contradiction import held_items, writer_denials
+
+    body = (letter_data or {}).get("body") or {}
+    paragraphs = body.get("paragraphs") if isinstance(body, dict) else None
+    if not isinstance(paragraphs, list):
+        return []
+    items: dict[str, list[str]] = {}
+    for path, text in held_items(profile_json):
+        name = text.strip()
+        if name:
+            items.setdefault(name, []).append(path)
+    if not items:
+        return []
+    live = writer_denials(profile_json)
+    grounded_norm = [ats_norm(label) for label in _denied_labels(live, None) if label]
+    grounded_norm.extend(_stated_denial_segments(live))
+    out: list[HeldItemLimit] = []
+    for index, paragraph in enumerate(paragraphs):
+        if not isinstance(paragraph, str):
+            continue
+        for sentence in split_sentences(paragraph):
+            hits: dict[str, None] = {}
+            for segment in denial_segments(sentence):
+                seg_norm = ats_norm(_EXCEPTION_RE.split(segment, maxsplit=1)[0])
+                present = [name for name in items if _present_in(name, seg_norm)]
+                for name in present:
+                    n = ats_norm(name)
+                    if any(ats_norm(o) != n and n in ats_norm(o) for o in present):
+                        continue
+                    if any(_present_in(name, label) for label in grounded_norm):
+                        continue
+                    hits[name] = None
+            for name in hits:
+                out.append(HeldItemLimit(name, tuple(items[name]), sentence.strip(), index))
+    return out

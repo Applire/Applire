@@ -323,6 +323,15 @@ def prompt_profile_view(
     if "metadata" in view:
         if isinstance(metadata, dict):
             kept = {k: v for k, v in metadata.items() if k in keep}
+            if kept.get("denied_concepts"):
+                # Delivery run 3 (daniel5): a denial the same profile contradicts (the
+                # item is a skill or a technology of a position) is not
+                # acted on by any model; the positive entry stays usable.
+                from applire.services.denial_contradiction import writer_denials
+
+                kept["denied_concepts"] = writer_denials(profile_json)
+                if not kept["denied_concepts"]:
+                    del kept["denied_concepts"]
             if kept:
                 view["metadata"] = kept
             else:

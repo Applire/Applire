@@ -1846,6 +1846,7 @@
         "letter-closing": "Der letzte Absatz ist kein echter Schluss (Interesse und Einladung zum Gespräch).",
         "letter-figure": "Die Zahl „{term}“ gehört in Deinem Profil zu einer anderen Station als im Satz.",
         "letter-limit": "Das Anschreiben sagt, Dir fehle „{term}“ – das hast Du uns so nie gesagt.",
+        "letter-limit_held": "Das Anschreiben sagt, Dir fehle „{term}“ – Dein Profil führt „{term}“ aber als Deine Erfahrung. Ändere den Satz oder berichtige Dein Profil.",
         "letter-names": "„{term}“ ist nicht der Name, den Dein Profil dafür führt.",
         "letter-identifier": "„{term}“ steht so nicht in Deinem Profil – prüfe die Schreibweise.",
         "letter-availability": "Das Anschreiben nennt einen Eintrittstermin, den Du nicht angegeben hast.",
