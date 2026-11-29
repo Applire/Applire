@@ -39,7 +39,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Administration and self-hosting (Sorbet)
 - **A model call that reports an implausible token count is not counted** (founder rulings GB-1, H-3). It counts zero against the allowance, and administrators see a warning with the call for 30 days. „Gelesen" / "Mark as read" hides the warning for the admin who clicked; a later such call shows it again.
 - **The backend container runs under an init process** (tini), so finished browser processes of the PDF renderer are cleaned up; after 30 renders the old image had left more than 150 of them behind. A PDF render and the renderer's stop now have time limits, and the clean-up of stale jobs no longer waits on a locked row. If you run the backend image with your own entrypoint, keep tini in front of it.
-- **Upgrade note:** check results written by this version are not readable by 0.46.0-beta, which also has no download hold. Do not downgrade an instance that holds documents.
+- **Upgrade note:** check results written by this version are not readable by 0.46.0-beta, which also has no download hold. Do not downgrade an instance that holds documents. A cover letter made before this version is checked for a stated lack your profile contradicts at its next re-check or edit, not on download.
 
 ### Agent integration (Sorbet)
 - `send_message` takes an optional `no_figure` (true on a gap question only; otherwise `invalid_input`). Replies carry `no_figure_allowed` and, after the switch, `no_figure_recorded`. A typed "no figure" comes back as a `pending_confirmations` entry of family `no_figure` (`yes` / `no`, or `work:<i>` per work plus `all` and `none`). `get_profile` returns `metadata.unquantified_works`.
