@@ -136,7 +136,7 @@ async def _seed(db, *, clusters=None, ledger=None, jd_language="en"):
 
 
 def _writing_bridge(*, add_skills=(), deny=(), addressed=None, no_example=(), refused_denials=(),
-                    no_write_receipt=None):
+                    no_write_receipt=None, replace_proposals=(), confirm=False):
     """A faithful ``reconcile_interview_turn`` double: it WRITES the vault it
     reports (skills added / denials recorded), returns the turn result and
     records every call's kwargs on ``.calls``."""
@@ -173,11 +173,30 @@ def _writing_bridge(*, add_skills=(), deny=(), addressed=None, no_example=(), re
             refused_denials=list(refused_denials),
             no_example=list(no_example),
             no_write_receipt=no_write_receipt,
+            replace_proposals=[dict(p) for p in replace_proposals],
+            pending_confirmations=[_CONFIRMATION()] if confirm else [],
         )
 
     mock = AsyncMock(side_effect=_run)
     mock.calls = calls
     return mock
+
+
+def _CONFIRMATION():
+    """A skill-merge confirmation, as the reconciler raises one (delivery danielw)."""
+    from applire.services.profile.reconcile.ops import RequestConfirmation
+
+    return RequestConfirmation(
+        question="Add 'Offset bookkeeping' as a separate skill?",
+        options=["Add it as a separate skill", "Neither — don't add it"],
+        context={"incoming": "Offset bookkeeping"},
+    )
+
+
+#: A bullet-replace proposal the turn queues right after its cluster (delivery daniel3).
+_REPLACE = {"entry_id": "w-1", "field": "responsibilities", "held": "Ran the Kafka pipeline.",
+            "new": "Ran the Kafka pipeline with 6 topics.", "proposal": "Ran the Kafka pipeline with 6 topics.",
+            "absorbs": True, "path": "reviewer"}
 
 
 def _writer(*questions):
@@ -321,14 +340,16 @@ async def test_asked_once_per_session_even_on_a_later_gap_with_the_same_item(db)
     assert first.question == _EN
     moved = await _answer(db, full.session_id, "Ja, schon.",
                           _writing_bridge(addressed=False), writer)
-    assert moved.current_gap_id == _API, "the reply spent gap 1; the interview moved on"
+    assert moved.current_gap_id == _API, "the reply settles gap 1 (no retry); the interview moved on"
     later = await _answer(db, full.session_id, "No example for kubernetes either.",
                           _writing_bridge(no_example=["  kubernetes "], addressed=False), writer)
     assert not _ruled(later.question)
 
 
 @pytest.mark.asyncio
-async def test_a_spent_budget_gets_no_ruled_line(db):
+async def test_a_spent_budget_still_gets_the_ruled_line(db):
+    """Delivery 2026-11-29 B4: the follow-up is a question of its own — the gap's
+    budget neither gates it nor pays for it (it was gated here before)."""
     from applire.constants import INTERVIEW_MAX_QUESTIONS_PER_GAP
 
     spent = _cluster(_INFRA, "Cloud infrastructure", ["Kubernetes", "Terraform"],
@@ -337,7 +358,7 @@ async def test_a_spent_budget_gets_no_ruled_line(db):
     job, created, writer = await _session(db, clusters=[spent, _cluster(_API, "API", ["FastAPI"])])
     resp = await _answer(db, created.session_id, _ANSWER,
                          _writing_bridge(no_example=["Kubernetes"], addressed=False), writer)
-    assert not _ruled(resp.question)
+    assert resp.question == _EN
 
 
 @pytest.mark.asyncio
@@ -403,3 +424,166 @@ async def test_a_turn_without_the_follow_up_still_says_nothing_was_taken_over(db
                          _writing_bridge(addressed=False, no_write_receipt="no_write"), writer, door=door)
     assert not _ruled(resp.question)
     assert resp.no_write_receipt == "no_write"
+
+
+# ---------------------------------------------------------------------------
+# Delivery re-probe 2026-11-29, B4 — the ruled follow-up reached the person in 1
+# of 4 no-example answers. An owed follow-up is a question of its own: it
+# spends no gap budget, survives a turn a confirmation takes (asked right after
+# the confirmation is resolved), is asked once per item and session, and a turn
+# whose only content was "no example" does not mark the gap addressed.
+# The three delivered shapes, synthetic names.
+# ---------------------------------------------------------------------------
+
+_NO_EX_EN = "I can't give you a concrete example of Terraform."
+_NO_EX_DE = "Zu Terraform kann ich kein konkretes Beispiel nennen."
+_TF_EN = "About Terraform: have you worked with it, even without a specific example?"
+_TF_DE = "Zu Terraform: Hast du damit gearbeitet, auch ohne konkretes Beispiel?"
+
+
+@pytest.mark.asyncio
+async def test_b4_agent_no_example_on_the_gaps_last_turn_beside_a_replace_proposal(db):
+    """daniel3 (agent): the gap's follow-up answered with "no example", ops [],
+    and a bullet-replace proposal queued on the same turn. Before: budget 1 -> 0,
+    the replace question came next, the gap was marked addressed, no follow-up."""
+    job, created, writer = await _session(db)
+    first = await _answer(db, created.session_id, "I ran Kubernetes clusters at Acme.",
+                          _writing_bridge(add_skills=["Kubernetes"]), writer, door="agent")
+    assert first.question == "And Terraform?", "fixture: the partial-coverage follow-up spends the budget"
+    assert (await _latest_cluster(db, job.id, _INFRA))["outcome"]["asked"] == 1
+
+    owed = await _answer(db, created.session_id, _NO_EX_EN,
+                         _writing_bridge(no_example=["Terraform"], addressed=False,
+                                         replace_proposals=[_REPLACE]), writer, door="agent")
+    assert owed.question == _TF_EN, "the follow-up comes first, the replace question waits"
+    assert owed.current_gap_id == _INFRA
+    assert _INFRA not in (owed.addressed_gap_ids or []), "'no example' alone does not address the gap"
+
+    reply = _writing_bridge(add_skills=["Terraform"])
+    after = await _answer(db, created.session_id, "Yes, but without a specific example.", reply, writer,
+                          door="agent")
+    assert reply.calls[-1]["answer_about"] == "Terraform"
+    assert after.current_gap_id == "bullet-replace-1", "then the queued replace question"
+    assert (await _latest_cluster(db, job.id, _INFRA))["outcome"]["asked"] == _PER_GAP, \
+        "the follow-up's reply spent no gap budget"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["interview", "agent"])
+async def test_b4_web_no_example_beside_a_confirmation_is_asked_after_it(db, door):
+    """danielw (web), first try: other content + "no example" + a skill-merge
+    confirmation. Before: the confirmation, then a writer question; the item was
+    lost. Now: the confirmation (one question), then the ruled follow-up."""
+    job, created, writer = await _session(db, jd_language="de")
+    conf = await _answer(db, created.session_id, "Kubernetes betreibe ich bei Acme. " + _NO_EX_DE,
+                         _writing_bridge(add_skills=["Kubernetes"], no_example=["Terraform"], confirm=True),
+                         writer, door=door)
+    assert conf.question == "Add 'Offset bookkeeping' as a separate skill?", "one question: the confirmation"
+    n = len(writer.calls)
+    owed = await _answer(db, created.session_id, "Neither — don't add it", _writing_bridge(), writer,
+                         door=door)
+    assert owed.question == _TF_DE
+    assert len(writer.calls) == n, "the earned partial-coverage follow-up is not asked beside it"
+    reply = _writing_bridge(add_skills=["Terraform"])
+    await _answer(db, created.session_id, "Ja, aber ohne Beispiel.", reply, writer, door=door)
+    assert reply.calls[-1]["answer_about"] == "Terraform"
+
+
+@pytest.mark.asyncio
+async def test_b4_web_no_example_alone_after_the_budget_went_to_a_confirmation_and_a_follow_up(db):
+    """danielw (web), second try: the confirmation and the writer's follow-up
+    spent the budget; "no example" alone then moved the interview on. Now the
+    follow-up is asked, and the gap is not marked addressed by that turn."""
+    job, created, writer = await _session(db, jd_language="de")
+    await _answer(db, created.session_id, "Kubernetes betreibe ich bei Acme.",
+                  _writing_bridge(add_skills=["Kubernetes"], confirm=True), writer)
+    follow = await _answer(db, created.session_id, "Neither — don't add it", _writing_bridge(), writer)
+    assert follow.question == "And Terraform?", "fixture: the writer's follow-up after the confirmation"
+    owed = await _answer(db, created.session_id, _NO_EX_DE,
+                         _writing_bridge(no_example=["Terraform"], addressed=False), writer)
+    assert owed.question == _TF_DE  # (the gap was addressed by the Kubernetes answer, not this turn)
+    done = await _answer(db, created.session_id, "Nein, nie.", _writing_bridge(deny=["Terraform"]), writer)
+    assert done.complete is True
+    assert (await _latest_cluster(db, job.id, _INFRA))["outcome"]["asked"] == _PER_GAP
+
+
+@pytest.mark.asyncio
+async def test_b4_the_reply_turn_gets_no_retry_and_no_second_ruled_line(db):
+    """The reply settles the item by the normal rules; a reply that wrote
+    nothing is not asked for "a more specific example" — the interview moves on."""
+    job, created, writer = await _session(db)
+    await _answer(db, created.session_id, _NO_EX_EN,
+                  _writing_bridge(no_example=["Terraform"], addressed=False), writer)
+    n = len(writer.calls)
+    resp = await _answer(db, created.session_id, "Hm.", _writing_bridge(addressed=False), writer)
+    assert not _ruled(resp.question)
+    assert resp.complete is True and len(writer.calls) == n
+
+
+@pytest.mark.asyncio
+async def test_b4_once_per_item_then_a_no_example_only_turn_does_not_address_the_gap(db):
+    """Full interview: gap 1 asks the line about Terraform; on gap 2 (last
+    budgeted ask) the same item again gets no second line, and that turn —
+    whose only content was "no example" — leaves gap 2 unaddressed."""
+    from sqlalchemy import select
+
+    from applire.models.session import InterviewSession
+    from applire.schemas.session import SessionCreateRequest
+    from applire.services.session import create_session
+
+    api = _cluster(_API, "API development", ["FastAPI"],
+                   outcome={"asked": _PER_GAP - 1, "covered": [], "declined": [], "session_ids": []})
+    job, _p, _r = await _seed(db, clusters=[_cluster(_INFRA, "Cloud infrastructure", ["Kubernetes", "Terraform"]), api])
+    writer = _writer("Kubernetes and Terraform - where?", "FastAPI?")
+    with patch("applire.services.session.question_generator_with_profile", new=writer):
+        full = await create_session(SessionCreateRequest(job_id=job.id, mode="targeted"), db, _provider())
+    first = await _answer(db, full.session_id, _NO_EX_EN,
+                          _writing_bridge(no_example=["Terraform"], addressed=False), writer)
+    assert first.question == _TF_EN
+    moved = await _answer(db, full.session_id, "Hm.", _writing_bridge(addressed=False), writer)
+    assert moved.current_gap_id == _API
+    last = await _answer(db, full.session_id, "No example for terraform there either.",
+                         _writing_bridge(no_example=[" terraform"], addressed=False), writer)
+    assert not _ruled(last.question) and last.complete is True
+    row = (await db.execute(select(InterviewSession).where(InterviewSession.id == full.session_id))).scalar_one()
+    await db.refresh(row)
+    assert _API not in row.state.get("addressed_gaps", [])
+
+
+@pytest.mark.asyncio
+async def test_b4_the_follow_up_adds_one_question_to_the_ceiling(db):
+    from sqlalchemy import select
+
+    from applire.models.session import InterviewSession
+
+    job, created, writer = await _session(db)
+    row = (await db.execute(select(InterviewSession).where(InterviewSession.id == created.session_id))).scalar_one()
+    before = int(row.state["hard_ceiling"])
+    await _answer(db, created.session_id, _NO_EX_EN,
+                  _writing_bridge(no_example=["Terraform"], addressed=False), writer)
+    await db.refresh(row)
+    assert row.state["hard_ceiling"] == before + 1
+
+
+@pytest.mark.asyncio
+async def test_b4_a_gap_left_open_while_the_confirmation_was_on_screen_gets_no_owed_line(db):
+    job, created, writer = await _session(db, jd_language="de")
+    await _answer(db, created.session_id, "Kubernetes betreibe ich bei Acme. " + _NO_EX_DE,
+                  _writing_bridge(add_skills=["Kubernetes"], no_example=["Terraform"], confirm=True), writer)
+    await _leave_open(db, job.id, _INFRA)
+    resp = await _answer(db, created.session_id, "Neither — don't add it", _writing_bridge(), writer)
+    assert not _ruled(resp.question)
+
+
+def test_b4_an_owed_line_is_for_its_own_gap_only_and_once():
+    from applire.services.interview import no_example as ne
+
+    state: dict = {}
+    ne.owe(state, "g1", "Terraform")
+    assert ne.take_owed(state, "g2") is None and ne.OWED_KEY not in state
+    ne.owe(state, "g1", "Terraform")
+    ne.mark_asked(state, "g1", "terraform")
+    assert ne.take_owed(state, "g1") is None, "asked meanwhile: not owed any more"
+    fresh: dict = {}
+    ne.owe(fresh, "g1", "Terraform")
+    assert ne.take_owed(fresh, "g1") == "Terraform"

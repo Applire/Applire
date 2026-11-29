@@ -1300,6 +1300,23 @@ async def _handle_interview_confirmation_answer(
     state.pop("pending_interview_confirmation_queue", None)
 
     current_gap = state["critical_gaps"][current_idx]
+    # B4 (delivery re-probe 2026-11-29) — the no-example follow-up the gap
+    # answer owed is asked now, before the deferred coverage follow-up: one
+    # question per turn, the person's own open item first.
+    owed_item = no_example_follow_up.take_owed(state, current_gap)
+    if owed_item is not None and not await _gap_left_open(state, db, record, current_gap):
+        from types import SimpleNamespace
+
+        owed_turn = SimpleNamespace(
+            denial_recorded=False, no_write_receipt=None, addressed=applied, written_at=None,
+            conflict_summaries=None,
+        )
+        return _with_receipt(
+            await _ask_no_example_follow_up(
+                record, state, db, current_gap, current_idx, owed_item, owed_turn, lang,
+            ),
+            _follow_up_receipt(receipt),
+        )
     follow_up = await _ask_deferred_follow_up(
         record, state, db, provider, current_gap, current_idx, profile_record, lang, applied,
     )
@@ -1320,6 +1337,30 @@ async def _handle_interview_confirmation_answer(
         await _ask_or_complete_at(record, state, db, provider, current_idx + 1, lang),
         receipt,
     )
+
+
+async def _gap_left_open(
+    state: InterviewState, db: AsyncSession, record: InterviewSession, current_gap: str
+) -> bool:
+    """Ruling K-1 read at ask time: the person left ``current_gap`` open while
+    another question was on screen (the latest analysis row's cluster)."""
+    job_id = state.get("job_id")
+    if not job_id:
+        return False
+    row = (
+        await db.execute(
+            select(GapAnalysis)
+            .where(
+                GapAnalysis.job_analysis_id == uuid.UUID(str(job_id)),
+                GapAnalysis.user_id == record.user_id,
+                GapAnalysis.deleted_at.is_(None),
+            )
+            .order_by(GapAnalysis.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    cluster = gap_coverage.cluster_by_id(row.gap_clusters, current_gap) if row is not None else None
+    return cluster is not None and gap_coverage.is_left_open(cluster)
 
 
 async def _ask_deferred_follow_up(
@@ -2683,6 +2724,7 @@ async def _record_cluster_turn(
     updated_profile: dict,
     recorded_limits: list[str] | None = None,
     scope_answer: str | None = None,
+    charge: bool = True,
 ) -> tuple[dict | None, list[str]]:
     """ADR-089 clauses 2 and 3 — after this turn's #188 seam: classify the
     cluster's open members against the session row's ledger and write the
@@ -2753,7 +2795,9 @@ async def _record_cluster_turn(
         cluster_id=current_gap,
         member_facts=facts,
         session_id=str(record.id),
-        charge=True,
+        # B4 (delivery re-probe 2026-11-29): the reply to the no-example
+        # follow-up answers a question of its own — it is not charged.
+        charge=charge,
         user_id=record.user_id,
         recorded_limits=recorded_limits,
         scope_answer=scope_answer,
@@ -4241,9 +4285,11 @@ async def _ask_no_example_follow_up(
     budget like any follow-up. The reply is reconciled with ``answer_about =
     item`` (``take_pending`` at the top of the next turn)."""
     no_example_follow_up.mark_asked(state, current_gap, item)
-    qpg = dict(state.get("questions_per_gap", {}))
-    qpg[current_gap] = int(qpg.get(current_gap, 1)) + 1
-    state["questions_per_gap"] = qpg
+    # B4 (delivery re-probe 2026-11-29): a question of its own — no gap budget
+    # spent (its reply is not charged either); one more on the ceiling, so the
+    # reply never ends the session on ``max_questions_reached``.
+    state["hard_ceiling"] = int(state.get("hard_ceiling") or 0) + 1
+    state.pop("deferred_follow_up", None)
     question = no_example_follow_up.follow_up_line(lang, item)
     state["current_question"] = question
     state["current_choices"] = None
@@ -5062,6 +5108,7 @@ async def _send_message_turn(
             if is_scope_cluster((state.get("gap_clusters_by_id") or {}).get(current_gap))
             else None
         ),
+        charge=no_example_reply_item is None,
     )
     cluster_coverage = _coverage_of(recorded_cluster)
     # Ruling K-1 — the candidate left this gap open while its question was on
@@ -5127,6 +5174,33 @@ async def _send_message_turn(
     # confirmation — the loop).
     resolving_confirmation = state.pop("resolving_confirmation", False)
 
+    # --- #853 shape 2 (ruled) + B4 (delivery re-probe 2026-11-29): "Zu X kann
+    # ich kein konkretes Beispiel nennen" stored no denial
+    # (``ReconcileResult.no_example``); the interview owes ONE follow-up about
+    # X, once per item and session, never on the follow-up's own reply turn,
+    # never for a gap the person left open. It is a question of its own: the
+    # gap's budget neither gates it nor pays for it, and a turn a confirmation
+    # takes parks it for right after the confirmation (below). Read here,
+    # before the confirmation branch, so that turn does not lose it. ---
+    no_example_item = (
+        no_example_follow_up.next_item(state, [
+            # #856 (Lead I's note): a missing FIGURE is never asked about as
+            # "have you worked with it?" — it is the no-figure statement.
+            n for n in getattr(turn, "no_example", None) or []
+            if not no_figure_items.is_missing_figure_item(n)
+        ])
+        if no_example_reply_item is None
+        and not left_open_now
+        and not scope_turn
+        and not reask_turn
+        else None
+    )
+    # B4: a turn whose only content for this gap was "no example" does not
+    # mark the gap addressed when the interview moves on.
+    no_example_only = (
+        bool(getattr(turn, "no_example", None)) and not addressed and not denial_recorded
+    )
+
     # --- US185: an unresolved ambiguity becomes a targeted confirmation question.
     # The reconciler never guesses entity identity (synonym role, project-vs-
     # position, DE<->EN employer); it asks. Surface that before advancing —
@@ -5142,6 +5216,10 @@ async def _send_message_turn(
                 "open_members": list(open_members),
                 "recorded_denials": [str(d) for d in (turn.denied_concepts or []) if d],
             }
+        # B4 — the no-example follow-up this answer owes is asked right after
+        # the confirmation; it takes precedence over the deferred follow-up.
+        if no_example_item is not None:
+            no_example_follow_up.owe(state, current_gap, no_example_item)
         return _with_coverage(
             await _ask_confirmation(record, state, db, turn, current_gap, current_idx),
             cluster_coverage,
@@ -5154,32 +5232,9 @@ async def _send_message_turn(
     # budget, not a per-session one.
     questions_for_gap = state.get("questions_per_gap", {}).get(current_gap, 1)
 
-    # --- #853 shape 2 (ruled): "Zu X kann ich kein konkretes Beispiel nennen"
-    # stored no denial (``ReconcileResult.no_example``); the interview asks ONE
-    # follow-up about X, once per item and session, never on the follow-up's own
-    # reply turn, never for a gap the person left open, never past the gap's
-    # budget (it counts against it like any follow-up). Precedence over the
-    # ADR-064 probe and the coverage follow-ups: it is the question this answer
-    # leaves open about X itself. ---
-    no_example_item = (
-        no_example_follow_up.next_item(state, [
-            # #856 (Lead I's note): a missing FIGURE is never asked about as
-            # "have you worked with it?" — it is the no-figure statement.
-            n for n in getattr(turn, "no_example", None) or []
-            if not no_figure_items.is_missing_figure_item(n)
-        ])
-        if no_example_reply_item is None
-        and not left_open_now
-        and not resolving_confirmation
-        and not scope_turn
-        and not reask_turn
-        and (
-            gap_coverage.remaining_budget(recorded_cluster, INTERVIEW_MAX_QUESTIONS_PER_GAP) > 0
-            if recorded_cluster is not None
-            else questions_for_gap < INTERVIEW_MAX_QUESTIONS_PER_GAP
-        )
-        else None
-    )
+    # --- #853 shape 2: the owed no-example follow-up (read above). Precedence
+    # over the ADR-064 probe and the coverage follow-ups: it is the question
+    # this answer leaves open about X itself. ---
     if no_example_item is not None:
         return _with_coverage(
             await _ask_no_example_follow_up(
@@ -5260,6 +5315,9 @@ async def _send_message_turn(
         and not left_open_now
         and not scope_turn
         and not reask_turn
+        # B4: the follow-up's reply settles its item; "a more specific
+        # example" after "no example" is never asked.
+        and no_example_reply_item is None
         and questions_for_gap < INTERVIEW_MAX_QUESTIONS_PER_GAP
         and recorded_cluster is not None
         and cluster_coverage is not None
@@ -5283,9 +5341,11 @@ async def _send_message_turn(
         or left_open_now
         or scope_turn
         or reask_turn
+        or no_example_reply_item is not None
     ):
         # Advance to next gap
-        state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
+        if not no_example_only:
+            state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
         await _replan_leadership_kind(state, updated_profile, db, record.user_id, current_idx)
         # Q8-6 — a corrected size left bullets naming the old number: ask
         # about each right away (queued right after this cluster).
