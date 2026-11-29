@@ -597,8 +597,9 @@ class TerminalReviewOutcome:
         findings and clean alike — and it supersedes every earlier invocation's verdict,
         which read a draft that no longer ships. Rounds are summed and notes kept (a note
         describes something that happened to the document). Otherwise this is
-        :meth:`worse_of` unchanged. Only the CV terminal review calls it; the letter's
-        folds keep :meth:`worse_of`.
+        :meth:`worse_of` unchanged. The CV terminal review calls it, and since RULING G-2
+        the letter's re-entry fold (``cover_letter``); the letter's fold of one
+        invocation's settles keeps :meth:`worse_of`.
         """
         if earlier is None:
             return self
