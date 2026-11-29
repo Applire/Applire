@@ -65,6 +65,18 @@ def docker_environment():
     yield
 
 
+@pytest.fixture(scope="session")
+def event_loop_policy():
+    """pytest-asyncio's loops for this tree: a usage writer left on a test's loop
+    is cancelled and awaited before the loop closes (pytest-asyncio 0.25 closes it
+    without cancelling; 1.x's ``asyncio.Runner`` already does), so it can never
+    strand the process-wide in-memory engine mid-call and hang a later test
+    (``tests/support/usage_writer_loop.py``)."""
+    from tests.support.usage_writer_loop import UsageWriterEndingPolicy
+
+    return UsageWriterEndingPolicy()
+
+
 @pytest_asyncio.fixture
 async def async_db(harness_owner_context):
     """Create an in-memory SQLite database for testing.
