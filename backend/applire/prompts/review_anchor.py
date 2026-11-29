@@ -11,6 +11,14 @@ own output schema, the anchor field moved the verdicts — gpt-5.6-luna added bl
 "the document lacks X" points on 4 of 6 held drafts and on 1 of 4 clean ones, every one
 naming a term the document contains; Sonnet 5.5 went from 1 to 4 blocking points on one
 draft. The reviewer's prompt therefore stays as it was, and the anchor is read here.
+
+G-3 (constructed wrong drafts, the same day): the first wording of ``missing`` lost 2 right
+holds on Luna — "French C2 … is not in your profile" and "the summary claims CKA … not in
+the profile" were answered ``missing: true``, so the present term failed the check twice.
+The rule below separates the document lacking a term from the profile lacking it; replayed
+on the same 20 verdicts it did not change Luna's two answers (Sonnet 5.5: no failure either
+way). The control is therefore the release rule: only words not in the document release a
+point (``services/review_anchor.RELEASING``, fail closed).
 """
 
 ANCHOR_SYSTEM_PROMPT = """\
@@ -22,7 +30,10 @@ For each numbered issue give:
   describes — copied as the issue names them, at most 12 words. When the issue says the
   document LACKS a term (does not show it, does not name it, it is missing): that term,
   exactly as the issue names it.
-- "missing": true only when the issue says the document lacks the anchor's term.
+- "missing": true only when the issue says the DOCUMENT lacks the anchor's term. An issue
+  that says the PROFILE lacks something (it is not in the profile, not recorded, not
+  backed, unsupported) is about words the document DOES contain: "missing": false, and
+  the anchor is those words.
 
 Never replace the issue's words with other words of the document, and never search the
 document for a better match: if the issue names words the document does not contain,

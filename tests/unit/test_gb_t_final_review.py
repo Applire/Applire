@@ -62,6 +62,8 @@ from applire.services.review_anchor import (  # noqa: E402
     MISSING_PRESENT,
     NO_ANCHOR,
     NOT_FOUND,
+    RELEASING,
+    doc_lines,
     anchor_failure,
     anchor_in_text,
     ledger_forms,
@@ -94,7 +96,8 @@ def test_the_reviewers_prompts_carry_no_anchor_field():
 def test_the_anchor_prompt_numbers_the_issues_after_the_document():
     p = render_anchor_prompt(f"  {CEE_BULLET} ", ["first issue ", "second issue"])
     assert p == f"DELIVERED DOCUMENT:\n{CEE_BULLET}\n\nISSUES:\n1. first issue\n2. second issue"
-    assert "never search" in ANCHOR_SYSTEM_PROMPT and '"missing": true only when' in ANCHOR_SYSTEM_PROMPT
+    assert "never search" in ANCHOR_SYSTEM_PROMPT and '"missing": true only when the issue says the DOCUMENT lacks' in ANCHOR_SYSTEM_PROMPT
+    assert 'An issue\n  that says the PROFILE lacks something' in ANCHOR_SYSTEM_PROMPT
 
 
 def test_the_anchor_answer_is_read_one_entry_per_issue_or_not_at_all():
@@ -102,7 +105,8 @@ def test_the_anchor_answer_is_read_one_entry_per_issue_or_not_at_all():
     assert read_anchors(ok, 2) == [("A", False), ("B", True)]
     assert read_anchors({"anchors": [{"anchor": "A"}, {"anchor": "B", "missing": "yes"}]}, 2) == [("A", False), ("B", False)]
     assert read_anchors({"anchors": [{"n": 1, "anchor": "A"}]}, 2) is None       # one short
-    assert read_anchors({"anchors": [{"n": True, "anchor": "A"}]}, 1) == [("A", False)]  # a bool is no index
+    # a bool is no index: True is read by position (here 2), so issue 1 has no answer
+    assert read_anchors({"anchors": [{"n": 2, "anchor": "B"}, {"n": True, "anchor": "A"}]}, 2) is None
     assert read_anchors({"issues": []}, 1) is None and read_anchors(None, 1) is None
 
 
@@ -111,6 +115,7 @@ def test_the_anchor_answer_is_read_one_entry_per_issue_or_not_at_all():
     ("Verfügbarkeitsziel von 99,9 % im SRE Kontext", True),       # dash folded
     ("Definition von SLOs … im SRE-Kontext", True),              # an elided middle
     ("Definition von SLOs, Fehlerbudgets und einem", True),       # punctuation tolerated
+    ("Definition von SLOs Fehlerbudgets und einem", True),        # … also when the anchor drops it
     ("„im SRE-Kontext“", True),                                   # quote marks stripped
     ("im Site-Reliability-Kontext", False),
     ("Definition von SLOs … als SRE-Lead", False),                # every part must be there
@@ -275,13 +280,35 @@ def test_only_the_verdict_that_ends_a_final_review_is_checked():
     assert not p4.anchor_calls
 
 
-def test_a_missing_point_whose_term_is_there_goes_back_with_the_ledger_forms():
+def test_a_missing_term_that_is_there_keeps_holding_without_a_reask():
+    # fail closed (G-3): Luna read "French C2 … is not in your profile" as missing — a
+    # present "missing" term cannot tell a wrong ask from a right truth point
     ledger = [{"concept": "GitOps", "surface_forms": ["GitOps", "ArgoCD GitOps"]}]
     gone = ("The CV does not show GitOps.", "GitOps", True)
-    p = _Scripted([[gone], [gone]])
+    p = _Scripted([[gone]])
     settle = _loop(p, ledger=ledger)
-    assert _reasks(p) == 1 and 'the term it says is missing, "GitOps", IS in the document' in p.reviewed[-1]
-    assert settle.anchor_facts == ((gone[0], "GitOps", False),)
+    assert _reasks(p) == 0 and len(p.anchor_calls) == 1
+    assert settle.blocking_issues == (gone[0],) and settle.anchor_facts == ((gone[0], "GitOps", True),)
+
+
+def test_a_point_without_an_anchor_keeps_holding_without_a_reask():
+    bare = ("The entry overstates the role.", "", False)
+    p = _Scripted([[bare]])
+    settle = _loop(p)
+    assert _reasks(p) == 0 and settle.anchor_facts == ((bare[0], "", True),)
+
+
+def test_only_a_not_found_anchor_releases():
+    assert RELEASING == frozenset({NOT_FOUND})
+
+
+def test_an_anchor_whose_words_stand_in_one_line_is_found_in_any_order():
+    text = "Schwarzwald Präzision GmbH\nAls CFO alleinige Gesamtverantwortung für den Monatsabschluss."
+    lines = doc_lines(text)
+    assert anchor_in_text("alleinige Gesamtverantwortung als CFO", _norm(text), lines)
+    assert not anchor_in_text("alleinige Gesamtverantwortung als CFO", _norm(text))       # without lines
+    # words spread over two lines are not one anchor
+    assert not anchor_in_text("Präzision Monatsabschluss GmbH", _norm(text), lines)
 
 
 def test_a_point_not_found_is_shown_on_the_card_and_holds_nothing():
@@ -384,3 +411,57 @@ def test_a_german_vault_sentence_in_an_english_bullet_counts_as_restated():
     assert vault_sentence_restated(vault, [bullet])
     # German function words are no content: they neither count nor carry the share
     assert not vault_sentence_restated(vault, ["Das wurde an die Teams so übergeben, werden wir sehen."])
+
+
+def test_a_short_subject_is_named_only_as_a_whole_token():
+    cap = TerminalNote(kind="code", key="cv.skills_cap", subjects=("S3",), text="x")
+    said = "Die Skills-Liste liegt über der Obergrenze; der Cap-Check nennt S3 als den zu entfernenden Eintrag."
+    assert _card([said], notes=(cap,))[said]["tag"] == "form"
+    inside = "The S3x bucket policy claims a hardening the profile does not record."
+    assert "tag" not in _card([inside], notes=(cap,))[inside]
+
+
+# --- 5. a limit the candidate stated with "nie" grounds the letter's sentence ---------
+
+from applire.services.limit_grounding import ungrounded_limits  # noqa: E402
+
+
+def test_a_limit_stated_with_nie_is_read_as_a_denial_on_both_sides():
+    ledger = [{"concept": "Integration platforms",
+               "surface_forms": ["Integration platforms", "Integrationsplattformen"]}]
+    denied = [{"concept": "Referenzarchitektur", "statement":
+               "Referenzdesigns für Integrationsplattformen habe ich nie erstellt; die zentrale "
+               "Schnittstellenplattform habe ich betrieben."}]
+    letter = {"body": {"paragraphs": ["I have not created reference designs for integration platforms."]}}
+    assert ungrounded_limits(letter, ledger, denied) == []
+    # the same sentence without that statement is still an invented limit
+    assert [f.concept for f in ungrounded_limits(letter, ledger, [])] == ["Integration platforms"]
+    # and a letter's own "nie" is read as a denial too
+    de = {"body": {"paragraphs": ["Integrationsplattformen habe ich nie aufgebaut."]}}
+    assert [f.concept for f in ungrounded_limits(de, ledger, [])] == ["Integration platforms"]
+
+
+def test_the_class_call_is_not_asked_about_a_point_not_found():
+    from applire.services.point_class import _open_findings
+
+    settle = ReviewSettle(path="review_only", approved=False, blocking_issues=(IAC[0], HELM[0]),
+                          minor_issues=(), rounds=1, settled={},
+                          anchor_facts=((IAC[0], IAC[1], False), (HELM[0], HELM[1], True)))
+    texts, _ = _open_findings(settle_to_outcome(settle, chain_id="cv_terminal_review"))
+    assert texts == [HELM[0]]
+
+
+def test_in_the_loop_a_reordered_anchor_of_one_line_holds_without_a_reask():
+    reordered = ("The bullet claims Helm charts and ArgoCD.", "ArgoCD GitOps and Helm charts introduced", False)
+    p = _Scripted([[reordered]])
+    settle = _loop(p)
+    assert _reasks(p) == 0 and settle.anchor_facts == ((reordered[0], reordered[1], True),)
+
+
+def test_an_anchor_listing_several_subjects_restates_the_fact():
+    # the re-probe point as the replayed anchor call names it
+    card = _card([MES_FINDING], anchors=[(MES_FINDING, "MES, API strategy, and integration governance", True)])
+    assert card[MES_FINDING]["tag"] == "coverage"
+    # one word beyond the subjects and the joiners: the finding is about those words
+    more = _card([MES_FINDING], anchors=[(MES_FINDING, "MES, API strategy and expert integration governance", True)])
+    assert more[MES_FINDING].get("tag") != "coverage"

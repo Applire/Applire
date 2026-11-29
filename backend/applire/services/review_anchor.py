@@ -46,9 +46,17 @@ def _tokens(text_norm: str) -> str:
     return " ".join(_WORD.findall(text_norm))
 
 
-def anchor_in_text(anchor: str, text_norm: str) -> bool:
+def doc_lines(text: str) -> list[frozenset[str]]:
+    """The word sets of the document's lines (one field, bullet or paragraph each)."""
+    return [frozenset(_WORD.findall(_norm(line))) for line in (text or "").splitlines() if line.strip()]
+
+
+def anchor_in_text(anchor: str, text_norm: str, lines: Sequence[frozenset[str]] = ()) -> bool:
     """Are ``anchor``'s words in the normalised document text? Every part of an elided
-    anchor must be; punctuation never decides it."""
+    anchor must be; punctuation never decides it. With ``lines`` (:func:`doc_lines`), a
+    part whose words all stand in ONE line of the document is found in any order (G-3:
+    "alleinige Gesamtverantwortung als CFO" for the line's "Als CFO alleinige
+    Gesamtverantwortung")."""
     parts = [p.strip(_QUOTES + " ") for p in _ELISION.split(anchor.strip().strip(_QUOTES))]
     parts = [p for p in parts if p]
     if not parts:
@@ -60,7 +68,10 @@ def anchor_in_text(anchor: str, text_norm: str) -> bool:
         if doc_tokens is None:
             doc_tokens = f" {_tokens(text_norm)} "
         toks = _tokens(_norm(part))
-        if not toks or f" {toks} " not in doc_tokens:
+        if toks and f" {toks} " in doc_tokens:
+            continue
+        words = frozenset(toks.split())
+        if not words or not any(words <= line for line in lines):
             return False
     return True
 
@@ -88,6 +99,7 @@ def anchor_failure(
     missing: bool,
     text_norm: str,
     forms_of: Callable[[str], Sequence[str]] | None = None,
+    lines: Sequence[frozenset[str]] = (),
 ) -> str | None:
     """``None`` when the anchor verifies, else the reason (:data:`NO_ANCHOR`,
     :data:`NOT_FOUND`, :data:`MISSING_PRESENT`)."""
@@ -96,8 +108,16 @@ def anchor_failure(
         return NO_ANCHOR
     if missing:
         forms = [a] + [f for f in (forms_of(a) if forms_of else ()) if f]
-        return MISSING_PRESENT if any(anchor_in_text(f, text_norm) for f in forms) else None
-    return None if anchor_in_text(a, text_norm) else NOT_FOUND
+        return MISSING_PRESENT if any(anchor_in_text(f, text_norm, lines) for f in forms) else None
+    return None if anchor_in_text(a, text_norm, lines) else NOT_FOUND
+
+
+#: GB-16, fail closed (main session, G-3 measured): the ONE reason that releases a point
+#: and goes back to the reviewer — the words it names are not in the document at all.
+#: A "missing" term that IS in the document stays a point: on Luna the anchor call read
+#: "… is not in your profile" as "the document lacks it" (2 of 20 right holds lost), so
+#: that reason cannot tell a wrong "missing" from a right truth point. No anchor holds too.
+RELEASING = frozenset({NOT_FOUND})
 
 
 def read_anchors(response: Any, count: int) -> list[tuple[str, bool]] | None:

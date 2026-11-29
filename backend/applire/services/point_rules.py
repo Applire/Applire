@@ -90,14 +90,40 @@ def advisory_class(key: str) -> str:
     return "coverage" if ADVICE_CODE_KEYS.get(key, "").startswith("coverage") else "form"
 
 
+#: The words that join subjects in an anchor ("MES, API strategy, and integration
+#: governance"). Closed list.
+_JOINERS = frozenset({"and", "or", "und", "oder", "sowie", "as", "well", "&", "the", "die", "der", "das"})
+
+
+def _only_subjects(anchor_norm: str, subjects: list[str]) -> bool:
+    """Is the (normalised) anchor made of the subjects alone, joined by commas and
+    :data:`_JOINERS`? Longest subject first, each removed where it stands."""
+    import re as _re
+    from applire.services.ats_audit import _norm
+
+    rest = f" {anchor_norm} "
+    hit = False
+    for sub in sorted({_norm(x) for x in subjects if x.strip()}, key=len, reverse=True):
+        pattern = r"(?<!\w)" + _re.escape(sub) + r"(?!\w)"
+        if _re.search(pattern, rest):
+            rest, hit = _re.sub(pattern, " ", rest), True
+    left = [w for w in _re.findall(r"\w+|&", rest) if w not in _JOINERS]
+    return hit and not left
+
+
 def advisory_class_restated(text: str, notes: list[dict], anchor: str = "") -> str | None:
     """GB-16: the class of the advisory code fact among ``notes`` that the finding
     ``text`` restates, else ``None``. A finding restates a fact when its text names one
     of the fact's term subjects (the product's presence reading) and its ``anchor`` —
-    the document words it is about, when it names them — is one of those subjects: a
-    finding anchored on other words (the bullet that states a level, a title) is about
-    those words and keeps its own class. ``coverage`` wins over ``form``."""
-    from applire.services.ats_audit import _norm, surface_present
+    the document words it is about, when it names them — is made of those subjects alone
+    (:func:`_only_subjects`): a finding anchored on other words (the bullet that states a
+    level, a title) is about those words and keeps its own class. ``coverage`` wins over
+    ``form``."""
+    from applire.services.ats_audit import _norm, surface_present, surface_present_whole_token
+
+    def _names(subject: str, t: str) -> bool:
+        # a short subject ("S3") only as a whole token
+        return (surface_present if len(subject.strip()) >= 4 else surface_present_whole_token)(subject, t)
 
     t = _norm(text or "")
     a = _norm(anchor or "")
@@ -106,9 +132,9 @@ def advisory_class_restated(text: str, notes: list[dict], anchor: str = "") -> s
         key = str(n.get("key") or "")
         if n.get("kind") != "code" or key not in _TERM_SUBJECT_KEYS:
             continue
-        subjects = [s for s in (n.get("subjects") or []) if isinstance(s, str) and len(s.strip()) >= 3]
-        named = [s for s in subjects if surface_present(s, t)]
-        if named and (not a or any(_norm(s) == a for s in subjects)):
+        subjects = [s for s in (n.get("subjects") or []) if isinstance(s, str) and len(s.strip()) >= 2]
+        named = [s for s in subjects if _names(s, t)]
+        if named and (not a or _only_subjects(a, subjects)):
             found.add(advisory_class(key))
     if not found:
         return None

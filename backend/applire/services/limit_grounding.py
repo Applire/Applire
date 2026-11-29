@@ -87,6 +87,13 @@ _DENIAL_MARKERS: tuple[str, ...] = (
     "keine eigene erfahrung",
     "keine erfahrung",
     "noch nie",
+    # GB-16 (traced on re-probe letter 1189fd96): "… habe ich nie erstellt" carried no
+    # marker — neither in a candidate's statement (its clause grounded nothing) nor in a
+    # letter (an invented "nie" limit was not seen: the direction that ships).
+    "habe ich nie",
+    "hatte ich nie",
+    "ich habe nie",
+    "ich hatte nie",
     "noch keine",
     "fehlt mir",
     "mir fehlt",

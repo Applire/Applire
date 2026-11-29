@@ -1025,13 +1025,15 @@ async def review_and_refine(
         verdicts) and code looks them up in the text the reviewer read. A failing anchor
         goes back to the reviewer ONCE, on the same draft — its answer is the verdict, and
         its blocking issues are anchored again. An issue failing again is reported
-        ``found=False`` (shown on the card without holding). A failed or malformed anchor
+        ``found=False`` (shown on the card without holding). Only an anchor whose words
+        are not in the document fails (``review_anchor.RELEASING``, fail closed): a
+        "missing" term that is there, or no anchor, keeps the point holding. A failed or malformed anchor
         call or re-ask reports nothing for the issues it could not check: they hold as
         before (fail closed)."""
         from applire.prompts.review_anchor import ANCHOR_SYSTEM_PROMPT, render_anchor_prompt
         from applire.services.ats_audit import _norm
         from applire.services.review_anchor import (
-            anchor_failure, ledger_forms, read_anchors, render_anchor_reask,
+            RELEASING, anchor_failure, doc_lines, ledger_forms, read_anchors, render_anchor_reask,
         )
 
         try:
@@ -1041,6 +1043,7 @@ async def review_and_refine(
                            chain_id, type(exc).__name__)
             text = stringify_draft(reviewed)
         text_norm = _norm(text or "")
+        lines = doc_lines(text or "")
         forms_of = ledger_forms(anchor_ledger)
 
         async def _anchored(verdict: dict) -> list[tuple[ReviewIssue, str, str | None]] | None:
@@ -1066,7 +1069,14 @@ async def review_and_refine(
                 logger.warning("REVIEW_ANCHOR chain=%s attempt=%d anchor answer unusable; "
                                "the points hold as given", chain_id, attempt + 1)
                 return None
-            return [(i, a, anchor_failure(a, m, text_norm, forms_of)) for i, (a, m) in zip(blk, anchors)]
+            out = []
+            for i, (a, m) in zip(blk, anchors):
+                reason = anchor_failure(a, m, text_norm, forms_of, lines)
+                if reason and reason not in RELEASING:
+                    logger.info("REVIEW_ANCHOR chain=%s %s — the point holds (fail closed)", chain_id, reason)
+                    reason = None
+                out.append((i, a, reason))
+            return out
 
         first = await _anchored(review)
         if first is None:
