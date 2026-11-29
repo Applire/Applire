@@ -660,3 +660,90 @@ async def test_another_roles_identical_line_is_not_this_roles_scope():
     v, _ = await _run("Responsible for two production areas and an approximately €6 million budget.",
                       Judge(work="VERANTWORTUNG", result="Budgetverantwortung"), vault=vault)
     assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+# MD-GB19 (main session, 2026-11-29): a judged "work" that is the figure's own
+# result sentence (it carries the figure, names no unit, and its words are that
+# whole sentence) is no work. It reads as the answer the judge prompt asks for
+# in that position: a sentence with nothing written before it presents the
+# figure by itself (no work: placed); a bare result written after work in the
+# same bullet or paragraph is credited to the work it follows (held, as today).
+TESTS_LINE = "Built automated end-to-end tests for all system connections, running before every release."
+TURNAROUND_DE = "Durchlaufzeit von der Probe bis zum Befund um 30 % verkürzt."
+RESULT_SENTENCE = "Reduced turnaround time from sample to result by 30%."
+LAB = _vault([TURNAROUND_DE], ["Automatisierte End-to-End-Tests für alle Systemkopplungen aufgebaut; sie laufen vor jedem Release."])
+
+
+class SelfJudge:
+    """Names *words* as the figure's work with no unit (the stored answer shape)
+    and the units holding *result* as the same result."""
+
+    def __init__(self, words, result="Durchlaufzeit"):
+        self.words, self.result = words, result
+
+    async def aparse_json(self, prompt, **kw):
+        units = dict(re.findall(r"^(U\d+): (.*)$", prompt, re.MULTILINE))
+        ids = re.findall(r'^\{"id": "(I\d+)"', prompt, re.MULTILINE)
+        return {"items": [{"id": i, "works": [{"words": self.words, "units": []}], "result_words": "turnaround time",
+                           "result_units": [u for u, t in units.items() if self.result in t]} for i in ids]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("words", [RESULT_SENTENCE, "reduced turnaround time from sample to result by 30%"])
+async def test_a_result_sentence_named_as_its_own_work_is_no_work(words):
+    v, unavailable = await _run(RESULT_SENTENCE, SelfJudge(words), LAB)
+    assert v.verdict == "grounded" and unavailable == 0
+
+
+@pytest.mark.asyncio
+async def test_the_delivered_second_sentence_result_is_still_credited_to_the_work_it_follows():
+    """The delivered bullet: the result is its own sentence AFTER the testing work
+    in the same bullet; a reader takes it as that work's outcome (judge rule)."""
+    v, _ = await _run(f"{TESTS_LINE} {RESULT_SENTENCE}", SelfJudge(RESULT_SENTENCE), LAB)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_a_result_joined_by_a_semicolon_stays_held():
+    """The 11-28 shape: the result clause after ';' is not the figure's whole sentence."""
+    line = TESTS_LINE[:-1] + "; reduced turnaround time from sample to result by 30%."
+    v, _ = await _run(line, SelfJudge("reduced turnaround time from sample to result by 30%"), LAB)
+    assert v.verdict == "misattributed"
+
+
+@pytest.mark.asyncio
+async def test_part_of_the_result_sentence_is_still_a_work():
+    v, _ = await _run(RESULT_SENTENCE, SelfJudge("turnaround time from sample to result"), LAB)
+    assert v.verdict == "misattributed"
+
+
+@pytest.mark.asyncio
+async def test_a_work_with_a_unit_is_read_as_before_even_with_the_sentences_words():
+    class UnitJudge(SelfJudge):
+        async def aparse_json(self, prompt, **kw):
+            out = await super().aparse_json(prompt, **kw)
+            units = dict(re.findall(r"^(U\d+): (.*)$", prompt, re.MULTILINE))
+            tests = [u for u, t in units.items() if "End-to-End" in t]
+            for a in out["items"]:
+                a["works"][0]["units"] = tests
+            return out
+    v, _ = await _run(RESULT_SENTENCE, UnitJudge(RESULT_SENTENCE), LAB)
+    assert v.verdict == "misattributed"
+
+
+def _letter(paragraph_sentences, sentence):
+    letter = {"body": {"paragraphs": [" ".join(paragraph_sentences)]}}
+    res = [ClaimResult(
+        claim=Claim(text=sentence, location="body.paragraphs[0]", kind="sentence", source_experience_id=None),
+        verdict=ClaimVerdict(verdict="grounded", checker="numbers", detail="x", detail_key="figuresTrace"))]
+    return res, letter
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first, held", [(True, False), (False, True)])
+async def test_a_letter_result_sentence_is_no_work_only_when_nothing_comes_before_it(first, held):
+    work = "I built automated end-to-end tests for all system connections."
+    sents = [RESULT_SENTENCE, work] if first else [work, RESULT_SENTENCE]
+    res, letter = _letter(sents, RESULT_SENTENCE)
+    out, _ = await resolve_figure_placements(res, _claimable_index(LAB), LAB, SelfJudge(RESULT_SENTENCE), letter_data=letter)
+    assert (out[0].verdict.verdict == "misattributed") is held
