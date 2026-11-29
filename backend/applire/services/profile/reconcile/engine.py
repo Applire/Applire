@@ -273,7 +273,9 @@ async def reconcile(
     # #853 shape 1 (ruled) — a denial the person's answer can carry neither by
     # naming the item nor by a negation is refused. Before G-3, so a chip-only
     # answer's own rule still decides what remains.
-    denials, refused_denials = unsaid_denial_gate(denials, new_info, source)
+    # MD-GB20 — a denial of an item the profile holds is kept only as a plain
+    # no (a kept one of a confirmed skill also demotes it below, #485).
+    denials, refused_denials = unsaid_denial_gate(denials, new_info, source, profile=profile)
     # G-3 (ADR-064 / ADR-059 amended 2026-11-04; MD6-7) — an answer that is
     # ONLY a choice Applire offered carries no word of the candidate's own, so
     # its denials are not the candidate's no: dropped HERE, before the stance

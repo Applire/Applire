@@ -595,3 +595,55 @@ async def test_seam_i4_opening_no_without_answer_about_is_refused(db):
     await _seed_profile(db)
     turn = await _door_interview_about(db, _Provider(_deny("Kubernetes")), OPENING_NO, None)
     assert turn.denied_concepts == [] and turn.refused_denials == ["Kubernetes"]
+
+
+# --------------------------------------------------------------------------
+# MD-GB20 (2026-11-29): a denial of a profile-held skill is kept only as a
+# plain no; then it is stored AND demoted as today (#485). Delivery run 3:
+# "Not the whole platform, the Django monolith remains" denied Django.
+
+DJANGO_DELIVERED = (
+    "I migrated two internal Frachtwerk services from Flask to FastAPI in 2024: async endpoints "
+    "for webhook fan-out, with pydantic models shared with the consumer contract tests. Not the "
+    "whole platform, the Django monolith remains, but I've shipped and operated FastAPI in production."
+)
+
+
+async def _seed_django(db):
+    record = make_master_profile(profile_json={
+        "personal_info": {"name": "Mara Test", "email": "mara@example.de"},
+        "skills": [{"name": "Django", "category": "technical", "status": "confirmed"}],
+        "work_experience": [{"id": W, "company": "Frachtwerk GmbH", "role": "Backend Engineer",
+                             "start_date": "2019-01", "technologies": ["Django"]}],
+    })
+    db.add(record)
+    await db.commit()
+
+
+def _skill_status(meta_profile: dict, name: str):
+    return [s.get("status") for s in meta_profile.get("skills") or [] if s.get("name") == name]
+
+
+async def _profile_json(db) -> dict:
+    from sqlalchemy import select
+
+    from applire.models.profile import MasterProfile
+
+    db.expire_all()
+    return (await db.execute(select(MasterProfile))).scalars().one().profile_json or {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["interview", "testimony", "claims"])
+@pytest.mark.parametrize("answer, stored", [
+    (DJANGO_DELIVERED, False),
+    ("Django haben wir nicht nur im Monolithen eingesetzt.", False),
+    ("Nein.", True),
+], ids=["delivered", "lack_in_its_clause_not_a_plain_no", "plain_no"])
+async def test_seam_md_gb20_a_held_skill_is_denied_and_demoted_only_on_a_plain_no(db, door, answer, stored):
+    await _seed_django(db)
+    await _run(door, db, _Provider(_deny("Django")), answer, None)
+    meta = await _meta(db)
+    assert ("Django" in _denied(meta)) is stored
+    assert _refused_concepts(meta) == ([] if stored else ["Django"])
+    assert _skill_status(await _profile_json(db), "Django") == (["denied"] if stored else ["confirmed"])

@@ -110,11 +110,14 @@ def test_gate_bare_negation_keeps_all():
     assert unsaid_denial_gate(["Kubernetes", "Rust"], info, src) == (["Kubernetes", "Rust"], [])
 
 
-def test_gate_refuses_exactly_the_unnamed_item():
+def test_gate_refuses_the_unnamed_item_and_a_named_one_without_a_lack():
+    # Delivery run 3 (naming is not denying): "Ich habe mit Python … gearbeitet"
+    # names Python and AFFIRMS it, so its denial is refused too; the old rule
+    # kept every named item.
     for src in sorted(STATEMENT_SOURCES):
         kept, refused = unsaid_denial_gate(["Kubernetes", "Python"], ANSWER, src)
-        assert kept == ["Python"]
-        assert refused == ["Kubernetes"]
+        assert kept == []
+        assert refused == ["Kubernetes", "Python"]
 
 
 def test_gate_interview_source_is_a_statement_source():

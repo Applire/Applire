@@ -92,7 +92,7 @@ def _cluster(cid: str, label: str, members: list[str], *, category: str = "C", o
     }
 
 
-async def _seed(db, *, clusters=None, ledger=None, jd_language="en"):
+async def _seed(db, *, clusters=None, ledger=None, jd_language="en", skills=None):
     """Job + profile + ONE analysis row carrying a keyword ledger and clusters."""
     from applire.models.gap import GapAnalysis
     from applire.models.job import JobAnalysis
@@ -108,7 +108,7 @@ async def _seed(db, *, clusters=None, ledger=None, jd_language="en"):
     await retire_live_profiles(db)  # one live vault per owner (ADR-092 cl. 2)
     profile = make_master_profile(profile_json={
         "personal_info": {"name": "Mara Test", "email": "mara@example.de"},
-        "skills": [{"name": "Python", "category": "technical"}],
+        "skills": skills if skills is not None else [{"name": "Python", "category": "technical"}],
         "work_experience": [{"company": "Acme GmbH", "role": "Engineer", "start_date": "2020-01"}],
     })
     db.add_all([job, profile])
@@ -374,3 +374,54 @@ async def test_the_gap_click_ends_after_the_budget_too(db):
     out = await _walk(db, created, writer, _Reconciler(denials=["crypto"]), 6)
     assert len(out) == 2 and out[-1].complete
     assert [c.get("gap") for c in writer.calls] == [_CRYPTO, _CRYPTO]
+
+
+# --- Delivery run 3 + MD-GB20 (2026-11-29): naming is not denying, and a
+# profile-held skill is denied only by a plain no. The delivered answer named
+# Django as context; the reconciler denied it; the profile lists Django. Now:
+# refused, the topic stays open, a plain "No." stores AND demotes it (#485). ---
+
+_BACKEND = "cluster-backend"
+DJANGO_DELIVERED = (
+    "I migrated two internal Frachtwerk services from Flask to FastAPI in 2024: async endpoints "
+    "for webhook fan-out, with pydantic models shared with the consumer contract tests. Not the "
+    "whole platform, the Django monolith remains, but I've shipped and operated FastAPI in production."
+)
+
+
+async def _django_skill_status(db):
+    from sqlalchemy import select
+
+    from applire.models.profile import MasterProfile
+
+    db.expire_all()
+    rows = (await db.execute(select(MasterProfile))).scalars().all()
+    live = [r for r in rows if (r.profile_json or {}).get("metadata") is not None] or rows
+    return [s.get("status") for s in (live[-1].profile_json or {}).get("skills") or [] if s.get("name") == "Django"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["interview", "agent"])
+async def test_the_delivered_django_answer_is_refused_the_topic_stays_open_and_a_plain_no_demotes(db, door):
+    from unittest.mock import patch
+
+    from applire.schemas.session import SessionCreateRequest
+    from applire.services.session import create_session
+
+    # the gap is Django testing (the profile's Django skill does not cover it)
+    ledger = [_row("Django testing"), _row("FastAPI")]
+    clusters = [_cluster(_BACKEND, "Backend Engineering", ["Django testing"]),
+                _cluster(_API, "API development", ["FastAPI"])]
+    job, _p, _r = await _seed(db, clusters=clusters, ledger=ledger,
+                              skills=[{"name": "Django", "category": "technical", "status": "confirmed"}])
+    writer = _writer("Q1?", "Q2?", "Q3?")
+    with patch("applire.services.session.question_generator_with_profile", new=writer):
+        created = await create_session(SessionCreateRequest(job_id=job.id, mode="targeted"), db, _provider())
+    out = await _walk(db, created, writer, _Reconciler(script=[["Django"], ["Django"]]), 2,
+                      answers=[DJANGO_DELIVERED, "No."], door=door)
+    assert [c.get("gap") for c in writer.calls][:2] == [_BACKEND, _BACKEND], "the topic stays open"
+    assert not out[0].complete
+    denied, refused_log = await _denied(db)
+    assert refused_log[0] == ["Django"], "T1: naming Django as context is no denial of it"
+    assert denied == ["Django"]
+    assert await _django_skill_status(db) == ["denied"], "the plain no demotes the held skill as before (#485)"
