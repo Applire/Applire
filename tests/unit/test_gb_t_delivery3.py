@@ -345,3 +345,50 @@ def test_a_level_the_profile_does_not_record_names_no_value():
     vault = {**FIELD_VAULT, "languages": [*FIELD_VAULT.get("languages", []), {"language": "Italienisch"}]}
     points = _held_field_points(vault, languages=[{"language": "Italienisch", "level": "B2"}])
     assert points and all("the profile records" not in p["plain"] for p in points)
+
+
+# ── delivery re-probe (5): a list of the credentials the profile records ─────
+
+CRED_VAULT = {
+    **NURSE_VAULT,
+    "certifications": [{"name": "Advanced Life Support (ALS)"}, {"name": "NMC Registered Nurse (Adult)"},
+                       {"name": "Goethe-Zertifikat B1 (German)"}, {"name": "Defizitbescheid"}],
+    "education": [{"degree": "B.Sc. Nursing", "institution": "Coastal College of Nursing"}],
+}
+CRED_LIST = ("I hold Advanced Life Support certification, NMC Registered Nurse (Adult) registration, "
+             "a Goethe-Zertifikat B1")
+
+
+async def _one_sentence(text, vault=CRED_VAULT):
+    letter = {"recipient": {"company": "Rheinau Klinikum"}, "body": {"paragraphs": [text]}}
+    rep = await A.audit_document("cover_letter", vault, letter_data=letter, provider=None,
+                                 document_language="en", entailment=False)
+    return [(c.claim.text, c.verdict.verdict) for c in rep.claims]
+
+
+@pytest.mark.parametrize("text", [
+    CRED_LIST + ".",
+    CRED_LIST + ", and am progressing German nursing qualification recognition after receiving a Defizitbescheid.",
+    "I also hold a B.Sc. Nursing and the Advanced Life Support certificate.",
+    "Ich besitze das Goethe-Zertifikat B1 und die Zertifizierung Advanced Life Support.",
+])
+@pytest.mark.asyncio
+async def test_a_list_of_recorded_credentials_grounds_on_the_credential_entries(text):
+    rows = await _one_sentence(text)
+    assert rows[0][1] == "grounded", rows
+
+
+@pytest.mark.parametrize("text", [
+    CRED_LIST + ", a PRINCE2 Practitioner certificate.",          # an item the profile does not record
+    "I hold Advanced Life Support certification, a Goethe-Zertifikat C1.",  # a level it does not record
+    "I hold Advanced Life Support certification and led the resuscitation team.",
+    "I am working towards Advanced Life Support certification, NMC Registered Nurse (Adult) registration.",
+    "I do not hold Advanced Life Support certification, NMC Registered Nurse (Adult) registration.",
+    "I hold Advanced Life Support instructor certification, NMC Registered Nurse (Adult) registration.",
+    "I hold Advanced Life Support certification, a licence.",                 # an item that names nothing
+    "I hold Advanced Life Support certification, a preceptor for newly qualified nurses.",  # a position's line
+])
+@pytest.mark.asyncio
+async def test_a_credential_list_with_anything_the_profile_does_not_record_is_not_grounded(text):
+    rows = await _one_sentence(text)
+    assert rows[0][1] != "grounded", rows
