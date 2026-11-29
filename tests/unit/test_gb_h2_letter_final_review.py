@@ -29,6 +29,7 @@ import test_letter_v2 as lv2  # noqa: E402
 from test_letter_v2 import _site_prompt_without_the_shared_context, db, v2  # noqa: E402,F401
 
 TRUTH = "The second paragraph claims a 40 % budget cut the profile never states."
+TRUTH2 = "The third paragraph claims a team of 30 the profile never records."
 COVER = "The letter does not use the posting's term SAP S/4HANA."
 FORM = "The closing repeats the opening sentence."
 
@@ -42,8 +43,28 @@ _APPROVE = {"approved": True, "feedback": "", "issues": []}
 _MINOR = {"approved": False, "feedback": "", "issues": [{"severity": "minor", "issue": FORM}]}
 
 
-async def _run(db, *, verdicts, classes=None, corrector_changes=True, hold_round=False):
+UNANCHORED = "Kubernetes operator certification programme"
+
+
+def _anchor_answer(prompt: str, mode: str) -> dict:
+    """GB-16's anchor call: ``found`` names words the delivered letter contains (the
+    opening words of its longest line), ``unanchored`` names words it does not contain."""
+    doc = prompt.split("DELIVERED DOCUMENT:\n", 1)[1].split("\n\nISSUES:\n", 1)[0]
+    issues = prompt.split("\n\nISSUES:\n", 1)[1].strip().splitlines()
+    line = max(doc.splitlines(), key=lambda ln: len(ln.split()))
+    found = " ".join(line.split()[:4])
+
+    def _words(n: int) -> str:
+        if mode == "found" or (mode == "first-found" and n == 1):
+            return found
+        return UNANCHORED
+
+    return {"anchors": [{"n": n, "anchor": _words(n), "missing": False} for n in range(1, len(issues) + 1)]}
+
+
+async def _run(db, *, verdicts, classes=None, corrector_changes=True, hold_round=False, anchors="found"):
     from applire.prompts.point_class import POINT_CLASS_SYSTEM_PROMPT, POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT
+    from applire.prompts.review_anchor import ANCHOR_SYSTEM_PROMPT
     from applire.prompts.review_cover_letter import V2_TERMINAL_REVIEW_SYSTEM_PROMPT as T2
     from applire.services import reviewer
     from applire.services.cover_letter import _render_cover_letter_background
@@ -66,6 +87,9 @@ async def _run(db, *, verdicts, classes=None, corrector_changes=True, hold_round
 
                 raise json.JSONDecodeError("bad", v, 0)
             return copy.deepcopy(v)
+        if system == ANCHOR_SYSTEM_PROMPT:
+            rec["calls"].append(("anchor", prompt))
+            return _anchor_answer(prompt, anchors)
         if system in (POINT_CLASS_SYSTEM_PROMPT, POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT):
             rec["calls"].append(("class", prompt))
             return {"classes": [{"index": i, "class": c} for i, c in enumerate(classes or [])]}
@@ -157,7 +181,8 @@ def _kinds(rec):
 async def test_the_last_revision_at_the_bound_is_read_by_one_review_only_call(db, v2):  # noqa: F811
     rec = await _run(db, verdicts=[_reject(TRUTH), _reject(TRUTH), _reject(TRUTH)], classes=["truth"])
     kinds = [k for k in _kinds(rec) if k != "class"]
-    assert kinds == ["review", "correct", "review", "correct", "review"]
+    # GB-16: the review-only verdict holds a blocking point, so its anchor is checked
+    assert kinds == ["review", "correct", "review", "correct", "review", "anchor"]
     # the review-only call read the delivered letter (the second revision), and nothing
     # rewrote it after that verdict
     last_review = [p for k, p in rec["calls"] if k == "review"][-1]
@@ -165,6 +190,45 @@ async def test_the_last_revision_at_the_bound_is_read_by_one_review_only_call(db
     assert "revision 2 of the closing calendar" in str(rec["letter"])
     row = _row(rec)
     assert row["details_key"] == "terminal-review-open"
+    assert _held(row) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_review_only_round_looks_its_anchors_up_in_the_delivered_letter(db, v2):  # noqa: F811
+    """GB-16 seam: the review-only round passes the anchor kwargs, so its verdict's
+    anchors are looked up in the composed letter that ships."""
+    rec = await _run(db, verdicts=[_reject(TRUTH), _reject(TRUTH), _reject(TRUTH)], classes=["truth"])
+    anchor_prompts = [p for k, p in rec["calls"] if k == "anchor"]
+    assert len(anchor_prompts) == 1
+    assert "revision 2 of the closing calendar" in anchor_prompts[0]
+    row = _row(rec)
+    finding = next(n for n in row["notes"] if n.get("kind") == "finding")
+    assert finding.get("anchor") and finding.get("anchor_found") is not False
+    assert _held(row) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_review_only_point_whose_words_are_not_in_the_letter_holds_nothing(db, v2):  # noqa: F811
+    """GB-16: the anchor fails, goes back to the reviewer once, fails again: the point is
+    shown with ``anchor_found: False`` and holds nothing."""
+    rec = await _run(db, verdicts=[_reject(TRUTH), _reject(TRUTH), _reject(TRUTH), _reject(TRUTH)],
+                     classes=["truth"], anchors="unanchored")
+    kinds = [k for k in _kinds(rec) if k != "class"]
+    assert kinds[-4:] == ["review", "anchor", "review", "anchor"]
+    row = _row(rec)
+    assert row["details_key"] == "terminal-review-open"
+    finding = next(n for n in row["notes"] if n.get("kind") == "finding")
+    assert finding["anchor_found"] is False
+    assert _held(row) is None
+
+
+@pytest.mark.asyncio
+async def test_a_review_only_round_with_one_anchored_point_holds_by_that_point(db, v2):  # noqa: F811
+    rec = await _run(db, verdicts=[_reject(TRUTH), _reject(TRUTH), _reject(TRUTH, TRUTH2), _reject(TRUTH, TRUTH2)],
+                     classes=["truth", "truth"], anchors="first-found")
+    row = _row(rec)
+    found = {n["text"]: n.get("anchor_found") for n in row["notes"] if n.get("kind") == "finding"}
+    assert found[TRUTH] is not False and found[TRUTH2] is False
     assert _held(row) == 1
 
 

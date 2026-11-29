@@ -4183,6 +4183,9 @@ async def _terminal_review_letter(
             signal_issues_fn=_limit_signal_fn,
             checks_fn=_v2_checks,
             on_settle=_on_settle,
+            # GB-16 (Lead T): the final verdict's anchors are looked up in the letter
+            # the reviewer read; a point whose words are not there holds nothing.
+            **anchor_kwargs,
         )
 
     def _read_by_no_verdict(delivered: dict) -> bool:
