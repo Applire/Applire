@@ -80,6 +80,10 @@ class PlacementItem:
     joint: frozenset[str] = frozenset()
     #: MD-GB17: when a home is a scope fact of its role, that role's scope facts.
     scope: frozenset[str] = frozenset()
+    #: MD-GB19: the figure's own sentence of the statement, when nothing is
+    #: written before it (in the bullet or summary sentence; for a letter
+    #: sentence, in its paragraph); "" otherwise.
+    lead_sentence: str = ""
 
 
 def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
@@ -178,6 +182,29 @@ def _same_statement(units: list[EvidenceUnit]) -> dict[str, str]:
 
 
 _CLAUSE_END = re.compile(r";|(?<=[.!?])\s+")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def _lead_sentence(raw: str, text: str, paragraph: str | None) -> str:
+    """MD-GB19: the sentence of *text* holding *raw* when it is the first thing
+    written (the statement's first sentence, and for a letter sentence the
+    first sentence of its paragraph); "" when anything comes before it."""
+    sentences = _SENTENCE_END.split((text or "").strip())
+    if not raw or not sentences or raw not in sentences[0]:
+        return ""
+    if paragraph is not None and not " ".join(paragraph.split()).startswith(" ".join(sentences[0].split())):
+        return ""
+    return sentences[0]
+
+
+def _restated_result(item: "PlacementItem", work: dict[str, Any]) -> bool:
+    """MD-GB19 (a fact): a judged "work" that names no unit and whose words are
+    the figure's whole lead sentence is the result restated, not a work. The
+    judge prompt says a result is never a work and a statement that presents
+    the figure by itself has no work; a bare result written AFTER work keeps
+    its reading (credited to the work it follows): no lead sentence."""
+    return (not (work.get("units") or []) and bool(item.lead_sentence)
+            and _bare_text(str(work.get("words") or "")) == _bare_text(item.lead_sentence))
 
 
 def _clause_of(raw: str, text: str) -> int:
@@ -259,6 +286,7 @@ def collect_items(
                 partners = frozenset(r for r in same if r in changes)
                 if partners:
                     joint = frozenset(alias[p] for p in frozenset.intersection(*same.values()))
+            paragraph = _paragraph_of(claim.location, letter_data)
             items.append(
                 PlacementItem(
                     result_index=ri,
@@ -267,13 +295,14 @@ def collect_items(
                     group=link_group(list(units), index),
                     groups=groups,
                     listed=listed,
-                    paragraph=_paragraph_of(claim.location, letter_data),
+                    paragraph=paragraph,
                     no_figure=_no_figure_records(profile, owners),
                     change=fig.raw in changes,
                     alias=alias,
                     partners=partners,
                     joint=joint,
                     scope=scope,
+                    lead_sentence=_lead_sentence(fig.raw, claim.text, paragraph),
                 )
             )
     return items
@@ -384,6 +413,7 @@ def decide(
             allowed |= item.scope  # MD-GB17: the stated home is a scope fact of its role
     elif item.scope:
         allowed |= item.scope
+    works = [w for w in works if not _restated_result(item, w)]  # MD-GB19
     if not works:
         return "placed"
     nf_paths = {p for p, _ in item.no_figure}

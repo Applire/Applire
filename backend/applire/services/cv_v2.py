@@ -746,8 +746,9 @@ def v2_checks(
                         "make — merge two related bullets only where they repeat one theme."
                         if fits else
                         ". Swap, do not add: keep the strongest evidence for this job, merge "
-                        "two related facts into one bullet, or drop the weakest — never a "
-                        "pinned fact or a measured outcome."
+                        "two related facts into one bullet, or drop the bullet with the least "
+                        "evidence — never a pinned fact, and never a bullet that states a "
+                        "measured result while one without such a result remains."
                         + _budget_candidates(composed, ctx)
                     )
                 ),
@@ -1649,13 +1650,26 @@ def _budget_candidates(composed: "TailoredCVData", ctx: V2CheckContext) -> str:
         if not cut:
             return ""
         opened = _claims_a_cut_would_open(before, after, cut, ctx)
+        held = _results_a_cut_would_drop(before, cut, ctx.profile_json)
         # 786:290(c): a candidate whose removal would open a `cv.claim_missing` finding
-        # is offered LAST and says so — never as a plain "drop".
-        ordered = [c for c in cut if c not in opened] + [c for c in cut if c in opened]
+        # is offered LAST and says so — never as a plain "drop". #856: so is a result
+        # bullet while its role keeps a bullet without a figure.
+        ordered = (
+            [c for c in cut if c not in opened and c not in held]
+            + [c for c in cut if c in opened and c not in held]
+            + [c for c in cut if c in held]
+        )
         shown = []
         for c in ordered[:_MAX_ITEMS_PER_FINDING]:
             item = f"“{c[:120]}”"
-            if c in opened:
+            if c in held:
+                item += (
+                    " (it states a measured result and this role keeps a bullet without one"
+                    " — never drop it: merge a bullet without a figure into a related bullet,"
+                    " after that bullet's result, or drop the bullet without a figure that"
+                    " carries the least evidence)"
+                )
+            elif c in opened:
                 item += (
                     " (the only bullet carrying "
                     + ", ".join(f"“{x}”" for x in opened[c])
@@ -1671,6 +1685,53 @@ def _budget_candidates(composed: "TailoredCVData", ctx: V2CheckContext) -> str:
         logger.error("v2 budget-candidate ranking failed; finding without candidates (%s)", type(_exc).__name__)
         clog.debug("v2 budget-candidate ranking failed; finding without candidates", exc_info=True)
         return ""
+
+
+def _results_a_cut_would_drop(before: dict, cut: Sequence[str], profile_json: Any = None) -> set[str]:
+    """#856 (Sorbet gate blockers, WP-M): the cut candidates that state a result
+    figure the profile holds while the same role keeps a bullet without one. A FACT
+    (ADR-062 cl. 1): a result figure is a figure that states a change (a percent,
+    or both ends of a from-to pair: ``figure_placement.change_figures``, the
+    placement check's own predicate), and the profile holds it when each of its
+    numbers is a number of the profile.
+
+    The ranking protects the only carrier of a claimable concept above the figure
+    criterion, so the figure-free bullets can stay while the strongest result is the
+    one candidate. Stored corrector rounds (gb-del 2026-11-29, calls 63 and 171):
+    both fresh CVs dropped their latency result next to the sentence "never ... a
+    measured outcome". Across the stored logs 141 over-budget rounds offered such a
+    result while the role kept a bullet without one; 24 lost it (Luna 20 of 112).
+    """
+    from applire.services.figure_placement import change_figures
+
+    held_numbers = (
+        set(_NUMBER.findall(json.dumps(profile_json, ensure_ascii=False).replace(",", ".")))
+        if profile_json is not None else None
+    )
+
+    def result(text: object) -> bool:
+        if not isinstance(text, str):
+            return False
+        for raw in change_figures(text):
+            nums = _NUMBER.findall(raw.replace(",", "."))
+            if nums and (held_numbers is None or all(x in held_numbers for x in nums)):
+                return True
+        return False
+
+    cut_set = set(cut)
+    held: set[str] = set()
+    for w in before.get("work_history") or []:
+        texts = list(w.get("bullets") or []) + [
+            b for p in (w.get("projects") or []) for b in (p.get("bullets") or [])
+        ]
+        if not any(isinstance(t, str) and not result(t) for t in texts):
+            continue
+        held |= {t for t in texts if t in cut_set and result(t)}
+    return held
+
+
+#: a number as the profile and a bullet write it (decimal comma read as a point)
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
 def _claims_a_cut_would_open(
