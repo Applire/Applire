@@ -405,3 +405,258 @@ def test_a_label_in_the_line_gets_no_item_even_when_a_profile_entry_measures_tha
     got = _figures_judged("Schwerpunkt auf der Industrie-4.0-Roadmap.",
                           vault=_vault(["Kundenbewertung von 3.1 auf 4.0 gesteigert."]))
     assert got == [], got
+
+
+# ── MD-GB16: a companion figure is placed with its clause's change ───────────
+# Shape of the delivery re-probe's cf536bfd (synthetic wording): an achievement of
+# two clauses and its story outcome repeating the second one; the letter line
+# restates that clause. The judge places the from-to pair on both homes and names
+# no home for the period. Fact: ONE profile statement holds every figure of the
+# line's clause, and the clause's change is placed on that statement, so the
+# period (or a count) of the same clause is placed there too.
+
+OEE_ACH = ("Echtzeittransparenz der OEE am Shopfloor-Board geschaffen; "
+           "OEE im Spritzguss innerhalb von 18 Monaten von 61 % auf 73 % gesteigert.")
+OEE_OUTCOME = "OEE im Spritzguss innerhalb von 18 Monaten von 61 % auf 73 % gesteigert."
+SCRAP = "Ausschussquote an der Montagelinie von 4,1 % auf 2,3 % gesenkt."
+
+
+def _oee_vault(extra=()):
+    v = _vault([OEE_ACH, SCRAP, *extra])
+    v["signature_stories"] = [{"title": "OEE", "challenge": "Die OEE war niedrig.",
+                               "mechanism": "Shopfloor-Board mit Echtzeitdaten eingeführt.", "outcome": OEE_OUTCOME,
+                               "experience_refs": [WID]}]
+    return v
+
+
+class _PerFigure(Judge):
+    """Answers each item by its figure: *results* maps a figure's leading digits to
+    the text the result units contain (``None`` = no unit)."""
+
+    def __init__(self, results, works=None):
+        super().__init__()
+        self.results, self.works = results, works or {}
+
+    async def aparse_json(self, prompt, **kw):
+        self.calls += 1
+        units = dict(re.findall(r"^(U\d+): (.*)$", prompt, re.MULTILINE))
+        items = []
+        for raw in re.findall(r'^(\{"id": "I\d+".*\})$', prompt, re.MULTILINE):
+            it = json.loads(raw)
+            want = next((t for k, t in self.results.items() if it["figure"].startswith(k)), None)
+            work = next((t for k, t in self.works.items() if it["figure"].startswith(k)), None)
+            works = [{"words": "the work", "units": [u for u, t in units.items() if work in t]}] if work else []
+            if want == "MALFORMED":
+                works = [{"words": "the work", "units": ["U999"]}]
+            items.append({"id": it["id"], "works": works, "result_words": "the result",
+                          "result_units": [u for u, t in units.items() if want and want in t]})
+        return {"items": items}
+
+
+OEE_LINE = "OEE in injection moulding rose from 61% to 73% within 18 months."
+
+
+@pytest.mark.asyncio
+async def test_a_period_in_the_clause_of_a_placed_change_is_placed_with_it():
+    """cf536bfd: the pair placed on the statement that also holds the period; the
+    judge names no home for the period. One statement holds 61, 73 and 18."""
+    v, unavailable = await _run(OEE_LINE, _PerFigure({"61": "von 61 % auf 73 %", "73": "von 61 % auf 73 %", "18": None}),
+                                vault=_oee_vault())
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key, v.detail)
+
+
+@pytest.mark.asyncio
+async def test_a_period_moved_next_to_another_change_is_still_held():
+    """The profile gives "18 months" for the OEE rise; the line puts it on the
+    scrap-rate cut. No statement holds 4.1, 2.3 and 18 together: the period keeps
+    its own result question (two homes, case A) and is held."""
+    line = "Cut the scrap rate at the assembly line from 4.1% to 2.3% within 18 months."
+    v, _ = await _run(line, _PerFigure({"4": "Ausschussquote", "2": "Ausschussquote", "18": None}), vault=_oee_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult" and "18" in v.detail
+
+
+@pytest.mark.asyncio
+async def test_a_period_in_another_clause_than_the_change_is_still_held():
+    """The pair and the period in two clauses: the period is no companion of the
+    change; a moved period stays held."""
+    line = "Raised OEE in injection moulding from 61% to 73%; delivered the shopfloor board within 18 months."
+    v, _ = await _run(line, _PerFigure({"61": "von 61 % auf 73 %", "73": "von 61 % auf 73 %", "18": None}),
+                      vault=_oee_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult" and "18" in v.detail
+
+
+@pytest.mark.asyncio
+async def test_a_period_is_placed_only_where_the_change_is_placed():
+    """Another statement states the same change without the period, and the judge
+    places the pair there only: the statement holding all three figures is not
+    where the change was placed, so the period is not rescued."""
+    other = "Kennzahlen-Review eingeführt; OEE von 61 % auf 73 % gesteigert."
+    v, _ = await _run(OEE_LINE, _PerFigure({"61": "Kennzahlen-Review", "73": "Kennzahlen-Review", "18": None}),
+                      vault=_oee_vault([other]))
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult" and "18" in v.detail
+
+
+@pytest.mark.asyncio
+async def test_a_companion_is_not_placed_when_its_change_is_held():
+    """The pair itself is given for another result: the line stays held (the
+    companion rule never clears a line whose change is held)."""
+    v, _ = await _run(OEE_LINE, _PerFigure({"61": "nothing says this", "73": "nothing says this", "18": None}),
+                      vault=_oee_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult"
+
+
+@pytest.mark.asyncio
+async def test_a_figure_of_the_clause_from_another_statement_leaves_the_period_its_own_question():
+    """The clause also carries a count no OEE statement holds (it comes from
+    another statement): no ONE statement holds every figure of the clause, so
+    the period keeps its own result question and is held."""
+    line = "Raised OEE on 14 injection moulding machines from 61% to 73% within 18 months."
+    v, _ = await _run(line, _PerFigure({"61": "von 61 % auf 73 %", "73": "von 61 % auf 73 %", "18": None, "14": "14 Spritzguss"}),
+                      vault=_oee_vault(["Wartungsplan für 14 Spritzgussmaschinen eingeführt."]))
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult" and "18" in v.detail
+
+
+@pytest.mark.asyncio
+async def test_one_end_of_a_change_is_never_placed_by_the_other_end():
+    """Only a figure that states no change is a companion: the judge naming no
+    home for 61 % is not cured by 73 % being placed."""
+    v, _ = await _run(OEE_LINE, _PerFigure({"61": None, "73": "von 61 % auf 73 %", "18": "von 61 % auf 73 %"}),
+                      vault=_oee_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult" and "61" in v.detail
+
+
+@pytest.mark.asyncio
+async def test_a_change_credited_to_another_work_holds_the_line_with_its_own_card():
+    """The period comes first in the line and the change is credited to work
+    the OEE statement does not state: the line is held for that work, and the
+    period (placed with its change) does not put its own card in front."""
+    line = "Within 18 months, OEE in injection moulding rose from 61% to 73% through the scrap-rate programme."
+    v, _ = await _run(line, _PerFigure({"61": "von 61 % auf 73 %", "73": "von 61 % auf 73 %", "18": None},
+                                       works={"61": "Ausschussquote", "73": "Ausschussquote"}),
+                      vault=_oee_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork", (v.detail_key, v.detail)
+
+
+@pytest.mark.asyncio
+async def test_a_change_without_a_usable_answer_places_no_companion():
+    """The judge's answer for the change is unusable (a unit id it was never
+    shown): the period is not placed on the change's behalf."""
+    v, _ = await _run(OEE_LINE, _PerFigure({"61": "MALFORMED", "73": "MALFORMED", "18": None}), vault=_oee_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult" and "18" in v.detail
+
+
+# ── MD-GB17: scope facts of one role listed together ─────────────────────────
+# Shape of the re-probe's 19296052 summary line (synthetic wording): two scope
+# facts of the role joined by "and"; the judge credits the budget to the other
+# scope fact. Fact (the schema's own record): the role's scope facts are its
+# `role_fact_projections` (the structured field and the entry line its quote
+# names). A scope figure of the role beside another scope fact of the same role
+# is that role's scope; a scope figure credited to a piece of work, or a result
+# credited to a scope fact, is still held.
+
+AREAS = "Verantwortung für zwei Fertigungsbereiche mit 38 Mitarbeitenden im Dreischichtbetrieb."
+BUDGET = "Budgetverantwortung ca. 6 Mio. € (Personal, Instandhaltung, Material-Gemeinkosten)."
+MES = "MES-Rollout an der Pilotlinie geleitet."
+
+
+def _scope_vault(projections=True):
+    v = _vault([BUDGET, OEE_OUTCOME], [AREAS, MES])
+    w = v["work_experience"][0]
+    w["budget_managed"] = "ca. 6 Mio. €"
+    if projections:
+        w["role_fact_projections"] = {
+            "team_size": {"unit": None, "quote": AREAS, "value": "38", "provenance": "derived"},
+            "budget_managed": {"unit": "€", "quote": BUDGET, "value": "ca. 6 Mio. €", "provenance": "derived"},
+        }
+    return v
+
+
+_SCOPE_RESULTS = {"€6": "6 Mio", "38": "38 Mitarbeitenden"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("line,works", [
+    ("Responsible for two production areas and an approximately €6 million budget.", {"€6": "zwei Fertigungsbereiche"}),
+    ("Led 38 people in three shifts and a budget of about €6 million.",
+     {"€6": "zwei Fertigungsbereiche", "38": "zwei Fertigungsbereiche"}),
+    ("Managed an approximately €6 million budget and 38 employees.", {"38": "Budgetverantwortung"}),
+], ids=["budget-beside-areas", "budget-beside-headcount", "headcount-beside-budget"])
+async def test_a_scope_figure_beside_another_scope_fact_of_the_role_is_placed(line, works):
+    v, unavailable = await _run(line, _PerFigure(_SCOPE_RESULTS, works=works), vault=_scope_vault())
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key, v.detail)
+
+
+@pytest.mark.asyncio
+async def test_a_scope_figure_credited_to_a_piece_of_work_is_still_held():
+    """The whole department's head count written as the size of one project."""
+    v, _ = await _run("Led a team of 38 on the MES rollout at the pilot line.", Judge(work="MES-Rollout", result="38 Mitarbeitenden"),
+                      vault=_scope_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_a_result_credited_to_a_scope_fact_is_still_held():
+    """A result figure (its home is no scope fact) credited to the role's areas."""
+    v, _ = await _run("Responsible for two production areas, raising OEE from 61% to 73% within 18 months.",
+                      Judge(work="zwei Fertigungsbereiche", result="von 61 % auf 73 %"), vault=_scope_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_without_the_roles_scope_record_the_budget_beside_the_areas_is_held():
+    """No projection records which lines are the role's scope: no fact, today's rule."""
+    v, _ = await _run("Responsible for two production areas and an approximately €6 million budget.",
+                      Judge(work="zwei Fertigungsbereiche", result="6 Mio"), vault=_scope_vault(projections=False))
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_a_figure_the_judge_places_on_a_statement_that_is_no_scope_fact_gets_no_scope_credit():
+    """The count 38 is held by the role's head-count line AND by a maintenance
+    line; the judge says the line's 38 is the maintenance one and credits it to
+    the production areas: the scope rule only applies when the stated home is a
+    scope fact."""
+    vault = _scope_vault()
+    vault["work_experience"][0]["achievements"].append("Wartungsplan für 38 Spritzgussmaschinen eingeführt.")
+    v, _ = await _run("Responsible for two production areas with 38 injection moulding machines under a maintenance plan.",
+                      Judge(work="zwei Fertigungsbereiche", result="Wartungsplan"), vault=vault)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_a_count_whose_home_is_no_scope_fact_credited_to_the_areas_is_still_held():
+    """14 machines belong to the MES line (no scope fact): crediting them to the
+    production areas is a moved count, whatever the role's scope record says."""
+    vault = _scope_vault()
+    vault["work_experience"][0]["achievements"].append("MES an 14 Spritzgussmaschinen eingeführt.")
+    v, _ = await _run("Responsible for two production areas with 14 injection moulding machines.",
+                      Judge(work="zwei Fertigungsbereiche", result="14 Spritzguss"), vault=vault)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_the_structured_scope_field_alone_makes_the_budget_a_scope_fact():
+    """The budget is recorded only as the role's structured field (its projection
+    names no line): the field is the scope fact."""
+    vault = _scope_vault()
+    w = vault["work_experience"][0]
+    w["achievements"] = [OEE_OUTCOME]
+    w["role_fact_projections"]["budget_managed"]["quote"] = None
+    v, unavailable = await _run("Responsible for two production areas and an approximately €6 million budget.",
+                                Judge(work="zwei Fertigungsbereiche", result="6 Mio"), vault=vault)
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
+
+
+@pytest.mark.asyncio
+async def test_another_roles_identical_line_is_not_this_roles_scope():
+    """An earlier role holds the same words as this role's scope quote (and a 6 Mio.
+    € figure of its own, so its lines are shown to the judge); the judge credits
+    this role's budget to that earlier role's line: a figure moved across roles."""
+    vault = _scope_vault()
+    vault["work_experience"].append({"id": "22222222-2222-2222-2222-222222222222", "role": "Schichtleiter",
+                                     "company": "Example Plastics GmbH", "start_date": "2012-01", "end_date": "2017-03",
+                                     "achievements": ["Ersatzteillager mit 6 Mio. € Bestand aufgebaut."],
+                                     "responsibilities": [AREAS.upper()]})
+    v, _ = await _run("Responsible for two production areas and an approximately €6 million budget.",
+                      Judge(work="VERANTWORTUNG", result="Budgetverantwortung"), vault=vault)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
