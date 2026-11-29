@@ -3897,6 +3897,17 @@ async def _verify_claim_unchecked(
                 ),
                 detail_key="groundedUnion",
             )
+    from applire.services.oracle.matchers.grounding import ground_via_credential_list
+
+    credential_units = ground_via_credential_list(claim.text, idx)
+    if credential_units is not None:
+        return ClaimVerdict(
+            verdict="grounded",
+            checker="grounding",
+            evidence=_evidence_refs(credential_units),
+            detail="Every credential the sentence lists is a certification or degree of your profile.",
+            detail_key="groundedUnion",
+        )
     union_grounding = ground_via_skill_union(claim.text, idx)
     if union_grounding is not None:
         return ClaimVerdict(

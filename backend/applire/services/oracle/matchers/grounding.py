@@ -259,6 +259,49 @@ def ground_via_skill_union(text: str, index: VaultIndex) -> GroundingResult | No
     )
 
 
+# ── credential lists (delivery re-probe 2026-11-28) ──────────────────────────
+#
+# "I hold Advanced Life Support certification, NMC Registered Nurse (Adult)
+# registration, a Goethe-Zertifikat B1" names three certification entries the
+# profile records; no single unit covers the sentence. Stricter than the
+# skill union: EVERY listed item must be covered, word for word, by ONE
+# certification or education entry — an item the profile does not record (a
+# certificate, a level, an act, a negation, an aim) leaves the sentence where
+# it was. Only a closed opener ("I hold", "Ich besitze" …) and closed
+# credential nouns are not compared.
+_CREDENTIAL_OPENER_RE = re.compile(
+    r"^\s*(?:i\s+(?:also\s+)?(?:hold|have|possess)|ich\s+(?:besitze|habe|verfüge\s+über)(?:\s+auch)?)\s+",
+    re.IGNORECASE,
+)
+_CREDENTIAL_SCAFFOLD = frozenset(skill_tokens(
+    "a an the my der die das den dem des ein eine einen einem mein meine meinen "
+    "certification certificate registration licence license zertifikat zertifizierung zulassung"
+))
+_CREDENTIAL_PATH_RE = re.compile(r"^(?:certifications|education)\[\d+\]$")
+
+
+def ground_via_credential_list(text: str, index: VaultIndex) -> list[EvidenceUnit] | None:
+    """The certification/education units backing every item of a credential
+    list, else ``None``: each item's words (closed opener and credential nouns
+    aside) all stand in one entry."""
+    units = [u for u in index.units if _CREDENTIAL_PATH_RE.match(u.path)]
+    if not units:
+        return None
+    body = _CREDENTIAL_OPENER_RE.sub("", (text or "").strip().rstrip(".!"), count=1)
+    parts = _list_parts(body)
+    backing: list[EvidenceUnit] = []
+    for part in parts:
+        tokens = skill_tokens(part) - _CREDENTIAL_SCAFFOLD
+        if not tokens:
+            return None
+        unit = next((u for u in units if all(claim_token_present(t, u.text_norm) for t in tokens)), None)
+        if unit is None:
+            return None
+        if unit not in backing:
+            backing.append(unit)
+    return backing
+
+
 # ── role-union fallback for anchored narrative claims (#237 run-4 residual) ──
 #
 # A letter claim genuinely ANCHORED to one position (``source_experience_id``
