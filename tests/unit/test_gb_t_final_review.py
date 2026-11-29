@@ -456,3 +456,12 @@ def test_in_the_loop_a_reordered_anchor_of_one_line_holds_without_a_reask():
     p = _Scripted([[reordered]])
     settle = _loop(p)
     assert _reasks(p) == 0 and settle.anchor_facts == ((reordered[0], reordered[1], True),)
+
+
+def test_an_anchor_listing_several_subjects_restates_the_fact():
+    # the re-probe point as the replayed anchor call names it
+    card = _card([MES_FINDING], anchors=[(MES_FINDING, "MES, API strategy, and integration governance", True)])
+    assert card[MES_FINDING]["tag"] == "coverage"
+    # one word beyond the subjects and the joiners: the finding is about those words
+    more = _card([MES_FINDING], anchors=[(MES_FINDING, "MES, API strategy and expert integration governance", True)])
+    assert more[MES_FINDING].get("tag") != "coverage"
