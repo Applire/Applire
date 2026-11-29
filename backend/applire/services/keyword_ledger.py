@@ -4054,12 +4054,18 @@ def _is_denial_receipt_change(change: Any) -> bool:
     ``section == "metadata"`` and ``field == "denied_concepts"``, whatever
     the ``action``/wording (the "Noted limit: …" / "Re-confirmed limit: …"
     rationale is descriptive, not the identifying shape).
+
+    The retraction written with it is one too: an entry's ``status`` set to ``denied``
+    (a skill: ``reconcile/apply.py`` and ``profile/commit.py``, "Retracted: X marked denied — the
+    candidate stated they have no experience with 'X' …"). Its text is the same
+    testimony; left in, it was the first vault string naming the skill and became the
+    cited evidence of a row lifted on that skill (Sorbet gate-blockers, delivery run 3).
     """
-    return (
-        isinstance(change, dict)
-        and change.get("section") == "metadata"
-        and change.get("field") == "denied_concepts"
-    )
+    if not isinstance(change, dict):
+        return False
+    if change.get("section") == "metadata" and change.get("field") == "denied_concepts":
+        return True
+    return change.get("field") == "status" and change.get("new_value") == "denied"
 
 
 #: Metadata keys whose text is a denial's testimony or the system's own question

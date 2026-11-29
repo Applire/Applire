@@ -1702,6 +1702,15 @@ async def _render_cover_letter_body(
                 # candidate's real availability testimony living as the TAIL of a denial
                 # statement, a source this call never searched before.
                 denied_concepts = (profile_json.get("metadata") or {}).get("denied_concepts") or []
+                # Delivery run 3 (daniel5): the writers' view. A denial the same profile
+                # contradicts is not a limit to name (ladder, constraints, review entry)
+                # and does not floor the ledger; ``denied_concepts`` (every recorded
+                # denial) still grounds a limit sentence (``limit_grounding``), and the
+                # held-item check reads the contradiction itself.
+                from applire.services.denial_contradiction import writer_denials, writer_ledger
+
+                writer_denied = writer_denials(profile_json, denied_concepts)
+                keyword_ledger = writer_ledger(keyword_ledger, profile_json)
                 availability_testimony: str | None = None
                 if detect_concurrent_roles(work_experience):
                     availability_testimony = find_availability_testimony(
@@ -1751,14 +1760,14 @@ async def _render_cover_letter_body(
                 # candidate's recorded DENIALS only — one implementation, shared with
                 # the letter's keyword audit (`_letter_named_gaps`).
                 key_gaps, named_gaps = letter_gap_ladder(
-                    keyword_ledger, denied_concepts, job.raw_text
+                    keyword_ledger, writer_denied, job.raw_text
                 )
                 named_concepts = named_gap_concepts(named_gaps)
                 # RULING DEL-3 (narrowed by G-1): every statement the ladder does not
                 # name, as a never-disclosed constraint; a named one reaches the writer
                 # through `gap_ladder_block` alone.
                 stated_limits_block = render_stated_limits_block(
-                    letter_constraint_only_limits(denied_concepts, named_gaps),
+                    letter_constraint_only_limits(writer_denied, named_gaps),
                     for_letter=True,
                 )
                 # #856: the work the person said has no figure (its own header and rule).
@@ -1926,11 +1935,11 @@ async def _render_cover_letter_body(
                         "itself a review issue."
                     ),
                 }
-                if collect_stated_limits(denied_concepts):
+                if collect_stated_limits(writer_denied):
                     # G-1: constraint only, always — what the letter owes is
                     # `gap_positioning` (below), never a statement as a whole.
                     positioning_requested["stated_limits"] = _constraining_stated_limits_entry(
-                        collect_stated_limits(denied_concepts)
+                        collect_stated_limits(writer_denied)
                     )
                 _gap_entry = build_gap_positioning_entry(
                     key_gaps, named_gaps, detected_language
@@ -3347,6 +3356,13 @@ def _letter_v2_findings(
         letter_data, keyword_ledger, denied_concepts, named_gaps=named_gaps
     ):
         out.append(LetterFinding("limit", limit.issue_text(), subjects=(limit.concept,)))
+    # Delivery run 3 (daniel5): a sentence that states a lack of an item the profile
+    # holds ("Django is new to me" beside Django at the current position) is a truth
+    # point, whatever the denials say (a denial the profile contradicts grounds nothing).
+    from applire.services.limit_grounding import held_item_limits
+
+    for held in held_item_limits(letter_data, profile_json):
+        out.append(LetterFinding("limit_held", held.issue_text(), subjects=(held.item,)))
     try:
         # RULING W2-3: an employer/institution named in the body must be a
         # recorded name (stored or alias); a non-member is a BLOCKING finding.

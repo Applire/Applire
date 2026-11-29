@@ -278,6 +278,7 @@ _DOC: dict[str, Entry] = {
     "terminal:cv.skills_cap_held": _e("S"),
     "terminal:letter.figure": _e("S"),                    # → oracle:figuresNoEvidence
     "terminal:letter.limit": _e("S"),
+    "terminal:letter.limit_held": _e("S"),
     "terminal:note:letter.limit_cut": _e("S"),
     "terminal:note:letter.limit_kept": _e("S"),
     "terminal:note:letter.missing_terms": _e("S"),

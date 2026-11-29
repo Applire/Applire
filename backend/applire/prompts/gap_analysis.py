@@ -450,8 +450,11 @@ def recorded_denials_view(profile: dict) -> list[dict[str, str]]:
     sides read one list. Withdrawn denials live in ``withdrawn_denials`` and
     are never shown. Pure; tolerant of any malformed metadata.
     """
-    meta = profile.get("metadata") if isinstance(profile, dict) else None
-    records = meta.get("denied_concepts") if isinstance(meta, dict) else None
+    from applire.services.denial_contradiction import writer_denials
+
+    # Delivery run 3: a denial the same profile contradicts is not shown (it would
+    # make the classifier treat a held item as absent).
+    records = writer_denials(profile) if isinstance(profile, dict) else None
     out: list[dict[str, str]] = []
     seen: set[str] = set()
     for d in records if isinstance(records, list) else []:

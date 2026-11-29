@@ -4860,6 +4860,13 @@ async def _render_cv_background(
                 # COPY used for generation only.
                 from applire.services.profile.reconcile.stance import exclude_unconfirmed
                 profile_json = exclude_unconfirmed(profile_json)
+                # Delivery run 3 (daniel5): the writers' view — a denial the same
+                # profile contradicts (a skill or a technology of a position) neither
+                # floors the ledger nor tells the writer to leave the item out.
+                from applire.services.denial_contradiction import writer_ledger, writer_profile
+
+                keyword_ledger = writer_ledger(keyword_ledger, profile_json)
+                profile_json = writer_profile(profile_json)
 
                 # E042/US237 (ADR-051 §3): compute the deterministic per-role bullet budget
                 # BEFORE generation, from the profile + Keyword Ledger + this row's resolved
