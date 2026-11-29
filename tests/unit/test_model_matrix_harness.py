@@ -46,6 +46,17 @@ def _load_harness():
 mm = _load_harness()
 
 
+@pytest.fixture(autouse=True)
+def _restore_harness_loggers():
+    """``mm.main`` / ``install_log_readers`` set ``applire.providers.llm``
+    non-propagating (and add a reader): put the loggers back, or every later caplog
+    test of an ``applire.providers.llm.*`` logger in this process reads nothing."""
+    from tests.support.logger_state import HARNESS_LOGGERS, restored_loggers
+
+    with restored_loggers(*HARNESS_LOGGERS):
+        yield
+
+
 @pytest.fixture(scope="module")
 def fixtures():
     return mm.Fixtures(mm.FIXTURE_DIR)
