@@ -376,10 +376,10 @@ async def test_the_gap_click_ends_after_the_budget_too(db):
     assert [c.get("gap") for c in writer.calls] == [_CRYPTO, _CRYPTO]
 
 
-# --- Delivery run 3 + MD-GB20 (2026-11-29): naming is not denying, and a
-# profile-held skill is denied only by a plain no. The delivered answer named
-# Django as context; the reconciler denied it; the profile lists Django. Now:
-# refused, the topic stays open, a plain "No." stores AND demotes it (#485). ---
+# --- Delivery run 3 (2026-11-29): naming is not denying. The delivered answer
+# named Django as context; the reconciler denied it; the profile lists Django.
+# Now: refused by the clause rule, the topic stays open, a plain "No." stores
+# AND demotes it (#485). ---
 
 _BACKEND = "cluster-backend"
 DJANGO_DELIVERED = (

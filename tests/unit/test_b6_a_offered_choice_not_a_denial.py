@@ -402,7 +402,7 @@ async def test_engine_keeps_a_typed_denial_of_an_unheld_skill_beside_the_chip():
     """The measured model output for the mixed arm (both models, 10/10):
     the typed Kafka only. Beside typed words the gate passes it through.
     Kafka is a typed denial of a skill the profile does NOT hold here; for a
-    held one see the MD-GB20 test below."""
+    held one see the test below."""
     from applire.schemas.profile import MasterProfileData
     from applire.services.profile.reconcile.engine import reconcile
 
@@ -415,10 +415,9 @@ async def test_engine_keeps_a_typed_denial_of_an_unheld_skill_beside_the_chip():
 
 
 @pytest.mark.asyncio
-async def test_md_gb20_a_typed_denial_of_a_held_skill_beside_the_chip_is_asked_again_not_demoted():
-    """MD-GB20 (2026-11-29): a denial of a CONFIRMED skill also demotes it
-    (#485), so it is kept only as a plain no to a question. A sentence inside a
-    longer answer is refused and asked again; the plain no then demotes."""
+async def test_a_typed_denial_of_a_held_skill_beside_the_chip_demotes_on_it():
+    """#485 (MD-GB20 withdrawn 2026-11-29): a retraction of a CONFIRMED skill
+    stated beside the chip is stored and demotes it on that turn."""
     from applire.schemas.profile import MasterProfileData
     from applire.services.profile.reconcile.engine import reconcile
 
@@ -429,14 +428,8 @@ async def test_md_gb20_a_typed_denial_of_a_held_skill_beside_the_chip_is_asked_a
         MasterProfileData.model_validate(prof), _new_info(answer), "interview",
         _Reply(denials=["Kafka"]), "de",
     )
-    assert result.denials == [] and result.refused_denials == ["Kafka"]
-    assert [o for o in result.ops if type(o).__name__ == "DemoteSkill"] == []
-    plain = await reconcile(
-        MasterProfileData.model_validate(prof), _new_info("Nein."), "interview",
-        _Reply(denials=["Kafka"]), "de",
-    )
-    assert plain.denials == ["Kafka"]
-    assert [o.name for o in plain.ops if type(o).__name__ == "DemoteSkill"] == ["Kafka"]
+    assert result.denials == ["Kafka"]
+    assert [o.name for o in result.ops if type(o).__name__ == "DemoteSkill"] == ["Kafka"]
 
 
 def test_the_offered_choices_never_become_grounding_text():
