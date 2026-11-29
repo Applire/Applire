@@ -157,4 +157,4 @@ NEW INFORMATION to reconcile into the profile:
   "answer": "That is me — at Halvard I own the technical strategy and roadmap for manufacturing-adjacent IT."
 }
 
-Emit the JSON op batch now: {"ops": [...], "ambiguities": [...], "denials": [...]}.
+Emit the JSON op batch now: {"ops": [...], "ambiguities": [...], "denials": [...], "no_example": [...], "no_figure": [...]}.

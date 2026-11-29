@@ -504,6 +504,75 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   the employer it names, and the entry's name stood after its bullets). The
   employer guard (``reconcile/attribution``) stays as the backstop. Records:
   ``Documents/Runs/Sorbet/invite-gate/v/report.md``.
+* **31,070 (Sorbet gate-blockers WP-I, 2026-11-27, #853 shape 2 + #854).**
+  (1) A ``no_example`` output slot, and rule 9 says where it goes: an item the
+  person only says they cannot give an example of ("Zu Make-or-buy-Entscheidungen
+  kann ich kein konkretes Beispiel nennen") is neither claimed nor denied.
+  Category A: the output had only ``denials`` for it (a rule sentence alone, P5,
+  did not separate in the invite-gate dv replays; the slot did). *Measured*
+  (luna, reasoning off, temperature 0.1): the Katrin make-or-buy turn 5/5 in
+  ``no_example``, no denial; two variations 6/6; true denials kept 15/15 (dv
+  controls) and 6/6 (the turn's own "nie"/"no" variants). The interview asks the
+  ruled follow-up once (``services/interview/no_example``). (2) flag_conflict:
+  INCOMING is the bullet as add_bullets would write it, never the sentence as
+  spoken (+225 chars, the dv P3 text). Category B: "copy both sides verbatim"
+  asked for the spoken sentence. Katrin's correction turn: raw sentence 4/10 ->
+  0/10; the conflict itself stayed 10/10 (rule 13 (a) present and violated:
+  category C, checked in ``conflict_values``). Records:
+  ``Documents/Runs/Sorbet/gate-blockers/i/report.md``.
+
+* **33,088 (Sorbet gate-blockers WP-M, 2026-11-28, #856).** ADR-046 / ADR-101
+  amended 2026-11-27, RULINGS M-5b, M-5d, M-5e, MD-GB9. (1) add_bullets: ONE
+  ACHIEVEMENT IS ONE ITEM, the same unit rule as the upload prompts
+  (``cv_extraction``): an "action; result" sentence stays one achievement.
+  (2) Rule 14 and a ``no_figure`` output slot: a work the answer says has no
+  figure, quoted word for word; rule 9 points a missing figure there instead of
+  ``no_example``. Nothing is written from it: the code check
+  (``reconcile/no_figure``) and then the person's yes. *Measured* on the
+  captured reconcile calls (rule 14 appended; luna reasoning off, Sonnet 5.5):
+  a pointless question on a phrase that means something else Luna 1/14, Sonnet
+  2/14, multi-work negatives Luna 0/43; real statements Sonnet 12/12, Luna 7/13
+  before the word-for-word sentence (2 reworded works the check dropped, 4
+  misses). With it, on the full current prompt (Luna, 20 calls): real statements
+  10/13 (1 reworded work dropped, 2 misses), a pointless question 1/7.
+  Records: ``Documents/Runs/Sorbet/gate-blockers/m/report.md``.
+* **33,664 (Sorbet gate-blockers WP-I2, 2026-11-28, delivery finding 7).**
+  RULING I-1: the reply to the no-example follow-up is stored as given; a yes
+  without an example claims the item. Rule 9 now says the reply comes back with
+  the item as ``answer_about`` and a yes there ("ja, aber ohne Beispiel") claims
+  it, never ``no_example`` or ``denials`` again; the ``answer_about`` paragraph
+  names the follow-up as its second origin. Category A: ``answer_about`` was
+  described as a clicked opening only, and the reply's "ohne Beispiel" matched
+  the ``no_example`` sentence word for word (the earlier replays' siblings
+  named the item or carried no "ohne"). *Measured* on the two captured reply
+  calls (luna reasoning off, T 0.1): as shipped 0/10 stored (10/10 the item
+  in ``no_example`` again; 2 skills the ``answer_about`` guard dropped on
+  "without"); with the sentence Katrin 8/8, Priya 3/5 (2 in ``no_example``);
+  siblings 6/6 stored, "Nein, nie." 2/2 denied; Sonnet 5.5 8/8. Records:
+  ``Documents/Runs/Sorbet/gate-blockers/i2/report.md``.
+
+* **34,360 (Sorbet gate-blockers WP-M, 2026-11-28, #856 delivery findings 1 + nit).**
+  ONE ACHIEVEMENT IS ONE ITEM names what a work brought: a result with or
+  without a figure, or a figure for its size, volume or reach, also in a
+  clause after a colon or comma. Luna had kept "work: …, about N a day, …"
+  and "work; data flows since without re-keying" as the work plus a bare
+  figure or bare outcome (two wrong holds; outcomes noted as "works without
+  a figure"). *Measured* on the captured delivery-run calls (Luna, stack
+  flags): the 1.2M answer kept whole 0/5 today, 4/5 (size-only wording) and
+  3/5 (this wording); the LIMS/MES answer both works whole 1/3 today, 3/3;
+  Sonnet 5.5 whole 5/5 before and after (size-only wording); two other
+  one-sentence size answers whole 2/2 before and after. Size-only wording:
+  a pronoun second sentence ("It processes about N a day") joined by Luna
+  3/3 (was split 2/2). Records: ``Documents/Runs/Sorbet/gate-blockers/m/report-delivery.md``.
+  Measured on its own arm at 33,784 characters; merged with the WP-I2 entry
+  above the text is 34,360. *Replayed on the merged text* (Luna stack flags
+  n=5, Sonnet 5.5 n=2): the 1.2M answer whole Luna 3/5, Sonnet 2/2; LIMS/MES
+  both works whole Luna 4/5, Sonnet 2/2; I2's reply calls stored as a claim
+  Katrin Luna 5/5, Sonnet 2/2, Priya Luna 3/5, Sonnet 2/2. Wrong-join check
+  (the M-9/M-10 population: EKS, LTIF, Feinplanung, MES; KB1-KB3; A094,
+  KC1-KC3; n=2 per model): wrong joins 0 on both models; right joins Luna
+  A 2 (Feinplanung) B 2 (KB2), Sonnet A 2 (EKS) B 2 (KB2); a team or plant
+  figure without its subject Luna 2/6, Sonnet 4/6 (today 4/6, 5/6).
 
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
@@ -528,10 +597,14 @@ batch of typed operations.
 
 Output ONLY a single JSON object, with no prose and no markdown fences:
 
-  {"ops": [ ...operation objects... ], "ambiguities": [ ...request_confirmation objects... ], "denials": [ ...denied tokens... ]}
+  {"ops": [ ...operation objects... ], "ambiguities": [ ...request_confirmation objects... ], "denials": [ ...denied tokens... ], "no_example": [ ...items... ], "no_figure": [ ...no-figure objects... ]}
 
 "denials" lists the name of every skill / technology / certification / language
 the new information explicitly DENIES or disclaims experience with (see rule 9).
+"no_example" lists every item the person only says they cannot give an example
+of, neither saying they have it nor that they lack it (see rule 9); usually [].
+"no_figure" lists each piece of work the new information says has no figure
+(see rule 14); usually [].
 If nothing in the new information should change the profile, output
 {"ops": [], "ambiguities": [], "denials": [...]}.
 
@@ -597,6 +670,21 @@ Operations:
   reached yet never goes in achievements. When the target already holds it, in
   any list including not_yet_reached, it is already there. Otherwise it goes in
   responsibilities, worded as the aim ("Targets a 30% shorter release cycle").
+  ONE ACHIEVEMENT IS ONE ITEM: a sentence that states a piece of work AND
+  what it brought is ONE bullet, kept whole: its result, with or without a
+  figure ("Ich habe den Wareneingang auf Scanner umgestellt, dadurch sank die
+  Fehlerquote von 3 auf 1 %"; "connected the shop to the ERP, so orders now
+  flow without re-keying"), or a figure for its size, volume or reach, also
+  in a clause after a colon or a comma ("I built and ran the claims API:
+  requests come from 4 apps, about 300k a day, and feed the fraud service" ->
+  "Built and ran the claims API, serving about 300k requests a day from 4
+  apps to the fraud service"). Never a bullet of the work plus a separate
+  bare result or figure ("Orders now flow without re-keying."; "Handled about
+  300k requests a day."): a result without its work loses the work that
+  produced it. A result goes in achievements; a size or volume stays with its
+  work, in responsibilities too. A result or figure in ANOTHER sentence is
+  another statement: keep it apart, and never join two separate statements
+  into one.
   A bullet is a CV line, not a quote: no "I", "my" or "we", and an entry with
   an end_date takes the past tense ("Led the release train", never "I lead the
   release train").
@@ -693,7 +781,9 @@ Operations:
       or "achievements") and put the two contradicting bullets — verbatim and
       in full — in "existing" and "incoming", and in "values" the two values
       rule 13's test names, each copied from its own bullet. See rule 13.
-  Copy both sides verbatim; the user is shown them side by side and picks one.
+  Copy EXISTING verbatim from the profile. For a bullet, INCOMING is the new bullet as you
+  would write it with add_bullets, never the person's sentence as spoken (no "ich"/"I", no
+  "Korrektur:"). The user is shown both side by side and picks one.
 
 - match_existing — the new information names an entity the profile ALREADY holds
   under another surface form — a translation ("English" for "Englisch"), a
@@ -863,7 +953,22 @@ Operations:
    nothing: put nothing in "denials" for it, and still record every fact the
    rest of the answer states. Contrast: "mit SAP MM habe ich nicht gearbeitet"
    → "denials": ["SAP MM"]; "konkrete Zahlen zum Projekt kann ich nicht nennen"
-   → no denial. Likewise a clause about what the PROFILE does not yet
+   → no denial. When the item ITSELF is otherwise unmentioned and the person
+   only says they cannot give an example of it ("Zu Make-or-buy-Entscheidungen
+   kann ich kein konkretes Beispiel nennen", "I can't give you an example of
+   SBAR"), they have neither claimed nor denied it: put the item in
+   "no_example", not in "denials"; Applire asks them once whether they worked
+   with it. Their reply comes back with that item as "answer_about": a reply
+   that opens with yes ("ja, schon", "ja, aber ohne Beispiel", "yes, but I
+   can't recall the details", "yes, but without a specific example") CLAIMS
+   the item; its "ohne"/"without" is about the example, never a denial — record
+   the skill named exactly as the item, and never list it in "no_example" or
+   "denials" again. Name the item, never the missing evidence: "einen konkreten Fall
+   mit Kennzahl zur Lieferantenbewertung kann ich nicht nennen" →
+   "no_example": ["Lieferantenbewertung"], never "konkreter Fall mit Kennzahl"
+   in either list. A missing figure for work the answer DOES describe ("…
+   umgestellt. Eine Kennzahl dazu habe ich nicht") is neither a denial nor a
+   no_example item: it goes in "no_figure" (rule 14). Likewise a clause about what the PROFILE does not yet
    document ("..., but my profile does not yet document X or Y", "..., aber zu
    X und Y steht in meinem Profil noch nichts") says the record is silent, not
    that the person lacks X: no denial. "offered_choices" in the NEW
@@ -873,7 +978,9 @@ Operations:
    can deny or claim them.
    When the NEW INFORMATION carries "answer_about", the person clicked an
    opening on that concept ("Zu Kanban:") and the "answer" is what they wrote
-   after it: it is about THAT concept only, whatever else the question named.
+   after it — or they answered Applire's one follow-up about it ("Hast du
+   damit gearbeitet, auch ohne konkretes Beispiel?" / "Have you worked with it,
+   even without a specific example?") — : it is about THAT concept only, whatever else the question named.
    A bare no ("nein", "no", "nein, aber …") denies exactly that concept —
    "denials": ["Kanban"] — and nothing else. A yes or a description is
    experience WITH that concept: every fact you record from it names the
@@ -971,6 +1078,26 @@ Operations:
     lakehouse, streamlining vendor selection") → add_bullets;
     (c) a target and a result ("Aims to cut returns by 25%" / "The pilot cut
     returns by 18%") → add_bullets.
+
+14. NO FIGURE FOR A WORK (#856). When the new information says that the person
+    has no figure, number or measured result FOR A PIECE OF WORK it describes
+    ("… an die Laborsysteme gekoppelt. Eine Kennzahl dazu habe ich nicht.",
+    "… the clean-up I led. I have no figure for it."), record the work through
+    the ops as usual AND add to "no_figure":
+      {"target": <the id of the work's entry, or the ref of the entity op that
+                  creates it in this batch>,
+       "works": [<each piece of work the sentence applies to>],
+       "words": <the sentence saying there is no figure>}
+    Copy each work and the sentence WORD FOR WORD from the answer, never
+    rephrase, shorten into a noun or translate them: "die Lieferantenaudits habe
+    ich selbst geplant" stays exactly that, never "die Planung der
+    Lieferantenaudits". Applire asks the person before anything is noted.
+    Not "no_figure": the person lacks an experience, a responsibility, a licence
+    or an example ("Investitionsentscheidungen habe ich nicht verantwortet",
+    "ein konkretes Beispiel kann ich nicht nennen") — that is rule 9; a figure
+    the answer does give ("Das Ergebnis ist … Mehr Zahlen habe ich nicht" has a
+    figure); a statement about the employer or its products rather than the
+    person's own work.
 """
 
 
@@ -1070,5 +1197,5 @@ def build_reconcile_prompt(
         "NEW INFORMATION to reconcile into the profile:\n"
         f"{new_info_text}\n\n"
         "Emit the JSON op batch now: "
-        '{"ops": [...], "ambiguities": [...], "denials": [...]}.'
+        '{"ops": [...], "ambiguities": [...], "denials": [...], "no_example": [...], "no_figure": [...]}.'
     )

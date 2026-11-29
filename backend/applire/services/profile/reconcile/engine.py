@@ -194,8 +194,22 @@ async def reconcile(
     # U-1r (ADR-046 amended 2026-10-28) — a bullet conflict whose own declared
     # values do not hold is not raised; its incoming bullet goes the add_bullets
     # way (on an import, through the restatement check).
-    from applire.services.profile.reconcile.conflict_values import route_unchecked_conflicts
+    from applire.services.profile.reconcile.conflict_values import (
+        refuse_spoken_conflicts,
+        rewrite_spoken_conflicts,
+        route_unchecked_conflicts,
+    )
 
+    # #854 — a bullet conflict whose "Neu" is the person's sentence as spoken is
+    # not parked as it is (and never routed into add_bullets below).
+    # GARH: the finding goes back to an author once; a rewrite that passes the
+    # check again parks as an ordinary conflict, the rest stay refused.
+    ops, refused_conflicts = refuse_spoken_conflicts(ops, new_info, source)
+    if refused_conflicts:
+        rewritten, refused_conflicts = await rewrite_spoken_conflicts(
+            refused_conflicts, new_info, source, provider
+        )
+        ops = [*ops, *rewritten]
     ops = route_unchecked_conflicts(ops)
     ambiguities = _parse_ambiguities(data.get("ambiguities"))
     # D-8 (Hazelnut build 5) — a model-asked "which position does this project
@@ -240,6 +254,26 @@ async def reconcile(
         if a is not None
     ]
     denials = _parse_denials(data.get("denials"))
+    # #853 shape 2 — an item the person only says they cannot name an example
+    # of is read once, as ``no_example``, never also as a denial.
+    from applire.services.profile.reconcile.denial_grounding import (
+        split_no_example,
+        unsaid_denial_gate,
+    )
+
+    denials, no_example = split_no_example(
+        denials, _parse_denials(data.get("no_example")), new_info, source
+    )
+    # #856 (Lead I's note) — an item that only names the missing figure
+    # ("Kennzahl als Ergebnis") is rule 14's no-figure statement, never the
+    # no-example follow-up ("Hast du damit gearbeitet …?" about a figure).
+    from applire.services.profile.reconcile import no_figure as _no_figure
+
+    no_example = [n for n in no_example if not _no_figure.is_missing_figure_item(n)]
+    # #853 shape 1 (ruled) — a denial the person's answer can carry neither by
+    # naming the item nor by a negation is refused. Before G-3, so a chip-only
+    # answer's own rule still decides what remains.
+    denials, refused_denials = unsaid_denial_gate(denials, new_info, source)
     # G-3 (ADR-064 / ADR-059 amended 2026-11-04; MD6-7) — an answer that is
     # ONLY a choice Applire offered carries no word of the candidate's own, so
     # its denials are not the candidate's no: dropped HERE, before the stance
@@ -261,8 +295,11 @@ async def reconcile(
     from applire.services.profile.reconcile.skill_names import enforce_skill_names
 
     ops = enforce_skill_names(ops, profile=profile, new_info=new_info, source=source)
+    # A refused denial still vetoes: the answer said nothing FOR the item
+    # either, so this turn cannot claim it (it is never recorded or demoted).
+    vetoes = [*refused_denials, *unclaimed]
     ops = await enforce_stance(
-        ops, denials=denials + [u for u in unclaimed if u not in denials],
+        ops, denials=denials + [u for u in vetoes if u not in denials],
         new_info=new_info, source=source, provider=provider,
     )
     # Attribution guard (#243): a multi-employer answer's clause must never
@@ -283,7 +320,7 @@ async def reconcile(
     # this function. So the carried content passes the SAME three guards here,
     # at park time, where the person's answer is known; whatever they hold
     # comes back as their own asks.
-    stance_denials = denials + [u for u in unclaimed if u not in denials]
+    stance_denials = denials + [u for u in vetoes if u not in denials]
     guard_asks: list[RequestConfirmation] = []
     guarded_ops: list[ReconcileOp] = []
     for op in ops:
@@ -317,6 +354,10 @@ async def reconcile(
     #
     # Appended LAST so a mixed turn ("Docker ja, Kubernetes nie angefasst")
     # resolves in the retraction's favour — never-claim beats claim (ADR-040).
+    # #856 RULINGS M-5b/M-5d/M-5e — "no figure" said in free text: after the
+    # code check, ONE question to the person per answer; nothing is written
+    # until they say yes (``apply._apply_resolve_confirmation``).
+    ops = list(ops) + _no_figure_asks(data.get("no_figure"), new_info, source, profile, ops)
     ops = list(ops) + demote_ops_for_denials(profile, denials)
     return ReconcileResult(
         ops=ops,
@@ -328,7 +369,37 @@ async def reconcile(
         # emission, so "did the MODEL emit nothing" is a question only the
         # payload can answer. The witness gates on what actually landed.
         empty_reason=_parse_empty_reason(data.get("empty_reason")),
+        refused_denials=refused_denials,
+        no_example=no_example,
+        refused_conflicts=refused_conflicts,
     )
+
+
+def _no_figure_asks(
+    raw: Any, new_info: Any, source: str, profile: MasterProfileData, ops: list[Any]
+) -> list[RequestConfirmation]:
+    """The confirmation(s) the reconciler's ``no_figure`` slot raises (#856)."""
+    from applire.services.profile.reconcile import no_figure as nf
+    from applire.services.profile.reconcile.confirmations import no_figure_confirmation
+
+    items = nf.parse_items(raw)
+    if not items or nf.SWITCH_TURN.get():
+        return []
+    meta = profile.metadata
+    answered = set(meta.no_figure_answered) if meta is not None else set()
+    if meta is not None:
+        answered |= {
+            str((c.context or {}).get("answer_key") or "")
+            for c in meta.pending_confirmations
+            if (c.context or {}).get("kind") == nf.KIND
+        }
+        answered |= {
+            nf.answer_key(r.works, r.statement) for r in meta.unquantified_works if not r.withdrawn_at
+        }
+    contexts = nf.check_items(
+        items, new_info=new_info, source=source, profile=profile, ops=ops, answered=answered,
+    )
+    return [no_figure_confirmation(context=c) for c in contexts]
 
 
 #: The engagement sections whose ask carries an executable entity op

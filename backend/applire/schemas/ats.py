@@ -73,6 +73,12 @@ class CheckNote(BaseModel):
     # persisted before the class existed; the hold reads None (and any unknown value)
     # as truth, so a note without it holds.
     tag: Optional[str] = None
+    # GB-16 (ADR-102 cl. 3 applied to the final review): the delivered document's own
+    # words a reviewer finding is about, and ``False`` when they are not in it — also
+    # after one re-ask. Such a finding is shown and holds nothing (``point_rules``).
+    # None on a finding no anchor check read and on reports persisted before it.
+    anchor: Optional[str] = None
+    anchor_found: Optional[bool] = None
     # Set when the report is served (``review_signals.with_open_points_check``):
     # ``point`` = this line is one of the points the person decides (the one count is
     # the number of such lines); ``advice`` = a coverage or form remark that holds
@@ -363,6 +369,11 @@ class ATSReport(BaseModel):
     pinned_facts: Optional[list[PinnedFactReportEntry]] = None
     # ADR-099 cl. 4–5: None on reports persisted before the field.
     delivery: Optional[DeliveryState] = None
+    # ADR-100 am. (Sorbet gate blockers, T-7): the letter sentences that state a lack
+    # of an item the profile holds (``code``/``letter.limit_held`` notes), computed by
+    # EVERY audit door on the delivered text and profile. ``[]`` = audited, none; None
+    # = a report persisted before the field (or a CV), never read as "none found".
+    held_item_limits: Optional[list[CheckNote]] = None
 
 
 class TruthfulnessSummary(BaseModel):

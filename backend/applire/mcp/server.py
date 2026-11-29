@@ -67,6 +67,7 @@ Prompts:
   how-to-use-applire      — the guide as a prompt (human slash-command discovery)
 """
 
+import asyncio
 import base64
 import binascii
 import functools
@@ -147,6 +148,7 @@ from applire.services import cv as cv_svc
 from applire.services import gap as gap_svc
 from applire.services import job as job_svc
 from applire.services import posting_labels
+from applire.services.render_slots import rollback_quietly
 from applire.services import oracle as oracle_svc
 from applire.utils.language_detection import resolve_jd_language
 from applire.services import profile as profile_svc
@@ -1225,6 +1227,12 @@ def _testimony_summary(payload: dict) -> str:
         waiting.append(f"{len(payload['conflicts'])} conflict(s) for the person")
     if payload.get("not_applied"):
         waiting.append(f"{len(payload['not_applied'])} part(s) not applied (see not_applied)")
+    if payload.get("follow_up_questions"):
+        # #853 shape 2 — the person said they have no example; ask them once.
+        waiting.append(
+            f"{len(payload['follow_up_questions'])} question(s) for the person "
+            "(see follow_up_questions)"
+        )
     head = f"{applied} change(s) saved to the profile."
     if not waiting:
         return head
@@ -1312,7 +1320,7 @@ async def run_interview(job_id: str | None = None) -> dict:
         "with one of the listed 'options' VERBATIM (guide)."
     )
 )
-async def send_message(session_id: str, message: str) -> dict:
+async def send_message(session_id: str, message: str, no_figure: bool = False) -> dict:
     sid = _parse_uuid(session_id, "session_id")
     if not message.strip():
         raise invalid_input("message must not be empty")
@@ -1322,10 +1330,14 @@ async def send_message(session_id: str, message: str) -> dict:
         await _owned(db, InterviewSession, sid, "interview session")
         try:
             result = await session_svc.send_message(
-                sid, message.strip(), db, provider, user_id=uid
+                sid, message.strip(), db, provider, user_id=uid,
+                no_figure=bool(no_figure), door="agent",
             )
         except LookupError as exc:
             raise not_found(str(exc))
+        except session_svc.NoFigureNotOffered as exc:
+            # #856 RULING M-5a — a gap question only; nothing was read or written.
+            raise invalid_input(str(exc))
         except ReconcileFailedError:
             raise internal(_ANSWER_NOT_SAVED)
         except LLMResponseParseError:
@@ -1679,7 +1691,7 @@ def _open_points_envelope(record) -> dict | None:
     from applire.services import review_signals
 
     check = review_signals.open_points_check(record)
-    advice = [_advice_line(n) for n in review_signals.advice_notes(record)]
+    advice = [_advice_line(n) for n in review_signals.advice_notes(record)] + _field_advice(record)
     if check is None:
         if not advice:
             return None
@@ -1697,10 +1709,37 @@ def _open_points_envelope(record) -> dict | None:
     return envelope
 
 
+def _field_advice(record) -> list[dict]:
+    """RULING T-1 (ADR-101): a title translated into a document in another language
+    than the profile is not compared; the agent relays it as advice with the title
+    the profile records (``blocks: false``)."""
+    from applire.services.claim_placement import advice_rows
+
+    report = getattr(record, "truthfulness_report", None)
+    return [
+        {
+            "key": "oracle.titleNotCompared",
+            "text": row["text"],
+            "plain": (f"“{row['text']}” — a translated title is not compared with the profile, "
+                      f"which records “{row['recorded']}” for this position: check that it says the same."),
+            "tag": None,
+            "blocks": False,
+        }
+        for row in advice_rows(report if isinstance(report, dict) else None)
+    ]
+
+
+#: Ruling T-6 (GB-16): why a final-review finding whose words are not in the delivered
+#: document is advice — the card's line, in English, for the agent to relay.
+ANCHOR_NOT_FOUND_WHY = "Refers to text that is not in your document as written. It does not hold the download."
+
+
 def _advice_line(note: dict) -> dict:
     """DH-1: one advice line for the agent — a sentence to relay, and ``blocks: false``
-    (coverage/form points and code facts never hold the download)."""
-    return {
+    (coverage/form points and code facts never hold the download). A finding whose words
+    the anchor check did not find in the document (``anchor_found: false``) carries
+    ``why``: the card's line."""
+    line = {
         "key": note.get("key") or note.get("kind"),
         "text": note.get("text"),
         # MD-G32 (X-9): a sentence for the person — never the corrector's instruction.
@@ -1708,6 +1747,9 @@ def _advice_line(note: dict) -> dict:
         "tag": note.get("tag"),
         "blocks": False,
     }
+    if note.get("kind") == "finding" and note.get("anchor_found") is False:
+        line["why"] = ANCHOR_NOT_FOUND_WHY
+    return line
 
 
 def _held_without_html(payload: dict) -> dict:
@@ -1760,14 +1802,117 @@ async def decide_open_points(
             )
         except ValueError:
             raise invalid_input(refusal)
-        except review_signals.OpenPointsChanged as exc:
-            # MD-G9 (D-9): the human decided on a set that is no longer the current one.
+        except review_signals.OpenPointsChanged:
+            # MD-G9 (D-9): the human decided on a set that is no longer the current
+            # one. GB-6: the refusal names where to read the card again and carries
+            # no state of it; the human decides on what the agent shows them next.
             raise invalid_input(
-                f"The open points changed since they were read (current basis "
-                f"{exc.current}). Read {status_tool}.open_points again and relay the "
-                "human's answer on the current points."
+                f"The open points changed since they were read. Read "
+                f"{status_tool}.open_points again, put the current points to the "
+                "human, and relay their answer with the basis from that read."
             )
         return {id_name: str(cid), "open_points": _open_points_envelope(out.record)}
+
+
+def _figure_kind(cv_id: str, cover_letter_id: str):
+    """The (kind, Model, label, id_name, raw, status_tool) of the one document a
+    figure take-out tool addresses (exactly one of cv_id / cover_letter_id)."""
+    if bool(cv_id) == bool(cover_letter_id):
+        raise invalid_input("Pass exactly one of cv_id or cover_letter_id.")
+    if cover_letter_id:
+        return "cover_letter", GeneratedCoverLetter, "cover letter", "cover_letter_id", cover_letter_id, "get_cover_letter_status"
+    return "cv", GeneratedCV, "CV", "cv_id", cv_id, "get_cv_status"
+
+
+def _figure_finding_key(record, text: str, status_tool: str) -> str:
+    """#856 M-13: the key of the figure-placement point whose ``text`` is the one
+    ``open_points.findings[].text`` shows. Anything else is no figure point."""
+    from applire.services import review_actions, review_state
+
+    text = (text or "").strip()
+    for f in review_actions.findings_of(record):
+        if f.claim_text and f.claim_text.strip() == text and f.claim_detail_key in review_state.FIGURE_PLACEMENT_KEYS:
+            return f.key
+    raise invalid_input(
+        f"No open figure point has that text. Read {status_tool}.open_points again and "
+        "pass the text of a figure point exactly as it shows."
+    )
+
+
+@agent_tool(
+    admits="model_work",
+    description=(
+        "Step 1 of a figure point's \"no\": PROPOSES the line without the result; writes "
+        "nothing. text = the point's text exactly."
+    ),
+)
+async def propose_figure_out(cv_id: str = "", cover_letter_id: str = "", text: str = "") -> dict:
+    from applire.services import review_actions
+
+    kind, Model, label, id_name, raw, status_tool = _figure_kind(cv_id, cover_letter_id)
+    cid = _parse_uuid(raw, id_name)
+    uid = await _current_user_id()
+    provider = get_provider()
+    async with get_db() as db:
+        record = await _owned(db, Model, cid, label)
+        key = _figure_finding_key(record, text, status_tool)
+        try:
+            p = await review_actions.figure_out(kind, cid, key, db, provider, user_id=uid)
+        except (review_actions.FindingNotListed, review_actions.ResolverNotApplicable):
+            raise invalid_input(
+                f"That point is no longer open. Read {status_tool}.open_points again."
+            )
+    offered = p.after is not None
+    out: dict = {"offered": offered, "before": p.before, "line": p.after if offered else None,
+                 "basis": p.basis if offered else None}
+    if offered:
+        out["next"] = (
+            "Show the human the line exactly as it would read. Only on their yes call "
+            "apply_figure_out with this line and basis; nothing in the document has changed yet."
+        )
+    else:
+        out["plain"] = "The figure could not be taken out cleanly."
+        out["next"] = (
+            "The human either leaves the line out (re-render without it) or keeps it "
+            "(decide_open_points with keep=true)."
+        )
+    return out
+
+
+@agent_tool(
+    description=(
+        "Step 2, only on the human's yes: write the proposed line with its basis."
+    )
+)
+async def apply_figure_out(
+    cv_id: str = "", cover_letter_id: str = "", text: str = "", line: str = "", basis: str = "",
+) -> dict:
+    from applire.services import review_actions
+
+    kind, Model, label, id_name, raw, status_tool = _figure_kind(cv_id, cover_letter_id)
+    cid = _parse_uuid(raw, id_name)
+    uid = await _current_user_id()
+    # GB-6: the refusal names what to do and carries no state of the line or the card.
+    stale = invalid_input(
+        "The line changed since the proposal was read. Call propose_figure_out again, "
+        "show the human the new line, and apply only what they accept."
+    )
+    async with get_db() as db:
+        record = await _owned(db, Model, cid, label)
+        try:
+            key = _figure_finding_key(record, text, status_tool)
+        except Exception:
+            raise stale
+        try:
+            out = await review_actions.figure_out_apply(kind, cid, key, line, basis, db, user_id=uid)
+        except (review_actions.ProposalStale, review_actions.FindingNotListed,
+                review_actions.ResolverNotApplicable):
+            raise stale
+        return {
+            id_name: str(cid),
+            "open_points": _open_points_envelope(out.record),
+            "still_listed": out.still_listed,
+        }
 
 
 def _cv_readback(record: GeneratedCV) -> dict | None:
@@ -1899,6 +2044,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 document_language=document_language,
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
+                placement=True,  # ADR-101: the delivered report's comparison
             )
         else:
             report = await oracle_svc.audit_document(
@@ -2025,6 +2171,9 @@ def _render_held(result: dict, record) -> bool:
 
     envelope = _open_points_envelope(record)
     if envelope is None or envelope.get("decided"):
+        # RULING T-1: a render that holds nothing still carries its advice lines.
+        if envelope is not None and envelope.get("advice"):
+            result["open_points"] = envelope
         return False
     check = review_signals.open_points_check(record) or {}
     # DH item 2: every finding carries a sentence to put to the human (``plain``; the
@@ -2183,9 +2332,17 @@ async def render_document(
             # Pydantic errors carry agent-actionable field paths in str().
             raise invalid_input(str(exc))
         except ownership.OwnedNotFound:
+            await rollback_quietly(db)
             raise  # foreign = missing: the wrapper answers not_found (S-10)
         except Exception as exc:
+            # GB-2b: a render that failed (a PDF render over its time limit
+            # included) leaves no open transaction: the flushed, uncommitted
+            # document row is rolled back, its lock released.
+            await rollback_quietly(db)
             raise internal_unexpected(exc, where="render_document")
+        except asyncio.CancelledError:  # the agent cancelled, or the process is stopping
+            await rollback_quietly(db)
+            raise
 
 
 @agent_tool(

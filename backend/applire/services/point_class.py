@@ -38,13 +38,17 @@ _TIMEOUT_S = 90.0
 
 
 def _open_findings(outcome) -> tuple[list[str], list[int]]:
-    """The reviewer's own open findings: the blocking issues that are not code facts
-    (``[check] …``), and the ``finding`` notes (the shortened letter's round)."""
-    from applire.services.terminal_review_outcome import _CHECK_ISSUE_RE, TerminalNote
+    """The reviewer's own open findings: the blocking issues no deterministic check
+    produced (``outcome.check_issues`` names those — the producer's data, never the
+    issue's wording), and the ``finding`` notes (the shortened letter's round)."""
+    from applire.services.terminal_review_outcome import TerminalNote
 
+    checks = {t for t, _ in (getattr(outcome, "check_issues", ()) or ())}
+    # GB-16: a finding whose anchor is not in the document holds nothing — not asked about
+    unanchored = {t for t, _, found in (getattr(outcome, "anchor_facts", ()) or ()) if not found}
     texts = [
         t for t in dict.fromkeys(outcome.blocking_issues)
-        if isinstance(t, str) and t.strip() and not _CHECK_ISSUE_RE.match(t.strip())
+        if isinstance(t, str) and t.strip() and t not in checks and t not in unanchored
     ]
     note_idx = [
         i for i, n in enumerate(outcome.notes)
@@ -79,10 +83,14 @@ def parse_classes(response: Any, n: int) -> list[str]:
     return out
 
 
-async def classify_open_points(outcome, *, document: dict | None, provider) -> Any:
+async def classify_open_points(outcome, *, document: dict | None, provider, profile: dict | None = None) -> Any:
     """``outcome`` with ``point_tags`` (and the ``finding`` notes' ``tag``) set for its
     open findings. Returns ``outcome`` unchanged when nothing is open; a failed call or a
-    missing answer records ``truth`` for the finding (fails closed, also across folds)."""
+    missing answer records ``truth`` for the finding (fails closed, also across folds).
+
+    ``profile`` (the profile JSON the reviewer read): when given, the call also reads
+    what the profile records, so a finding that asks to show a claim the profile does
+    not record is classed truth however it is worded (``prompts/point_class``)."""
     if outcome is None or not outcome.blocking_issues or provider is None:
         return outcome
     texts, note_idx = _open_findings(outcome)
@@ -91,7 +99,15 @@ async def classify_open_points(outcome, *, document: dict | None, provider) -> A
         return outcome
     from applire.services.terminal_review_outcome import _fold_point_tags
 
-    classes = await _classify(items, document, provider)
+    if profile:
+        # what the profile can back: an unconfirmed or denied entry is not a record
+        from applire.services.profile.reconcile.stance import exclude_unconfirmed
+
+        try:
+            profile = exclude_unconfirmed(profile)
+        except Exception:  # a malformed profile: the call runs without the record
+            profile = None
+    classes = await _classify(items, document, provider, profile)
     # MD-G36 (X-5b): every finding this call was asked about is RECORDED — a failed
     # call or a missing answer as ``truth`` — so a later fold with an earlier call's
     # advice class sees the disagreement and keeps the point (advice only when every
@@ -105,8 +121,8 @@ async def classify_open_points(outcome, *, document: dict | None, provider) -> A
     )
 
 
-async def _classify(items: list[str], document: dict | None, provider) -> list[str]:
-    from applire.prompts.point_class import POINT_CLASS_SYSTEM_PROMPT, build_point_class_prompt
+async def _classify(items: list[str], document: dict | None, provider, profile: dict | None = None) -> list[str]:
+    from applire.prompts.point_class import build_point_class_prompt, point_class_system_prompt, render_profile_record
     from applire.providers.llm.debug_log import current_call_site, llm_log_stage, set_review_call_meta
 
     from applire.providers.llm.usage import current_attribution, llm_usage_context
@@ -125,8 +141,8 @@ async def _classify(items: list[str], document: dict | None, provider) -> list[s
         ), llm_log_stage(STAGE):
             response = await asyncio.wait_for(
                 provider.aparse_json(
-                    build_point_class_prompt(items, document),
-                    system=POINT_CLASS_SYSTEM_PROMPT,
+                    build_point_class_prompt(items, document, profile),
+                    system=point_class_system_prompt(with_profile=bool(render_profile_record(profile))),
                     temperature=0.1,
                     max_tokens=_MAX_TOKENS,
                 ),

@@ -96,6 +96,12 @@ PROMPT_EXCLUDED_METADATA_KEYS: frozenset[str] = frozenset(
         # reaches it as the entry's own ``not_yet_reached`` list.
         "aspiration_verdicts",
         "aspiration_answers",
+        # #856 — the no-figure records reach the writers through their own block
+        # (``vault_evidence.render_no_figure_block``) and the placement judge
+        # through ``figure_placement``, never through the dumped profile; the
+        # answered-question keys are bookkeeping.
+        "unquantified_works",
+        "no_figure_answered",
     }
 )
 
@@ -317,6 +323,15 @@ def prompt_profile_view(
     if "metadata" in view:
         if isinstance(metadata, dict):
             kept = {k: v for k, v in metadata.items() if k in keep}
+            if kept.get("denied_concepts"):
+                # Delivery run 3 (daniel5): a denial the same profile contradicts (the
+                # item is a skill or a technology of a position) is not
+                # acted on by any model; the positive entry stays usable.
+                from applire.services.denial_contradiction import writer_denials
+
+                kept["denied_concepts"] = writer_denials(profile_json)
+                if not kept["denied_concepts"]:
+                    del kept["denied_concepts"]
             if kept:
                 view["metadata"] = kept
             else:

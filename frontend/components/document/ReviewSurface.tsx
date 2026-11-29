@@ -33,6 +33,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Scissors,
   Trash2,
 } from "lucide-react";
 import type { GapHintItem } from "@/components/cv/ContentTab";
@@ -62,6 +63,7 @@ import {
   keepLetterLength,
   listStations,
   keepUnreviewed,
+  rereadReview,
   markWalked,
   moveToStation,
   PAGE_LENGTH_KEY,
@@ -69,6 +71,8 @@ import {
   removalEvidence,
   ReviewActionError,
   rewriteAsGoal,
+  proposeFigureOut,
+  applyFigureOut,
   SEND_LANGUAGE_KEY,
   shortenLetter,
   takeOut,
@@ -221,7 +225,7 @@ export interface ReviewSurfaceProps {
   onOpenPins?: () => void;
 }
 
-type Busy = "keep" | "answer" | "remove" | "move" | "goal" | "undo" | "translate" | "recheck" | "page" | null;
+type Busy = "keep" | "answer" | "remove" | "move" | "goal" | "figure" | "undo" | "translate" | "recheck" | "page" | null;
 
 interface EditResult {
   key: string;
@@ -321,6 +325,10 @@ export function ReviewSurface({
 
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<{ scope: string; text: string } | null>(null);
+  /** #856 M-13: the figure-out proposal of ONE card — React state only, nothing is stored until [Übernehmen]. */
+  const [figureFlow, setFigureFlow] = useState<
+    { key: string; kind: "proposal"; line: string; basis: string } | { key: string; kind: "failed" } | null
+  >(null);
   const [answerOpen, setAnswerOpen] = useState(false);
   const [answerText, setAnswerText] = useState("");
   const [edit, setEdit] = useState<EditResult | null>(null);
@@ -465,6 +473,7 @@ export function ReviewSurface({
     action: EditResult["action"],
     busyAs: Busy,
     call: () => Promise<{ changes: SectionChange[]; still_listed: boolean } & ReviewRefresh>,
+    onError?: (e: unknown) => Promise<boolean> | boolean,
   ) => {
     if (!documentId || busy) return;
     endPhoneLocate();
@@ -484,7 +493,9 @@ export function ReviewSurface({
       applyRefresh(res, res.changes.length > 0);
       if (!res.still_listed) maybeWalked(res.review_state, openRows.length - 1);
     } catch (e) {
-      if (action === "taken_out" && e instanceof ReviewActionError && e.status === 409) {
+      if (onError && (await onError(e))) {
+        /* handled by the caller */
+      } else if (action === "taken_out" && e instanceof ReviewActionError && e.status === 409) {
         // Ruling B-1: the removal was refused (stem-only) — the still-listed path.
         setEdit({ key: row.findingKey, action, changes: [], stillListed: true, places: 0 });
       } else {
@@ -501,6 +512,44 @@ export function ReviewSurface({
     runEdit(row, "moved", "move", () => moveToStation(documentKind, documentId!, row.findingKey, stationId));
   const runAsGoal = (row: Group1Row) =>
     runEdit(row, "as_goal", "goal", () => rewriteAsGoal(documentKind, documentId!, row.findingKey));
+  /** #856 RULING M-13 step 1 "Nein, Zahl herausnehmen": ask for the line as it would read; nothing changes. */
+  const runFigureOut = async (row: Group1Row) => {
+    if (!documentId || busy) return;
+    setBusy("figure");
+    setError(null);
+    try {
+      const p = await proposeFigureOut(documentKind, documentId, row.findingKey);
+      setFigureFlow(
+        p.offered && p.after && p.basis
+          ? { key: row.findingKey, kind: "proposal", line: p.after, basis: p.basis }
+          : { key: row.findingKey, kind: "failed" },
+      );
+    } catch (e) {
+      fail(row.findingKey, e);
+    } finally {
+      setBusy(null);
+    }
+  };
+  /** Step 2 [Übernehmen]: the proposed line under its basis, then today's post-take-out path. */
+  const runFigureApply = async (row: Group1Row, line: string, basis: string) => {
+    await runEdit(
+      row,
+      "taken_out",
+      "figure",
+      () => applyFigureOut(documentKind, documentId!, row.findingKey, line, basis),
+      async (e) => {
+        if (!(e instanceof ReviewActionError && e.code === "proposal_stale")) return false;
+        // The document moved on: drop the proposal and read the card again (as the GB-6 refusals do).
+        try {
+          applyRefresh(await rereadReview(documentKind, documentId!), false);
+        } catch {
+          /* the card keeps its answers */
+        }
+        return true;
+      },
+    );
+    setFigureFlow(null);
+  };
 
   /** "Ja, und zwar bei …" — testimony through the reconcile door (ADR-061). */
   const runAnswer = async (row: Group1Row) => {
@@ -567,6 +616,15 @@ export function ReviewSurface({
     try {
       applyRefresh(await keepUnreviewed(documentKind, documentId, keep, basis), false);
     } catch (e) {
+      // GB-6: the refusal carries no state of the card — read the card again so the
+      // person sees the current points and decides on those.
+      if (e instanceof ReviewActionError && e.code === "open_points_changed") {
+        try {
+          applyRefresh(await rereadReview(documentKind, documentId), false);
+        } catch {
+          /* the message below still says what happened */
+        }
+      }
       fail("keep-unreviewed", e);
     } finally {
       setBusy(null);
@@ -816,6 +874,106 @@ export function ReviewSurface({
                 <span className={sub}>{t("delivery.asGoalSub")}</span>
               </span>
             </button>
+          </>
+        ),
+      };
+    }
+
+    if (resolver === "ask_figure_source") {
+      // #856 RULING M-6 (option A) + M-8 (option B): "Ja, passt so" IS the document's
+      // open-points "Passt so", sent with the basis the person reads on the card; with
+      // more than one open point the button names how many it keeps.
+      const op = view.openPoints && !view.openPoints.acknowledged ? view.openPoints : null;
+      const n = op?.count ?? 0;
+      const flow = figureFlow && figureFlow.key === row.findingKey ? figureFlow : null;
+      const keepFigureButton = op ? (
+              <button
+                type="button"
+                data-testid="review-answer-keep-figure"
+                data-open-points={n}
+                disabled={busy !== null || !documentId}
+                aria-busy={busy === "keep"}
+                onClick={() => void runKeepUnreviewed(true, op.check.open_points_hash ?? null)}
+                className={answerBtn}
+              >
+                {busy === "keep" ? spin : <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                <span>
+                  {n > 1 ? t("delivery.keepFigureAll", { n }) : t("delivery.keepFigure")}
+                  <span className={sub}>{t("delivery.keepFigureSub")}</span>
+                </span>
+              </button>
+      ) : null;
+      if (flow?.kind === "proposal") {
+        return {
+          q: row.item?.detailKey === "figureOnOtherResult" ? t("delivery.qFigureResult") : t("delivery.qFigureSource"),
+          why: oracleWhy,
+          answers: (
+            <div data-testid="review-figure-out-proposal" className="flex flex-col gap-2">
+              <p className="text-sm text-on-surface-variant">{t("delivery.figureOutProposalIntro")}</p>
+              <blockquote
+                data-testid="review-figure-out-line"
+                className="break-words border-l-2 border-outline-variant pl-3 text-sm text-on-surface"
+              >
+                {flow.line}
+              </blockquote>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  data-testid="review-figure-out-apply"
+                  disabled={busy !== null || !documentId}
+                  aria-busy={busy === "figure"}
+                  onClick={() => void runFigureApply(row, flow.line, flow.basis)}
+                  className={answerBtn}
+                >
+                  {busy === "figure" ? spin : <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  <span>{t("delivery.figureOutApply")}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="review-figure-out-cancel"
+                  disabled={busy !== null}
+                  onClick={() => setFigureFlow(null)}
+                  className={answerBtn}
+                >
+                  <span>{t("delivery.figureOutCancel")}</span>
+                </button>
+              </div>
+            </div>
+          ),
+        };
+      }
+      return {
+        // RULING M-12: a figure given for another measured thing asks about the result, not the work.
+        q: row.item?.detailKey === "figureOnOtherResult" ? t("delivery.qFigureResult") : t("delivery.qFigureSource"),
+        why: oracleWhy,
+        // RULING M-13: a take-out that could not be made cleanly says so first, then
+        // offers [Entfernen] [Ja, passt so] in that order.
+        answers: flow?.kind === "failed" ? (
+          <>
+            <p data-testid="review-figure-out-failed" className="text-sm text-on-surface-variant">
+              {t("delivery.figureOutFailed")}
+            </p>
+            {removeButton(row, "remove", false)}
+            {keepFigureButton}
+          </>
+        ) : (
+          <>
+            {keepFigureButton}
+            <button
+              type="button"
+              data-testid="review-answer-figure-out"
+              disabled={busy !== null || !documentId}
+              aria-busy={busy === "figure"}
+              onClick={() => void runFigureOut(row)}
+              className={answerBtn}
+            >
+              {busy === "figure" ? spin : <Scissors className="h-4 w-4 shrink-0" aria-hidden="true" />}
+              <span>
+                {t("delivery.figureOut")}
+                <span className={sub}>{t("delivery.figureOutSub")}</span>
+              </span>
+            </button>
+            {removeButton(row, "remove", true)}
           </>
         ),
       };
@@ -1382,7 +1540,15 @@ export function ReviewSurface({
           x.key === "more" ? (
             <li key={i} data-kind="more">{tTR("more", { count: x.count ?? 0 })}</li>
           ) : (
-            <li key={i}>{line(x)}</li>
+            <li key={i}>
+              {line(x)}
+              {x.kind === "finding" && x.anchor_found === false && (
+                // Ruling T-6 (GB-16): its words are not in the delivered document — shown, not held.
+                <span data-testid="review-anchor-not-found" className="block text-[12px] leading-snug text-on-surface-variant">
+                  {tTR("anchorNotFound")}
+                </span>
+              )}
+            </li>
           ),
         )}
       </ul>

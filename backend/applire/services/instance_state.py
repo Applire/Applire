@@ -45,6 +45,8 @@ from applire.models.instance_state import (  # noqa: F401  (re-exported)
     KEY_LAST_BACKUP_AT,
     KEY_LAST_SEEN_VERSION,
     KEY_UPGRADE_NOTICE_DISMISSED_FOR,
+    KEY_USAGE_SET_ASIDE,
+    KEY_USAGE_SET_ASIDE_READ,
     KNOWN_KEYS,
     InstanceState,
 )

@@ -57,6 +57,12 @@ import re
 import unicodedata
 from typing import Any, Sequence
 
+from applire.services.profile.reconcile.negation import (
+    ANSWER_NO_PARTICLES,
+    ANSWER_YES_PARTICLES,
+    CONTRACTION,
+    NEGATORS,
+)
 from applire.services.profile.reconcile.ops import UpsertSkill
 
 logger = logging.getLogger(__name__)
@@ -70,13 +76,8 @@ _WORD = re.compile(r"\w+")
 #: the end ("4.0" and "z.B." do not end one: no space after the dot).
 _SENTENCE_END = re.compile(r"[.!?;](?=\s|$)|\n")
 #: Negation words (German, English): a sentence holding one is a denial.
-_NEGATORS = frozenset({
-    "nie", "niemals", "nicht", "nichts", "kein", "keine", "keinen", "keinem", "keiner",
-    "keines", "ohne", "weder", "niemand", "nirgends",
-    "no", "not", "never", "none", "nor", "neither", "without", "nothing", "nobody",
-    "cannot", "didn", "doesn", "don", "isn", "wasn", "aren", "weren", "hasn", "haven",
-    "hadn", "couldn", "wouldn", "shouldn",
-})
+#: One set for every reconcile guard (``negation.NEGATORS``, ADR-066).
+_NEGATORS = NEGATORS
 #: Wish / hypothetical / plan words: a sentence holding one claims nothing yet.
 _WISH = frozenset({
     "würde", "würden", "möchte", "möchten", "gern", "gerne", "hätte", "hätten", "wäre",
@@ -207,6 +208,22 @@ def enforce_skill_names(ops: Sequence[Any], *, profile: Any, new_info: Any, sour
     skills = list(getattr(profile, "skills", None) or [])
     held_ids = {str(getattr(s, "id", "") or "") for s in skills} - {""}
     held_words = [w for s in skills for w, _a, _b in _words(getattr(s, "name", ""))]
+    # #853 shape 2 — a reply ABOUT an item (rule 9's ``answer_about``: the
+    # no-example follow-up "Hast du damit gearbeitet …?" or a clicked opening)
+    # names it through "damit"/"ja": the item is the person's own earlier
+    # phrase, so a skill named exactly that item is theirs. Not when the reply
+    # carries a negation ("nein, nie" is the denial, never a skill) — unless it
+    # OPENS with a yes: "Ja, aber ohne Beispiel." / "Yes, but without a specific
+    # example." answer the follow-up with yes, and the negation is about the
+    # missing example (delivery run 2026-11-28 F7: the skill was dropped here
+    # 2 of 10 on Luna; RULING I-1 stores the reply as given).
+    about = new_info.get("answer_about") if isinstance(new_info, dict) else None
+    about_words = [w for w, _a, _b in _words(about)] if isinstance(about, str) else []
+    opens_yes = bool(hay) and hay[0][0] in ANSWER_YES_PARTICLES
+    about_affirmed = bool(about_words) and (opens_yes or not (
+        any(w in _NEGATORS or w in ANSWER_NO_PARTICLES or w.startswith("kein") for w, _a, _b in hay)
+        or CONTRACTION.search(answer) is not None
+    ))
 
     out: list[Any] = []
     for index, op in enumerate(ops):
@@ -214,6 +231,11 @@ def enforce_skill_names(ops: Sequence[Any], *, profile: Any, new_info: Any, sour
             out.append(op)
             continue
         name = [w for w, _a, _b in _words(op.name)]
+        if about_affirmed and len(name) == len(about_words) and all(
+            _same_word(a, b) for a, b in zip(name, about_words)
+        ):
+            out.append(op)
+            continue
         if _has_content_word(name) and _claimed_phrase(hay, name, sentences) is not None:
             out.append(op)
             continue

@@ -350,6 +350,13 @@ async def test_refresh_after_a_denial_lowers_the_score_and_matches_its_breakdown
             "statement": "I have never run Docker myself.",
         }
     ]
+    # ...and the retraction the interview writes with it (reconcile `apply.py`, ADR-061
+    # am. 2026-08-08): the skill is marked denied. A live Docker skill beside the denial
+    # would be a denial the profile contradicts, which no writer acts on (Sorbet gate-
+    # blockers, delivery run 3; services/denial_contradiction).
+    for skill in denied_json["skills"]:
+        if skill["name"] == "Docker":
+            skill["status"] = "denied"
     set_profile_json(profile, denied_json)
     await db.commit()
 

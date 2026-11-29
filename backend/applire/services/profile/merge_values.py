@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from applire.utils.figure_notation import canonical_number, normalise_figure_text
+
 __all__ = ["value_in", "values_differ"]
 
 # A number standing on its own ("8", "8-month", "7,500") — not the digit
@@ -54,15 +56,13 @@ def _norm(text: str) -> str:
 
 
 def _norm_number(raw: str) -> str:
-    """'7,500' / '7.500' / "7'500" → '7500'; '3.5' stays apart from '35'."""
-    parts = re.split(r"[.,']", raw)
-    if len(parts) > 1 and all(len(p) == 3 for p in parts[1:]):
-        return "".join(parts)
-    return ".".join(parts)
+    """'7,500' / '7.500' / "7'500" → '7500'; '3.5' stays apart from '35'.
+    #855: THE figure normaliser (``utils.figure_notation``); "0,125" is a decimal."""
+    return canonical_number(normalise_figure_text(raw))
 
 
 def _digits(text: str) -> set[str]:
-    return {_norm_number(m.group(0)) for m in _STANDALONE_NUMBER_RE.finditer(_nfc(text))}
+    return {_norm_number(m.group(0)) for m in _STANDALONE_NUMBER_RE.finditer(normalise_figure_text(_nfc(text)))}
 
 
 def _numbers(text: str) -> set[str]:

@@ -108,6 +108,38 @@
         ]
       }
     },
+    "apply_figure_out": {
+      "basis": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "cover_letter_id": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "cv_id": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "line": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "text": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      }
+    },
     "audit_document": {
       "document_id": {
         "required": false,
@@ -381,6 +413,26 @@
         "required": false,
         "types": [
           "null",
+          "string"
+        ]
+      }
+    },
+    "propose_figure_out": {
+      "cover_letter_id": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "cv_id": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "text": {
+        "required": false,
+        "types": [
           "string"
         ]
       }
@@ -943,6 +995,12 @@
         "required": true,
         "types": [
           "string"
+        ]
+      },
+      "no_figure": {
+        "required": false,
+        "types": [
+          "boolean"
         ]
       },
       "session_id": {

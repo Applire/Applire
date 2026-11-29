@@ -158,6 +158,15 @@ _dropped = 0
 #: (``llm_usage.total_tokens`` is a 32-bit integer): an absurd figure still
 #: stops the day's instance-paid work, it never breaks the daily total itself.
 _MAX_ROW_TOKENS = 2**31 - 1
+#: GB-1 (ADR-096 cl. 8 amended 2026-11-27): the most tokens one call can
+#: plausibly report, per figure (prompt, completion, reasoning, total). 10 million
+#: is five times the largest context window on sale (2 million) and ~80 times
+#: the largest completion (128 k): above it the figure is a provider or adapter
+#: fault, not a measurement. A figure beyond it, a negative one, or one the
+#: 32-bit column cannot hold is SET ASIDE: the row counts 0 toward every cap
+#: and its details are kept for the admin overview.
+PLAUSIBLE_CALL_TOKENS = 10_000_000
+_TOKEN_FIELDS = ("prompt_tokens", "completion_tokens", "reasoning_tokens", "total_tokens")
 #: A try is in flight (one at a time, whoever asks).
 _stepping = False
 #: The writer task (one per process; re-created on another event loop).
@@ -385,10 +394,55 @@ def current_attribution() -> UsageAttribution:
 # ── the sink ──────────────────────────────────────────────────────────────────
 
 
+def _implausible_figure(row: dict[str, Any]) -> tuple[str, int] | None:
+    """The first token figure of the row that cannot be real, as (field, value)."""
+    for field in _TOKEN_FIELDS:
+        try:
+            value = int(row.get(field) or 0)
+        except (TypeError, ValueError):
+            return field, 0
+        if value < 0 or value > PLAUSIBLE_CALL_TOKENS:
+            return field, value
+    return None
+
+
+def _set_aside(row: dict[str, Any]) -> dict[str, Any]:
+    """A row with an implausible figure counts 0: its figures are zeroed (the
+    call itself stays in the log) and its details ride along as ``_set_aside``
+    to be stored with the row (``services/admin/set_aside``). Never raises."""
+    found = _implausible_figure(row)
+    if found is None:
+        return row
+    field, value = found
+    at = row.get("created_at")
+    uid = row.get("user_id")
+    logger.warning(
+        "llm_usage row set aside, counts 0 tokens: %s=%d (stage=%s provider=%s)",
+        field, value, row.get("stage", ""), row.get("provider", ""),
+    )
+    return dict(
+        row,
+        prompt_tokens=0,
+        completion_tokens=0,
+        reasoning_tokens=0,
+        total_tokens=0,
+        _set_aside={
+            "at": (at if isinstance(at, datetime) else datetime.now(timezone.utc)).isoformat(),
+            "user_id": str(uid) if uid else None,
+            "stage": str(row.get("stage") or "")[:64],
+            "document_kind": str(row.get("document_kind") or "")[:16],
+            "provider": str(row.get("provider") or "")[:32],
+            "model": str(row.get("model") or "")[:160],
+            "field": field,
+            "figure": value,
+        },
+    )
+
+
 async def _persist(row: dict[str, Any]) -> None:
     """Queue one row for the writer. Never touches the database, never raises."""
     global _dropped
-    row = dict(row)
+    row = _set_aside(dict(row))
     row.setdefault("created_at", datetime.now(timezone.utc))  # the call's time, not the write's
     if len(_queue) >= _QUEUE_MAX:
         _queue.popleft()
@@ -432,11 +486,15 @@ async def _write_rows(rows: list[dict[str, Any]]) -> None:
     from applire.db.session import AsyncSessionLocal
     from applire.models.llm_usage import LlmUsage
 
+    from applire.services.admin import set_aside
+
+    notes = [r["_set_aside"] for r in rows if r.get("_set_aside")]
     async with AsyncSessionLocal() as db:
         for row in rows:
-            db.add(LlmUsage(**row))
+            db.add(LlmUsage(**{k: v for k, v in row.items() if k != "_set_aside"}))
         # ADR-096 cl. 8 (phase 2): the instance's daily total, same transaction.
         await _add_daily(db, rows)
+        await set_aside.record(db, notes)  # the admin overview's warning, same transaction
         await db.commit()
 
 

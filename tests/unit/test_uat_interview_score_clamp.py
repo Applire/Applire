@@ -121,6 +121,14 @@ def _profile_json() -> dict:
 def _with_denial(base: dict) -> dict:
     out = json.loads(json.dumps(base))
     out.setdefault("metadata", {})["denied_concepts"] = [dict(_DENIAL)]
+    # ...and the retraction the interview writes with it (reconcile `apply.py`, ADR-061
+    # am. 2026-08-08): the skill is marked denied. A live Docker skill beside the denial
+    # would be a denial the profile contradicts, which no writer acts on (Sorbet gate-
+    # blockers, delivery run 3; services/denial_contradiction). The bullet "Ran the
+    # Docker build pipeline" stays: a line of work does not contradict a denial.
+    for skill in out["skills"]:
+        if skill["name"] == "Docker":
+            skill["status"] = "denied"
     return out
 
 

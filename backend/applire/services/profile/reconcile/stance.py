@@ -73,6 +73,7 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from applire.utils.figure_notation import canonical_number, normalise_figure_text
 from applire.constants import STANCE_ADJUDICATION_MAX_TOKENS
 from applire.providers.llm.debug_log import llm_log_stage
 from applire.prompts.stance_adjudication import (
@@ -848,7 +849,8 @@ _THOUSANDS_RE = re.compile(r"^\d{1,3}(?:[.,]\d{3})+$")
 def _figure_variants(raw: str) -> set[str]:
     """Canonical readings of one digit group ("1,5" → 1.5; "2,000" → 2.000
     AND 2000)."""
-    variants = {raw.replace(",", ".")}
+    # #855: the one normaliser's reading is always among the variants.
+    variants = {raw.replace(",", "."), canonical_number(raw)}
     if _THOUSANDS_RE.match(raw):
         variants.add(raw.replace(",", "").replace(".", ""))
     return variants
@@ -948,7 +950,7 @@ def _corpus_figure_set(corpus_norm: str) -> set[str]:
     """Every figure reading the turn grounds: digit groups (all canonical
     variants) plus spelled-out number words."""
     grounded: set[str] = set()
-    for raw in _FIGURE_RE.findall(corpus_norm):
+    for raw in _FIGURE_RE.findall(normalise_figure_text(corpus_norm)):
         grounded |= _figure_variants(raw)
     return grounded | _spelled_figures(corpus_norm)
 

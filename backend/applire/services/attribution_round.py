@@ -430,6 +430,12 @@ def truth_findings(
     return (mis + unb)[:TRUTH_ROUND_MAX_FINDINGS]
 
 
+#: MD-GB19: where a kept result goes so the placement judge reads it as by itself.
+FIGURE_KEPT_CV = ("write it as a bullet of its own in the same entry, right after this line (a second sentence "
+                  "inside this line still reads as this line's result), stated")
+FIGURE_KEPT_LETTER = "write it only as its own sentence that states it"
+
+
 def build_truth_feedback(
     findings: list[TruthFinding], profile_json: dict[str, Any] | None, *, document: str = "cv"
 ) -> str:
@@ -440,6 +446,25 @@ def build_truth_feedback(
     mis = [f for f in findings if f.family == "misattributed"]
     unb = [f for f in findings if f.family == "unbacked"]
     blocks: list[str] = []
+    # #856 (ADR-071 am. 2026-11-27): a figure on another work's line is not a wrong entry.
+    fig = [f for f in mis if (f.detail_key or "").startswith("figureOn")]
+    mis = [f for f in mis if f not in fig]
+    if fig:
+        # MD-GB19: in a CV the kept result's place is a bullet of its own. A second
+        # sentence of the same bullet is still that bullet's outcome (the judge and
+        # the writer rule: a reader takes a figure in a bullet as its result), so
+        # offering it made the corrector delete the true result (4 of 5 stored CV
+        # rounds on Luna) or write it where the judge holds it again. The letter
+        # keeps its sentence remedy (measured: the letter wording moved nothing on
+        # Luna; its result stays, held, never deleted).
+        place = FIGURE_KEPT_CV if document == "cv" else FIGURE_KEPT_LETTER
+        blocks.append("FIGURE PLACEMENT (ADR-101): each line below writes a true result as the effect of work "
+                      "its own profile statement does not name. The result together with its figure (what it "
+                      "shortened, raised or saved, and by how much) leaves this line as ONE unit: never delete "
+                      "only the number and leave the effect standing. If you keep the result, " + place + " "
+                      "the way the statement holding it does, never pointing back at this line's work "
+                      "(no \"this\", \"which\" or \"thereby\"). Keep the rest of the line; never move "
+                      "the line. Do not change anything else.\n" + "\n".join(f'- "{f.text}"' for f in fig))
     if mis and document == "cv":
         blocks.append(build_attribution_feedback(
             [MisattributionFinding(f.text, f.location, f.rendered_under_id, f.owner_ref) for f in mis],

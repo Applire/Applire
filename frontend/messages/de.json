@@ -361,6 +361,8 @@
     "analysisKeyUnreadable": "Dein gespeicherter Schlüssel lässt sich gerade nicht lesen. Frag die Administration."
   },
   "interview": {
+    "noExampleFollowUp": "Hast du damit gearbeitet, auch ohne konkretes Beispiel?",
+    "noExampleFollowUpAbout": "Zu {item}: Hast du damit gearbeitet, auch ohne konkretes Beispiel?",
     "loading": "Interview wird gestartet…",
     "categoryBBadge": "Wir vermuten, dass du diese Erfahrung hast — hilf uns, das zu bestätigen.",
     "discrepancyDetected": "Abweichung festgestellt",
@@ -435,6 +437,12 @@
       "footnote": "Angekreuzte Begriffe kommen als Kenntnisse in dein Profil und dürfen im Lebenslauf stehen. Was du nicht ankreuzt, steht dort nie als deine Kenntnis; deine eigenen Worte bleiben. Steht neben einem Begriff eine deiner Fähigkeiten, nennt der Lebenslauf für diese Stelle den Begriff an ihrer Stelle.",
       "receipt": "{count, plural, one {# Begriff aus der Stellenanzeige als deine Kenntnis übernommen: {terms}.} other {# Begriffe aus der Stellenanzeige als deine Kenntnisse übernommen: {terms}.}}",
       "saveFailed": "Deine Antwort konnte nicht gespeichert werden. Bitte versuche es noch einmal."
+    },
+    "noFigure": {
+      "toggle": "Dazu habe ich keine Kennzahl",
+      "noted": "Notiert: für diese Tätigkeit keine Kennzahl.",
+      "notNoted": "Nicht notiert: Die Antwort nennt keine Tätigkeit aus deinem Profil.",
+      "notNotedFigure": "Nicht notiert: Deine Antwort nennt selbst eine Zahl."
     }
   },
   "cv": {
@@ -1269,6 +1277,21 @@
       "byAgent": "Über deinen Agenten bestätigt am {date} · Wortlaut aus der Stellenanzeige {posting}",
       "aliasByYou": "„{name}“ von dir bestätigt · Wortlaut aus der Stellenanzeige {posting}",
       "aliasByAgent": "„{name}“ über deinen Agenten bestätigt · Wortlaut aus der Stellenanzeige {posting}"
+    },
+    "noFigure": {
+      "title": "Wofür du keine Kennzahl hast",
+      "intro": "Diese Tätigkeiten schreibt Applire ohne Ergebnis-Zahl. Eine Zahl aus einer anderen Aussage wird ihnen nie zugeschrieben. Wenn du doch eine Zahl hast, nimm den Eintrag zurück und ergänze sie.",
+      "youSaid": "„{works}“ – du sagtest: „{statement}“",
+      "source": {
+        "interview": "Aus deinem Gespräch am {date}",
+        "gap": "Aus der Lückenansicht am {date}",
+        "agent": "Über deinen Assistenten am {date}"
+      },
+      "withdraw": "Zurücknehmen",
+      "confirmBody": "Für diese Tätigkeit gilt dann wieder: Applire fragt nach einem Ergebnis, und eine Zahl, die du dazu nennst, darf mit ihr in einem Satz stehen. Der Eintrag bleibt in deinem Verlauf.",
+      "cancel": "Abbrechen",
+      "confirmWithdraw": "Zurücknehmen",
+      "error": "Das hat nicht geklappt. Bitte versuche es noch einmal."
     }
   },
   "health": {
@@ -1794,6 +1817,7 @@
       "codeHeadingLetter": "Im fertigen Anschreiben außerdem offen:",
       "more": "… und {count} weitere.",
       "adviceHeading": "Optional – kannst Du so lassen:",
+      "anchorNotFound": "Bezieht sich auf Text, der so nicht in Deinem Dokument steht. Hält den Download nicht auf.",
       "findingGeneric": "Ein Hinweis der Schlussprüfung – sieh Dir das Dokument an dieser Stelle selbst an.",
       "code": {
         "cv-claim_missing": "„{term}“ belegt Dein Profil, im Lebenslauf fehlt es.",
@@ -1822,6 +1846,7 @@
         "letter-closing": "Der letzte Absatz ist kein echter Schluss (Interesse und Einladung zum Gespräch).",
         "letter-figure": "Die Zahl „{term}“ gehört in Deinem Profil zu einer anderen Station als im Satz.",
         "letter-limit": "Das Anschreiben sagt, Dir fehle „{term}“ – das hast Du uns so nie gesagt.",
+        "letter-limit_held": "Das Anschreiben sagt, Dir fehle „{term}“ – Dein Profil führt „{term}“ aber als Deine Erfahrung. Ändere den Satz oder berichtige Dein Profil.",
         "letter-names": "„{term}“ ist nicht der Name, den Dein Profil dafür führt.",
         "letter-identifier": "„{term}“ steht so nicht in Deinem Profil – prüfe die Schreibweise.",
         "letter-availability": "Das Anschreiben nennt einen Eintrittstermin, den Du nicht angegeben hast.",
@@ -1834,7 +1859,10 @@
         "generic": "Eine automatische Prüfung meldet hier noch etwas – sieh Dir die Stelle im Dokument an.",
         "audit-not_rechecked": "Applire konnte diese Fassung nicht prüfen; was vorher offen war, bleibt offen.",
         "review-incomplete": "Die Schlussprüfung wurde für die ausgelieferte Fassung nicht abgeschlossen.",
-        "review-unverified": "Die Fassung wurde nach der letzten Prüfung noch geändert."
+        "review-unverified": "Die Fassung wurde nach der letzten Prüfung noch geändert.",
+        "review-unnamed": "Unsere Schlussprüfung hat diese Fassung abgelehnt, ohne einen Grund zu nennen – auch auf Nachfrage nicht. Lies das Dokument einmal selbst und entscheide dann.",
+        "oracle-figure_placement": "„{term}“ – das Ergebnis und seine Zahl stammen aus einer anderen Aussage Deines Profils.",
+        "oracle-figure_result": "„{term}“ – Dein Profil nennt die Zahl für ein anderes Ergebnis."
       },
       "note": {
         "letter-limit_cut": "Wir haben einen Satz aus dem Anschreiben entfernt: Er sagte, Dir fehle etwas, das Du uns nie so gesagt hast. Entfernt: {terms}",
@@ -1916,6 +1944,9 @@
       "descOffered": "Diese Schemata kann jede Person unter Einstellungen → Erscheinungsbild wählen. Nimmst du ein gewähltes Schema heraus, sieht die Person wieder den Standard.",
       "offeredDefaultLocked": "Standard – immer auswählbar",
       "errorOfferFailed": "Die Änderung konnte nicht gespeichert werden."
+    },
+    "usageSetAside": {
+      "markRead": "Gelesen"
     }
   },
   "documents": {
@@ -1953,6 +1984,7 @@
     "letterFailed": "Anschreiben fehlgeschlagen",
     "letterExpired": "Anschreiben abgelaufen",
     "letterOpen": "Anschreiben öffnen",
+    "openFailed": "Das Dokument konnte nicht geöffnet werden. Bitte versuche es erneut.",
     "typeLetter": "Anschreiben"
   },
   "explainers": {
@@ -2075,7 +2107,9 @@
       "team_size_bullet_changed": "Zahl im Stichpunkt geändert: Du hast die korrigierte Teamgröße in diesen Stichpunkt übernommen.",
       "team_size_bullet_kept": "Stichpunkt gelassen: Der Lebenslauf zeigt für diese Rolle keine Teamgrößen-Zeile, damit nicht zwei Zahlen nebeneinander stehen.",
       "availability_recorded": "Deine Verfügbarkeit festgehalten.",
-      "availability_cleared": "Deine Verfügbarkeit entfernt."
+      "availability_cleared": "Deine Verfügbarkeit entfernt.",
+      "no_figure_recorded": "Notiert: Für diese Tätigkeit hast du keine Kennzahl.",
+      "no_figure_withdrawn": "Zurückgenommen: Für diese Tätigkeit gilt wieder die übliche Regel."
     }
   },
   "mergeGate": {
@@ -2343,7 +2377,18 @@
       "unaskedSend": "Antworten",
       "unaskedDone": "Danke – die nächste Fassung kann es verwenden.",
       "unaskedQuestion": "Applire fragt",
-      "errorOpenPointsChanged": "Die offenen Punkte haben sich gerade geändert. Lade die Seite neu und entscheide über die aktuellen Punkte."
+      "errorOpenPointsChanged": "Die offenen Punkte haben sich inzwischen geändert. Die Karte zeigt jetzt die aktuellen: entscheide über diese.",
+      "qFigureSource": "Hat genau diese Tätigkeit das Ergebnis gebracht?",
+      "qFigureResult": "Misst die Zahl genau dieses Ergebnis?",
+      "keepFigure": "Ja, passt so",
+      "keepFigureAll": "Ja, passt so – für alle {n} offenen Punkte",
+      "keepFigureSub": "Nur für dieses Dokument.",
+      "figureOut": "Nein, Zahl herausnehmen",
+      "figureOutSub": "Das Ergebnis verlässt mit seiner Zahl die Zeile; die eigene Aussage bleibt in Deinem Profil.",
+      "figureOutProposalIntro": "So würde die Zeile lauten:",
+      "figureOutApply": "Übernehmen",
+      "figureOutCancel": "Abbrechen",
+      "figureOutFailed": "Die Zahl ließ sich nicht sauber herausnehmen."
     }
   },
   "upgradeNotice": {
@@ -2751,6 +2796,8 @@
     "activityTitle": "Zuletzt im Protokoll",
     "activityLink": "Ganzes Protokoll",
     "retentionOffBanner": "Automatisches Löschen ist aus. {count, plural, one {Auf dieser Instanz hat # weitere Person ein Konto} other {Auf dieser Instanz haben # weitere Personen ein Konto}} — ihre Daten bleiben, bis du oder sie selbst sie löschen.",
+    "usageSetAsideBanner": "{count, plural, one {Ein KI-Aufruf meldete eine unplausible Token-Zahl und wurde nicht auf das Tageslimit angerechnet.} other {# KI-Aufrufe meldeten unplausible Token-Zahlen und wurden nicht auf das Tageslimit angerechnet.}}",
+    "usageSetAsideItem": "{when} · {person} · {stage} ({kind}) · {provider} · {figure} Tokens gemeldet",
     "chipBackupPending": "Sicherung — noch nicht eingerichtet",
     "chipFailedJobs": "{count, plural, one {# fehlgeschlagener Auftrag} other {# fehlgeschlagene Aufträge}} — siehe unten",
     "reasonKeyRequired": "Die Person hat weder KI-Anbieter-Schlüssel noch Freigabe",
@@ -3100,9 +3147,20 @@
     "triageCandidateLimit": "Eine ehrliche Grenze, die Du selbst nennst — es gibt nichts Positives, das Dein Profil belegen müsste.",
     "crossLanguageUnconfirmed": "Dieser Satz ist in einer anderen Sprache als Dein Profil. Wir konnten nicht sicher prüfen, ob er Deinen Profileintrag wiedergibt — deshalb nur ein Hinweis, kein Vorwurf.",
     "entailmentNarrow": "Die automatischen Prüfungen konnten das nicht eindeutig entscheiden; das Ergebnis stammt aus einer engen Inhaltsprüfung.",
+    "figureOnOtherWork": "Stellt {figure} als Ergebnis von „{work}“ dar. Dein Profil nennt die Zahl für sich: „{recorded}“. Lass es nur so, wenn genau diese Tätigkeit das Ergebnis gebracht hat — sonst schreib die Zahl zu ihrer eigenen Aussage.",
+    "figureOnUnquantifiedWork": "Stellt {figure} als Ergebnis von „{work}“ dar, wofür Du keine Kennzahl hast. Schreib die Tätigkeit ohne die Zahl, oder trag in Dein Profil ein, welches Ergebnis sie gebracht hat.",
+    "figureOnOtherResult": "Nennt {figure} für „{result}“. Dein Profil nennt die Zahl für ein anderes Ergebnis: „{recorded}“. Lass es nur so, wenn die Zahl genau dieses Ergebnis misst – sonst schreib sie zu ihrer eigenen Aussage.",
     "figuresTrace": "Alle Zahlen sind in Deinem Profil belegt.",
     "noCheckableContent": "Nichts Prüfbares — eine allgemeine oder formelhafte Aussage.",
     "titleNotHeld": "Nennt den Titel „{title}“, den keine Position in Deinem Profil trägt – ein Titel ist Deiner nur, wenn Du ihn trägst oder getragen hast.",
+    "titleNotHeldAtPosition": "Nennt den Titel „{title}“ für diese Position; Dein Profil führt dort „{recorded}“. Ein Titel ist Deiner nur, wo Du ihn trägst oder getragen hast.",
+    "titleNotCompared": "Gibt den Titel „{title}“ in einer anderen Sprache als Dein Profil an, das „{recorded}“ führt. Ein übersetzter Titel wird nicht verglichen – prüf, dass er dasselbe sagt.",
+    "employerNotRecorded": "Nennt den Arbeitgeber „{employer}“, den keine Position in Deinem Profil führt.",
+    "employerNotNamed": "Diese Position nennt keinen Arbeitgeber aus Deinem Profil.",
+    "levelNotRecorded": "Gibt für {language} „{stated}“ an; Dein Profil führt „{recorded}“.",
+    "languageNotRecorded": "Nennt die Sprache „{language}“, die Dein Profil nicht führt.",
+    "datesNotRecorded": "Gibt für diese Position „{dates}“ an; Dein Profil führt „{recorded}“.",
+    "institutionNotRecorded": "Nennt die Hochschule oder Schule „{institution}“; Dein Profil führt „{recorded}“.",
     "postingTermNotHeld": "Nennt „{term}“ – das Wort der Stellenanzeige für eine Anforderung, die Dein Profil nur zum Teil erfüllt, und ein Wort, das Dein Profil nie verwendet. Schreib, was Du getan hast, in Deinen eigenen Worten.",
     "postingSkillNotHeld": "Nennt die Kenntnis „{term}“ in den Worten der Stellenanzeige – Dein Profil zeigt verwandte Arbeit, nennt diese Kenntnis aber nie, und Du hast sie nicht als Deine bestätigt.",
     "postingTermOtherLanguage": "Nennt „{term}“ – das Wort der Stellenanzeige für eine Anforderung, die Dein Profil nur zum Teil erfüllt. Dein Profil ist in einer anderen Sprache verfasst, daher ließ sich nicht prüfen, ob es Dein eigenes Wort ist.",

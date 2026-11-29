@@ -4,6 +4,8 @@
 
 ``GET /api/admin/audit`` · ``GET /api/admin/usage`` · ``GET /api/admin/dashboard`` ·
 ``GET /api/admin/notices`` — all ``require_admin``, all metadata only (S-4, RD-6).
+``POST /api/admin/dashboard/usage-set-aside/read`` — ``require_admin``, like the
+upgrade-notice dismissal: one admin marks the set-aside calls as read for themself (ruling H-3).
 """
 
 from __future__ import annotations
@@ -22,8 +24,10 @@ from applire.schemas.admin import (
     AdminNoticesResponse,
     AdminUsageResponse,
     AuditPageResponse,
+    UsageSetAsideReadRequest,
+    UsageSetAsideReadResponse,
 )
-from applire.services.admin import audit_view, dashboard, usage
+from applire.services.admin import audit_view, dashboard, set_aside, usage
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -71,15 +75,28 @@ async def usage_view(
 @router.get("/dashboard", response_model=AdminDashboardResponse)
 async def dashboard_view(
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ) -> AdminDashboardResponse:
-    return AdminDashboardResponse(**await dashboard.dashboard(db))
+    return AdminDashboardResponse(**await dashboard.dashboard(db, viewer_id=admin.id))
+
+
+@router.post("/dashboard/usage-set-aside/read", response_model=UsageSetAsideReadResponse)
+async def usage_set_aside_read(
+    body: UsageSetAsideReadRequest,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> UsageSetAsideReadResponse:
+    """Hide the set-aside calls up to ``through`` for this admin only. A later
+    call shows again; other admins keep seeing theirs."""
+    mark = await set_aside.mark_read(db, admin.id, body.through)
+    await db.commit()
+    return UsageSetAsideReadResponse(read_through=mark)
 
 
 @router.get("/notices", response_model=AdminNoticesResponse)
 async def notices_view(
     db: AsyncSession = Depends(get_db),
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ) -> AdminNoticesResponse:
-    items = await dashboard.notices_cheap(db)
+    items = await dashboard.notices_cheap(db, viewer_id=admin.id)
     return AdminNoticesResponse(count=len(items), items=items)

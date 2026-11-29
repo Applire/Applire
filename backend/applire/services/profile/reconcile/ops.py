@@ -391,7 +391,7 @@ ADAPTER_ONLY_CONFIRMATION_FIELDS = (
 #: ``context["items"]`` on a yes. A model-emitted confirmation may carry "any
 #: helpful keys" (prompt rule 6) — never these. Stripped from its context at
 #: both raw paths, with the adapter-only fields above.
-CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title")
+CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title", "no_figure")
 CODE_ONLY_CONTEXT_KEYS = ("items",)
 
 
@@ -1282,6 +1282,41 @@ class AdoptNotApplied(BaseModel):
 _ADAPTER_ONLY = _ADAPTER_ONLY + (AdoptNotApplied,)
 
 
+class RecordNoFigure(BaseModel):
+    """#856 (RULINGS M-5a…e) — the person's own "no figure for this work" —
+    ADAPTER-ONLY, never model-emittable.
+
+    Reached from exactly two acts of the person: the "Dazu habe ich keine
+    Kennzahl" switch on a gap question (``works`` = the lines that answer wrote,
+    ``statement`` = the answer), and their yes to the confirmation a free-text
+    "keine Kennzahl" raises (``works`` quoted verbatim from their answer,
+    ``statement`` = their sentence). Appends one
+    ``metadata.unquantified_works`` record; an identical live record is not
+    written twice."""
+
+    op: Literal["record_no_figure"] = "record_no_figure"
+    entry_id: str | None = None
+    works: list[str] = Field(default_factory=list)
+    statement: str
+    question: str | None = None
+    source: Literal["interview", "gap", "agent"] = "interview"
+    session_id: str | None = None
+    #: The confirmation's key when the record answers one (F-4); ``None`` on the switch.
+    answer_key: str | None = None
+
+
+class WithdrawNoFigure(BaseModel):
+    """#856 RULING M-5c — the person's confirmed "Zurücknehmen" on the profile
+    card — ADAPTER-ONLY. Marks one record ``withdrawn_at`` (mark, don't erase);
+    a miss is a no-op."""
+
+    op: Literal["withdraw_no_figure"] = "withdraw_no_figure"
+    id: str
+
+
+_ADAPTER_ONLY = _ADAPTER_ONLY + (RecordNoFigure, WithdrawNoFigure)
+
+
 class AspirationVerdictItem(BaseModel):
     section: Literal["work_experience", "projects"] = "work_experience"
     entry_id: str
@@ -1466,3 +1501,16 @@ class ReconcileResult(BaseModel):
     # no-write witness, which maps it onto the receipt copy the candidate reads
     # and falls back to the pre-amendment `no_write` wording when it is absent.
     empty_reason: EmptyReason | None = None
+    # #853 shape 1 — denials the model emitted that the person's answer cannot
+    # carry (it names neither the item nor a negation;
+    # ``denial_grounding.unsaid_denial_gate``). NOT recorded and never demote
+    # anything; the stance guard still reads them as vetoes. The committer writes
+    # them on the turn's durable record (``EnrichmentRecord.refused_denials``).
+    refused_denials: list[str] = Field(default_factory=list)
+    # #853 shape 2 — items the person says they cannot name an example of,
+    # neither affirming nor denying having them (the reconciler's
+    # ``no_example`` array). Never a denial; the interview asks ONE follow-up.
+    no_example: list[str] = Field(default_factory=list)
+    # #854 — bullet conflicts not parked because their incoming bullet is the
+    # person's answer as spoken (``conflict_values.refuse_spoken_conflicts``).
+    refused_conflicts: list[FlagConflict] = Field(default_factory=list)

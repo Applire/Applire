@@ -69,6 +69,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applire import ownership
 from applire.db.session import AsyncSessionLocal
 from applire.services.owner_resolution import job_for_user, owned_cv, resolve_owner
+from applire.services.bounded_chromium import render_in_page
 from applire.services.render_slots import bounded_render
 from applire.models.cv import CVGenerationStatus, GeneratedCV
 from applire.models.gap import GapAnalysis
@@ -4859,6 +4860,13 @@ async def _render_cv_background(
                 # COPY used for generation only.
                 from applire.services.profile.reconcile.stance import exclude_unconfirmed
                 profile_json = exclude_unconfirmed(profile_json)
+                # Delivery run 3 (daniel5): the writers' view — a denial the same
+                # profile contradicts (a skill or a technology of a position) neither
+                # floors the ledger nor tells the writer to leave the item out.
+                from applire.services.denial_contradiction import writer_ledger, writer_profile
+
+                keyword_ledger = writer_ledger(keyword_ledger, profile_json)
+                profile_json = writer_profile(profile_json)
 
                 # E042/US237 (ADR-051 §3): compute the deterministic per-role bullet budget
                 # BEFORE generation, from the profile + Keyword Ledger + this row's resolved
@@ -4894,6 +4902,13 @@ async def _render_cv_background(
                 denied_concepts = (profile_json.get("metadata") or {}).get("denied_concepts") or []
                 stated_limits_block = render_stated_limits_block(
                     collect_stated_limits(denied_concepts)
+                )
+                # #856: the work the person said has no figure rides with the limits
+                # (both writer and reviewer source), its own header and rule.
+                from applire.services.vault_evidence import render_no_figure_block
+
+                stated_limits_block = "\n\n".join(
+                    b for b in (stated_limits_block, render_no_figure_block(profile_json)) if b
                 )
 
                 # ADR-070 clause 2: the candidate's own scale evidence for partial scope
@@ -5870,24 +5885,26 @@ async def _html_to_pdf(html: str, *, digital_source_type: str | None = None) -> 
     ``digital_source_type_for_origin(record.origin)``; ``None`` keeps the
     uniform default, so nothing about the pipeline door changes.
     """
-    async with async_playwright() as pw:
-        browser = await pw.chromium.launch()
-        page = await browser.new_page()
+    provenance = (
+        current_provenance(digital_source_type=digital_source_type)
+        if digital_source_type is not None
+        else None
+    )
+
+    async def _render(page: Any) -> bytes:
         await page.set_content(html, wait_until="networkidle")
         # ADR-085: the AI-provenance mark is applied at this one seam, so every
         # template, both document kinds and both doors inherit it.
-        pdf_bytes = await render_marked_pdf(
+        return await render_marked_pdf(
             page,
             format="A4",
             print_background=True,
             margin={"top": "0", "right": "0", "bottom": "0", "left": "0"},
-            provenance=(
-                current_provenance(digital_source_type=digital_source_type)
-                if digital_source_type is not None
-                else None
-            ),
+            provenance=provenance,
         )
-        await browser.close()
+
+    # GB-2b: the render and Playwright's stop each have a time limit.
+    pdf_bytes = await render_in_page(async_playwright(), _render)
     return pdf_bytes
 
 
@@ -7352,6 +7369,7 @@ async def _terminal_review(
         from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
         from applire.prompts.review_cv_tailoring import V2_TERMINAL_REVIEW_SYSTEM_PROMPT
         from applire.services.cv_v2 import carry_v2_fields, v2_writer_schema
+        from applire.services.load_bearing import stringify_draft
 
         terminal_generator_system = V2_TAILORING_REFINEMENT_PROMPT
         terminal_reviewer_system = V2_TERMINAL_REVIEW_SYSTEM_PROMPT
@@ -7361,6 +7379,10 @@ async def _terminal_review(
             checks_fn=v2.checks_fn(_subject_for),
             on_checks_settle=v2.on_checks_settle,
             generator_json_schema=v2_writer_schema(),
+            # GB-16: the final verdict's anchors (a separate anchor call) are looked up
+            # in the composed document the reviewer read.
+            anchor_text=lambda d: stringify_draft(_subject_for(d).model_dump(mode="json")),
+            anchor_ledger=keyword_ledger,
         )
     while True:
         rounds += 1
@@ -7475,6 +7497,7 @@ async def _terminal_review(
         outcome_cell["outcome"],
         document=final_raw.model_dump(mode="json") if hasattr(final_raw, "model_dump") else current,
         provider=provider,
+        profile=profile_json,
     )
     return TerminalReviewResult(
         prose_draft=current,
@@ -7615,12 +7638,16 @@ async def _truth_audit(
     document_language: str | None,
     keyword_ledger: list[dict] | None,
     posting_titles: tuple[str, ...] = (),
+    fields: bool = False,
 ) -> dict | None:
     """ADR-099 cl. 4(b) — the ONE truthfulness instrument of a CV: the generation
     loop's truth round and the delivered report (``_update_ats_report``) both call
     this, so a claim the loop judged fixed is judged by the same function, with the
-    same provider and document-language arguments, on delivery. Never raises
-    (``build_self_audit_report`` returns None on failure)."""
+    same provider and document-language arguments, on delivery.
+    ``build_self_audit_report`` returns None on failure. ``fields`` (ADR-101,
+    the delivered report only — the loop audits the vault's own fields and ids)
+    grades each bullet at the position its printed employer names and adds the
+    structured-field comparisons (``audit_document(placement=True)``)."""
     from applire.services.oracle.selfaudit import build_self_audit_report
 
     return await build_self_audit_report(
@@ -7630,6 +7657,7 @@ async def _truth_audit(
         document_language=document_language,
         keyword_ledger=keyword_ledger,
         posting_titles=posting_titles,
+        placement=fields,
     )
 
 
@@ -7904,6 +7932,7 @@ async def _update_ats_report(
             keyword_ledger=ledger,
             # MD-Q17 F3: the same titles the generation loop's truth round read.
             posting_titles=await _posting_titles_for(record, db, owner),
+            fields=True,
         )
         # None = the self-audit could not run (it never raises).
         record.truthfulness_report = _new_truth if _new_truth is not None else _previous_truth

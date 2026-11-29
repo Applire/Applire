@@ -190,8 +190,25 @@ _ADJ_STEM_SUFFIXES: tuple[str, ...] = (
     "end", "iert",
 )
 _ADJ_FOLD_MIN_STEM = 6
+#: GB-16 (re-probe 1a58ff83): the German past participle declines in front of its noun
+#: too — "ereignisgesteuerte Verarbeitungsketten" / "ereignisgesteuerter
+#: Verarbeitungsketten", "verteilte" / "verteilter Systeme", "datengetriebene" /
+#: "datengetriebener". A stem ending in ``-t`` or ``-en`` reads as one only when it carries
+#: the participle's ``ge`` or an inseparable prefix (closed list).
+_PARTICIPLE_PREFIXES: tuple[str, ...] = ("ver", "be", "er", "ent", "zer", "ge")
 #: At most this many declinable tokens are folded in one phrase (bounds the variants).
 _ADJ_FOLD_MAX_TOKENS = 2
+
+
+def _is_participle(stem: str) -> bool:
+    """``stem`` reads as a German past participle under the closed rule above."""
+    if stem.endswith("t"):
+        core = stem[:-1]
+    elif stem.endswith("en"):
+        core = stem[:-2]
+    else:
+        return False
+    return "ge" in core[:-1] or core.startswith(_PARTICIPLE_PREFIXES)
 
 
 def _adjective_declensions(token: str) -> list[str]:
@@ -201,7 +218,9 @@ def _adjective_declensions(token: str) -> list[str]:
         if not token.endswith(ending):
             continue
         stem = token[: -len(ending)]
-        if len(stem) >= _ADJ_FOLD_MIN_STEM and stem.isalpha() and stem.endswith(_ADJ_STEM_SUFFIXES):
+        if len(stem) >= _ADJ_FOLD_MIN_STEM and stem.isalpha() and (
+            stem.endswith(_ADJ_STEM_SUFFIXES) or _is_participle(stem)
+        ):
             return [stem + e for e in _ADJ_DECLENSION_ENDINGS if e != ending]
         return []
     return []
@@ -1054,9 +1073,9 @@ def _bullet_employers(tailored) -> list[str | None]:
     return out
 
 
-#: 786:75 — a year (19xx/20xx) and a percentage, read as facts of a bullet.
+#: 786:75 — a year (19xx/20xx), read as a fact of a bullet (the percentage half
+#: is the Oracle's percent figure, #855).
 _PAIR_YEAR_RE = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
-_PAIR_PERCENT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s?(?:%|prozent\b|percent\b)", re.IGNORECASE)
 
 
 def _distinct_by_stated_facts(a: str, b: str) -> bool:
@@ -1065,9 +1084,19 @@ def _distinct_by_stated_facts(a: str, b: str) -> bool:
     ausgerollt"; "Ausschuss um 12 % gesenkt" / "Rüstzeit um 30 % gesenkt"), however
     alike their words. A restatement keeps its figure. A fact about the strings
     (ADR-062 cl. 1), never a reading of meaning."""
-    for rx in (_PAIR_YEAR_RE, _PAIR_PERCENT_RE):
-        fa = {x.replace(",", ".") for x in rx.findall(a)}
-        fb = {x.replace(",", ".") for x in rx.findall(b)}
+    # #855: the percentages are the Oracle's percent figures (one normaliser:
+    # "12,0 %" == "12 %", "12 Prozent", "12 per cent", a no-break space before
+    # the sign); the years stay a string fact. Lazy: the Oracle imports this
+    # module, and the percent READING (not only the number) is the Oracle's.
+    from applire.services.oracle.matchers.figures import extract_figures
+
+    def _percents(text: str) -> set[str]:
+        return {f.value for f in extract_figures(text) if f.kind == "percent"}
+
+    for fa, fb in (
+        (set(_PAIR_YEAR_RE.findall(a)), set(_PAIR_YEAR_RE.findall(b))),
+        (_percents(a), _percents(b)),
+    ):
         if fa and fb and not (fa & fb):
             return True
     return False

@@ -501,7 +501,12 @@ async def test_the_non_answer_path_publishes_the_fresh_ledger(db):
 async def test_refresh_after_a_denial_lowers_the_score(db):
     provider = _Scripted()
     job, profile, r1 = await _first(db, provider)
-    await _change_profile(db, profile, denied=[{"concept": "Docker", "denial_level": "direct"}])
+    # The denial with the retraction the interview writes with it (reconcile `apply.py`
+    # marks the skill denied; here it leaves the skills list): a live Docker skill beside
+    # the denial would be a denial the profile contradicts, which no writer acts on
+    # (Sorbet gate-blockers, delivery run 3; services/denial_contradiction).
+    await _change_profile(db, profile, skills=("Python", "Kubernetes"),
+                          denied=[{"concept": "Docker", "denial_level": "direct"}])
     provider.classifications.append(BASELINE)  # the classifier still says direct
     r2 = await analyze_gaps(job.id, db, provider, answer_scope=AnswerScope())
     assert _statuses(r2)["Docker"] == "denied"

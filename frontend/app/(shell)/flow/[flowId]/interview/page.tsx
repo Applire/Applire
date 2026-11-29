@@ -33,6 +33,12 @@ import { describeConflict } from "@/lib/conflict-display";
 import { Archive, Check, Clock, Contrast, HelpCircle, Lock, Square } from "lucide-react";
 import { TONE } from "@/components/gaps/GapClusterCard";
 import { NoWriteReceipt, NoWriteReceiptLine } from "@/components/interview/NoWriteReceipt";
+import {
+  NoFigureChip,
+  NoFigureReceiptLine,
+  isNoFigureConfirmation,
+  type NoFigureRecorded,
+} from "@/components/interview/NoFigureSwitch";
 import { PostingTermsCard } from "@/components/interview/PostingTermsCard";
 import {
   answerPostingTerms,
@@ -102,6 +108,10 @@ interface SessionCreateResponse {
   // profile mention (lead-in); both optional, additive (ADR-095).
   choice_asks?: (string | null)[] | null;
   choice_unmentioned?: string[] | null;
+  // #856 (M-5a) — the backend's word on whether the "no figure" chip belongs under this question.
+  no_figure_allowed?: boolean | null;
+  // #856 delivery finding 9 — a session resumed while it waits on a confirmation.
+  pending_confirmations?: PendingConfirmation[] | null;
   resumed: boolean;
   // issue #241 item 1 — the cluster-tracker anchor the backend actually
   // tracks (InterviewState.current_gap_index / addressed_gaps). current_gap_id
@@ -144,6 +154,8 @@ interface MessageResponse {
   choices?: string[] | null;
   choice_asks?: (string | null)[] | null;
   choice_unmentioned?: string[] | null;
+  no_figure_allowed?: boolean | null;
+  no_figure_recorded?: NoFigureRecorded | null;
   reason?: "gaps_resolved" | "user_ended" | "max_questions_reached";
   questions_asked?: number;
   gaps_resolved?: number;
@@ -221,6 +233,8 @@ interface Message {
   content: string;
   // #763 — the no-write receipt this answer got, kept under it in the history.
   receipt?: string | null;
+  // #856 — what the "no figure" chip recorded for this answer.
+  noFigure?: NoFigureRecorded | null;
 }
 
 interface CompletionData {
@@ -255,6 +269,8 @@ const ANSWER_NOT_SAVED = "answer_not_saved";
 // WP-Q4 (g), ADR-064 amended 2026-11-15 — a bridge answer idea inserts an
 // opening to finish; sent unchanged the server refuses it and saves nothing.
 const ANSWER_IS_OPENING = "answer_is_opening";
+/** #856 — the chip was sent on a turn that is not a gap question. */
+const NO_FIGURE_NOT_OFFERED = "no_figure_not_offered";
 
 /** A failed turn carrying its parsed error, so the catch below can tell
  * "not saved — the text goes back into the composer" from any other failure. */
@@ -273,7 +289,8 @@ async function parseApiError(res: Response): Promise<ApiErrorInfo> {
     const detail = body?.detail;
     if (detail && typeof detail === "object" && !Array.isArray(detail) && typeof detail.error_code === "string") {
       code = detail.error_code;
-    }
+    }    // #856 — the refusal of the chip on a non-gap turn: a bare string detail.
+    if (detail === NO_FIGURE_NOT_OFFERED) code = NO_FIGURE_NOT_OFFERED;
   } catch {
     // No body / invalid JSON — fall back to status-only classification below.
   }
@@ -550,7 +567,9 @@ function ConfirmationCard({
   const t = useTranslations("interview");
   return (
     <div data-testid="confirmation-card" className="mt-4 space-y-2">
-      <p className="text-xs text-gray-400">{t("confirmHint")}</p>
+      {/* #856 delivery finding 9 — the merge sub-line belongs to the merge questions;
+          the no-figure question is a plain yes/no about one note. */}
+      {!isNoFigureConfirmation(confirmation) && <p className="text-xs text-gray-400">{t("confirmHint")}</p>}
       <div className="flex flex-wrap gap-2">
         {confirmation.options.map((option) => (
           <Button
@@ -652,6 +671,10 @@ export default function InterviewPage({
   const [choices, setChoices] = useState<string[] | null>(null);
   const [choiceAsks, setChoiceAsks] = useState<(string | null)[] | null>(null);
   const [choiceUnmentioned, setChoiceUnmentioned] = useState<string[] | null>(null);
+  // #856 (M-5a) — the chip shows only while the backend says the question allows it.
+  const [noFigureAllowed, setNoFigureAllowed] = useState(false);
+  const [noFigureOn, setNoFigureOn] = useState(false);
+  const [lastNoFigure, setLastNoFigure] = useState<NoFigureRecorded | null>(null);
   const [matchScore, setMatchScore] = useState<number | null>(null);
   // 783:195 — the finished interview's session, when the page is reopened later.
   const [reopenedSessionId, setReopenedSessionId] = useState<string | null>(null);
@@ -730,6 +753,11 @@ export default function InterviewPage({
       setChoices(sessionData.choices ?? null);
       setChoiceAsks(sessionData.choice_asks ?? null);
       setChoiceUnmentioned(sessionData.choice_unmentioned ?? null);
+      setNoFigureAllowed(sessionData.no_figure_allowed === true);
+      setNoFigureOn(false);
+      // #856 delivery finding 9 — after a reload the waiting confirmation is a card
+      // again, never its options as editable answer ideas.
+      setPendingConfirmations(sessionData.pending_confirmations ?? []);
 
       // issue #241 item 1 — anchor the cluster tracker to the server's own
       // current_gap_id / addressed_gap_ids (InterviewState.current_gap_index /
@@ -826,19 +854,32 @@ export default function InterviewPage({
     setPendingConflicts([]);
     setPendingConfirmations([]);
     setLastReceipt(null);
+    // #856 — the chip rides this one turn only; it is off again after each send.
+    const sendNoFigure = noFigureOn && noFigureAllowed;
+    setNoFigureOn(false);
+    setLastNoFigure(null);
     setMessages((prev) => [...prev, { role: "user", content: userMsg }]);
 
     try {
       const res = await fetch(`${API_BASE}/api/session/${sessionId}/message`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: userMsg }),
+        body: JSON.stringify(sendNoFigure ? { message: userMsg, no_figure: true } : { message: userMsg }),
       });
       if (!res.ok) {
         const info = await parseApiError(res);
         throw new TurnError(translateError(info, tErrors), info.code);
       }
       const data: MessageResponse = await res.json();
+
+      if (sendNoFigure && data.no_figure_recorded) {
+        const nf = data.no_figure_recorded;
+        setLastNoFigure(nf);
+        setMessages((prev) =>
+          prev.map((m, i) => (i === prev.length - 1 && m.role === "user" ? { ...m, noFigure: nf } : m)),
+        );
+      }
+      setNoFigureAllowed(!data.complete && data.no_figure_allowed === true);
 
       if (data.no_write_receipt) {
         const reason = data.no_write_receipt;
@@ -925,6 +966,7 @@ export default function InterviewPage({
       // safe to resend as-is. Drop the optimistic user bubble the retry will
       // re-add, rather than leaving a duplicate once it succeeds.
       setMessages((prev) => (prev.at(-1)?.role === "user" ? prev.slice(0, -1) : prev));
+      if (e instanceof TurnError && e.code === NO_FIGURE_NOT_OFFERED) setNoFigureAllowed(false);
       if (e instanceof TurnError && (e.code === ANSWER_NOT_SAVED || e.code === ANSWER_IS_OPENING)) {
         // R2-13 (P-1) — "not saved" is not "changed nothing": the answer goes
         // back into the composer, word for word, and the candidate sends it
@@ -1303,6 +1345,9 @@ export default function InterviewPage({
           </div>
 
           {/* #763 — what became of the last answer, before the next question. */}
+          {lastNoFigure && (
+            <NoFigureReceiptLine receipt={lastNoFigure} live className="mb-3 px-1" />
+          )}
           {lastReceipt && <NoWriteReceipt answer={lastReceipt.answer} reason={lastReceipt.reason} />}
 
           {/* Question card */}
@@ -1361,6 +1406,9 @@ export default function InterviewPage({
                     >
                       {msg.content}
                     </div>
+                    {msg.role === "user" && msg.noFigure && (
+                      <NoFigureReceiptLine receipt={msg.noFigure} className="ml-auto mt-1 max-w-[85%] text-right" />
+                    )}
                     {msg.role === "user" && msg.receipt && (
                       <NoWriteReceiptLine
                         reason={msg.receipt}
@@ -1476,7 +1524,7 @@ export default function InterviewPage({
               disabled={sending}
               rows={3}
             />
-            <div className="flex items-center justify-between mt-2">
+            <div className="flex flex-wrap items-center justify-between gap-y-2 mt-2">
               <button
                 data-testid="done-button"
                 className={cn(
@@ -1489,7 +1537,10 @@ export default function InterviewPage({
               >
                 {t("iAmDone")}
               </button>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {noFigureAllowed && (
+                  <NoFigureChip pressed={noFigureOn} onToggle={() => setNoFigureOn((v) => !v)} disabled={sending} />
+                )}
                 {sending && (
                   <div className="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full" />
                 )}

@@ -180,7 +180,10 @@ async def test_seam_letter_render_with_a_reviewer_outage_is_delivered_with_the_n
     cl = await _h._render_letter(db_with_cover_letter, _outage_on(chain, seen), pipeline, monkeypatch)
     assert chain in seen, seen
     assert cl.status == "ready", cl.error_message
-    assert {"check": chain, "stage": "review", "reason": "error", "attempt": 1, "count": 1} in cl.review_degradation
+    # RULING G-2 (the CV's MD-G9 H-2 shape): one review-only call on the delivered
+    # letter; under a lasting outage that call fails too.
+    count = 2 if chain == "letter_terminal_review" else 1
+    assert {"check": chain, "stage": "review", "reason": "error", "attempt": 1, "count": count} in cl.review_degradation
 
 
 # --------------------------------------- a failed generation names what failed

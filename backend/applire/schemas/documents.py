@@ -49,6 +49,10 @@ class DocumentItem(BaseModel):
     kind: Literal["cv", "cover_letter"] = "cv"
     cv_id: uuid.UUID | None
     flow_id: uuid.UUID | None
+    #: RULING H-5 (founder 2026-11-28, additive): the row's application — a row
+    #: without a flow (an agent's application not started) opens by starting it
+    #: (``POST /applications/{id}/start``) on the click.
+    application_id: uuid.UUID | None = None
     role_title: str | None
     company_name: str | None
     template: str

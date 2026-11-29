@@ -191,6 +191,9 @@ _EXPECTED = {
     "education[0]": ("grounded", "qualificationNamed"),                      # translated field: not the claim
     "education[1]": ("unbacked", "credentialUnbacked"),
 }
+#: The delivery doors also compare the printed institution with the profile
+#: (ADR-101, RULING T-4): the doctorate's university is recorded nowhere.
+_EXPECTED_DELIVERED = {**_EXPECTED, "education[1].institution": ("unbacked", "institutionNotRecorded")}
 
 
 def _entry_verdicts(claims):
@@ -314,7 +317,7 @@ async def test_door_render_agent_cv(seeded):
     p1, p2, p3 = _render_patches()
     with p1, p2, p3:
         record = await render_agent_cv(dict(CV), seeded["job_id"], seeded["db"])
-    assert _entry_verdicts(record.truthfulness_report["claims"]) == _EXPECTED
+    assert _entry_verdicts(record.truthfulness_report["claims"]) == _EXPECTED_DELIVERED
 
 
 @pytest.mark.asyncio
@@ -340,7 +343,7 @@ async def test_door_section_edit_reaudit(seeded):
             await bg.tasks[0]()
     await db.refresh(record)
     assert record.truthfulness_report is not None
-    assert _entry_verdicts(record.truthfulness_report["claims"]) == _EXPECTED
+    assert _entry_verdicts(record.truthfulness_report["claims"]) == _EXPECTED_DELIVERED
 
 
 @pytest.mark.asyncio
@@ -364,7 +367,7 @@ async def test_door_mcp_audit_document(seeded):
          patch("applire.mcp.server.get_provider", return_value=None):
         out = await mcp.call_tool("audit_document", {"document_id": str(cv_id)})
     blocks = out[0] if isinstance(out, tuple) else out
-    assert _entry_verdicts(json.loads(blocks[0].text)["claims"]) == _EXPECTED
+    assert _entry_verdicts(json.loads(blocks[0].text)["claims"]) == _EXPECTED_DELIVERED
 
 
 # ── 790:69 (Hazelnut build 4): a degree's field of study in English ↔ German ──

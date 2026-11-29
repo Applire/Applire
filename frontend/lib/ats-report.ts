@@ -92,6 +92,8 @@ export type DeliveryState = {
   removals: DeliveryRemoval[];
   /** INTERFACE B-2: the kinds the loop fixed — counted in "N Prüfungen bestanden" (ADR-099 cl. 3). */
   fixed?: string[] | null;
+  /** RULING D-AG1: the user's own agent wrote the document (`render_document`) — no Applire loop ran. */
+  authored_by_agent?: boolean;
 };
 
 /**
@@ -125,6 +127,13 @@ export type CheckNote = {
    */
   tag?: string | null;
   advice?: boolean;
+  /**
+   * GB-16: the document words a final-review finding names, and whether code found them
+   * in the delivered document. `anchor_found: false` (also after one re-ask) = the point
+   * is shown as advice and holds nothing (ruling T-6: one line under it says so).
+   */
+  anchor?: string | null;
+  anchor_found?: boolean | null;
   /** DH item 2: the group-1 row a truth point is (`oracle:…` / `ats:…`), so it is counted once. */
   finding_key?: string | null;
 };

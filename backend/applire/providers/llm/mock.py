@@ -45,6 +45,11 @@ System prompt fingerprints:
                                      (cross-language + restatement seams) (aparse_json → dict, prompt-keyed)
   "truthfulness oracle's sentence triage classifier" → ADR-068 (2026-08-08) sentence
                                      triage seam (aparse_json → dict, prompt-keyed)
+  "you review one edit of one line of a job-application document"
+                                   → #856 M-13 take-out reviewer (aparse_json → {"verdict": "SAME_MINUS_RESULT"})
+  "the words of the document it is about"
+                                   → GB-16 final-review anchor call (aparse_json → {"anchors": [...]},
+                                     every point anchored on words the draft contains)
   (acomplete, any)                 → interview question    (acomplete → str)
 """
 
@@ -279,6 +284,18 @@ def _prompt_work_ids(prompt: str) -> list[str]:
             seen.add(i)
             out.append(i)
     return out
+
+
+def _mock_anchors(prompt: str) -> dict[str, Any]:
+    """GB-16: ``{"anchors": [{n, anchor, missing}]}`` for the anchor call's numbered
+    issues — each anchored on the first (at most 12) words of the delivered document's
+    first non-empty line, so the code check finds every anchor."""
+    head, _, issues = prompt.partition("\nISSUES:\n")
+    document = head.split("DELIVERED DOCUMENT:\n", 1)[-1]
+    first = next((ln.strip() for ln in document.splitlines() if ln.strip()), "")
+    anchor = " ".join(first.split()[:12])
+    numbers = [int(n) for n in re.findall(r"^(\d+)\. ", issues, flags=re.M)]
+    return {"anchors": [{"n": n, "anchor": anchor, "missing": False} for n in numbers]}
 
 
 def _mock_cv_tailoring(prompt: str) -> dict[str, Any]:
@@ -618,6 +635,19 @@ def _mock_oracle_judgement(prompt: str) -> dict[str, Any]:
     }
 
 
+_PLACEMENT_ITEM_RE = re.compile(r'^\{"id": "(I\d+)"', re.MULTILINE)
+
+
+def _mock_figure_placement(prompt: str) -> dict[str, Any]:
+    """#856 — hermetically stable and PERMISSIVE-SAFE: every item answers "the
+    statement presents the figure by itself" (no work) and "every listed unit
+    states the same result", so the mock stack never holds a document on this
+    seam and never leaves it incomplete. Tests that need a hold use a stub provider."""
+    ids = _PLACEMENT_ITEM_RE.findall(prompt) or ["I1"]
+    units = re.findall(r"^(U\d+): ", prompt, re.MULTILINE)
+    return {"items": [{"id": i, "works": [], "result_words": "", "result_units": list(units)} for i in ids]}
+
+
 def _mock_oracle_triage(prompt: str) -> dict[str, Any]:
     """ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam.
 
@@ -741,6 +771,23 @@ class MockLLMProvider(LLMProvider):
         if "language reviewer" in system_lower:
             return {"approved": True, "issues": [], "feedback": ""}
 
+        # #856 RULING M-13 — the take-out reviewer (`delivery_actions.review_figure_out`,
+        # FIGURE_OUT_REVIEW_SYSTEM_PROMPT). Real shape, the "same minus result" verdict:
+        # the mock delivery edit only deletes figure tokens, so on the mock stack the
+        # proposal is offered and the two-step card walks end to end. Unrecognised, the
+        # generic fallback has no verdict and every take-out would be refused.
+        if "you review one edit of one line of a job-application document" in system_lower:
+            return {"verdict": "SAME_MINUS_RESULT"}
+
+        # GB-16 — the final review's anchor call (`prompts/review_anchor`). The real shape,
+        # one entry per numbered issue, each anchored on words the delivered draft
+        # CONTAINS (the first words of its first line) and never "missing": every anchor
+        # verifies, nothing is released, and a mock-stack document holds exactly as it
+        # did before the anchor existed. (The mock reviewers approve, so on the mock
+        # personas the call does not even run; this branch keeps it honest when it does.)
+        if "the words of the document it is about" in system_lower:
+            return _mock_anchors(prompt)
+
         # DH-1b — the open findings' class (`services/point_class`). The real shape, one
         # entry per indexed finding, every one `truth`: a mock-stack run keeps today's
         # hold (truth holds), the same as the call's fail-closed default.
@@ -799,6 +846,12 @@ class MockLLMProvider(LLMProvider):
         # D-5 — the certificate identity check: no certificate is the same.
         if "you compare the certificates of one person's profile" in system_lower:
             return {"matches": []}
+
+        # #854 (Sorbet gate-blockers WP-I) — the spoken-conflict rewrite
+        # (`prompts/profile_conflict_bullet.py`). The cautious real shape: no
+        # bullet, so the conflict is refused (never parked as spoken).
+        if "you write one cv bullet. a person answered an interview question" in system_lower:
+            return {"bullet": ""}
 
         # Sorbet invite-gate WP-V — the bullet-replace loop
         # (`prompts/profile_replace.py`). The cautious answers in the real
@@ -862,6 +915,12 @@ class MockLLMProvider(LLMProvider):
         # run (the #264 lesson).
         if "truthfulness oracle's equivalence judge" in system_lower:
             return _mock_oracle_judgement(prompt)
+
+        # ADR-101 amended 2026-11-27 (#856) — the figure placement judgement
+        # (services/figure_placement.py). Same #264 lesson: unrecognised, every
+        # mock-stack audit with a traced figure would be incomplete.
+        if "which piece of work is the figure presented" in system_lower:
+            return _mock_figure_placement(prompt)
 
         # ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam
         # (services/oracle/audit.py's ``_run_sentence_triage``). Same #264

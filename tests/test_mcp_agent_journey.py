@@ -308,6 +308,30 @@ def test_kaile_agent_journey(agent):
     )
     assert isinstance(reply, dict)  # next question or {complete: true}
 
+    # 5b. #856 RULING M-5a — "no figure for this work" over the real channel:
+    #     on a gap question the switch is accepted and the receipt says what was
+    #     noted; what was noted is on the profile under
+    #     metadata.unquantified_works. On any other turn it is refused.
+    if not reply.get("complete") and reply.get("no_figure_allowed"):
+        nf = agent.call(
+            "send_message",
+            session_id=session_id,
+            message="I connected the release pipeline to the integration test lab.",
+            no_figure=True,
+        )
+        receipt = nf["no_figure_recorded"]
+        assert isinstance(receipt["recorded"], bool), nf
+        if receipt["recorded"]:
+            prof = agent.call("get_profile")
+            noted = [w for r in prof["profile"]["metadata"]["unquantified_works"] for w in r["works"]]
+            assert set(receipt["works"]) <= set(noted), (receipt, noted)
+        else:
+            assert receipt["reason"], nf
+        reply = nf
+    if not reply.get("complete") and reply.get("no_figure_allowed") is False:
+        with pytest.raises(MCPToolError, match="gap question only"):
+            agent.call("send_message", session_id=session_id, message="Yes", no_figure=True)
+
     # 6. Recovery: a cold state read returns the step we advanced to.
     state = agent.call("get_flow_state", flow_id=flow_id)
     assert state["current_step"] == "interview", (
@@ -321,6 +345,24 @@ def test_kaile_agent_journey(agent):
     assert cv_id, "generate_cv must return a cv_id"
     status = agent.call("get_cv_status", cv_id=cv_id)
     assert status["status"] == "ready", f"CV not ready over MCP: {status}"
+    # 7b. #856 RULING M-13 — a figure point answered "no" over the real channel is
+    #     two steps: propose shows the line and changes nothing, apply writes it
+    #     with the basis propose returned. Only when this run's CV carries one.
+    figure_points = [
+        f for f in ((status.get("open_points") or {}).get("findings") or [])
+        if f.get("key") in ("oracle.figure_placement", "oracle.figure_result")
+    ]
+    if figure_points:
+        proposal = agent.call("propose_figure_out", cv_id=cv_id, text=figure_points[0]["text"])
+        if proposal["offered"]:
+            assert proposal["line"] and proposal["basis"], proposal
+            applied = agent.call(
+                "apply_figure_out", cv_id=cv_id, text=figure_points[0]["text"],
+                line=proposal["line"], basis=proposal["basis"],
+            )
+            assert applied["cv_id"] == cv_id and "still_listed" in applied, applied
+        else:
+            assert proposal["line"] is None and proposal["next"], proposal
     agent.call("advance_flow", flow_id=flow_id, step="cv_generation")
     agent.call("advance_flow", flow_id=flow_id, step="complete", artifact_id=cv_id)
 

@@ -149,6 +149,85 @@ describe("Administration → Übersicht", () => {
   });
 });
 
+describe("Administration → Übersicht: calls set aside for an implausible token figure (GB-1)", () => {
+  it("shows one warning line and the call's who, when, stage and figure", async () => {
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/dashboard")
+        return res(200, {
+          ...DASH,
+          usage_set_aside: [
+            { at: "2026-11-27T10:00:00Z", user_id: "u-2", user_email: "jonas@example.org", stage: "cv.write", document_kind: "cv", provider: "mistral", model: "m", field: "prompt_tokens", figure: 1073741824 },
+          ],
+        });
+      if (url.startsWith("/api/admin/usage")) return res(200, USAGE);
+      if (url === "/api/admin/settings") return res(200, { items: [], providers: [], dependencies: [] });
+      if (url.startsWith("/api/admin/audit")) return res(200, { items: [], next_cursor: null, actions: [] });
+      return res(404, {});
+    });
+    as(ADMIN, <AdminOverview />);
+    const banner = await screen.findByTestId("admin-overview-set-aside");
+    expect(banner).toHaveTextContent("One AI call reported an implausible token figure");
+    const row = screen.getByTestId("admin-overview-set-aside-row");
+    expect(row).toHaveTextContent("jonas@example.org");
+    expect(row).toHaveTextContent("cv.write");
+    expect(row).toHaveTextContent("1,073,741,824");
+  });
+
+  const SET_ASIDE = [
+    { at: "2026-11-27T10:00:00.123456Z", user_id: "u-2", user_email: "jonas@example.org", stage: "cv.write", document_kind: "cv", provider: "mistral", model: "m", field: "prompt_tokens", figure: 1073741824 },
+    { at: "2026-11-26T08:00:00Z", user_id: "u-2", user_email: "jonas@example.org", stage: "cover_letter.write", document_kind: "cover_letter", provider: "mistral", model: "m", field: "total_tokens", figure: -5 },
+  ];
+  const routeSetAside = (readStatus: number) => {
+    const reads: unknown[] = [];
+    mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/admin/dashboard/usage-set-aside/read") {
+        reads.push({ method: init?.method, body: JSON.parse(String(init?.body)) });
+        return res(readStatus, readStatus === 200 ? { read_through: SET_ASIDE[0].at } : {});
+      }
+      if (url === "/api/admin/dashboard")
+        return res(200, { ...DASH, usage_set_aside: SET_ASIDE, notices: [...DASH.notices, { code: "usage_row_set_aside", severity: "warning" }] });
+      if (url.startsWith("/api/admin/usage")) return res(200, USAGE);
+      if (url === "/api/admin/settings") return res(200, { items: [], providers: [], dependencies: [] });
+      if (url.startsWith("/api/admin/audit")) return res(200, { items: [], next_cursor: null, actions: [] });
+      return res(404, {});
+    });
+    return reads;
+  };
+
+  it("\"Mark as read\" sends the newest call shown and hides the warning", async () => {
+    const reads = routeSetAside(200);
+    as(ADMIN, <AdminOverview />);
+    const button = await screen.findByTestId("admin-overview-set-aside-read");
+    expect(button).toHaveTextContent(en.admin.usageSetAside.markRead);
+    await userEvent.click(button);
+    await waitFor(() => expect(screen.queryByTestId("admin-overview-set-aside")).toBeNull());
+    expect(reads).toEqual([{ method: "POST", body: { through: SET_ASIDE[0].at } }]);
+  });
+
+  it("keeps the warning when the server does not save the mark", async () => {
+    const reads = routeSetAside(500);
+    as(ADMIN, <AdminOverview />);
+    await userEvent.click(await screen.findByTestId("admin-overview-set-aside-read"));
+    await waitFor(() => expect(reads).toHaveLength(1));
+    expect(screen.getByTestId("admin-overview-set-aside")).toBeInTheDocument();
+    expect(screen.getByTestId("admin-overview-set-aside-read")).not.toBeDisabled();
+  });
+
+  it("reads \"Gelesen\" in German", async () => {
+    routeSetAside(200);
+    as(ADMIN, <AdminOverview />, "de");
+    expect(await screen.findByTestId("admin-overview-set-aside-read")).toHaveTextContent("Gelesen");
+    expect(de.admin.usageSetAside.markRead).toBe("Gelesen");
+  });
+
+  it("is absent when nothing was set aside", async () => {
+    routeAdmin();
+    as(ADMIN, <AdminOverview />);
+    await screen.findByTestId("admin-overview");
+    expect(screen.queryByTestId("admin-overview-set-aside")).toBeNull();
+  });
+});
+
 describe("Administration → Übersicht: a check the operator switched off (ADR-086 amended 2026-11-06)", () => {
   it("an `off` provider check is no problem chip and the strip reads healthy", () => {
     const health = {

@@ -50,7 +50,13 @@ import pytest
 # Sorbet MD-G9 fix round (2026-11-23): raised from 18,750 for decide_open_points'
 # `basis` parameter (D-9: the agent relays the basis the human saw; the description
 # was shortened to keep the raise to the parameter itself).
-TOOL_SURFACE_CHAR_BUDGET = 18_850
+# Sorbet gate-blockers WP-M (2026-11-28): raised from 18,850 for send_message's
+# optional `no_figure` parameter (#856, RULING M-5a); the description is
+# unchanged, the guidance lives in the guide.
+# #856 RULING M-13 (agent door): raised from 18,900 for the two new tools
+# propose_figure_out / apply_figure_out (one-line descriptions, ~1,000 chars of
+# schema); the guidance lives in the guide.
+TOOL_SURFACE_CHAR_BUDGET = 19_900
 
 # No single tool may cost more than this. `update_application` (2,053 chars) is
 # the grandfathered exception and the reason the rule exists: the budget went

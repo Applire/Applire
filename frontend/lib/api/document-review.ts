@@ -233,6 +233,27 @@ export function keepUnreviewed(kind: ReviewDocumentKind, id: string, keep = true
   });
 }
 
+/** GB-6: after a refused "Passt so" (409 `open_points_changed`, which carries no state of
+ * the card) the surface reads the card again: the kind's report (with its review state)
+ * and its truthfulness report, the same routes the page loads. */
+export async function rereadReview(kind: ReviewDocumentKind, id: string): Promise<ReviewRefresh> {
+  const read = async <T,>(res: Response): Promise<T> => {
+    if (!res.ok) throw new ReviewActionError(res.status);
+    return (await res.json()) as T;
+  };
+  const [report, truth] = await Promise.all([
+    fetch(`${API_BASE}/api/${kind}/${id}/ats-report`).then((r) => read<ATSReportEnvelope>(r)),
+    fetch(`${API_BASE}/api/${kind}/${id}/truthfulness-report`)
+      .then((r) => read<{ report: TruthfulnessReport | null }>(r))
+      .catch(() => undefined),
+  ]);
+  return {
+    report,
+    ...(truth ? { truthfulness: truth.report ?? null } : {}),
+    review_state: report.review_state ?? null,
+  };
+}
+
 // ── ADR-099 resolvers (UAT-2 fix round, WP-C) ─────────────────────────────
 
 /** "Wohin gehört das?" — the stations whose profile evidence holds the sentence. */
@@ -249,6 +270,23 @@ export function moveToStation(kind: ReviewDocumentKind, id: string, findingKey: 
 /** "Ist das erreicht?" → Nein: the sentence is rewritten as the goal. */
 export function rewriteAsGoal(kind: ReviewDocumentKind, id: string, findingKey: string) {
   return post<TakeOutResponse>(kind, id, "as-goal", { finding_key: findingKey });
+}
+
+/** #856 RULING M-13 step 1 — "Nein, Zahl herausnehmen": the line as it would read; nothing is written. */
+export interface FigureOutProposal {
+  offered: boolean;
+  before: string;
+  after: string | null;
+  basis: string | null;
+}
+
+export function proposeFigureOut(kind: ReviewDocumentKind, id: string, findingKey: string) {
+  return post<FigureOutProposal>(kind, id, "figure-out", { finding_key: findingKey });
+}
+
+/** #856 RULING M-13 step 2 — [Übernehmen]: writes the proposed line under its basis (409 `proposal_stale` if outdated). */
+export function applyFigureOut(kind: ReviewDocumentKind, id: string, findingKey: string, line: string, basis: string) {
+  return post<TakeOutResponse>(kind, id, "figure-out-apply", { finding_key: findingKey, line, basis });
 }
 
 /** "Diese Stellen übersetzen" — only the named sentences; omitted = all of them. */

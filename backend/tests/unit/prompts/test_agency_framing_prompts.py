@@ -54,11 +54,12 @@ def test_writer_claim_strength_rule_states_the_agency_ceiling():
 def test_writer_rule_names_the_context_framing_and_forbids_implied_causation():
     """Issue #289 "Expected": state the real relationship — never leave it implying
     causation. Founder ruling FIG-3 (Hazelnut build 5): the relationship is the
-    figure's own entry's work, connected in one sentence ("contributed to … by …")."""
+    figure's own entry's work, connected in one sentence ("contributed to … by …").
+    #856 (MD-GB4) narrows it: only where ONE profile statement holds figure and work."""
     from applire.prompts.cv_tailoring import SYSTEM_PROMPT
 
     rule6 = _rule_slice(SYSTEM_PROMPT, "6. CLAIM STRENGTH.", "7. SKILLS.")
-    assert "connect the two in one sentence" in rule6
+    assert "where one profile statement holds such a figure with the work, connect them in one sentence" in rule6
     assert "causation" in rule6 or "causal" in rule6
 
 

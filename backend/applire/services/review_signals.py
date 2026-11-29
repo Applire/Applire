@@ -118,20 +118,22 @@ class AuditPending(DeliveryHeld):
 class OpenPointsChanged(Exception):
     """MD-G9 (adv/holds D-9): a "Passt so" named a set of open points that is not the
     current one (a re-audit landed after the person read the card). → 409
-    ``open_points_changed``."""
+    ``open_points_changed``. It carries no state of the card (GB-6): a client that
+    wants to decide reads the card again, and the decision then names what it read."""
 
-    def __init__(self, current: str | None):
+    def __init__(self) -> None:
         super().__init__("the open points changed since they were read")
-        self.current = current
 
 
-def decision_basis(check: dict) -> str | None:
+def decision_basis(check: dict) -> str:
     """What a "Passt so" on this check binds to: ``unreviewed_changes_hash`` for an
     unverified state (R-2b, ruling P-1), else ``open_points_hash`` — and, for a held
-    row persisted before it carried one, a hash of the row's state and notes."""
-    if check.get("details_key") in _UNVERIFIED_KEYS:
-        return check.get("unreviewed_changes_hash") or None
-    h = check.get("open_points_hash")
+    row that carries neither (persisted before it carried one, or an unverified row
+    whose delta was not measured), a hash of the row's state and notes. Never None
+    (GB-6): a keep always names the basis of the card it was read from."""
+    h = check.get(
+        "unreviewed_changes_hash" if check.get("details_key") in _UNVERIFIED_KEYS else "open_points_hash"
+    )
     if h:
         return h
     import hashlib
@@ -249,6 +251,11 @@ _TRUTH_POINT_KEYS = {
     "unbacked": "oracle.unbacked",
 }
 _TRUTH_POINT_POSTING_TERM = "oracle.posting_term"
+#: #856 RULING M-6: a true figure written as the result of other work — the card asks
+#: the ruled question, so the agent relays the same one (never "under a different role").
+_TRUTH_POINT_FIGURE = "oracle.figure_placement"
+#: RULING M-12: a figure the profile gives for another measured thing asks about the result.
+_TRUTH_POINT_FIGURE_RESULT = "oracle.figure_result"
 #: DH item 2 (delivery run 2026-11-25): a truth point is never a bare term at a door
 #: that has no catalog (the agent relayed "Maintenance" alone). The EN sentence of the
 #: web's catalog line (``ats.terminalReview.code.oracle-*``) rides as ``plain``.
@@ -257,7 +264,17 @@ _TRUTH_POINT_SENTENCES = {
     "oracle.inflated": "\u201c{term}\u201d \u2014 the profile backs this, but on a smaller scale than the sentence says.",
     "oracle.unbacked": "\u201c{term}\u201d \u2014 the profile does not back this statement.",
     "oracle.posting_term": "\u201c{term}\u201d is a word from the job posting that the profile does not back.",
+    "oracle.figure_placement": (
+        "\u201c{term}\u201d \u2014 the result and its figure come from another statement of the "
+        "profile. Did exactly this work produce that result?"
+    ),
+    "oracle.figure_result": (
+        "\u201c{term}\u201d \u2014 the profile gives this figure for another result. "
+        "Does the figure measure exactly this result?"
+    ),
 }
+#: A held field's line (a verdict that carries ``detail_params.recorded``).
+_TRUTH_POINT_RECORDED = "\u201c{term}\u201d \u2014 the profile records \u201c{recorded}\u201d here."
 #: DH item 2: the keys of the lines that ARE points of the decision (truth, audit and
 #: review-state lines). A terminal code fact (``cv.*``, ``letter.*`` — a deterministic
 #: check still open on the delivered draft) is context under "also open", never a
@@ -270,6 +287,7 @@ _STATE_NOTE_KEYS = {
     "terminal-review-unverified-clean": "review.unverified",
 }
 _NOT_RECHECKED_KEY = "audit.not_rechecked"
+_HELD_LIMIT_KEY = "letter.limit_held"  # limit_grounding.HELD_LIMIT_KEY
 
 
 def _is_letter(record) -> bool:
@@ -280,7 +298,8 @@ def truth_points(record) -> list[dict]:
     """The document's open statements as card notes (``kind: code``), one per counted
     group-1 row of the LIVE reports — CV and letter alike (MD-G9, D-8), agent-authored
     or not (D-2); ``[]`` for an unavailable truthfulness report (an audit that did not
-    run holds through :mod:`audit_state`, not here) or a document whose check passes."""
+    run, and a stored report that cannot be read, hold through :mod:`audit_state` as
+    "not re-checked", not here) or a document whose check passes."""
     from applire.services.truthfulness_summary import summarize
 
     truth = getattr(record, "truthfulness_report", None)
@@ -288,23 +307,38 @@ def truth_points(record) -> list[dict]:
     if summarize(truth, ats).stop_and_fix is not True:
         return []
     verdicts: dict[str, str] = {}
+    recorded: dict[str, str] = {}
     for c in (truth or {}).get("claims") or []:
         claim = (c or {}).get("claim") or {}
         v = ((c or {}).get("verdict") or {}).get("verdict")
         if isinstance(v, str):
             verdicts.setdefault(rs.norm_quote(claim.get("text")), v)
+        # a FIELD claim (ADR-101 ``entry``): a figure card's ``recorded`` is its own line
+        params = ((c or {}).get("verdict") or {}).get("detail_params") or {}
+        value = params.get("recorded") if isinstance(params, dict) and claim.get("kind") == "entry" else None
+        if isinstance(value, str) and value.strip() not in ("", "\u2013", "-"):
+            recorded.setdefault(rs.norm_quote(claim.get("text")), value.strip())
     points: list[dict] = []
     for f in rs.group_one_findings(ats if isinstance(ats, dict) else None, truth):
         if f.employer_sentence:  # listed, never counted (#803) — never held either
             continue
-        if f.claim_text:
+        if f.claim_text and f.claim_detail_key == "figureOnOtherResult":
+            key, subject = _TRUTH_POINT_FIGURE_RESULT, f.claim_text
+        elif f.claim_text and f.claim_detail_key in rs.FIGURE_PLACEMENT_KEYS:
+            key, subject = _TRUTH_POINT_FIGURE, f.claim_text
+        elif f.claim_text:
             key = _TRUTH_POINT_KEYS.get(verdicts.get(rs.norm_quote(f.claim_text)) or "", "oracle.unbacked")
             subject = f.claim_text
         else:
             key, subject = _TRUTH_POINT_POSTING_TERM, f.label
+        # Delivery run 3 (SF-MCP.14): a held FIELD (dates, title, institution, level)
+        # names the value the profile records for it — the person can correct it.
+        held_value = recorded.get(rs.norm_quote(f.claim_text)) if f.claim_text else None
+        plain = (_TRUTH_POINT_RECORDED.format(term=subject[:400], recorded=held_value[:200]) if held_value
+                 else _TRUTH_POINT_SENTENCES[key].format(term=subject[:400]))
         points.append({
             "kind": "code", "key": key, "subjects": [subject[:400]],
-            "text": subject[:400], "plain": _TRUTH_POINT_SENTENCES[key].format(term=subject[:400]),
+            "text": subject[:400], "plain": plain,
             "finding_key": f.key,
         })
     return points
@@ -322,6 +356,42 @@ def _points_hash(base_hash: str | None, finding_keys: list[str]) -> str:
     payload = json.dumps({"terminal": base_hash, "truth": sorted(finding_keys)}, sort_keys=True,
                          ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def held_limit_points(record, base: dict | None = None) -> list[dict]:
+    """T-7: the letter sentences that state a lack of an item the profile holds, as
+    card notes — read from the LIVE report every audit door writes
+    (``ats_report.held_item_limits``), so a re-check, an edit or a take-out holds or
+    releases on the text that ships. A line the held terminal-review row ``base``
+    already lists (the generation loop's own delivered-draft note) is that row's
+    point, not a second one. ``[]`` for a CV and for a report persisted before the
+    field (no new hold on a stored report, as ``audit_state`` NULL: ADR-099)."""
+    if not _is_letter(record):
+        return []
+    report = getattr(record, "ats_report", None)
+    lines = report.get("held_item_limits") if isinstance(report, dict) else None
+    if not isinstance(lines, list):
+        return []
+
+    def _subject(n: dict) -> str:
+        subjects = n.get("subjects") or []
+        return rs.norm_quote(subjects[0]) if subjects and isinstance(subjects[0], str) else ""
+
+    listed = {
+        _subject(n) for n in ((base or {}).get("notes") or [])
+        if isinstance(n, dict) and n.get("kind") == "code" and n.get("key") == _HELD_LIMIT_KEY
+    }
+    points: list[dict] = []
+    for n in lines:
+        if not (isinstance(n, dict) and n.get("key") == _HELD_LIMIT_KEY and _subject(n)):
+            continue
+        if _subject(n) in listed:
+            continue
+        points.append({
+            "kind": "code", "key": _HELD_LIMIT_KEY, "subjects": list(n.get("subjects") or [])[:1],
+            "text": str(n.get("text") or ""), "finding_key": f"limit:{_subject(n)}",
+        })
+    return points
 
 
 def _audit_points(record) -> list[dict]:
@@ -413,7 +483,7 @@ def open_points_check(record) -> dict | None:
       :func:`truth_points`) and the audit-state lines (:func:`_audit_points`) into ONE
       ``terminal-review-open`` check whose ``open_points_hash`` covers all of them."""
     base = _terminal_check(record, _HELD_KEYS)
-    extra = _audit_points(record) + truth_points(record)
+    extra = _audit_points(record) + truth_points(record) + held_limit_points(record, base)
     base_key = base.get("details_key") if base else None
     # An incomplete review alone is still served as the ONE open-points card (with
     # its "no review read the delivered version" line), so the person can decide it.
@@ -421,8 +491,12 @@ def open_points_check(record) -> dict | None:
         if base is None:
             return None
         served = dict(base)
-        if base.get("details_key") not in _UNVERIFIED_KEYS and not base.get("open_points_hash"):
-            served["open_points_hash"] = decision_basis(base)
+        # The served row names the basis the card's "Passt so" sends back (GB-6): an
+        # unverified card in ``unreviewed_changes_hash``, every other one in
+        # ``open_points_hash`` — also when the persisted row carries none.
+        basis_field = "unreviewed_changes_hash" if base_key in _UNVERIFIED_KEYS else "open_points_hash"
+        if not base.get(basis_field):
+            served[basis_field] = decision_basis(base)
         if base_key in _OPEN_KEYS and isinstance(base.get("notes"), list) and base.get("notes"):
             notes, count = _with_point_marks(
                 [n for n in (base.get("notes") or []) if isinstance(n, dict)], open_points_count(base)
@@ -638,7 +712,7 @@ async def keep(
                     )
                 current = decision_basis(check)
                 if check_basis and (basis or None) != current:
-                    raise OpenPointsChanged(current)
+                    raise OpenPointsChanged()
                 state = rs.with_decision(
                     state, TERMINAL_REVIEW_KEY, "terminal-review", "kept",
                     basis=current,

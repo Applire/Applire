@@ -71,6 +71,7 @@ export function resolveFlowRedirect(
   flowId: string,
   pathname: string,
   currentStep: string,
+  search = "",
 ): string | null {
   const expectedSegment = STEP_ROUTE[currentStep];
   if (expectedSegment === undefined) return null;
@@ -81,8 +82,37 @@ export function resolveFlowRedirect(
 
   if (currentSegment === expectedSegment) return null;
   if (SIDE_ROUTES.has(currentSegment)) return null;
+  // Gate-blockers delivery finding 8: a CV named in the URL (`?cv=<id>`, the
+  // documents list's link) is a document view, valid at any step. An agent keeps
+  // its own flow (AGENT_GUIDE), often at an earlier step with no CV recorded on
+  // it; the guard sent its CV to /gaps, or to the index, which advances the flow.
+  if (currentSegment === "cv" && new URLSearchParams(search).get("cv")) return null;
   if (currentSegment === "gaps" && GAP_VIEW_REVISIT_STEPS.has(currentStep)) return null;
   if (currentSegment === "interview" && INTERVIEW_REVISIT_STEPS.has(currentStep)) return null;
 
   return expectedSegment ? `${base}/${expectedSegment}` : base;
+}
+
+/**
+ * Where a document of the documents list opens: named by its id, so the row opens
+ * THAT document (its review card is where the person decides its open points)
+ * whatever step the flow is at and whichever document the flow recorded — an
+ * agent's letter is never recorded on the flow (RULING H-5).
+ */
+export function documentHref(flowId: string, kind: "cv" | "cover_letter", documentId: string): string {
+  const id = encodeURIComponent(documentId);
+  if (kind === "cv") return `/flow/${flowId}/cv?cv=${id}`;
+  return id ? `/flow/${flowId}/cover-letter?letter=${id}` : `/flow/${flowId}/cover-letter`;
+}
+
+/**
+ * A document named in the URL stops being the page's document once the page
+ * generates a new one: the name is dropped (other parameters stay) so a reload
+ * shows the new document, not the one the list opened.
+ */
+export function dropDocumentName(param: "cv" | "letter"): void {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.has(param)) return;
+  url.searchParams.delete(param);
+  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
 }

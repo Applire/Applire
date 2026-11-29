@@ -611,7 +611,14 @@ async def take_out(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, pr
         # RULING E-1 part 2: an Oracle finding whose verdict names figures
         # removes ONLY those figures (the rest of the claim is the candidate's
         # true prose); without the field it takes the whole-claim path.
-        figures_only = finding.producer == "oracle" and bool(finding.claim_figures)
+        # #856 (RULING M-6/M-8, approved fix): a figure-PLACEMENT verdict's figures are
+        # true but stand on the wrong work — removing the number alone leaves the
+        # moved result standing ("…; this shortened the turnaround time"). Its
+        # "Entfernen" takes the line out; "Nein, Zahl herausnehmen" is figure_out.
+        figures_only = (
+            finding.producer == "oracle" and bool(finding.claim_figures)
+            and finding.claim_detail_key not in rs.FIGURE_PLACEMENT_KEYS
+        )
         if figures_only:
             wording = list(finding.claim_figures)
         holds = _section_holds_figures if figures_only else _section_holds
@@ -813,6 +820,11 @@ async def walked(kind: Kind, doc_id: uuid.UUID, db: AsyncSession, *, user_id: uu
 SEND_LANGUAGE_KEY = "send:document-language"
 
 
+class ProposalStale(Exception):
+    """#856 M-13: the take-out proposal no longer matches the document → 409
+    ``proposal_stale``; nothing was written, and the refusal carries no state."""
+
+
 class ResolverUnavailable(Exception):
     """WP-B's corrector action is not installed yet (stub raises
     ``NotImplementedError``) → 503; nothing was written."""
@@ -938,6 +950,38 @@ async def as_goal(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, pro
         )
 
     return await _resolve_with_edit(kind, doc_id, key, "as_goal", call, db, owner=owner)
+
+
+async def figure_out(kind: Kind, doc_id: uuid.UUID, key: str, db: AsyncSession, provider, *, user_id: uuid.UUID | None = None):
+    """#856 RULING M-13 step 1 — "Nein, Zahl herausnehmen" PROPOSES the line as it
+    would read without the result (the v2 edit, the code checks, one reviewer
+    call). Nothing is written, stored or decided: an abandoned proposal leaves
+    no trace. Returns ``delivery_actions.FigureOutProposal``."""
+    from applire.services.owner_resolution import resolve_owner
+
+    owner = resolve_owner(user_id, site="review_actions.figure_out")
+    da = _delivery_actions()
+    record = await load_document(kind, doc_id, db, user_id=owner)
+    _listed_or_raise(record, key)
+    return await _call_delivery(da.propose_figure_out, kind, doc_id, key, db, provider, user_id=owner)
+
+
+async def figure_out_apply(kind: Kind, doc_id: uuid.UUID, key: str, line: str, basis: str, db: AsyncSession, *, user_id: uuid.UUID | None = None) -> ActionOutcome:
+    """#856 RULING M-13 step 2 — [Übernehmen]: write the proposed line under its
+    basis; decision ``taken_out`` with undo. A stale basis is
+    :class:`ProposalStale` (409, no state, GB-6)."""
+    from applire.services.owner_resolution import resolve_owner
+
+    owner = resolve_owner(user_id, site="review_actions.figure_out_apply")
+    da = _delivery_actions()
+
+    async def call():
+        try:
+            return await da.apply_figure_out(kind, doc_id, key, line, basis, db, user_id=owner)
+        except da.ProposalStale as exc:
+            raise ProposalStale(str(exc)) from exc
+
+    return await _resolve_with_edit(kind, doc_id, key, "taken_out", call, db, owner=owner, listed_required=False)
 
 
 def _language_check_failed(record) -> bool:

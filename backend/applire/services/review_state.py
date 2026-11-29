@@ -120,6 +120,8 @@ class GroupOneFinding:
     #: RULING E-1 / NOTE A-3: the figures the folded/own Oracle claim's verdict
     #: names (``ClaimVerdict.figures``) — empty when the verdict names none.
     claim_figures: list[str] = field(default_factory=list)
+    #: #856: the folded/own Oracle claim's ``detail_key`` (``figureOnOtherWork`` …).
+    claim_detail_key: str | None = None
     #: Build-2 delivery F2 (SF-REVIEW.18): the candidate's recorded denials that
     #: cover this ATS term (``keywords.present_unsupported_denials``) — the
     #: add-evidence door refuses such a finding. Empty for Oracle-only rows.
@@ -176,6 +178,17 @@ def _flagged_claims(truth_report: dict | None, claimable_concepts: list[str]) ->
     return out
 
 
+#: #856 (ADR-101 figure placement): the verdicts whose figures are true but stand on
+#: the wrong work — taking out the figure alone would leave the moved result.
+FIGURE_PLACEMENT_KEYS: frozenset[str] = frozenset(
+    {"figureOnOtherWork", "figureOnUnquantifiedWork", "figureOnOtherResult"})
+
+
+def _verdict_detail_key(claim_result: dict) -> str | None:
+    k = ((claim_result or {}).get("verdict") or {}).get("detail_key")
+    return k if isinstance(k, str) and k else None
+
+
 def _verdict_figures(claim_result: dict) -> list[str]:
     figs = ((claim_result or {}).get("verdict") or {}).get("figures") or []
     return [f for f in figs if isinstance(f, str) and f.strip()]
@@ -208,16 +221,19 @@ def group_one_findings(ats_report: dict | None, truth_report: dict | None) -> li
         ci = claims_by_norm.get(n)
         claim = None
         figs: list[str] = []
+        dkey: str | None = None
         if ci is not None and ci not in consumed:
             consumed.add(ci)
             claim = claims[ci].get("claim") or {}
             figs = _verdict_figures(claims[ci])
+            dkey = _verdict_detail_key(claims[ci])
         ms = matches_map.get(term) if isinstance(matches_map, dict) else None
         rows.append(GroupOneFinding(
             key=f"ats:{n}", producer="ats", norm=n, label=term,
             matches=[dict(m) for m in ms] if isinstance(ms, list) else None,
             claim_text=(claim or {}).get("text"), claim_location=(claim or {}).get("location"),
             claim_figures=figs,
+            claim_detail_key=dkey,
             denials=[d for d in (denials_map.get(term) or []) if isinstance(d, str) and d],
             employer_sentence=term in employer_sentence and claim is None,
         ))
@@ -233,6 +249,7 @@ def group_one_findings(ats_report: dict | None, truth_report: dict | None) -> li
             key=f"oracle:{n}", producer="oracle", norm=n, label=str(claim.get("text") or ""),
             claim_text=claim.get("text"), claim_location=claim.get("location"),
             claim_figures=_verdict_figures(c),
+            claim_detail_key=_verdict_detail_key(c),
         ))
     return rows
 

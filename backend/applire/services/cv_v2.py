@@ -746,8 +746,9 @@ def v2_checks(
                         "make — merge two related bullets only where they repeat one theme."
                         if fits else
                         ". Swap, do not add: keep the strongest evidence for this job, merge "
-                        "two related facts into one bullet, or drop the weakest — never a "
-                        "pinned fact or a measured outcome."
+                        "two related facts into one bullet, or drop the bullet with the least "
+                        "evidence — never a pinned fact, and never a bullet that states a "
+                        "measured result while one without such a result remains."
                         + _budget_candidates(composed, ctx)
                     )
                 ),
@@ -1092,6 +1093,19 @@ def _claim_missing_findings(composed: "TailoredCVData", ctx: V2CheckContext) -> 
 #: share <= 0.25 with every bullet of their role, the restated ones >= 0.5 (or carry
 #: every figure of the sentence) — 0.4 sits in the gap.
 RESTATED_TOKEN_SHARE = 0.4
+#: GB-16 (re-probe efc9890c): the content tokens of a GERMAN vault sentence — its function
+#: words are no content, and counted they kept a role that restates the sentence in English
+#: below the share ("werden", "sodass" … in the denominator). Closed list.
+_GERMAN_FUNCTION_WORDS = frozenset({
+    "aber", "aller", "alle", "allen", "auch", "auf", "aus", "beim", "bei", "bis", "damit",
+    "dass", "sodass", "dabei", "dadurch", "dann", "dem", "den", "der", "des", "die", "das",
+    "durch", "eine", "einem", "einen", "einer", "eines", "für", "gegen", "habe", "haben",
+    "hatte", "hier", "ihre", "ihren", "ihrer", "immer", "jede", "jedem", "jeden", "jeder",
+    "jeweils", "kein", "keine", "mehr", "mit", "nach", "nicht", "noch", "nur", "oder",
+    "ohne", "seit", "sich", "sind", "sowie", "statt", "über", "unter", "und", "vom", "von",
+    "vor", "war", "waren", "was", "weil", "wenn", "werden", "wird", "wurde", "wurden",
+    "zum", "zur", "zwischen", "sodas", "wie", "als", "ist",
+})
 
 _DIGITS_RE = re.compile(r"\d+(?:[.,]\d+)?")
 
@@ -1105,12 +1119,20 @@ def vault_sentence_restated(vault_text: str, bullets: Sequence[str]) -> bool:
     from applire.services.oracle.matchers.grounding import _NARRATIVE_STOPWORDS
 
     def toks(text: str) -> set[str]:
-        return {t for t in skill_tokens(text) - _NARRATIVE_STOPWORDS if len(t) >= 4 or any(ch.isdigit() for ch in t)}
+        return {
+            t for t in skill_tokens(text) - _NARRATIVE_STOPWORDS - _GERMAN_FUNCTION_WORDS
+            if len(t) >= 4 or any(ch.isdigit() for ch in t)
+        }
 
     vt = toks(vault_text)
-    figures = {f.replace(",", ".") for f in _DIGITS_RE.findall(vault_text)}
+    from applire.utils.figure_notation import NUMBER_TOKEN_PATTERN, canonical_number, normalise_figure_text
+
+    def nums(text: str) -> set[str]:  # #855: one figure normaliser
+        return {canonical_number(f) for f in re.findall(NUMBER_TOKEN_PATTERN, normalise_figure_text(text))}
+
+    figures = nums(vault_text)
     for b in bullets:
-        if figures and figures <= {f.replace(",", ".") for f in _DIGITS_RE.findall(b)}:
+        if figures and figures <= nums(b):
             return True
         if not vt:
             continue
@@ -1644,13 +1666,26 @@ def _budget_candidates(composed: "TailoredCVData", ctx: V2CheckContext) -> str:
         if not cut:
             return ""
         opened = _claims_a_cut_would_open(before, after, cut, ctx)
+        held = _results_a_cut_would_drop(before, cut, ctx.profile_json)
         # 786:290(c): a candidate whose removal would open a `cv.claim_missing` finding
-        # is offered LAST and says so — never as a plain "drop".
-        ordered = [c for c in cut if c not in opened] + [c for c in cut if c in opened]
+        # is offered LAST and says so — never as a plain "drop". #856: so is a result
+        # bullet while its role keeps a bullet without a figure.
+        ordered = (
+            [c for c in cut if c not in opened and c not in held]
+            + [c for c in cut if c in opened and c not in held]
+            + [c for c in cut if c in held]
+        )
         shown = []
         for c in ordered[:_MAX_ITEMS_PER_FINDING]:
             item = f"“{c[:120]}”"
-            if c in opened:
+            if c in held:
+                item += (
+                    " (it states a measured result and this role keeps a bullet without one"
+                    " — never drop it: merge a bullet without a figure into a related bullet,"
+                    " after that bullet's result, or drop the bullet without a figure that"
+                    " carries the least evidence)"
+                )
+            elif c in opened:
                 item += (
                     " (the only bullet carrying "
                     + ", ".join(f"“{x}”" for x in opened[c])
@@ -1666,6 +1701,53 @@ def _budget_candidates(composed: "TailoredCVData", ctx: V2CheckContext) -> str:
         logger.error("v2 budget-candidate ranking failed; finding without candidates (%s)", type(_exc).__name__)
         clog.debug("v2 budget-candidate ranking failed; finding without candidates", exc_info=True)
         return ""
+
+
+def _results_a_cut_would_drop(before: dict, cut: Sequence[str], profile_json: Any = None) -> set[str]:
+    """#856 (Sorbet gate blockers, WP-M): the cut candidates that state a result
+    figure the profile holds while the same role keeps a bullet without one. A FACT
+    (ADR-062 cl. 1): a result figure is a figure that states a change (a percent,
+    or both ends of a from-to pair: ``figure_placement.change_figures``, the
+    placement check's own predicate), and the profile holds it when each of its
+    numbers is a number of the profile.
+
+    The ranking protects the only carrier of a claimable concept above the figure
+    criterion, so the figure-free bullets can stay while the strongest result is the
+    one candidate. Stored corrector rounds (gb-del 2026-11-29, calls 63 and 171):
+    both fresh CVs dropped their latency result next to the sentence "never ... a
+    measured outcome". Across the stored logs 141 over-budget rounds offered such a
+    result while the role kept a bullet without one; 24 lost it (Luna 20 of 112).
+    """
+    from applire.services.figure_placement import change_figures
+
+    held_numbers = (
+        set(_NUMBER.findall(json.dumps(profile_json, ensure_ascii=False).replace(",", ".")))
+        if profile_json is not None else None
+    )
+
+    def result(text: object) -> bool:
+        if not isinstance(text, str):
+            return False
+        for raw in change_figures(text):
+            nums = _NUMBER.findall(raw.replace(",", "."))
+            if nums and (held_numbers is None or all(x in held_numbers for x in nums)):
+                return True
+        return False
+
+    cut_set = set(cut)
+    held: set[str] = set()
+    for w in before.get("work_history") or []:
+        texts = list(w.get("bullets") or []) + [
+            b for p in (w.get("projects") or []) for b in (p.get("bullets") or [])
+        ]
+        if not any(isinstance(t, str) and not result(t) for t in texts):
+            continue
+        held |= {t for t in texts if t in cut_set and result(t)}
+    return held
+
+
+#: a number as the profile and a bullet write it (decimal comma read as a point)
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
 def _claims_a_cut_would_open(

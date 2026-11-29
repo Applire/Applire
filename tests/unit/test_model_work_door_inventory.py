@@ -34,6 +34,7 @@ MODEL_WORK = frozenset({
     "POST /api/cover-letter/generate",
     "POST /api/cover-letter/{doc_id}/review/add-evidence",
     "POST /api/cover-letter/{doc_id}/review/as-goal",
+    "POST /api/cover-letter/{doc_id}/review/figure-out",  # #856 M-6/M-13 "Nein, Zahl herausnehmen" (proposes)
     "POST /api/cover-letter/{doc_id}/review/move",
     "POST /api/cover-letter/{doc_id}/review/recheck",
     "POST /api/cover-letter/{doc_id}/review/removal-evidence",
@@ -47,6 +48,7 @@ MODEL_WORK = frozenset({
     "POST /api/cv/{cv_id}/sections/{section_id}/rewrite",
     "POST /api/cv/{doc_id}/review/add-evidence",
     "POST /api/cv/{doc_id}/review/as-goal",
+    "POST /api/cv/{doc_id}/review/figure-out",  # #856 M-6/M-13 "Nein, Zahl herausnehmen" (proposes)
     "POST /api/cv/{doc_id}/review/move",
     "POST /api/cv/{doc_id}/review/recheck",
     "POST /api/cv/{doc_id}/review/removal-evidence",
@@ -75,12 +77,14 @@ MODEL_WORK = frozenset({
 LAYERED = frozenset({
     "PATCH /api/cover-letter/{cl_id}/section",
     "POST /api/cover-letter/{doc_id}/review/edited",
+    "POST /api/cover-letter/{doc_id}/review/figure-out-apply",  # #856 M-13 [Übernehmen]: write + re-audit
     "POST /api/cover-letter/{doc_id}/review/keep-length",
     "POST /api/cover-letter/{doc_id}/review/supported",
     "POST /api/cover-letter/{doc_id}/review/undo",
     "POST /api/cv/{cv_id}/page-overflow",
     "PATCH /api/cv/{cv_id}/sections/{section_id:path}",
     "POST /api/cv/{doc_id}/review/edited",
+    "POST /api/cv/{doc_id}/review/figure-out-apply",  # #856 M-13 [Übernehmen]: write + re-audit
     "POST /api/cv/{doc_id}/review/keep-length",
     "POST /api/cv/{doc_id}/review/supported",
     "POST /api/cv/{doc_id}/review/undo",
@@ -101,6 +105,7 @@ NO_MODEL_WORK = frozenset({
     "PATCH /api/admin/color-schemes/{scheme_id}/activate",
     "PATCH /api/admin/color-schemes/{scheme_id}/offer",
     "GET /api/admin/dashboard",
+    "POST /api/admin/dashboard/usage-set-aside/read",
     "GET /api/admin/notices",
     "GET /api/admin/probe-tokens",
     "POST /api/admin/probe-tokens",
@@ -205,6 +210,7 @@ NO_MODEL_WORK = frozenset({
     "POST /api/profile/confirmations/resolve",
     "POST /api/profile/conflicts/{conflict_id}/resolve",
     "POST /api/profile/denials/withdraw",
+    "POST /api/profile/no-figure/withdraw",  # #856 M-5c
     "GET /api/profile/enrichment-history",
     "POST /api/profile/entries/keep-separate",
     "GET /api/profile/exists",
@@ -249,12 +255,12 @@ NO_MODEL_WORK = frozenset({
 #: MCP tools: admits="model_work".
 MODEL_WORK_TOOLS = frozenset({
     "analyze_gaps", "analyze_jd", "audit_document", "generate_cover_letter", "generate_cv",
-    "import_cv", "resolve_gap", "run_interview", "send_message", "submit_claims",
+    "import_cv", "propose_figure_out", "resolve_gap", "run_interview", "send_message", "submit_claims",
     "submit_testimony",
 })
 #: MCP tools that layer a model step (see LAYERED); no admits, the tool
 #: body asks allowance itself or the factory decides.
-LAYERED_TOOLS = frozenset({"update_profile", "resolve_held_merge", "render_document"})
+LAYERED_TOOLS = frozenset({"update_profile", "resolve_held_merge", "render_document", "apply_figure_out"})
 NO_MODEL_WORK_TOOLS = frozenset({
     "add_role", "advance_flow", "confirm_posting_terms", "create_application", "decide_open_points",
     "get_application",

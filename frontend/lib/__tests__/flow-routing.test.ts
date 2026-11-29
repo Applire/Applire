@@ -16,7 +16,7 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 import { describe, it, expect } from "vitest";
-import { resolveFlowRedirect, activeStepSegment } from "../flow-routing";
+import { resolveFlowRedirect, activeStepSegment, documentHref, dropDocumentName } from "../flow-routing";
 
 const FLOW = "f1";
 
@@ -36,6 +36,33 @@ describe("activeStepSegment", () => {
 });
 
 describe("resolveFlowRedirect", () => {
+  // Gate-blockers delivery finding 8: a document the list opens by its id is a
+  // document view, valid at any step — an agent keeps its own flow at an earlier
+  // step, and the guard bounced its CV to /gaps (or to the index, which advances).
+  it("a CV named in the URL opens at any step", () => {
+    for (const step of ["jd_analysis", "cv_import", "gap_analysis", "interview"]) {
+      expect(resolveFlowRedirect(FLOW, "/flow/f1/cv", step, "?cv=cv-7")).toBeNull();
+    }
+    expect(resolveFlowRedirect(FLOW, "/flow/f1/cv", "gap_analysis", "?tab=edit")).toBe("/flow/f1/gaps");
+    expect(resolveFlowRedirect(FLOW, "/flow/f1/cv", "gap_analysis", "?cv=")).toBe("/flow/f1/gaps");
+    expect(resolveFlowRedirect(FLOW, "/flow/f1/gaps", "jd_analysis", "?cv=cv-7")).toBe("/flow/f1");
+  });
+
+  it("a new generation drops the document name and keeps other parameters", () => {
+    window.history.replaceState(null, "", "/flow/f1/cv?cv=cv-7&tab=edit");
+    dropDocumentName("cv");
+    expect(window.location.pathname + window.location.search).toBe("/flow/f1/cv?tab=edit");
+    window.history.replaceState(null, "", "/flow/f1/cover-letter?letter=cl-3");
+    dropDocumentName("letter");
+    expect(window.location.pathname + window.location.search).toBe("/flow/f1/cover-letter");
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("documentHref names the document: the CV and the letter", () => {
+    expect(documentHref("f1", "cv", "cv-7")).toBe("/flow/f1/cv?cv=cv-7");
+    expect(documentHref("f1", "cover_letter", "cl-3")).toBe("/flow/f1/cover-letter?letter=cl-3");
+  });
+
   // ── URL matches the backend step → no redirect ───────────────────────────
 
   it("returns null when the URL already matches the step", () => {

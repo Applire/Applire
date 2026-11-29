@@ -178,8 +178,9 @@ is `null` while the review is pending.
   status carries no `html_url`. Put each point to the human. If they keep the CV
   as it is, relay that with `decide_open_points(cv_id, keep=true, basis=…)`,
   passing the `basis` from the status you showed them; if the points changed in
-  the meantime the call is refused (`open_points_changed`) — read the status
-  again and put the new points to them. If they change the document, the edit is
+  the meantime the call is refused (`open_points_changed`). The refusal carries
+  no basis and no points: read the status again, put the new points to them,
+  and relay their answer with the `basis` from that read. If they change the document, the edit is
   checked again. Never decide for them. A letter works the same way
   (`get_cover_letter_status.open_points`, `decide_open_points(cover_letter_id=…)`).
   On both, the open points also include statements the `truthfulness` check still
@@ -190,11 +191,27 @@ is `null` while the review is pending.
   `point`: `true` lines are the points `open_points.count` counts; `false` lines
   are advice beside them, not points of their own. A statement
   line names the statement or term in `text` and says what is wrong in `plain` —
-  put `plain` to the human, never the bare term. Only truth holds a download:
+  put `plain` to the human, never the bare term. A line keyed
+  `oracle.figure_placement` (#856) asks "Did exactly this work produce that
+  result?": yes → `decide_open_points(keep=true)` (it keeps every open point of
+  this document, so name the count); no → call
+  `propose_figure_out(text=…)` (`text` exactly as the point shows it), show the
+  human the line exactly as it would read without the result and its figure, and
+  call `apply_figure_out` with that `line` and `basis` only on their yes. Nothing
+  in the document changes before the human accepts; a refusal that the line
+  changed means propose again. When the proposal is not offered
+  (`offered: false`), the human either leaves the line out (render it again
+  without it) or keeps it (`decide_open_points(keep=true)`). A line keyed
+  `oracle.figure_result` asks "Does the figure measure exactly this
+  result?" (the profile gives that figure for another result) and takes the
+  same answers.
+  Only truth holds a download:
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as
   `open_points.advice` (`plain`, `blocks: false`). Advice never holds a download
-  and needs no decision — offer it as a suggestion. A document with advice only
+  and needs no decision — offer it as a suggestion. An advice line with `why`
+  is a review finding whose words are not in the document as written: relay
+  `why` with it. A document with advice only
   has `open_points {count: 0, decided: true, advice}` and downloads normally.
 - `not_applicable` — **unknown, not clean and not failed**: no verdict was
   obtained, or the document was revised after the last verdict and the revision
@@ -353,7 +370,15 @@ Editing a generated letter's sections is UI-only.
   handling — one submission, one `status`. `status` names the most actionable
   outcome, not whether the text was accepted: `conflict` beside a list of
   `changes` means those changes are saved and one dispute waits for the human.
-  `summary` says both in one sentence.
+  `summary` says both in one sentence. **"No example" is not a "no".** When the
+  person only said they cannot give an example of something ("Zu X kann ich
+  kein konkretes Beispiel nennen"), nothing is stored for it — neither a claim
+  nor a denial — and the result (here and on each `submit_claims` result)
+  carries `follow_up_questions`: `[{item, question}]`. `question` names the
+  item in front ("About X: have you worked with it, even without a specific
+  example?"; the plain sentence when the item is too long to lead with). Ask
+  the person `question` once and submit their reply as testimony that names
+  the item. Never record it as a denial yourself.
 - `resolve_gap` — resolve ONE gap cluster in a single call, the guided way:
   pass a `gap_id` from `analyze_gaps`' `gap_clusters` plus the candidate's
   testimony; Applire generates the scoped question, applies your answer
@@ -381,8 +406,11 @@ Editing a generated letter's sections is UI-only.
   `options`) is a conflict between two values — answer it through the profile
   review (`run_interview()` without `job_id`, see *Keeping the vault honest*).
   **Follow-ups.** When the gap asks one more question — an answer that
-  covered only part of it, one that added nothing, or a denial whose skill
-  area is worth one probe — the result carries `follow_up_question`. Put it
+  covered only part of it, one that added nothing, an answer that only said
+  "I can't give an example of X" (the question is then the fixed line "Have
+  you worked with it, even without a specific example?" / "Hast du damit
+  gearbeitet, auch ohne konkretes Beispiel?", asked once), or a denial whose
+  skill area is worth one probe — the result carries `follow_up_question`. Put it
   to the human and pass their answer as a NEW `resolve_gap` call on the SAME
   `gap_id`: that call IS the follow-up turn. Every gap has one question
   budget shared by every door (`INTERVIEW_MAX_QUESTIONS_PER_GAP`, default 2 —
@@ -410,7 +438,27 @@ Editing a generated letter's sections is UI-only.
   exactly one employer): the letter's truthfulness check grounds each sentence
   on its own, and "30+ A/B tests" in a sentence after one about another company
   is checked against THAT company — and reported as belonging to a different
-  position. The attached truthfulness report is the deterministic
+  position. **In a CV you write, print each position's employer, role title,
+  and each language and level as the profile records them** (`get_profile`:
+  `company` / `company_aliases`, `role` / `role_aliases`, `languages[].language`
+  / `level`). A legal form ("GmbH", "Ltd"), letter case and a gendered title form
+  may differ; nothing else. The check places each entry by the employer it
+  prints, never by its `id`, and holds the CV (`open_points`, no `html_url`) when
+  the employer is not one the profile records, the title is not one held at
+  that employer (in a CV in the profile's own language; a title you translate
+  into another language is not compared and comes back as an
+  `open_points.advice` line, `blocks: false`, naming the recorded title — relay
+  it so your user can check the translation), the language is not recorded, the
+  level states a CEFR code or a native level the stored level does not, a
+  start or end date differs from the positions recorded at that employer (at
+  the precision both give: "2016" holds "2016-03"), or an education row names
+  an institution that is not a recorded `institution` / `institution_aliases`.
+  The summary is read the same way for a title named at an employer and a
+  language named with a level. The
+  held row's `verdict.detail_params` in the returned `truthfulness_report`
+  carries the recorded value (`recorded`); re-render with it, or relay the
+  point to your user, who may keep the document as it is.
+  The attached truthfulness report is the deterministic
   self-audit; `audit_document(document_id=...)` returns that persisted
   report as-is (and when none is stored, runs exactly the audit generation
   runs — one document, one report, whichever channel asks). To audit text
@@ -740,6 +788,7 @@ apply it.
   the confirmation with the `keep` option first, then say it as a normal
   interview answer ("I have not led formal Scrum or SAFe delivery") — that is
   what records a denial; a confirmation answer never does.
+- **No figure for a piece of work** (#856): on a gap question (`no_figure_allowed` is true), when your user says they have no number or measured result for the work they describe, send their answer as usual with `no_figure: true`. Do not write "no figure" into `message` yourself, and never set it on their behalf. Applire then never writes a figure from another statement as that work's result. `no_figure_recorded` tells you what was noted; when `recorded` is false, tell your user why (`reason`). They can take the note back on their profile page. On any other turn the field is refused (`invalid_input`). If your user only says it in passing ("eine Kennzahl dazu habe ich nicht"), Applire may ask once whether to note it, or which of the works they named they meant: it comes back as `pending_confirmations` (`option_keys` `yes`/`no`, or one `work:<i>` per work plus `all` and `none`) — relay one option verbatim, like every confirmation.
 - **Replace question** (`current_gap_id` `bullet-replace-N`): its `choices` (`Ersetzen` / `Beide behalten`, `Replace` / `Keep both`) are closed answers, not openings to complete — send one of them alone, verbatim; any other message replaces nothing and the question comes back once.
 - **Repost hint**: `analyze_jd` may return `duplicate_of` — offer to open the
   existing application (`get_application`, `list_applications`) instead of

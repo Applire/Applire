@@ -50,6 +50,7 @@ RESOLVERS: frozenset[str] = frozenset(
         "ask_station",        # misattributed / restatementBorrowed: "Wohin gehört das?" (owning stations + Entfernen)
         "ask_true",           # unbacked kinds: "Stimmt das?" (Ja + wo → testimony; no change → Entfernen; Nein → take-out)
         "ask_achieved",       # inflatedAspirational: "Ist das erreicht?" (Ja → testimony; Nein → rewritten as goal)
+        "ask_figure_source",  # #856 RULING M-6: "Hat genau diese Tätigkeit das Ergebnis gebracht?" (Ja, passt so · Nein, Zahl herausnehmen · Entfernen)
         "remove_only",        # residue whose only end state is take-out
         "page_length",        # ONE card: keep N pages / cut to target (closest reachable)
         "translate",          # mixed-language residue: "Diese Stellen übersetzen"
@@ -174,6 +175,13 @@ _DOC: dict[str, Entry] = {
     "oracle:misattributed": _e(_F, "ask_station", "A"),
     "oracle:restatementBorrowed": _e(_F, "ask_station", "A"),
     "oracle@misattributed": _e(_F, "ask_station", "A"),
+    # #856 RULING M-6 (founder, option A): a true figure written as the result of
+    # another work (ADR-101 figure placement). Clearing exits: "Ja, passt so" (the
+    # document's open-points decision, RULING M-8 = B), "Nein, Zahl herausnehmen"
+    # (the result clause leaves with its figure), "Entfernen" (the line leaves).
+    "oracle:figureOnOtherWork": _e(_F, "ask_figure_source", "A"),
+    "oracle:figureOnUnquantifiedWork": _e(_F, "ask_figure_source", "A"),
+    "oracle:figureOnOtherResult": _e(_F, "ask_figure_source", "A"),  # RULING M-12: „Misst die Zahl genau dieses Ergebnis?"
     **{f"oracle:{k}": _e(_F, "ask_true", "A") for k in (
         "credentialUnbacked", "identifierAbsent", "skillNoEvidence", "figuresNoEvidence",
         "tenureStartBeforeVault", "tenureExceedsVault", "subjectTenureExceeds",
@@ -183,6 +191,13 @@ _DOC: dict[str, Entry] = {
         # ticked. The loop removes it (cv.skill_posting_term); a residue asks
         # "Stimmt das?" — Ja leads to the profile, where the term becomes theirs.
         "postingSkillNotHeld",
+        # ADR-101 (Sorbet gate-blockers WP-T): a CV field the profile does not
+        # record at its placement. Clearing exits: the profile records it →
+        # "Jetzt prüfen"; "Passt so"; a new render / generation.
+        "employerNotRecorded", "employerNotNamed", "titleNotHeldAtPosition",
+        "languageNotRecorded", "levelNotRecorded",
+        # RULING T-4: a position's dates and an education row's institution.
+        "datesNotRecorded", "institutionNotRecorded",
     )},
     "oracle@unbacked": _e(_F, "ask_true", "A"),          # unsupported term / bare unbacked
     "oracle:inflatedAspirational": _e("A", "ask_achieved"),
@@ -263,6 +278,7 @@ _DOC: dict[str, Entry] = {
     "terminal:cv.skills_cap_held": _e("S"),
     "terminal:letter.figure": _e("S"),                    # → oracle:figuresNoEvidence
     "terminal:letter.limit": _e("S"),
+    "terminal:letter.limit_held": _e("S"),
     "terminal:note:letter.limit_cut": _e("S"),
     "terminal:note:letter.limit_kept": _e("S"),
     "terminal:note:letter.missing_terms": _e("S"),

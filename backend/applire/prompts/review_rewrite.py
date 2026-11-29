@@ -207,7 +207,8 @@ def build_review_rewrite_prompt(
 # sentence: move it to the station that owns the evidence, narrow it to what the
 # profile states, rewrite it as a goal, translate it. User-triggered, shown,
 # re-audited and reversible (the ADR-090 cl. 3 carve-out ADR-099 cl. 9 extends).
-# One prompt for the four modes so the shared rules exist once (ADR-066).
+# One prompt for the modes so the shared rules exist once (ADR-066); #856 adds
+# DROP RESULT ("Nein, Zahl herausnehmen").
 
 DELIVERY_EDIT_SYSTEM_PROMPT = """\
 You edit ONE sentence of a job-application document (a CV bullet or a sentence of a \
@@ -242,6 +243,23 @@ _DELIVERY_TASKS = {
         "AS GOAL: the sentence states as achieved what the candidate has not achieved. "
         "Rewrite it as the aim or task the candidate works on, never as a result."
     ),
+    # #856 RULING M-13 (founder 2026-11-28): the v2 instruction — it is given the
+    # FIGURE; the result leaves with its verb, effect and cause lead-in; every other
+    # fact stays; no new link; one complete sentence or <EMPTY>. Measured on the 18
+    # held lines of the corpus (WP-M task 3, Luna): 16 clean of 17, 0 "says
+    # something new" (today: 14 of 18, 1).
+    "drop_result": (
+        "DROP RESULT: the result that carries the FIGURE below belongs to other work. Remove "
+        "that result TOGETHER WITH its figure and with every word that only serves it: its "
+        "verb, its effect, and a lead-in that names its cause (\"Durch X …\", \"Thanks to X, …\", "
+        "\"These integrations …\", \"dadurch\", \"which …\"). Keep every other fact word for "
+        "word: other results and figures, other clauses, tools, people, durations. Never join "
+        "what is left into a new statement the sentence did not make (\"Durch X habe ich Y\" "
+        "when the original did not say X led to Y): if the cause is worth keeping, keep it as "
+        "its own plain statement of the work, in the sentence's own words. The result must be "
+        "one complete sentence or bullet. When no complete true statement is left, output "
+        "exactly: <EMPTY>"
+    ),
     "translate": (
         "TRANSLATE: the sentence is not written in the OUTPUT LANGUAGE. Translate it into "
         "the OUTPUT LANGUAGE, keeping every fact, figure and proper name."
@@ -256,8 +274,10 @@ def build_delivery_edit_prompt(
     language: str,
     station: str | None = None,
     profile_excerpt: str | None = None,
+    figure: str | None = None,
 ) -> str:
-    """The user prompt of one delivery edit (``DELIVERY_EDIT_SYSTEM_PROMPT``)."""
+    """The user prompt of one delivery edit (``DELIVERY_EDIT_SYSTEM_PROMPT``).
+    ``figure``: the figure whose result DROP RESULT takes out (#856 M-13)."""
     parts = [
         f"TASK:\n{_DELIVERY_TASKS[mode]}",
         f"OUTPUT LANGUAGE: {language_name(language)}",
@@ -266,5 +286,38 @@ def build_delivery_edit_prompt(
         parts.append(f"STATION:\n{station}")
     if profile_excerpt:
         parts.append(f"PROFILE EXCERPT:\n{profile_excerpt}")
+    if figure:
+        parts.append(f"FIGURE: {figure}")
     parts.append(f"SENTENCE:\n{sentence}")
     return "\n\n".join(parts)
+
+
+# ── #856 RULING M-13: the reviewer of a take-out, one call per proposal ──────────
+# It reads the line before and after "Zahl herausnehmen" and says which of four
+# things the edit did. Anything but SAME_MINUS_RESULT (or an unreadable answer)
+# means the line is not offered; the person takes the line out or keeps it.
+FIGURE_OUT_REVIEW_VERDICTS = ("SAME_MINUS_RESULT", "LOST_FACT", "SAYS_NEW", "NOT_A_SENTENCE")
+
+FIGURE_OUT_REVIEW_SYSTEM_PROMPT = """\
+You review ONE edit of one line of a job-application document (a CV bullet or a \
+cover-letter sentence). The edit was asked to take out ONE result together with its \
+FIGURE, because that result belongs to other work, and to keep everything else.
+
+Compare EDITED with ORIGINAL and answer with exactly one verdict:
+- SAME_MINUS_RESULT: EDITED says only what ORIGINAL said, minus that result (its figure, \
+its verb, its effect, a lead-in naming its cause). Every other fact of ORIGINAL is still \
+there. Small grammar repairs that change no fact are fine.
+- LOST_FACT: EDITED also lost another fact of ORIGINAL (another result or figure, a \
+tool, a person, a duration, a clause that is not the result).
+- SAYS_NEW: EDITED states something ORIGINAL did not: a new fact, a new cause or link \
+between two things ("X led to Y" where ORIGINAL did not say so), a stronger or other \
+claim, or the result still standing without its number.
+- NOT_A_SENTENCE: EDITED is not one complete sentence or bullet (a fragment, a dangling \
+"; and", a bare subject).
+When two apply, choose SAYS_NEW over LOST_FACT over NOT_A_SENTENCE.
+
+Answer only with JSON: {"verdict": "<one of the four>"}"""
+
+
+def build_figure_out_review_prompt(original: str, edited: str, figure: str) -> str:
+    return f"FIGURE: {figure}\n\nORIGINAL:\n{original}\n\nEDITED:\n{edited}"

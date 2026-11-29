@@ -26,7 +26,7 @@ from applire.models.retention_run import RetentionRun
 from applire.models.user import ROLE_ADMIN
 from applire.ownership import unscoped
 from applire.services import instance_settings
-from applire.services.admin import failed_jobs, usage
+from applire.services.admin import failed_jobs, set_aside, usage
 from applire.services.admin import users as accounts
 
 _CRITICAL = "critical"
@@ -252,8 +252,9 @@ def _order(notices: list[dict[str, str]]) -> list[dict[str, str]]:
     return sorted(notices, key=lambda n: (n["severity"] != _CRITICAL, n["code"]))
 
 
-async def notices_cheap(db: AsyncSession) -> list[dict[str, str]]:
-    """No probe runs: the health verdict is the ops layer's last report."""
+async def notices_cheap(db: AsyncSession, viewer_id: uuid.UUID | None = None) -> list[dict[str, str]]:
+    """No probe runs: the health verdict is the ops layer's last report. With
+    ``viewer_id``, set-aside calls that admin marked as read raise no notice."""
     from applire.services.ops.aggregate import cached_summary
 
     summary = cached_summary()
@@ -264,6 +265,8 @@ async def notices_cheap(db: AsyncSession) -> list[dict[str, str]]:
     count, _items = await failed_jobs.collect(db)
     if count:
         notices.append({"code": "failed_jobs", "severity": _WARNING})
+    if await set_aside.recent(db, viewer_id=viewer_id):
+        notices.append({"code": "usage_row_set_aside", "severity": _WARNING})
     return _order(notices)
 
 
@@ -283,7 +286,7 @@ def _dashboard_component(name: str, c: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-async def dashboard(db: AsyncSession) -> dict[str, Any]:
+async def dashboard(db: AsyncSession, viewer_id: uuid.UUID | None = None) -> dict[str, Any]:
     from applire.services.ops.aggregate import collect
 
     with unscoped("ops-aggregate"):
@@ -312,6 +315,9 @@ async def dashboard(db: AsyncSession) -> dict[str, Any]:
     )
     if count:
         notices.append({"code": "failed_jobs", "severity": _WARNING})
+    set_aside_rows = await set_aside.recent(db, viewer_id=viewer_id)
+    if set_aside_rows:
+        notices.append({"code": "usage_row_set_aside", "severity": _WARNING})
     return {
         "health": health,
         "users": await _user_counts(db),
@@ -333,5 +339,9 @@ async def dashboard(db: AsyncSession) -> dict[str, Any]:
         },
         "upgrade_notice": _upgrade_notice(),
         "retention": retention,
+        "usage_set_aside": [
+            dict(r, user_email=emails.get(r["user_id"]) if r["user_id"] else None)
+            for r in set_aside_rows
+        ],
         "notices": _order(notices),
     }

@@ -660,3 +660,71 @@ test.describe('E058/ADR-090 — a stubbed end-to-end review flow', () => {
     await expect(page.getByTestId('review-group-count-3')).toHaveText('2');
   });
 });
+
+test.describe('GB-6 — a refused "Passt so" reads the card again', () => {
+  const OLD = 'fedcba9876543210';
+  const NEW = '1111222233334444';
+  const openCheck = (hash: string, plains: string[]) => ({
+    id: 'terminal-review',
+    status: 'fail',
+    details_key: 'terminal-review-open',
+    details_params: { count: plains.length },
+    delivery_class: 'A',
+    resolver: 'decide_open',
+    notes: plains.map((plain, i) => ({ kind: 'finding', text: `f${i}`, plain, point: true })),
+    open_points_hash: hash,
+  });
+  const CLEAN_KEYWORDS = { ...ATS_SHORT.keywords, present_unsupported: [] };
+  const atsWith = (check: unknown) => ({ ...ATS_SHORT, keywords: CLEAN_KEYWORDS, checks: [...ATS_SHORT.checks, check] });
+  const BEFORE = ['The 30 % saving in the Nordwind Logistik role reads inflated.', 'A sentence appears twice.'];
+  const AFTER = [...BEFORE, 'The Kranich Systems team size is not in the profile.'];
+
+  test('the card shows the current points after the refusal, and the next "Passt so" names them', async ({ page }) => {
+    let served = atsWith(openCheck(OLD, BEFORE));
+    const sent: unknown[] = [];
+    await stubBackend(page, { ats: served });
+    // Registered after stubBackend, so it wins: the report the page reads now.
+    await page.route(`**/api/cv/${CV_ID}/ats-report`, (r) =>
+      r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ report: served, review_state: null }) }),
+    );
+    await page.route(`**/api/cv/${CV_ID}/review/kept`, (r) => {
+      const body = r.request().postDataJSON();
+      sent.push(body);
+      if (sent.length === 1) {
+        // A re-check landed after the card was read: the server holds three points now.
+        served = atsWith(openCheck(NEW, AFTER));
+        return r.fulfill({
+          status: 409,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            detail: { error: 'open_points_changed', message: 'x', reread: `/api/cv/${CV_ID}/ats-report` },
+          }),
+        });
+      }
+      return r.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          review_state: { walked_at: null, decisions: [{ finding_key: 'send:terminal-review', label: 'x', action: 'kept', at: 't', undo: null, basis: NEW }] },
+        }),
+      });
+    });
+
+    await page.goto(CV_PAGE_URL);
+    // At phone width the review lives in the command bar's sheet.
+    if ((page.viewportSize()?.width ?? 1280) < 768) await page.getByTestId('command-ats').click();
+    const card = page.locator('[data-testid="review-open-points"]:visible');
+    await expect(card).toBeVisible({ timeout: 15_000 });
+    await expect(card).not.toContainText(AFTER[2]);
+    await card.getByTestId('review-open-points-keep').click();
+
+    await expect(card).toContainText(AFTER[2]);
+    await expect(page.getByText('The card now shows the current ones').locator('visible=true')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('refused-passt-so-card.png') });
+    expect(sent[0]).toMatchObject({ finding_key: 'send:terminal-review', keep: true, basis: OLD });
+
+    await card.getByTestId('review-open-points-keep').click();
+    await expect.poll(() => sent.length).toBe(2);
+    expect(sent[1]).toMatchObject({ finding_key: 'send:terminal-review', keep: true, basis: NEW });
+  });
+});

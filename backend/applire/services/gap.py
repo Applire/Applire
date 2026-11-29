@@ -187,6 +187,37 @@ def _strengths_the_ledger_supports(
     return kept
 
 
+def _keyword_gaps_the_ledger_supports(
+    keyword_gaps: list[str] | None, keyword_ledger: list[dict[str, Any]] | None
+) -> list[str]:
+    """The model's ``keyword_gaps`` list, minus every entry the published ledger marks
+    claimable — the twin of :func:`_strengths_the_ledger_supports` (E-4: the ledger has
+    the last word on every published list). Delivery run 3 (daniel5): the ledger read
+    "Django" as the person's own (a technology of a position, the denial contradicted),
+    and the agent's ``analyze_gaps`` still listed it as a missing keyword — the list the
+    CV writer is also handed as "keywords to address".
+
+    ADR-062 clause 1: **FACT** — a status-enum read of the row(s) naming that exact
+    concept; an entry naming no row is kept. The pass can only remove an entry."""
+    if not keyword_gaps:
+        return list(keyword_gaps or [])
+    claimable: set[str] = set()
+    for row in keyword_ledger or []:
+        if isinstance(row, dict) and row.get("claimable"):
+            for name in [row.get("concept", ""), *(row.get("surface_forms") or [])]:
+                if isinstance(name, str) and _norm_gap(name):
+                    claimable.add(_norm_gap(name))
+    kept: list[str] = []
+    for item in keyword_gaps:
+        if not isinstance(item, str):
+            continue
+        if _norm_gap(item) in claimable:
+            clog.debug("gap analysis: dropped %r from keyword_gaps — the ledger marks it claimable", item)
+            continue
+        kept.append(item)
+    return kept
+
+
 def _job_inputs(job: JobAnalysis) -> dict:
     """The JD fields that feed the analysis — also the score-bearing inputs."""
     return {
@@ -475,9 +506,11 @@ async def downgrade_keyword_liability(
         # kept, `outcome.asked`/`session_ids` kept, `coverage` re-derived). Else
         # the dropped liability's cluster keeps the coverage of a claim the
         # candidate just withdrew until the next recompute (SF-GAP.17).
+        from applire.services.denial_contradiction import writer_denials
+
         denied = [
             d
-            for d in (((profile.profile_json or {}).get("metadata") or {}).get("denied_concepts") or [])
+            for d in writer_denials(profile.profile_json)
             if isinstance(d, dict) and d.get("concept")
         ] if profile else []
         gap_analysis.gap_clusters = [
@@ -1455,7 +1488,12 @@ async def _run_analysis(
     # the classifier's adjacency inference can never override (F8: a denied
     # concept must never resurface as a claimable "supported by your profile"
     # ledger entry on a later run).
-    profile_meta = (profile.profile_json or {}).get("metadata") or {}
+    # Delivery run 3 (daniel5): the writers' view — a denial the same profile
+    # contradicts (``denial_contradiction``) does not floor the ledger.
+    from applire.services.denial_contradiction import writer_profile
+
+    writer_pj = writer_profile(profile.profile_json)
+    profile_meta = (writer_pj or {}).get("metadata") or {}
     # ADR-064 — pass the raw DeniedConcept dicts through (not just the bare
     # concept string) so denial_level reaches build_keyword_ledger's floor
     # (_enforce_denial_stance) and is mirrored onto the forced ledger entry.
@@ -1474,7 +1512,7 @@ async def _run_analysis(
         # #249 run-4: the vault's own literal text, so the denial floor can
         # independently affirm a broad term against real evidence instead of
         # always fail-closing on a narrow denial's compound-containment rule.
-        profile_json=profile.profile_json,
+        profile_json=writer_pj,
         # SF-GAP.12 (Nougat build-2 delivery-run 2026-09-11) — this recompute's
         # own classification call is free to name different surface_forms for
         # the same concept than the LAST build did; without the prior row on
@@ -1501,7 +1539,7 @@ async def _run_analysis(
     keyword_ledger = keyword_ledger + build_scope_ledger_entries(
         scope_block,
         data.get("scope_classifications"),
-        profile_json=profile.profile_json,
+        profile_json=writer_pj,
         # MD-Q3 / adversarial M1: a denial bound to a REQUIREMENTS row — by the
         # classifier's ``denied_by`` OR by the ledger's own denial floor (the row
         # as built above) — binds no scope bar.
@@ -1523,7 +1561,7 @@ async def _run_analysis(
     # BEFORE the score, so a healed entry can never leave a silently inflated
     # match_score behind — the same ordering `downgrade_keyword_liability` uses.
     keyword_ledger, _violations = assert_claimable_backed(
-        keyword_ledger, profile.profile_json, seam="gap-analysis build"
+        keyword_ledger, writer_pj, seam="gap-analysis build"
     )
 
     # ADR-089 clause 4/5 — is THIS recompute one of the same job's requirement
@@ -1554,7 +1592,7 @@ async def _run_analysis(
             merged,
             carried_idx,
             denied_concepts=denied_concepts,
-            profile_json=profile.profile_json,
+            profile_json=writer_pj,
         )
 
     # ADR-048 §5 (amends ADR-035): re-source the match score from the ledger's
@@ -1562,6 +1600,13 @@ async def _run_analysis(
     # classification list. The formula and weights are unchanged. ADR-089
     # clause 5: headline, breakdown, categories, critical/minor gaps AND the
     # persisted ledger all come from this ONE ledger, so they cannot disagree.
+    # Delivery run 3 (CV 566af849): a denied row whose own term the profile holds
+    # as the person's own (a skill, a technology) is an open row again, and the vault
+    # check reads it (``denial_contradiction.writer_ledger``); the published row and
+    # the documents read one ledger.
+    from applire.services.denial_contradiction import writer_ledger
+
+    keyword_ledger = writer_ledger(keyword_ledger, profile.profile_json)
     scored = compute_match_score_from_ledger(keyword_ledger)
 
     # Compute embedding similarity score (None when noop provider or embeddings absent)
@@ -1585,7 +1630,9 @@ async def _run_analysis(
         strengths=_strengths_the_ledger_supports(
             data.get("strengths", []), keyword_ledger
         ),
-        keyword_gaps=data.get("keyword_gaps", []),
+        keyword_gaps=_keyword_gaps_the_ledger_supports(
+            data.get("keyword_gaps", []), keyword_ledger
+        ),
         category_a=scored["category_a"],
         category_b=scored["category_b"],
         category_c=scored["category_c"],

@@ -310,6 +310,15 @@ class ChecksSettle:
 
 ChecksFn = Callable[[dict[str, Any]], Sequence[CheckFinding]]
 
+#: GARH step 3: appended once to the reviewer's prompt when its verdict rejected the
+#: draft and named no issue.
+UNNAMED_REJECTION_REASK = (
+    "YOUR PREVIOUS VERDICT on this draft rejected it but named no issue. A rejection "
+    "always says why. Review the draft again and answer with the same JSON object: put "
+    "every problem you find into \"issues\", each with its severity. If you find no "
+    "problem, approve the draft."
+)
+
 _CHECKS_HEADER = (
     "CODE CHECKS — facts computed deterministically from THIS draft (not opinions). "
     "Each non-advisory one is already raised as a blocking finding; you need not repeat "
@@ -358,6 +367,8 @@ async def review_and_refine(
     generator_json_schema: dict[str, Any] | None = None,
     draft_shape_ok: Callable[[dict[str, Any]], bool] | None = None,
     final_review: bool = False,
+    anchor_text: Callable[[dict[str, Any]], str] | None = None,
+    anchor_ledger: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run a reviewer-guided retry loop over an LLM generator output.
 
@@ -524,6 +535,17 @@ async def review_and_refine(
                   with a ``ChecksSettle`` describing the findings still open on the
                   draft that ships. The caller ships-and-reports or blocks on it; the
                   loop never does either. A raising hook is logged and swallowed.
+        anchor_text: Optional (GB-16): ``draft → the text the reviewer read`` (the CV's
+                composed document, the letter's own text). Given by the v2 terminal
+                doors; ``None`` = no anchor check. With ``final_review``, a verdict that
+                ends the loop with blocking issues gets ONE separate anchor call naming
+                the words each issue is about; code looks them up in this text
+                (``services/review_anchor``). A failing anchor goes back to the reviewer
+                ONCE (then one more anchor call), and an issue failing again is reported
+                in ``ReviewSettle.anchor_facts`` as not found (shown without holding).
+                Cost: +1 call per such document, +2 when an anchor fails.
+        anchor_ledger: Optional (GB-16): the keyword ledger — a "missing" anchor verifies
+                only when no form of its ledger row is in the document.
         final_review: Optional (GARH, founder ruling Q9-1…Q9-7; WP-C Sorbet invite gate).
                   ``False`` (default) keeps ADR-021's shape: ``max_retries`` reviewer
                   rounds, and an exhausted loop settles on the last corrector output
@@ -817,7 +839,7 @@ async def review_and_refine(
     # closure variable because `_settle` is defined before the loop that sets it.
     verdict_cell: dict[str, Any] = {
         "blocking": (), "minor": (), "approved": False, "rounds": 0, "plain": (),
-        "draft": None,
+        "draft": None, "anchor_facts": (),
     }
 
     def _report_settle(settled: dict[str, Any], path: str | None) -> None:
@@ -836,6 +858,7 @@ async def review_and_refine(
                     settled=settled,
                     plain_notes=tuple(verdict_cell["plain"]),
                     verdict_draft=verdict_cell["draft"],
+                    anchor_facts=tuple(verdict_cell["anchor_facts"]),
                 )
             )
         except Exception as _exc:
@@ -950,6 +973,145 @@ async def review_and_refine(
     # Tag every reviewer/refiner LLM call in this loop for the debug log (no-op in prod).
     set_llm_log_stage(chain_id)
 
+    def _read_verdict(review: dict) -> tuple[bool, list, list]:
+        approved = approved_flag(review.get("approved"))  # N-4: "false" is not an approval
+        issues = normalize_issues(review.get("issues", []))
+        blocking = [i for i in issues if i.is_blocking]
+        # adv/holds N-1: an "approval" that still lists an issue the reviewer itself
+        # marked blocking is a rejection — the blocking text stays a finding, never
+        # a clean ship. Only an EXPLICIT severity counts: a pre-severity plain
+        # string reads as blocking by default, and an approval listing one keeps
+        # its meaning (the #563 approved-path signal fallback relies on it).
+        raw_issues = review.get("issues", [])
+        if isinstance(raw_issues, list) and any(
+            isinstance(e, dict) and isinstance(e.get("severity"), str)
+            and e["severity"].strip().lower() == "blocking"
+            for e in raw_issues
+        ):
+            approved = False
+        return approved, issues, blocking
+
+    async def _reask_unnamed(review: dict, reviewer_prompt: str, attempt: int) -> dict:
+        try:
+            again = await _prompt_context.aparse_json(
+                provider, _prompt_context.loop_site(chain_id, "reviewer"),
+                f"{reviewer_prompt}\n\n{UNNAMED_REJECTION_REASK}",
+                system=reviewer_system,
+                temperature=0.1,
+                max_tokens=reviewer_max_tokens,
+                disable_thinking=disable_thinking,
+            )
+        except Exception as exc:  # a failed re-ask keeps the nameless verdict
+            logger.warning(
+                "REVIEW_UNNAMED_REASK chain=%s attempt=%d failed (%s); the verdict stays "
+                "a rejection that names nothing", chain_id, attempt + 1, type(exc).__name__,
+            )
+            return review
+        if not isinstance(again, dict):
+            return review
+        named = len(normalize_issues(again.get("issues", [])))
+        logger.info(
+            "REVIEW_UNNAMED_REASK chain=%s attempt=%d approved=%s issues=%d",
+            chain_id, attempt + 1, approved_flag(again.get("approved")), named,
+        )
+        return again
+
+    async def _check_anchors(
+        review: dict, reviewer_prompt: str, attempt: int, reviewed: dict[str, Any]
+    ) -> tuple[dict, tuple[tuple[str, str, bool], ...]]:
+        """GB-16 (ADR-102 cl. 3 applied to the final review): for the verdict that ends the
+        loop, a separate anchor call names the document words each blocking issue is about
+        (``prompts/review_anchor``; asked inside the reviewer's schema, the field moved the
+        verdicts) and code looks them up in the text the reviewer read. A failing anchor
+        goes back to the reviewer ONCE, on the same draft — its answer is the verdict, and
+        its blocking issues are anchored again. An issue failing again is reported
+        ``found=False`` (shown on the card without holding). Only an anchor whose words
+        are not in the document fails (``review_anchor.RELEASING``, fail closed): a
+        "missing" term that is there, or no anchor, keeps the point holding. A failed or malformed anchor
+        call or re-ask reports nothing for the issues it could not check: they hold as
+        before (fail closed)."""
+        from applire.prompts.review_anchor import ANCHOR_SYSTEM_PROMPT, render_anchor_prompt
+        from applire.services.ats_audit import _norm
+        from applire.services.review_anchor import (
+            RELEASING, anchor_failure, doc_lines, ledger_forms, read_anchors, render_anchor_reask,
+        )
+
+        try:
+            text = anchor_text(reviewed) if anchor_text is not None else ""
+        except Exception as exc:  # the composed text failed: the draft's own text
+            logger.warning("REVIEW_ANCHOR chain=%s anchor_text failed (%s); reading the draft",
+                           chain_id, type(exc).__name__)
+            text = stringify_draft(reviewed)
+        text_norm = _norm(text or "")
+        lines = doc_lines(text or "")
+        forms_of = ledger_forms(anchor_ledger)
+
+        async def _anchored(verdict: dict) -> list[tuple[ReviewIssue, str, str | None]] | None:
+            """``[(issue, anchor, failure reason | None)]`` for the verdict's blocking
+            issues, or ``None`` when the anchor call gave no usable answer."""
+            _, _, blk = _read_verdict(verdict)
+            if not blk:
+                return []
+            try:
+                answer = await provider.aparse_json(
+                    render_anchor_prompt(text, [i.text for i in blk]),
+                    system=ANCHOR_SYSTEM_PROMPT,
+                    temperature=0.0,
+                    max_tokens=min(4096, 200 + 120 * len(blk)),
+                    disable_thinking=disable_thinking,
+                )
+            except Exception as exc:
+                logger.warning("REVIEW_ANCHOR chain=%s attempt=%d anchor call failed (%s); "
+                               "the points hold as given", chain_id, attempt + 1, type(exc).__name__)
+                return None
+            anchors = read_anchors(answer, len(blk))
+            if anchors is None:
+                logger.warning("REVIEW_ANCHOR chain=%s attempt=%d anchor answer unusable; "
+                               "the points hold as given", chain_id, attempt + 1)
+                return None
+            out = []
+            for i, (a, m) in zip(blk, anchors):
+                reason = anchor_failure(a, m, text_norm, forms_of, lines)
+                if reason and reason not in RELEASING:
+                    logger.info("REVIEW_ANCHOR chain=%s %s — the point holds (fail closed)", chain_id, reason)
+                    reason = None
+                out.append((i, a, reason))
+            return out
+
+        first = await _anchored(review)
+        if first is None:
+            return review, ()
+        fails = [(i.text, a, r) for i, a, r in first if r]
+        if not fails:
+            return review, tuple((i.text, a, True) for i, a, _ in first)
+        try:
+            again = await _prompt_context.aparse_json(
+                provider, _prompt_context.loop_site(chain_id, "reviewer"),
+                f"{reviewer_prompt}\n\n{render_anchor_reask(fails)}",
+                system=reviewer_system,
+                temperature=0.1,
+                max_tokens=reviewer_max_tokens,
+                disable_thinking=disable_thinking,
+            )
+        except Exception as exc:  # the points keep holding: nothing was handed back
+            logger.warning(
+                "REVIEW_ANCHOR_REASK chain=%s attempt=%d failed (%s); the verdict's points "
+                "hold as given", chain_id, attempt + 1, type(exc).__name__,
+            )
+            return review, ()
+        if not isinstance(again, dict):
+            return review, ()
+        second = await _anchored(again)
+        logger.info(
+            "REVIEW_ANCHOR_REASK chain=%s attempt=%d failed_before=%d blocking_after=%s "
+            "failed_after=%s", chain_id, attempt + 1, len(fails),
+            "?" if second is None else len(second),
+            "?" if second is None else sum(1 for *_, r in second if r),
+        )
+        if second is None:
+            return again, ()
+        return again, tuple((i.text, a, r is None) for i, a, r in second)
+
     current_draft = draft
     last_issues: list[str] = []
     # Wave-6 Task 1: canonical forms of every draft seen so far in THIS loop (the
@@ -1033,21 +1195,23 @@ async def review_and_refine(
                 reviewer_round_unanswered()
                 return _settle(current_draft, path="review_malformed")
 
-            approved = approved_flag(review.get("approved"))  # N-4: "false" is not an approval
-            issues = normalize_issues(review.get("issues", []))
-            blocking = [i for i in issues if i.is_blocking]
-            # adv/holds N-1: an "approval" that still lists an issue the reviewer itself
-            # marked blocking is a rejection — the blocking text stays a finding, never
-            # a clean ship. Only an EXPLICIT severity counts: a pre-severity plain
-            # string reads as blocking by default, and an approval listing one keeps
-            # its meaning (the #563 approved-path signal fallback relies on it).
-            raw_issues = review.get("issues", [])
-            if isinstance(raw_issues, list) and any(
-                isinstance(e, dict) and isinstance(e.get("severity"), str)
-                and e["severity"].strip().lower() == "blocking"
-                for e in raw_issues
-            ):
-                approved = False
+            approved, issues, blocking = _read_verdict(review)
+            feedback_text = review.get("feedback") if isinstance(review, dict) else None
+            if (not approved and not issues and not opening
+                    and not (isinstance(feedback_text, str) and feedback_text.strip())):
+                # GARH step 3: the reviewer never rejects without a reason. A verdict
+                # that rejects and names nothing (no issue, no feedback) is asked ONCE
+                # for its reason, on the same draft; whatever it answers then is the
+                # verdict. A failed re-ask keeps the nameless verdict (the terminal
+                # report holds it as a point). A reason given only as feedback prose
+                # reaches the corrector as before.
+                review = await _reask_unnamed(review, reviewer_prompt, attempt)
+                approved, issues, blocking = _read_verdict(review)
+            anchor_facts: tuple[tuple[str, str, bool], ...] = ()
+            if final_review and anchor_text is not None and attempt >= max_retries and blocking:
+                # GB-16: the verdict the person decides about — its points name their text.
+                review, anchor_facts = await _check_anchors(review, reviewer_prompt, attempt, current_draft)
+                approved, issues, blocking = _read_verdict(review)
             last_issues = [i.text for i in issues]
             # #563 (D): keep the severity split for the settle report. `last_issues`
             # keeps its flat, unsplit meaning — it feeds the exhaustion log line and
@@ -1061,6 +1225,7 @@ async def review_and_refine(
                 plain=tuple((i.text, i.note) for i in issues if i.note),
                 # MD-G9 (H-2): the draft this verdict READ — stamped after it arrived.
                 draft=current_draft,
+                anchor_facts=anchor_facts,
             )
             # #264: structured, always-on verdict line — every attempt, approved or
             # not, so retry-round distributions are countable without heuristic

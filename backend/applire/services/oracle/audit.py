@@ -271,6 +271,11 @@ class _SeamCandidate:
     # cite a unit this group OWNS — a role-agnostic unit (a bare skill) is
     # context for the judge, never the sole proof of an employer-bound claim.
     anchor_ids: frozenset[str] | None = None
+    # backing only, ADR-068 cl. 2a text attachment (RULING T-5): a cross-language
+    # line offered with its own position's units, not a ledger row. A grant reads
+    # as Seam A's (``cross_language_judgement``); an unanswered item leaves the
+    # audit incomplete (MD-G13), never a silent grant.
+    cross_language_text: bool = False
     # cross_language only (Sorbet WP-Q5 (a), MD-Q11): the owner-language
     # attribution check. Grant-only — the citation must be a whole offered unit
     # or a whole sentence of one, and every non-grant (including an unavailable
@@ -708,6 +713,110 @@ def _backing_candidate(
     return candidate
 
 
+#: ADR-068 cl. 2a text attachment (RULING T-5) — founder condition: switched on
+#: only after the false-grant rate is measured on a larger set. Measured
+#: 2026-11-28 (32 constructed upgrades, 4 personas, DE→EN and EN→DE, n = 3):
+#: Luna 2/96, Sonnet 5.5 0/96. False turns the seam off; every audit then grades
+#: exactly as before it.
+CROSS_LANGUAGE_TEXT_SEAM_ON = True
+#: The most units one cross-language line is offered (its own position's, or the
+#: whole profile's for a CV summary / an unanchored letter sentence).
+_CROSS_LANGUAGE_TEXT_MAX_UNITS = 10
+#: A position's role, employer, dates and place, and a bare tool name, are labels,
+#: not statements: never offered as the evidence a whole sentence may cite (the
+#: position label line beside each unit carries role and employer as context).
+_LABEL_UNIT_PATH = re.compile(r"\.(?:role|org|dates|location|title)$|\.technologies\[\d+\]$")
+
+
+def _cross_language_text_candidate(
+    claim: Claim,
+    profile: Any,
+    idx: VaultIndex,
+    *,
+    source_id: str | None,
+    letter_named_ids: frozenset[str] | None,
+    top_units: list[EvidenceUnit],
+    document_language: str | None,
+    fallback: ClaimVerdict,
+    provider: Any,
+    judgement_sink: "list[_SeamCandidate] | None",
+) -> "_SeamCandidate | None":
+    """ADR-068 cl. 2a, the text attachment (RULING T-5): a bullet, summary
+    sentence or letter clause left at ``noCloseEvidence`` on a document written in
+    another language than the vault's own goes to the ``backing`` judge with up to
+    ten units of its OWN position — a CV bullet's rendered entry alone (FIG-3: no
+    same-employer escape), a sentence's anchor and its same-employer siblings,
+    else the one employer the sentence names, else the letter's named employers; a CV summary or an unanchored letter sentence is offered the whole
+    claimable content (lexical top units first). Skills, languages, personal
+    data and label units (role, employer, dates, place, a bare tool name) are
+    never offered. The deterministic lines stay code (ADR-100 M-3): a
+    sentence touching a recorded denial is not offered, and every number,
+    ascribed credential and standard identifier must be in the offered units.
+    Grant-only; a grant needs a quote of at least three words from a unit the
+    anchor owns. ``None`` (the caller keeps ``fallback``) when the switch is off,
+    the pair is same-language, no provider or sink is wired, or nothing is left
+    to offer."""
+    if not CROSS_LANGUAGE_TEXT_SEAM_ON or provider is None or judgement_sink is None:
+        return None
+    if not _cross_language_trigger(document_language, idx) or _denial_covers(claim.text, idx):
+        return None
+    named_here = claim.sentence_named_ids
+    if source_id is None and not named_here:
+        try:
+            from applire.services.oracle.extract import (
+                _employer_anchor_candidates,
+                sentence_mentioned_ids,
+            )
+
+            named_here = sentence_mentioned_ids(claim.text, _employer_anchor_candidates(profile, loose=True))
+        except Exception:  # pragma: no cover — defensive: no names, the letter/any rules apply
+            named_here = frozenset()
+
+    def _group(ids: "frozenset[str] | set[str]") -> frozenset[str]:
+        return frozenset(i for n in ids for i in ({n} | set(idx.same_employer_ids.get(n, frozenset()))))
+
+    if source_id is not None and claim.kind == "bullet":
+        # FIG-3: a CV bullet's rendered entry is explicit — no same-employer escape.
+        allowed: frozenset[str] | None = frozenset({source_id})
+    elif source_id is not None:
+        allowed = _group({source_id})
+    elif named_here:
+        allowed = _group(frozenset(named_here))
+    elif letter_named_ids:
+        allowed = _group(frozenset(letter_named_ids))
+    else:
+        allowed = None
+    content = [
+        u for u in idx.units
+        if not u.path.startswith(("skills[", "personal_info", "languages["))
+        and not _LABEL_UNIT_PATH.search(u.path)
+    ]
+    if allowed is not None:
+        units = [u for u in content if u.owner_ids & allowed]
+    else:
+        units = [u for u in top_units if u in content] + [u for u in content if u not in top_units]
+    units = units[:_CROSS_LANGUAGE_TEXT_MAX_UNITS]
+    if not units or not _backing_facts_hold(claim, units):
+        return None
+    labels_by_id = _position_labels(profile)
+    candidate = _SeamCandidate(
+        seam="backing",
+        claim_text=claim.text,
+        units=units,
+        deny_verdict=fallback,
+        unavailable_verdict=fallback,
+        unit_labels=[
+            "; ".join(sorted({labels_by_id[o] for o in u.owner_ids if o in labels_by_id})) or None
+            for u in units
+        ],
+        anchor_ids=allowed,
+        cross_language_text=True,
+    )
+    logger.info("ORACLE_CROSS_LANGUAGE_TEXT_CANDIDATE location=%s units=%d", claim.location, len(units))
+    judgement_sink.append(candidate)
+    return candidate
+
+
 # The judgement prompt renders each evidence span as "  [j] text"
 # (prompts/oracle_judgement.build_judgement_user_prompt). A model that copies
 # the line, index included, cites a real span in OUR format: 790:90's luna probe
@@ -717,9 +826,16 @@ def _backing_candidate(
 _EVIDENCE_INDEX_PREFIX_RE = re.compile(r"^\s*\[\d+\]\s*")
 
 
+#: The ``(position: …)`` context line the prompt renders below a unit (mode
+#: ``backing``) is ours, never the unit's text: a quote that copies it, whole or
+#: cut off, is cut back to the unit's own text (T-5 measurement, Luna 2026-11-28:
+#: 3 of 14 documents left incomplete by quotes ending "…Workshops.\n      (pos").
+_EVIDENCE_POSITION_LINE_RE = re.compile(r"\n\s*\(pos(?:ition:[^\n]*)?.*$", re.DOTALL)
+
+
 def _strip_evidence_index(quote: object) -> object:
     if isinstance(quote, str):
-        return _EVIDENCE_INDEX_PREFIX_RE.sub("", quote, count=1)
+        return _EVIDENCE_POSITION_LINE_RE.sub("", _EVIDENCE_INDEX_PREFIX_RE.sub("", quote, count=1))
     return quote
 
 
@@ -826,6 +942,14 @@ def _resolve_seam_candidate(
             ):
                 assert candidate.deny_verdict is not None
                 return candidate.deny_verdict, False, None
+            if candidate.cross_language_text:
+                return ClaimVerdict(
+                    verdict="grounded",
+                    checker="cross_language_judgement",
+                    evidence=_evidence_refs([matched_unit]),
+                    detail=f'Judged a faithful translation of your profile\'s statement: "{quote}".',
+                    detail_key="crossLanguageEquivalent",
+                ), False, None
             verdict = ClaimVerdict(
                 verdict="grounded",
                 checker="backing_judgement",
@@ -891,6 +1015,28 @@ def _resolve_seam_candidate(
         )
         return verdict, False, None
     return candidate.unavailable_verdict, True, "malformed_item"
+
+
+def _answers_by_own_index(raw_items: list) -> dict[int, Any]:
+    """A judgement batch's answers, each by the ``index`` it carries. An item is
+    answered only by an entry with its own index — never by position (an answer
+    with a shifted or missing index would be applied to another claim). An
+    identical repeat is one answer; two different answers under one index leave
+    that item unanswered; an index no item has is ignored. Measured on 360
+    captured real batches (1055 items): no answer lacked its index, one batch
+    repeated an answer identically, one added an extra index — 0 items lost."""
+    by_index: dict[int, Any] = {}
+    conflicting: set[int] = set()
+    for entry in raw_items:
+        if not (isinstance(entry, dict) and isinstance(entry.get("index"), int)):
+            continue
+        i = entry["index"]
+        if i in by_index and by_index[i] != entry:
+            conflicting.add(i)
+        by_index.setdefault(i, entry)
+    for i in conflicting:
+        by_index.pop(i, None)
+    return by_index
 
 
 async def _run_judgement_batches(
@@ -972,15 +1118,10 @@ async def _run_judgement_batches(
             )
             continue
 
-        by_index: dict[int, Any] = {}
-        for entry in raw_items:
-            if isinstance(entry, dict) and isinstance(entry.get("index"), int):
-                by_index[entry["index"]] = entry
+        by_index = _answers_by_own_index(raw_items)
 
         for j, c in enumerate(batch):
-            entry = by_index.get(j)
-            if entry is None and j < len(raw_items):
-                entry = raw_items[j]  # positional fallback (bad/missing index)
+            entry = by_index.get(j)  # None → unanswered (``malformed_item``)
             verdict, unavailable, reason = _resolve_seam_candidate(c, entry)
             results[start + j] = (verdict, unavailable)
             if reason == "citation_drop":
@@ -1687,6 +1828,8 @@ def _unattributable_evidence_flag(
     sentence_named_ids: frozenset[str],
     units: list[EvidenceUnit],
     judgement_sink: "list[_SeamCandidate] | None" = None,
+    *,
+    judge_units: list[EvidenceUnit] | None = None,
 ) -> "ClaimVerdict | _SeamCandidate | None":
     """#243-adjacent / #248 — the letter ownership check (module docstring).
 
@@ -1790,7 +1933,7 @@ def _unattributable_evidence_flag(
     if _all_same_employer(letter_named_ids, index) and letter_named_ids & owners:
         return None
     if _owner_scoped_coverage(claim_text, index, owners) < _UNATTRIBUTABLE_CONTENT_FLOOR:
-        return _restatement_candidate(claim_text, units, judgement_sink)
+        return _restatement_candidate(claim_text, judge_units or units, judgement_sink)
     return ClaimVerdict(
         verdict="unverifiable",
         checker="attribution",
@@ -2405,6 +2548,79 @@ def scope_steps_from_ledger(
     return steps
 
 
+def _cross_language_step_candidate(
+    claim_text: str,
+    fig_match: Any,
+    idx: VaultIndex,
+    scope_steps: list[ScopeStep] | None,
+    document_language: str | None,
+    provider: Any,
+    judgement_sink: "list[_SeamCandidate] | None",
+    deny: ClaimVerdict,
+) -> "_SeamCandidate | None":
+    """Delivery run 3, finding 3 (ADR-068 cl. 2a on the scope-step rail): the
+    person's recorded limit is in one language, the letter in the other. The rail
+    reads the person's OWN words (MD-Q13 N1), so a translation never matches it
+    and the posting's figure stood unbacked: "A permanent span of 120 would be the
+    next step for me" against "… die dauerhafte Spanne von 120 wäre für mich der
+    nächste Schritt …".
+
+    The facts stay code: every unmatched figure is a bound step's figure (a live
+    denial, or a stored scope answer that is itself step-framed), the statement
+    is in the other language, every clause carrying the figure is step-framed,
+    no other figure is claimed, the claim adds no negation, past or attainment
+    and points nothing back at the step. Then the ``backing`` judge, offered the
+    statement alone, decides whether the WHOLE claim restates it — grant-only:
+    every other answer, and an unanswered item (MD-G13), keeps ``deny``."""
+    if not CROSS_LANGUAGE_TEXT_SEAM_ON or provider is None or judgement_sink is None:
+        return None
+    if not scope_steps or fig_match.matched or document_language not in ("de", "en"):
+        return None
+    if set(_words(_STEP_FRAME_NEGATION_RE.sub(" ", claim_text.casefold()))) & _STEP_ADDED_MARKERS:
+        return None
+    if not _scope_step_sentence_ok(claim_text, set(), set()):
+        return None
+    from applire.utils.language_detection import detect_language
+
+    live = {_norm(u.text): u for u in idx.denial_units}
+    units: list[EvidenceUnit] = []
+    for fig in fig_match.unmatched:
+        if fig.kind not in ("number", "currency"):
+            return None
+        clauses = _denial_carrying_clauses(claim_text, fig, claim_side=True)
+        if not clauses or not all(_scope_step_framed(c) for c in clauses):
+            return None
+        unit = None
+        for step in scope_steps:
+            from_answer = step.source == SCOPE_ANSWER_STEP_SOURCE
+            if fig.value not in step.figures or detect_language(step.statement) == document_language:
+                continue
+            if from_answer and _scope_step_framed(step.statement):
+                unit = EvidenceUnit(path=f"scope_answer:{step.kind or 'bar'}", text=step.statement,
+                                    text_norm=_norm(step.statement))
+            elif not from_answer and _norm(step.statement) in live:
+                unit = live[_norm(step.statement)]
+            if unit is not None:
+                break
+        if unit is None:
+            return None
+        if unit not in units:
+            units.append(unit)
+    candidate = _SeamCandidate(
+        seam="backing",
+        claim_text=claim_text,
+        units=units,
+        deny_verdict=deny,
+        unavailable_verdict=deny,
+        unit_labels=[None] * len(units),
+        anchor_ids=None,
+        cross_language_text=True,
+    )
+    logger.info("ORACLE_CROSS_LANGUAGE_STEP_CANDIDATE units=%d", len(units))
+    judgement_sink.append(candidate)
+    return candidate
+
+
 def _scope_step_backing(
     claim_text: str,
     unmatched: list[Any],
@@ -2713,13 +2929,6 @@ _FORM_REPLACEABLE = frozenset({"unbacked", "unverifiable"})
 #: comparison only (never in the vault pipeline). "ein/eine/one" are articles
 #: first and are not folded — a sentence that says "einen Monat" against a form
 #: "3 Monate" carries no number and is refused by the number rule below.
-_NUMBER_WORDS = {
-    "zwei": "2", "drei": "3", "vier": "4", "fünf": "5", "sechs": "6", "sieben": "7",
-    "acht": "8", "neun": "9", "zehn": "10", "elf": "11", "zwölf": "12",
-    "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
-    "eight": "8", "nine": "9", "ten": "10", "eleven": "11", "twelve": "12",
-}
-_NUMBER_WORD_RE = re.compile(r"\b(" + "|".join(_NUMBER_WORDS) + r")\b", re.IGNORECASE)
 _NUMBER_TOKEN_RE = re.compile(r"\d+(?:[.,]\d+)*")
 
 #: The words a writer frames a SHORT form answer with — the form's own question
@@ -2760,11 +2969,21 @@ _FORM_JUDGE_MIN_COVERAGE = 0.4
 
 
 def _fold_number_words(text: str) -> str:
-    return _NUMBER_WORD_RE.sub(lambda m: _NUMBER_WORDS[m.group(1).lower()], text or "")
+    """Spelled-out cardinals as digits, German and English (``spelled_numbers``)."""
+    from applire.services.oracle.spelled_numbers import fold_spelled_numbers
+
+    return fold_spelled_numbers(text)
 
 
 def _number_tokens(text: str) -> set[str]:
-    out: set[str] = set()
+    """Every number ``text`` states: digits (separators dropped — lenient on
+    purpose), spelled-out cardinals, and vague plurals as ``~100`` / ``~1000`` /
+    ``~12``. Used by the code-first fact checks before a judge (backing, the
+    cross-language text attachment, the letter form), where a number the reader
+    missed would pass unchecked."""
+    from applire.services.oracle.spelled_numbers import vague_number_tokens
+
+    out: set[str] = vague_number_tokens(text)
     for raw in _NUMBER_TOKEN_RE.findall(_fold_number_words(text)):
         digits = re.sub(r"[.,]", "", raw).lstrip("0")
         out.add(digits or "0")
@@ -3364,7 +3583,7 @@ async def _verify_claim_unchecked(
             scope_absorbed = absorbed is not None
         if absorbed is None:
             missing = ", ".join(f.raw for f in fig_match.unmatched)
-            return ClaimVerdict(
+            unbacked = ClaimVerdict(
                 verdict="unbacked",
                 checker="numbers",
                 detail=f"No vault evidence for figure(s): {missing}.",
@@ -3372,6 +3591,10 @@ async def _verify_claim_unchecked(
                 detail_params={"figures": missing},
                 figures=[f.raw for f in fig_match.unmatched],
             )
+            return _cross_language_step_candidate(
+                claim.text, fig_match, idx, scope_steps, document_language,
+                provider, judgement_sink, unbacked,
+            ) or unbacked
         denial_backing = absorbed
         if scope_absorbed:
             # Wave 1b: the step backs ITS clause only. Every other clause of the
@@ -3448,6 +3671,14 @@ async def _verify_claim_unchecked(
             if flag is not None:
                 return flag
         # ── 2c. unattributable figure (unanchored letter claim, #243-adjacent)
+        # Delivery run 3, finding 3: the gates stay per figure, but the
+        # restatement judge reads the WHOLE claim, so it is offered every
+        # figure's evidence — one figure's line alone made "leading 38 … and …
+        # around 90 …" read as not restating it.
+        claim_fig_units: list[EvidenceUnit] = []
+        for fig, fig_units in fig_match.matched:
+            if fig.kind != "year":
+                claim_fig_units += [u for u in fig_units if u not in claim_fig_units]
         for fig, fig_units in fig_match.matched:
             if fig.kind == "year":
                 continue
@@ -3459,6 +3690,7 @@ async def _verify_claim_unchecked(
                 claim.sentence_named_ids,
                 fig_units,
                 judgement_sink,
+                judge_units=claim_fig_units,
             )
             if flag is not None:
                 return flag
@@ -3665,6 +3897,17 @@ async def _verify_claim_unchecked(
                 ),
                 detail_key="groundedUnion",
             )
+    from applire.services.oracle.matchers.grounding import ground_via_credential_list
+
+    credential_units = ground_via_credential_list(claim.text, idx)
+    if credential_units is not None:
+        return ClaimVerdict(
+            verdict="grounded",
+            checker="grounding",
+            evidence=_evidence_refs(credential_units),
+            detail="Every credential the sentence lists is a certification or degree of your profile.",
+            detail_key="groundedUnion",
+        )
     union_grounding = ground_via_skill_union(claim.text, idx)
     if union_grounding is not None:
         return ClaimVerdict(
@@ -3714,6 +3957,18 @@ async def _verify_claim_unchecked(
             letter_named_ids=letter_named_ids,
             top_units=grounding.top_units,
             ledger_backings=ledger_backings,
+            fallback=fallback,
+            provider=provider,
+            judgement_sink=judgement_sink,
+        )
+        or _cross_language_text_candidate(
+            claim,
+            profile,
+            idx,
+            source_id=source_id,
+            letter_named_ids=letter_named_ids,
+            top_units=grounding.top_units,
+            document_language=document_language,
             fallback=fallback,
             provider=provider,
             judgement_sink=judgement_sink,
@@ -3942,8 +4197,16 @@ async def audit_document(
     keyword_ledger: list[dict[str, Any]] | None = None,
     form_inputs: dict[str, Any] | None = None,
     posting_titles: tuple[str, ...] = (),
+    placement: bool = False,
 ) -> TruthfulnessReport:
     """Full-document audit → :class:`TruthfulnessReport` (ADR-052 §1).
+
+    ``placement`` (ADR-101, a delivered CV): every bullet is graded at the
+    position its PRINTED employer names (``claim_placement.with_placed_ids``), and
+    the CV's employer, role title, language and level are compared with the
+    profile at that placement (``claim_placement.field_claim_results``, ``entry``
+    claims). Off for the generation loop's audit view, whose fields and ids are
+    the vault's own.
 
     ``form_inputs`` (ADR-061/048 amended 2026-10-23, ruling B3-10): the audited
     letter's own ``pre_gen_inputs``. Read for a letter only — a sentence built
@@ -4006,6 +4269,13 @@ async def audit_document(
     # document" — CV bullets carry their real rendered-position id directly,
     # no anchoring ambiguity, so ``letter_named_ids`` stays None for them.
     letter_named_ids: frozenset[str] | None = None
+    placement_profile: dict[str, Any] | None = None
+    if placement and tailored_data is not None:
+        from applire.services.claim_placement import with_placed_ids
+
+        _raw = profile.model_dump(mode="json") if hasattr(profile, "model_dump") else profile
+        placement_profile = _raw if isinstance(_raw, dict) else {}
+        tailored_data = with_placed_ids(tailored_data, placement_profile)
     if tailored_data is not None:
         claims = extract_claims_from_tailored(tailored_data)
     elif letter_data is not None:
@@ -4122,12 +4392,17 @@ async def audit_document(
         logger.error("Oracle judgement batching failed — every pending claim stays fail-safe (%s)", type(_exc).__name__)
         clog.debug("Oracle judgement batching failed — every pending claim stays fail-safe", exc_info=True)
         resolved = [(c.unavailable_verdict, True) for c in judgement_sink]
+    # ADR-068 cl. 2a text attachment (T-5): an unanswered cross-language line
+    # leaves the audit incomplete — "not re-checked" (MD-G13), never clean.
+    cross_language_text_unavailable = 0
     for sink_idx, (verdict, unavailable) in enumerate(resolved):
         result_idx = pending_result_indices[sink_idx]
         claim = results[result_idx].claim
         results[result_idx] = ClaimResult(claim=claim, verdict=verdict)
         if unavailable:
             judgement_unavailable += 1
+            if judgement_sink[sink_idx].cross_language_text:
+                cross_language_text_unavailable += 1
 
     # D-6/D-7 (fix round after adv/holds): where a reader places a sentence that
     # names no employer is the placement seam's judgement; it runs on the graded
@@ -4157,6 +4432,18 @@ async def audit_document(
             logger.error("Oracle placement seam failed — every claim keeps its verdict (%s)", type(_exc).__name__)
             clog.debug("Oracle placement seam failed — every claim keeps its verdict", exc_info=True)
 
+    # #856 (ADR-101 am. 2026-11-27): a traced figure stays on its own statement's work.
+    # Stricter only; an unanswered item makes the audit incomplete (MD-G13).
+    from applire.services.figure_placement import resolve_figure_placements
+    try:
+        results, figure_unavailable = await resolve_figure_placements(
+            results, index, profile, provider, letter_data=letter_data)
+    except Exception as _exc:
+        figure_unavailable = 1
+        logger.error("Oracle figure placement failed (%s)", type(_exc).__name__)
+    placement_unavailable += figure_unavailable
+    judgement_unavailable += figure_unavailable
+
     # Sorbet WP-Q7 (ruling Q7-1, MD-Q15): the posting's words are not the person's
     # claim — a title the vault never holds (CV, same-language pair) and a posting
     # word for a partly met requirement. Stricter only; read after every arm.
@@ -4174,10 +4461,32 @@ async def audit_document(
         posting_titles=posting_titles,
     )
 
+    if placement_profile is not None:
+        # ADR-101: the structured fields, compared at their placement (facts only;
+        # a raise is the audit's own failure — the seam records it, never a pass).
+        from applire.services.claim_placement import field_claim_results
+
+        results = [*results, *field_claim_results(
+            tailored_data, placement_profile, document_language,
+            frozenset(r.claim.location for r in results),
+        )]
+    if placement_profile is not None or letter_data is not None:
+        # ADR-101 cl. 3e: the delivered CV's summary and the letter's paragraphs,
+        # read for a title named at an employer and a language named with a level.
+        from applire.services.claim_placement import prose_claim_results
+
+        _raw = profile.model_dump(mode="json") if hasattr(profile, "model_dump") else profile
+        results = [*results, *prose_claim_results(
+            tailored_data if letter_data is None else None, letter_data,
+            _raw if isinstance(_raw, dict) else {}, document_language,
+            same_language=document_language is not None and not holds_other_language(index, document_language),
+            taken=frozenset(r.claim.location for r in results),
+        )]
+
     from applire.services.finding_registry import stamp_truthfulness_model
 
     # ADR-099 cl. 2 (WP-B): every verdict row carries its delivery class + resolver.
     return stamp_truthfulness_model(TruthfulnessReport.from_results(
         document_kind, results, judgement_unavailable=judgement_unavailable,
-        placement_unavailable=placement_unavailable,
+        placement_unavailable=placement_unavailable + cross_language_text_unavailable,
     ))

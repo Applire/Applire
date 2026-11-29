@@ -32,6 +32,7 @@ GET /api/session/{id}:
     load session → return SessionStateResponse for agent recovery / pause-resume
 """
 
+import contextvars
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -71,6 +72,7 @@ from applire.schemas.session import (
     InterviewState,
     SessionCreateRequest,
     SessionCreateResponse,
+    NoFigureRecorded,
     SessionMessageResponse,
     SessionStateResponse,
 )
@@ -79,6 +81,9 @@ from applire.services.ats_audit import _norm as ats_norm
 from applire.services.ats_audit import surface_present
 from applire.services.gap import analyze_gaps, has_clustering_input
 from applire.services.gap_coverage import AnswerScope
+from applire.services.interview import no_example as no_example_follow_up
+from applire.services.interview import refusal_reask
+from applire.services.profile.reconcile import no_figure as no_figure_items
 from applire.services.interview.budget import answered_question_count, derive_hard_ceiling
 from applire.services.interview.signals import is_termination_signal
 from applire.services.profile.reconcile.stance import (
@@ -1295,6 +1300,23 @@ async def _handle_interview_confirmation_answer(
     state.pop("pending_interview_confirmation_queue", None)
 
     current_gap = state["critical_gaps"][current_idx]
+    # B4 (delivery re-probe 2026-11-29) — the no-example follow-up the gap
+    # answer owed is asked now, before the deferred coverage follow-up: one
+    # question per turn, the person's own open item first.
+    owed_item = no_example_follow_up.take_owed(state, current_gap)
+    if owed_item is not None and not await _gap_left_open(state, db, record, current_gap):
+        from types import SimpleNamespace
+
+        owed_turn = SimpleNamespace(
+            denial_recorded=False, no_write_receipt=None, addressed=applied, written_at=None,
+            conflict_summaries=None,
+        )
+        return _with_receipt(
+            await _ask_no_example_follow_up(
+                record, state, db, current_gap, current_idx, owed_item, owed_turn, lang,
+            ),
+            _follow_up_receipt(receipt),
+        )
     follow_up = await _ask_deferred_follow_up(
         record, state, db, provider, current_gap, current_idx, profile_record, lang, applied,
     )
@@ -1315,6 +1337,30 @@ async def _handle_interview_confirmation_answer(
         await _ask_or_complete_at(record, state, db, provider, current_idx + 1, lang),
         receipt,
     )
+
+
+async def _gap_left_open(
+    state: InterviewState, db: AsyncSession, record: InterviewSession, current_gap: str
+) -> bool:
+    """Ruling K-1 read at ask time: the person left ``current_gap`` open while
+    another question was on screen (the latest analysis row's cluster)."""
+    job_id = state.get("job_id")
+    if not job_id:
+        return False
+    row = (
+        await db.execute(
+            select(GapAnalysis)
+            .where(
+                GapAnalysis.job_analysis_id == uuid.UUID(str(job_id)),
+                GapAnalysis.user_id == record.user_id,
+                GapAnalysis.deleted_at.is_(None),
+            )
+            .order_by(GapAnalysis.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    cluster = gap_coverage.cluster_by_id(row.gap_clusters, current_gap) if row is not None else None
+    return cluster is not None and gap_coverage.is_left_open(cluster)
 
 
 async def _ask_deferred_follow_up(
@@ -2540,6 +2586,11 @@ async def _cluster_question(
     transcripts, :func:`_prior_exchanges`). ``prior_exchanges`` is passed only
     when there is one, so a first-time cluster's call is unchanged."""
     user_id = resolve_user_id(user_id, site="session._cluster_question")
+    # RULING I-5: a queued re-ask shows the question the refusing answer
+    # answered, word for word — no writer call, no new copy.
+    reask = refusal_reask.reask_question(state)
+    if reask:
+        return {"question": reask, "choices": None}
     if state.get("mode") == "targeted":
         cluster_id = _current_gap_id(state)
         cluster = (state.get("gap_clusters_by_id") or {}).get(cluster_id) if cluster_id else None
@@ -2673,6 +2724,7 @@ async def _record_cluster_turn(
     updated_profile: dict,
     recorded_limits: list[str] | None = None,
     scope_answer: str | None = None,
+    charge: bool = True,
 ) -> tuple[dict | None, list[str]]:
     """ADR-089 clauses 2 and 3 — after this turn's #188 seam: classify the
     cluster's open members against the session row's ledger and write the
@@ -2743,7 +2795,9 @@ async def _record_cluster_turn(
         cluster_id=current_gap,
         member_facts=facts,
         session_id=str(record.id),
-        charge=True,
+        # B4 (delivery re-probe 2026-11-29): the reply to the no-example
+        # follow-up answers a question of its own — it is not charged.
+        charge=charge,
         user_id=record.user_id,
         recorded_limits=recorded_limits,
         scope_answer=scope_answer,
@@ -2827,11 +2881,13 @@ async def create_session(
     """Create (or resume) a session — the one door wrapper that adds the
     UAT-2b/2c choice presentation to whichever create path answered."""
     response = await _create_session(request, db, provider, user_id=user_id)
-    if response.choices:
-        uid = resolve_user_id(user_id, site="session.create_session")
-        record = await owned_row(db, InterviewSession, response.session_id, uid)
-        if record is not None:
+    uid = resolve_user_id(user_id, site="session.create_session")
+    record = await owned_row(db, InterviewSession, response.session_id, uid)
+    if record is not None:
+        if response.choices:
             _with_choice_presentation(response, dict(record.state or {}))
+        # #856 RULING M-5a — whether the switch belongs under the first question.
+        response.no_figure_allowed = record.status != "complete" and _no_figure_allowed(record.state)
     return response
 
 
@@ -2984,8 +3040,26 @@ def _resumed_response(
         # refresh restores "N of up to M" instead of resetting to "1 of…".
         questions_asked=real_questions_asked,
         follow_up_concepts=list(state.get("follow_up_concepts") or []) or None,
+        pending_confirmations=_resumed_confirmation(state, current_q, current_choices),
         **dict(zip(("choice_asks", "choice_unmentioned"), choice_presentation(state, current_choices))),
     )
+
+
+def _resumed_confirmation(state: InterviewState, question: str, choices) -> list[ConfirmationPrompt] | None:
+    """#856 delivery finding 9: the confirmation a resumed session waits on, as the
+    turn response carried it. Rendered as it was asked (``current_question`` /
+    ``current_choices`` are the confirmation's own question and options in the
+    conversation's language), with the parked context and keys, so the page
+    shows the confirmation card and knows its family after a reload."""
+    parked = state.get("pending_interview_confirmation") if state.get("resolving_confirmation") else None
+    if not isinstance(parked, dict) or not question or not choices:
+        return None
+    return [ConfirmationPrompt(
+        question=question,
+        options=list(choices),
+        context=dict(parked.get("context") or {}),
+        option_keys=list(parked.get("option_keys") or []),
+    )]
 
 
 def _kind_option(cluster: dict | None, message: str) -> str | None:
@@ -3058,6 +3132,93 @@ async def _record_kind_answer(
         grounding=None,
         snapshot=None,
     )
+
+
+async def _record_no_figure_switch(
+    db: AsyncSession,
+    record: InterviewSession,
+    profile_record: MasterProfile,
+    turn: object,
+    *,
+    message: str,
+    question: str | None,
+    cluster: dict | None,
+    door: str,
+) -> dict:
+    """#856 RULING M-5a / MD-GB11 — the switch, through the committer.
+
+    The lines THIS answer wrote (per entry) are noted directly, except a line
+    that itself carries a figure (MD-GB11 2: never "no figure"). When the
+    answer wrote no line, the switch writes nothing by itself (MD-GB11 1): the
+    held lines that carry no figure and name a gap concept as a whole word or
+    are restated by the answer (``no_figure.restates``) are put to the person in
+    the ``no_figure`` confirmation, and only their choice writes. ``{"works": [...]}``, or ``{"works": [], "reason": ...}`` with
+    ``figure_in_answer`` / ``asked`` / ``no_work_in_answer``."""
+    from applire.services.profile.commit import CommitProvenance, commit_ops
+    from applire.services.profile.reconcile import no_figure as nf
+    from applire.services.profile.reconcile.confirmations import no_figure_confirmation
+    from applire.services.profile.reconcile.ops import RecordNoFigure
+
+    source = door if door in ("interview", "gap", "agent") else "interview"
+    provenance = CommitProvenance(source="interview", intake="no_figure_switch",
+                                  session_id=str(record.id), actor="candidate")
+    written: dict[str, list[str]] = {}
+    for change in getattr(turn, "changes", None) or []:
+        section = getattr(change, "section", None)
+        field = getattr(change, "field", None)
+        if section in ("work_experience", "projects") and field in ("responsibilities", "achievements"):
+            values = change.new_value if isinstance(change.new_value, list) else [change.new_value]
+            entity = getattr(change, "entity_id", None)
+            if entity:
+                written.setdefault(str(entity), []).extend(
+                    str(v) for v in values if isinstance(v, str) and v.strip()
+                )
+    if written:
+        by_entry = {e: [w for w in dict.fromkeys(ws) if not nf.carries_figure(w)] for e, ws in written.items()}
+        by_entry = {e: ws for e, ws in by_entry.items() if ws}
+        if not by_entry:
+            logger.info("no_figure switch: every line the answer wrote carries a figure — nothing noted "
+                        "(session=%s, MD-GB11)", record.id)
+            return {"works": [], "reason": "figure_in_answer"}
+        ops = [
+            RecordNoFigure(
+                entry_id=entry_id, works=works, statement=message.strip(),
+                question=question or None, source=source, session_id=str(record.id),
+            )
+            for entry_id, works in by_entry.items()
+        ]
+        await commit_ops(db, ops, provenance, record=profile_record, grounding=None, snapshot=None)
+        return {"works": [w for o in ops for w in o.works]}
+    concepts = [str(c).strip() for c in (cluster or {}).get("gaps") or [] if str(c).strip()]
+    candidates = nf.switch_candidates(profile_record.profile_json or {}, concepts, answer=message)
+    works: list[str] = []
+    entry_ids: list[str] = []
+    for entry_id, lines in candidates.items():
+        for line in lines:
+            if line not in works:
+                works.append(line)
+                entry_ids.append(entry_id)
+    if not works:
+        logger.info("no_figure switch: the answer names no work Applire holds — nothing noted (session=%s)", record.id)
+        return {"works": [], "reason": "no_work_in_answer"}
+    statement = message.strip()
+    ask = no_figure_confirmation(context={
+        "kind": "no_figure",
+        "answer_key": nf.answer_key(works, statement),
+        "works": works,
+        "statement": statement,
+        "entry_id": entry_ids[0],
+        "entry_ids": entry_ids,
+        "question": question or None,
+        "door": source,
+        "session_id": str(record.id),
+    })
+    result = await commit_ops(db, [ask], provenance, record=profile_record, grounding=None, snapshot=None)
+    pending = getattr(turn, "pending_confirmations", None)
+    if isinstance(pending, list):
+        pending.extend(c for c in result.pending_confirmations
+                       if c.confirmation_id not in {p.confirmation_id for p in pending})
+    return {"works": [], "reason": "asked"}
 
 
 async def _record_size_decision(
@@ -4097,6 +4258,65 @@ async def _select_denial_probe_concept(
     return None
 
 
+def _follow_up_receipt(receipt: str | None) -> str | None:
+    """Delivery run 2026-11-28 finding 12 — the turn that asks the no-example
+    follow-up never says "nothing was taken over — say it again": the turn's
+    own question is what it does with the item (RULING I-1), so the repeat-it
+    receipt contradicts it at both doors. A truthful receipt ("already in your
+    profile") stays."""
+    return None if receipt == "no_write" else receipt
+
+
+async def _ask_no_example_follow_up(
+    record: InterviewSession,
+    state: InterviewState,
+    db: AsyncSession,
+    current_gap: str,
+    current_idx: int,
+    item: str,
+    turn,
+    lang: str,
+) -> SessionMessageResponse:
+    """#853 shape 2 — ask the ruled no-example line about ``item``, once.
+
+    No model call: the line is fixed copy (DE ruled, EN RULING I-1). Marked as
+    asked BEFORE it is shown, in the same commit as the question, so a retried
+    or abandoned turn cannot ask it twice. Counts against the cluster's per-gap
+    budget like any follow-up. The reply is reconciled with ``answer_about =
+    item`` (``take_pending`` at the top of the next turn)."""
+    no_example_follow_up.mark_asked(state, current_gap, item)
+    # B4 (delivery re-probe 2026-11-29): a question of its own — no gap budget
+    # spent (its reply is not charged either); one more on the ceiling, so the
+    # reply never ends the session on ``max_questions_reached``.
+    state["hard_ceiling"] = int(state.get("hard_ceiling") or 0) + 1
+    state.pop("deferred_follow_up", None)
+    question = no_example_follow_up.follow_up_line(lang, item)
+    state["current_question"] = question
+    state["current_choices"] = None
+    state["messages"].append({"role": "assistant", "content": question})
+    record.state = state
+    record.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    logger.info("interview: no-example follow-up asked (#853 shape 2, session=%s)", record.id)
+    clog.debug("interview: no-example follow-up asked about %r (session=%s)", item, record.id)
+    gaps_remaining = _count_remaining(
+        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", [])),
+    )
+    return SessionMessageResponse(
+        complete=False,
+        question=question,
+        gaps_remaining=gaps_remaining,
+        pending_conflicts=turn.conflict_summaries if turn.conflict_summaries else None,
+        choices=None,
+        current_gap_id=_current_gap_id(state),
+        addressed_gap_ids=list(state.get("addressed_gaps", [])),
+        denial_recorded=turn.denial_recorded,
+        no_write_receipt=_follow_up_receipt(turn.no_write_receipt),
+        changes_applied=_turn_wrote(turn),
+        profile_updated_at=getattr(turn, "written_at", None),
+    )
+
+
 async def _ask_denial_probe(
     record: InterviewSession,
     state: InterviewState,
@@ -4356,6 +4576,43 @@ async def _upgrade_ledger_for_addressed_gap(
         gap.keyword_ledger = new_ledger
 
 
+class NoFigureNotOffered(ValueError):
+    """#856 RULING M-5a — ``no_figure`` was sent on a turn that is not a gap
+    question (a confirmation, a dispute, a section question, a closed question
+    or the closing turn). Nothing is read or written."""
+
+    def __init__(self) -> None:
+        super().__init__("no_figure applies to a gap question only")
+
+
+#: #856 — the switch's receipt for this turn, read by :func:`send_message`.
+_NO_FIGURE_RECEIPT: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "no_figure_receipt", default=None
+)
+
+
+def _no_figure_allowed(state: dict | None) -> bool:
+    """#856 RULING M-5a — whether the turn now on screen is a gap question,
+    the only turn the "Dazu habe ich keine Kennzahl" switch is offered on."""
+    state = state or {}
+    if state.get("entry") == "profile_review" or not state.get("critical_gaps"):
+        return False
+    current_gap = _current_gap_id(state)  # type: ignore[arg-type]
+    if current_gap is None or state.get("pending_interview_confirmation") is not None:
+        return False
+    if (
+        _gate_entry(state, current_gap) is not None  # type: ignore[arg-type]
+        or _conflict_entry(state, current_gap) is not None  # type: ignore[arg-type]
+        or _confirmation_entry(state, current_gap) is not None  # type: ignore[arg-type]
+    ):
+        return False
+    cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap) or {}
+    return not (
+        is_bullet_replace_cluster(cluster) or is_size_bullet_cluster(cluster)
+        or is_leadership_kind_cluster(cluster)
+    )
+
+
 async def send_message(
     session_id: uuid.UUID,
     message: str,
@@ -4365,6 +4622,8 @@ async def send_message(
     user_id: uuid.UUID | None = None,
     outcome: str | None = None,
     merged_text: str | None = None,
+    no_figure: bool = False,
+    door: str = "interview",
 ) -> SessionMessageResponse:
     """One interview turn. Every response carries the session's
     ``questions_asked`` (RULING 787:L7 — gap elicitation only), so the header
@@ -4373,14 +4632,39 @@ async def send_message(
 
     ADR-099 cl. 11 — ``outcome``/``merged_text`` answer a profile-review
     dispute structurally; the response names the next dispute
-    (``current_conflict``) and whether its one follow-up is spent."""
-    response = await _send_message_turn(
-        session_id, message, db, provider, user_id=user_id,
-        outcome=outcome, merged_text=merged_text,
-    )
+    (``current_conflict``) and whether its one follow-up is spent.
+
+    #856 RULING M-5a — ``no_figure`` marks this answer to a gap question as
+    "Dazu habe ich keine Kennzahl" (:class:`NoFigureNotOffered` on any other
+    turn); the response says what was noted (``no_figure_recorded``) and every
+    response says whether the switch belongs under the next question
+    (``no_figure_allowed``). ``door`` = ``agent`` on the MCP door."""
     uid = resolve_user_id(user_id, site="session.send_message")
+    if no_figure:
+        before = await owned_row(db, InterviewSession, session_id, uid)
+        if before is not None and before.status != "complete" and not _no_figure_allowed(before.state):
+            raise NoFigureNotOffered()
+    token = _NO_FIGURE_RECEIPT.set({"door": door} if no_figure else None)
+    switch_token = no_figure_items.SWITCH_TURN.set(no_figure)
+    try:
+        response = await _send_message_turn(
+            session_id, message, db, provider, user_id=user_id,
+            outcome=outcome, merged_text=merged_text,
+        )
+        receipt = _NO_FIGURE_RECEIPT.get()
+    finally:
+        no_figure_items.SWITCH_TURN.reset(switch_token)
+        _NO_FIGURE_RECEIPT.reset(token)
+    if no_figure:
+        receipt = dict(receipt or {})
+        response.no_figure_recorded = NoFigureRecorded(
+            recorded=bool(receipt.get("works")),
+            works=list(receipt.get("works") or []),
+            reason=None if receipt.get("works") else str(receipt.get("reason") or "no_work_in_answer"),
+        )
     record = await owned_row(db, InterviewSession, session_id, uid)
     if record is not None:
+        response.no_figure_allowed = (not response.complete) and _no_figure_allowed(record.state)
         if response.questions_asked is None:
             response.questions_asked = record.questions_asked
         state = dict(record.state or {})
@@ -4530,6 +4814,11 @@ async def _send_message_turn(
         or (is_leadership_kind_cluster(current_cluster) and kind_option is None)
     )
 
+    # --- #853 shape 2: this message answers the no-example follow-up (one-shot,
+    # popped here like the ADR-064 probe markers): it is reconciled ABOUT that
+    # item, and it never raises a second follow-up. ---
+    no_example_reply_item = no_example_follow_up.take_pending(state, current_gap)
+
     # --- Reconcile this answer into the profile (US182a / ADR-046) ---
     profile_record = await _load_profile(state["profile_id"], db)
     # ADR-063 (#480 PR 2) — the bridge is the interview's intake adapter and
@@ -4577,6 +4866,8 @@ async def _send_message_turn(
             # WP-V — a reworded held bullet runs the bullet-replace loop; its
             # proposals are asked right after this cluster (below).
             propose_replace=True,
+            # #853 shape 2 — the follow-up's reply is about its item.
+            answer_about=no_example_reply_item,
         )
     except ReconcileFailedError:
         # R2-13 (P-1, Hazelnut build 4) — the reconcile call failed after its
@@ -4613,6 +4904,15 @@ async def _send_message_turn(
     if turn.changes and turn.no_write_receipt is not None:
         turn.no_write_receipt = None
     conflict_summaries = turn.conflict_summaries
+    # #856 RULING M-5a — the switch: note "no figure" for the work this answer
+    # names, in THIS turn's transaction (commit_ops flushes).
+    nf_receipt = _NO_FIGURE_RECEIPT.get()
+    if nf_receipt is not None and "works" not in nf_receipt:
+        nf_receipt.update(await _record_no_figure_switch(
+            db, record, profile_record, turn, message=reconcile_answer,
+            question=current_question, cluster=current_cluster,
+            door="gap" if nf_receipt.get("door") != "agent" and is_micro_session(record) else nf_receipt.get("door", "interview"),
+        ))
     # The reconciled profile feeds the next/follow-up question generator below.
     updated_profile = turn.profile_dict
     decisions = [
@@ -4808,6 +5108,7 @@ async def _send_message_turn(
             if is_scope_cluster((state.get("gap_clusters_by_id") or {}).get(current_gap))
             else None
         ),
+        charge=no_example_reply_item is None,
     )
     cluster_coverage = _coverage_of(recorded_cluster)
     # Ruling K-1 — the candidate left this gap open while its question was on
@@ -4829,6 +5130,17 @@ async def _send_message_turn(
             *(state.get(KIND_ASKED_STATE_KEY) or []),
             *(kind_entry_key(e) for e in kind_cluster.get("entries") or [] if isinstance(e, dict)),
         ]))
+
+    # --- RULING I-5: the refused-denial topic bookkeeping (``refusal_reask``).
+    # Counted on every turn that reaches here, so a refusal on a turn the gap's
+    # own follow-up answers is known as the second one. ---
+    reask_cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap)
+    asks_here = refusal_reask.count_turn(state, current_gap)
+    reask_turn = refusal_reask.is_reask_turn(state, current_gap, current_idx)
+    first_refusal = refusal_reask.note_refusal(
+        state, current_gap, list(getattr(turn, "refused_denials", None) or []),
+        state.get("gap_clusters_by_id") or {},
+    )
 
     # --- Hard ceiling check ---
     if questions_asked >= state["hard_ceiling"]:
@@ -4862,6 +5174,33 @@ async def _send_message_turn(
     # confirmation — the loop).
     resolving_confirmation = state.pop("resolving_confirmation", False)
 
+    # --- #853 shape 2 (ruled) + B4 (delivery re-probe 2026-11-29): "Zu X kann
+    # ich kein konkretes Beispiel nennen" stored no denial
+    # (``ReconcileResult.no_example``); the interview owes ONE follow-up about
+    # X, once per item and session, never on the follow-up's own reply turn,
+    # never for a gap the person left open. It is a question of its own: the
+    # gap's budget neither gates it nor pays for it, and a turn a confirmation
+    # takes parks it for right after the confirmation (below). Read here,
+    # before the confirmation branch, so that turn does not lose it. ---
+    no_example_item = (
+        no_example_follow_up.next_item(state, [
+            # #856 (Lead I's note): a missing FIGURE is never asked about as
+            # "have you worked with it?" — it is the no-figure statement.
+            n for n in getattr(turn, "no_example", None) or []
+            if not no_figure_items.is_missing_figure_item(n)
+        ])
+        if no_example_reply_item is None
+        and not left_open_now
+        and not scope_turn
+        and not reask_turn
+        else None
+    )
+    # B4: a turn whose only content for this gap was "no example" does not
+    # mark the gap addressed when the interview moves on.
+    no_example_only = (
+        bool(getattr(turn, "no_example", None)) and not addressed and not denial_recorded
+    )
+
     # --- US185: an unresolved ambiguity becomes a targeted confirmation question.
     # The reconciler never guesses entity identity (synonym role, project-vs-
     # position, DE<->EN employer); it asks. Surface that before advancing —
@@ -4877,6 +5216,10 @@ async def _send_message_turn(
                 "open_members": list(open_members),
                 "recorded_denials": [str(d) for d in (turn.denied_concepts or []) if d],
             }
+        # B4 — the no-example follow-up this answer owes is asked right after
+        # the confirmation; it takes precedence over the deferred follow-up.
+        if no_example_item is not None:
+            no_example_follow_up.owe(state, current_gap, no_example_item)
         return _with_coverage(
             await _ask_confirmation(record, state, db, turn, current_gap, current_idx),
             cluster_coverage,
@@ -4888,6 +5231,17 @@ async def _send_message_turn(
     # 1), so every `questions_for_gap < per_gap` gate below spends the shared
     # budget, not a per-session one.
     questions_for_gap = state.get("questions_per_gap", {}).get(current_gap, 1)
+
+    # --- #853 shape 2: the owed no-example follow-up (read above). Precedence
+    # over the ADR-064 probe and the coverage follow-ups: it is the question
+    # this answer leaves open about X itself. ---
+    if no_example_item is not None:
+        return _with_coverage(
+            await _ask_no_example_follow_up(
+                record, state, db, current_gap, current_idx, no_example_item, turn, lang,
+            ),
+            cluster_coverage,
+        )
 
     # --- ADR-064: the denial transfer probe. A DIRECT-level denial of a
     # JD-critical concept gets exactly ONE follow-up aimed at the broader
@@ -4907,6 +5261,7 @@ async def _send_message_turn(
         and probing_concept is None
         and not resolving_confirmation
         and not left_open_now
+        and not reask_turn
         and questions_for_gap < INTERVIEW_MAX_QUESTIONS_PER_GAP
     ):
         probe_concept = await _select_denial_probe_concept(
@@ -4935,6 +5290,7 @@ async def _send_message_turn(
         and open_members
         and not resolving_confirmation
         and not left_open_now
+        and not reask_turn
         and gap_coverage.remaining_budget(recorded_cluster, INTERVIEW_MAX_QUESTIONS_PER_GAP) > 0
     ):
         follow_up = await _ask_partial_coverage_follow_up(
@@ -4958,6 +5314,10 @@ async def _send_message_turn(
         and not resolving_confirmation
         and not left_open_now
         and not scope_turn
+        and not reask_turn
+        # B4: the follow-up's reply settles its item; "a more specific
+        # example" after "no example" is never asked.
+        and no_example_reply_item is None
         and questions_for_gap < INTERVIEW_MAX_QUESTIONS_PER_GAP
         and recorded_cluster is not None
         and cluster_coverage is not None
@@ -4980,15 +5340,33 @@ async def _send_message_turn(
         or retry_judged_covered
         or left_open_now
         or scope_turn
+        or reask_turn
+        or no_example_reply_item is not None
     ):
         # Advance to next gap
-        state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
+        if not no_example_only:
+            state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
         await _replan_leadership_kind(state, updated_profile, db, record.user_id, current_idx)
         # Q8-6 — a corrected size left bullets naming the old number: ask
         # about each right away (queued right after this cluster).
         queue_size_bullet_asks(state, updated_profile, current_idx)
         # F-1: the replace re-ask stays the very next question.
         keep_reask_next(state, current_idx)
+        # RULING I-5: leaving a gap whose denial this turn refused queues its
+        # ONE re-ask at the end of the session's queue.
+        if refusal_reask.should_queue(
+            state, current_gap,
+            first_refusal=first_refusal,
+            budget_left=(
+                gap_coverage.remaining_budget(recorded_cluster, INTERVIEW_MAX_QUESTIONS_PER_GAP)
+                if recorded_cluster is not None
+                else max(0, INTERVIEW_MAX_QUESTIONS_PER_GAP - questions_for_gap)
+            ),
+            asks_here=asks_here,
+            reask_turn=reask_turn,
+            excluded=left_open_now or scope_turn or bool((reask_cluster or {}).get("kind")),
+        ):
+            refusal_reask.queue(state, current_gap, state.get("current_question"))
         skipped_set_updated = set(state.get("skipped_gaps", []))
         next_index = _next_valid_index(
             state["critical_gaps"], current_idx + 1, skipped_set_updated

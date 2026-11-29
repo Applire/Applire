@@ -112,10 +112,17 @@ async def test_kept_records_terminal_review_decision(seeded):
 
 
 @pytest.mark.asyncio
-async def test_kept_on_a_legacy_check_records_basis_none(seeded):
+async def test_kept_on_a_legacy_check_records_the_cards_basis(seeded):
+    """A check without a delta hash binds to the hash of its state and lines (GB-6:
+    every card names a basis; ``test_gb_h2_unverified_basis.py``)."""
+    from applire.services import review_signals
+
     cl_id = await _letter(seeded, _report("terminal-review-unverified-clean", None, None))
-    d = (await _keep(seeded, cl_id)).record.review_state["decisions"][0]
-    assert d["action"] == "kept" and d["basis"] is None
+    out = await _keep(seeded, cl_id)
+    d = out.record.review_state["decisions"][0]
+    assert d["action"] == "kept"
+    assert d["basis"] == review_signals.decision_basis(review_signals.open_points_check(out.record))
+    assert isinstance(d["basis"], str) and len(d["basis"]) == 16
 
 
 @pytest.mark.asyncio

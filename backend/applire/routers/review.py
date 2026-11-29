@@ -132,6 +132,22 @@ class SupportedResponse(ReviewReportResponse):
     still_listed: bool
 
 
+class FigureOutProposalResponse(BaseModel):
+    """#856 RULING M-13 step 1: the line as it would read (``after``) and the basis
+    to send back with [Übernehmen]; ``offered`` false = "Die Zahl ließ sich nicht
+    sauber herausnehmen." (then Entfernen / Ja, passt so)."""
+
+    offered: bool
+    before: str
+    after: Optional[str] = None
+    basis: Optional[str] = None
+
+
+class FigureOutApplyBody(FindingKeyBody):
+    line: str = Field(..., min_length=1, max_length=5000)
+    basis: str = Field(..., min_length=8, max_length=64)
+
+
 class TakeOutResponse(ReviewReportResponse):
     changes: list[SectionChange]
     still_listed: bool
@@ -180,6 +196,8 @@ async def _run(coro):
         raise HTTPException(status.HTTP_409_CONFLICT, detail={"error": "not_in_profile", "message": str(exc)})
     except ra.RewriteUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+    except ra.ProposalStale as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail={"error": "proposal_stale", "message": str(exc)})
     except ra.ResolverUnavailable as exc:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail={"error": "resolver_unavailable", "message": str(exc)})
     except ra.ResolverNotApplicable as exc:
@@ -270,14 +288,16 @@ def _mount(prefix: str, kind: Kind) -> None:
                     check_basis=body.finding_key == review_signals.TERMINAL_REVIEW_KEY and body.keep,
                 )
             )
-        except review_signals.OpenPointsChanged as exc:
+        except review_signals.OpenPointsChanged:
+            # GB-6: the refusal says that the card changed and where to read it
+            # again; it carries no state of the card.
             raise HTTPException(status.HTTP_409_CONFLICT, detail={
                 "error": "open_points_changed",
                 "message": (
                     "The open points changed since this card was read (or the request "
-                    "named none): reload the review and decide on the current points."
+                    "named none): read the review again and decide on the current points."
                 ),
-                "basis": exc.current,
+                "reread": f"{prefix}/{doc_id}/ats-report",
             })
         return ReviewStateResponse(review_state=load_state(out.record.review_state))
 
@@ -344,6 +364,36 @@ def _mount(prefix: str, kind: Kind) -> None:
         """ADR-099 cl. 6 — "Ist das erreicht?" → Nein: the sentence is rewritten
         as the goal the profile states; re-audited, undoable."""
         out = await _run(ra.as_goal(kind, doc_id, body.finding_key, db, provider, user_id=_auth.id))
+        return TakeOutResponse(
+            changes=[SectionChange(**c) for c in out.changes],
+            still_listed=out.still_listed,
+            **await _reports(kind, doc_id, db, _auth.id),
+        )
+
+    async def figure_out(
+        doc_id: uuid.UUID,
+        body: FindingKeyBody,
+        db: AsyncSession = Depends(get_db),
+        provider: LLMProvider = Depends(_get_provider),
+        _auth: User = Depends(require_user),
+    ) -> FigureOutProposalResponse:
+        """#856 RULING M-13 step 1 — "Nein, Zahl herausnehmen": the line as it
+        would read without the result. Nothing is written or stored."""
+        p = await _run(ra.figure_out(kind, doc_id, body.finding_key, db, provider, user_id=_auth.id))
+        return FigureOutProposalResponse(offered=p.after is not None, before=p.before, after=p.after, basis=p.basis)
+
+    async def figure_out_apply(
+        doc_id: uuid.UUID,
+        body: FigureOutApplyBody,
+        db: AsyncSession = Depends(get_db),
+        _door: ModelWorkDoor = Depends(try_admit_model_work),
+        _auth: User = Depends(require_user),
+    ) -> TakeOutResponse:
+        """#856 RULING M-13 step 2 — [Übernehmen]: the proposed line under its
+        basis; a stale basis is 409 ``proposal_stale`` (nothing written).
+        Re-audited, undoable."""
+        out = await _run(ra.figure_out_apply(kind, doc_id, body.finding_key, body.line, body.basis, db,
+                                             user_id=_auth.id))
         return TakeOutResponse(
             changes=[SectionChange(**c) for c in out.changes],
             still_listed=out.still_listed,
@@ -427,6 +477,8 @@ def _mount(prefix: str, kind: Kind) -> None:
         ("stations", stations, StationsResponse),
         ("move", move, TakeOutResponse),
         ("as-goal", as_goal, TakeOutResponse),
+        ("figure-out", figure_out, FigureOutProposalResponse),
+        ("figure-out-apply", figure_out_apply, TakeOutResponse),
         ("translate", translate, TakeOutResponse),
         ("recheck", recheck, ReviewReportResponse),
         ("removal-evidence", removal_evidence, RemovalEvidenceResponse),

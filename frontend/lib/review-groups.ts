@@ -839,6 +839,7 @@ export const QUESTION_RESOLVERS: ReadonlySet<string> = new Set([
   "ask_station",
   "ask_true",
   "ask_achieved",
+  "ask_figure_source",
   "remove_only",
 ]);
 
@@ -1210,6 +1211,16 @@ export function buildDeliveryView(inputs: DeliveryInputs): DeliveryView {
     // registry does not know) or class A without a dedicated card: today's row,
     // counted — never hidden (cl. 2: None is never S). cl. 12: no server prose.
     fallback.push({ item, counted: true });
+  }
+
+  // Gate-blockers delivery run (c1fab07c): on a document the user's own agent wrote
+  // (RULING D-AG1) Applire's writing loop never runs, so a "Neu erstellen" row (a
+  // class-F residue no loop fixed, a critic that did not answer) is no point on THIS
+  // document: nothing holds it and the person cannot clear it here. Shown, not
+  // counted — the headline, the tab and the badge say what the hold, the documents
+  // list and the agent door say (fix round 3 item 6 precedent).
+  if (atsReport?.delivery?.authored_by_agent === true) {
+    for (const u of unknown) if (u.resolver === "regenerate") u.counted = false;
   }
 
   const removals = atsReport?.delivery?.removals ?? [];

@@ -1444,6 +1444,40 @@ def extraction_review_from_settle(path: str | None, rounds: int, open_blocking: 
     return ExtractionReview(status=status, path=path, rounds=rounds, open_blocking=open_blocking)
 
 
+class RefusedDenial(BaseModel):
+    """#853 shape 1 (ruled 2026-11-26) — a denial the reconciler emitted that was
+    NOT recorded, on the turn's durable record: the person's answer names
+    neither the item nor a negation, or (2026-11-28) it negates something
+    else and is no bare denial of the item (``reconcile.denial_grounding``). The
+    trace GARH asks for — never shown to the person (ruled), never a
+    :class:`FieldChange`: nothing in the vault changed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    concept: str
+    #: ``answer_negates_something_else`` (2026-11-28): the answer holds a
+    #: negation, but it is no bare denial and names not the item.
+    reason: Literal["answer_names_neither_item_nor_negation", "answer_negates_something_else"] = (
+        "answer_names_neither_item_nor_negation"
+    )
+
+
+class RefusedConflict(BaseModel):
+    """#854 (ruled 2026-11-26) — a bullet conflict NOT parked: its incoming
+    bullet is a verbatim span of the person's answer, i.e. their sentence as
+    spoken ("Kleine Korrektur: …"), which "Neu" would have written into the
+    profile (``reconcile.conflict_values.refuse_spoken_conflicts``). The held
+    bullet stays; this is the turn's trace of the refusal, never shown."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entity_id: str | None = None
+    field: str
+    existing: str
+    incoming: str
+    reason: Literal["incoming_is_the_answer_as_spoken"] = "incoming_is_the_answer_as_spoken"
+
+
 class EnrichmentRecord(BaseModel):
     # Stable id so a pre-merge snapshot (US168 / ADR-042) can key to the merge
     # this record represents, and undo can detect whether it is still the head.
@@ -1484,6 +1518,10 @@ class EnrichmentRecord(BaseModel):
     #: D-B3V6 (ruling V-3 = A) — second-source bullets held back as restatements.
     restated: list[RestatedReceipt] = Field(default_factory=list)
     kept_separate: list[KeptSeparateReceipt] = Field(default_factory=list)  # FS-6
+    #: #853 shape 1 — the denials this turn did NOT record (``RefusedDenial``).
+    refused_denials: list[RefusedDenial] = Field(default_factory=list)
+    #: #854 — the bullet conflicts this turn did NOT park (``RefusedConflict``).
+    refused_conflicts: list[RefusedConflict] = Field(default_factory=list)
     #: 783:L41 (ADR-021/ADR-063 amended 2026-10-20) — the extraction review
     #: outcome of the import this record receipts; ``None`` on every
     #: non-import record and on records persisted before the field existed.
@@ -1652,6 +1690,41 @@ class WithdrawnDenial(DeniedConcept):
     withdrawn_at: str  # ISO date (YYYY-MM-DD)
 
 
+class UnquantifiedWork(BaseModel):
+    """#856 (ADR-101 amended 2026-11-27, RULINGS M-5a…e) — the person's own
+    statement that a piece of their work has no figure.
+
+    Written only from the person's act: the "Dazu habe ich keine Kennzahl"
+    switch on a gap question, or their "Ja, festhalten" to the confirmation a
+    free-text "keine Kennzahl" raises (never by a model alone). Read by the
+    writers (``vault_evidence.render_no_figure_block``) and the figure placement
+    judgement (``figure_placement``): no other statement's figure is written as
+    this work's result. Removed only by the person ("Zurücknehmen"), which
+    marks ``withdrawn_at``; a withdrawn record stays in the history and is never
+    read. Only ``reconcile.apply`` writes this list."""
+
+    id: str = Field(default_factory=lambda: __import__("uuid").uuid4().hex[:12])
+    #: The work / project entry the works belong to (``None`` when it could not
+    #: be resolved; the record is then shown but no judge reads it).
+    entry_id: str | None = None
+    #: The work, in the person's own words (quoted verbatim from their answer)
+    #: or, on the switch, the profile lines that turn wrote.
+    works: list[str] = Field(default_factory=list)
+    #: The person's own sentence (or, on the switch, their whole answer).
+    statement: str
+    #: The question the answer replied to, when there was one.
+    question: str | None = None
+    source: Literal["interview", "gap", "agent"] = "interview"
+    session_id: str | None = None
+    date: str  # ISO date (YYYY-MM-DD)
+    withdrawn_at: str | None = None
+    #: F-4 — the key of the confirmation this record answered (a confirmed ask,
+    #: never the switch on the answer's own lines): withdrawing the record
+    #: removes it from ``no_figure_answered``, so the same answer can be asked
+    #: again, as the withdraw dialog promises.
+    answer_key: str | None = None
+
+
 def render_localized_confirmation(
     *,
     question: str,
@@ -1763,6 +1836,14 @@ class ProfileMetadata(BaseModel):
     # the same question again. A withdrawn denial (cv_holds) needs no entry: it
     # is gone from denied_concepts and cannot re-park.
     denial_scope_answered: list[str] = Field(default_factory=list)
+    # #856 (RULINGS M-5a…e) — the work the person said has no figure
+    # (:class:`UnquantifiedWork`). Typed so the record survives a load and a
+    # dump: an untyped key would be dropped at this seam.
+    unquantified_works: list[UnquantifiedWork] = Field(default_factory=list)
+    # #856 RULING M-5e — the free-text "no figure" questions the person answered
+    # (any answer, "Nein" included), keyed by ``no_figure.answer_key``: the same
+    # answer is never asked about again.
+    no_figure_answered: list[str] = Field(default_factory=list)
     # ADR-099 cl. 11 / ADR-046 am. (Hazelnut build 5, WP-A1, U-9) — two entries
     # the candidate keeps as SEPARATE entries: answered "Nein, getrennt" on the
     # duplicate-entry question, or "Beide behalten" on an entry dispute
@@ -2441,6 +2522,15 @@ class ResolveConfirmationRequest(BaseModel):
 
     confirmation_id: str = Field(min_length=1, max_length=200)
     chosen_option: str = Field(min_length=1, max_length=1000)
+
+
+class WithdrawNoFigureRequest(BaseModel):
+    """#856 RULING M-5c — the no-figure record the person takes back, by its id
+    (``metadata.unquantified_works[].id``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=100)
 
 
 class WithdrawDenialRequest(BaseModel):

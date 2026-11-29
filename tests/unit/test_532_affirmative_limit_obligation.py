@@ -334,6 +334,8 @@ def test_the_generation_path_builds_the_block_from_the_jobs_own_ledger():
 
     src = inspect.getsource(svc._render_cover_letter_body)  # ADR-092: the body behind the owner-context entry
     # RULING L-1 / L-2 = B (#820, build 7): through the ONE ladder seam, denials only.
-    assert "letter_gap_ladder(\n                    keyword_ledger, denied_concepts, job.raw_text\n" in src
+    # Sorbet gate-blockers (delivery run 3): the writers' view of the denials, which
+    # leaves out a denial the same profile contradicts (services/denial_contradiction).
+    assert "letter_gap_ladder(\n                    keyword_ledger, writer_denied, job.raw_text\n" in src
     assert "render_gap_ladder_block(" in src
     assert "gap_ladder_block=gap_ladder_block," in src

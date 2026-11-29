@@ -92,6 +92,7 @@ async def list_documents(
         DocumentItem(
             cv_id=cv.id,
             flow_id=app.flow_session_id,
+            application_id=app.id,
             role_title=labels[0],
             company_name=labels[1],
             template=cv.template,
@@ -170,6 +171,7 @@ async def _letters_without_a_cv(
                 kind="cover_letter",
                 cv_id=None,
                 flow_id=app.flow_session_id,
+                application_id=app.id,
                 role_title=role_title,
                 company_name=company_name,
                 template=letter.template,

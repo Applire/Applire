@@ -99,6 +99,11 @@ from applire.services.citation import normalize_citation as _normalize_citation
 from applire.services.keyword_ledger import _draft_strings, is_positioning_only, split_ledger_for_prompt
 from applire.services.letter_figure_guard import _TENURE_RE
 from applire.services.oracle.extract import split_sentences
+from applire.utils.figure_notation import (
+    NUMBER_TOKEN_PATTERN,
+    canonical_number,
+    normalise_figure_text,
+)
 from applire.content_log import content_logger
 from applire.content_log import label
 
@@ -502,7 +507,8 @@ def _advisories_from_judgement(
 # classification defect). Read by the schema's computed ``cross_document``.
 
 _CROSS_DOCUMENT_KINDS = ("letter_only", "letter_richer")
-_DIGIT_RUN_RE = re.compile(r"\d+(?:[.,]\d+)?")
+# #855: one number token as the Oracle reads it, compared by canonical value.
+_DIGIT_RUN_RE = re.compile(NUMBER_TOKEN_PATTERN)
 
 
 _STANDARD_PREFIX_RE = re.compile(r"\b[A-ZÄÖÜ]{2,}[\s\-/]?$")
@@ -534,14 +540,22 @@ def _specific_tokens(letter_state: str, cv_state: str | None) -> list[str]:
     CV span is NOT specific (09-13's MES-Einführung: 14 / 61 % / 73 % are in
     both documents)."""
     cv_fold = (cv_state or "").casefold()
+    # #855: a figure is in the CV when its VALUE is (the Oracle's one normaliser:
+    # "1,8" == "1.8", "40.000" == "40,000" == "40 000") — not when its digits
+    # are a substring ("38" is not in "138").
+    cv_values = {
+        canonical_number(m.group(0))
+        for m in _DIGIT_RUN_RE.finditer(normalise_figure_text(cv_state or ""))
+    }
+    letter_norm = normalise_figure_text(letter_state)
     out: list[str] = []
     for m in _TENURE_RE.finditer(letter_state):
         token = m.group(0).strip()
         if token.casefold() not in cv_fold:
             out.append(token)
-    for m in _DIGIT_RUN_RE.finditer(letter_state):
-        token = m.group(0)
-        if token in cv_fold or _is_identifier_digits(letter_state, m.start(), m.end()):
+    for m in _DIGIT_RUN_RE.finditer(letter_norm):
+        token = letter_state[m.start():m.end()]
+        if canonical_number(m.group(0)) in cv_values or _is_identifier_digits(letter_state, m.start(), m.end()):
             continue
         if any(token in t for t in out):
             continue  # already named inside a tenure phrase

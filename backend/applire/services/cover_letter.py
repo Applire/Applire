@@ -37,7 +37,7 @@ import re
 import uuid
 import dataclasses
 from dataclasses import dataclass, field as dataclass_field
-from datetime import date, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import BackgroundTasks
@@ -423,6 +423,8 @@ async def get_cover_letter_status(
     return CoverLetterStatusResponse(
         cover_letter_id=cl.id,
         status=status,
+        job_id=cl.job_analysis_id,
+        template=cl.template,
         html_url=html_url,
         pdf_url=pdf_url,
         # MD3-2 (WP-FR): a failed generation always carries an error_message.
@@ -572,7 +574,6 @@ async def get_cover_letter_html(
 
     color_ctx = await _letter_color_context(cl, db)
 
-    letter_data = _apply_section_overrides(cl.letter_data, cl.section_overrides or {})
     template_file = _TEMPLATE_FILES.get(cl.template, "lebenslauf_letter.html.j2")
     tmpl = _jinja_env.get_template(template_file)
     # #4 (ADR-038): the subject prefix + html lang follow the document's output language
@@ -590,6 +591,7 @@ async def get_cover_letter_html(
         from applire.utils.language_detection import resolve_document_language
 
         lang = resolve_document_language(application, job) if job else "de"
+    letter_data = _letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
     # F3 (blind PQ blocker) AC #3: the subject must reference the target role, not
     # just the bare word "Application"/"Bewerbung". Computed at render time (never
     # stored on letter_data) so it always reflects the job's current role_title —
@@ -748,9 +750,6 @@ async def _prepare_cover_letter_docx_render(
 
     Returns (letter, lang, accent_color).
     """
-    letter_dict = _apply_section_overrides(cl.letter_data, cl.section_overrides or {})
-    letter = _coerce_stored_letter_data(letter_dict)
-
     # Same colour resolution as get_cover_letter_html: the CV's own cascade
     # (784:97 / L-2b, via _letter_color_context).
     color_ctx = await _letter_color_context(cl, db)
@@ -770,6 +769,9 @@ async def _prepare_cover_letter_docx_render(
             cl.job_analysis_id, cl.user_id, db
         )
         lang = resolve_document_language(application, job) if job else "de"
+    letter = _coerce_stored_letter_data(
+        _letter_render_view(cl, lang=lang, profile_json=await _render_profile_json(cl, db))
+    )
 
     # #359: resolved HERE, in the shared prep, so the ADR-079 clause 8 audit
     # renders the same bytes the user downloads (this function's whole reason).
@@ -1136,6 +1138,36 @@ def _inject_letter_date(
         line = format_letter_date(language, today)
     letter_data.setdefault("recipient", {})["date"] = line
     return letter_data
+
+
+def _letter_render_view(cl: "GeneratedCoverLetter", *, lang: str, profile_json: dict | None) -> dict:
+    """The stored letter as BOTH renderers read it (the HTML the PDF is printed
+    from, and the Word export): the section overrides applied, and the chrome the
+    composition site sets filled where the stored letter lacks it — a missing date
+    line gets the date of generation (``created_at``) in the letter's language with
+    the sender's recorded place (:func:`_inject_letter_date`, DIN 5008 "Ort, Datum"),
+    a missing sign-off gets the language's label (:func:`_normalize_signature_closing`).
+    A copy; the stored row is not rewritten."""
+    view = _apply_section_overrides(cl.letter_data or {}, cl.section_overrides or {})
+    recipient = view.get("recipient")
+    if not isinstance(recipient, dict) or not str(recipient.get("date") or "").strip():
+        from applire.services.letter_v2 import sender_location
+
+        created = getattr(cl, "created_at", None)
+        view = _inject_letter_date(
+            view, lang, created.date() if isinstance(created, datetime) else None,
+            location=sender_location(profile_json or {}, None) or "",
+        )
+    signature = view.get("signature")
+    if signature is None or (isinstance(signature, dict) and not str(signature.get("closing") or "").strip()):
+        view = _normalize_signature_closing(view, lang)
+    return view
+
+
+async def _render_profile_json(cl: "GeneratedCoverLetter", db: AsyncSession) -> dict:
+    """The owner's vault, read only for the render view's date-line place."""
+    profile = await db.get(MasterProfile, cl.profile_id) if cl.profile_id else None
+    return (profile.profile_json or {}) if profile else {}
 
 
 def _normalize_signature_closing(letter_data: dict, language: str) -> dict:
@@ -1670,6 +1702,15 @@ async def _render_cover_letter_body(
                 # candidate's real availability testimony living as the TAIL of a denial
                 # statement, a source this call never searched before.
                 denied_concepts = (profile_json.get("metadata") or {}).get("denied_concepts") or []
+                # Delivery run 3 (daniel5): the writers' view. A denial the same profile
+                # contradicts is not a limit to name (ladder, constraints, review entry)
+                # and does not floor the ledger; ``denied_concepts`` (every recorded
+                # denial) still grounds a limit sentence (``limit_grounding``), and the
+                # held-item check reads the contradiction itself.
+                from applire.services.denial_contradiction import writer_denials, writer_ledger
+
+                writer_denied = writer_denials(profile_json, denied_concepts)
+                keyword_ledger = writer_ledger(keyword_ledger, profile_json)
                 availability_testimony: str | None = None
                 if detect_concurrent_roles(work_experience):
                     availability_testimony = find_availability_testimony(
@@ -1719,15 +1760,21 @@ async def _render_cover_letter_body(
                 # candidate's recorded DENIALS only — one implementation, shared with
                 # the letter's keyword audit (`_letter_named_gaps`).
                 key_gaps, named_gaps = letter_gap_ladder(
-                    keyword_ledger, denied_concepts, job.raw_text
+                    keyword_ledger, writer_denied, job.raw_text
                 )
                 named_concepts = named_gap_concepts(named_gaps)
                 # RULING DEL-3 (narrowed by G-1): every statement the ladder does not
                 # name, as a never-disclosed constraint; a named one reaches the writer
                 # through `gap_ladder_block` alone.
                 stated_limits_block = render_stated_limits_block(
-                    letter_constraint_only_limits(denied_concepts, named_gaps),
+                    letter_constraint_only_limits(writer_denied, named_gaps),
                     for_letter=True,
+                )
+                # #856: the work the person said has no figure (its own header and rule).
+                from applire.services.vault_evidence import render_no_figure_block
+
+                stated_limits_block = "\n\n".join(
+                    b for b in (stated_limits_block, render_no_figure_block(profile_json)) if b
                 )
                 gap_ladder_block = render_gap_ladder_block(
                     key_gaps, named_gaps, detected_language
@@ -1888,11 +1935,11 @@ async def _render_cover_letter_body(
                         "itself a review issue."
                     ),
                 }
-                if collect_stated_limits(denied_concepts):
+                if collect_stated_limits(writer_denied):
                     # G-1: constraint only, always — what the letter owes is
                     # `gap_positioning` (below), never a statement as a whole.
                     positioning_requested["stated_limits"] = _constraining_stated_limits_entry(
-                        collect_stated_limits(denied_concepts)
+                        collect_stated_limits(writer_denied)
                     )
                 _gap_entry = build_gap_positioning_entry(
                     key_gaps, named_gaps, detected_language
@@ -2682,7 +2729,7 @@ async def _render_cover_letter_body(
                 # review left blocking issues (services/point_class).
                 from applire.services.point_class import classify_open_points
 
-                terminal_outcome = await classify_open_points(tr.outcome, document=tr.draft, provider=provider)
+                terminal_outcome = await classify_open_points(tr.outcome, document=tr.draft, provider=provider, profile=profile.profile_json if profile else None)
 
                 # Wave-6 follow-up (charter run #6, Task 3), carried over: the
                 # condense rewrite is bounded and retain_if never sacrifices the
@@ -2753,7 +2800,19 @@ async def _render_cover_letter_body(
                         if hold is None:
                             break
                         truth_round = _merge_truth_rounds(truth_round, hold)
-                        cl.letter_data = hold.draft
+                        # The author's corrected draft is a raw draft like every other
+                        # re-entry: it goes through the one composition site, so the
+                        # code-owned date line, sign-off and sender fields (which the
+                        # model never writes) are set on the letter that is persisted.
+                        cl.letter_data = _compose_letter(
+                            hold.draft,
+                            profile_json=profile.profile_json if profile else {},
+                            cv_data=cv_data,
+                            profile=profile,
+                            pre_gen=pre_gen,
+                            language=detected_language,
+                            pipeline=pipeline,
+                        )
                     else:
                         reentered += 1
                     # Re-render + re-measure the mutated content, then re-enter the
@@ -2818,9 +2877,12 @@ async def _render_cover_letter_body(
                     # Fold, never replace (#563 D) — see LetterTerminalReviewResult.outcome.
                     from applire.services.point_class import classify_open_points
 
-                    _classified = await classify_open_points(tr.outcome, document=tr.draft, provider=provider)
+                    _classified = await classify_open_points(tr.outcome, document=tr.draft, provider=provider, profile=profile.profile_json if profile else None)
+                    # G-2: the re-entry's verdict on the letter that ships supersedes the
+                    # first invocation's (the CV's fold, ``TerminalReviewOutcome.after``);
+                    # without one, the worse of the two is kept as before.
                     terminal_outcome = (
-                        _classified.worse_of(terminal_outcome)
+                        _classified.after(terminal_outcome)
                         if _classified is not None
                         else terminal_outcome
                     )
@@ -3294,6 +3356,13 @@ def _letter_v2_findings(
         letter_data, keyword_ledger, denied_concepts, named_gaps=named_gaps
     ):
         out.append(LetterFinding("limit", limit.issue_text(), subjects=(limit.concept,)))
+    # Delivery run 3 (daniel5): a sentence that states a lack of an item the profile
+    # holds ("Django is new to me" beside Django at the current position) is a truth
+    # point, whatever the denials say (a denial the profile contradicts grounds nothing).
+    from applire.services.limit_grounding import held_item_limits
+
+    for held in held_item_limits(letter_data, profile_json):
+        out.append(LetterFinding("limit_held", held.issue_text(), subjects=(held.item,)))
     try:
         # RULING W2-3: an employer/institution named in the body must be a
         # recorded name (stored or alias); a non-member is a BLOCKING finding.
@@ -3791,8 +3860,9 @@ async def _terminal_review_letter(
     ``cover_letter_condense`` chain's own 5-round loop with its own guard-tail
     copy. A corrector change re-composes, re-renders, re-measures and
     re-enters, bounded by ``LETTER_TERMINAL_REENTRY_MAX``; on bound
-    exhaustion the letter ships with the gap loudly logged (ship-and-report —
-    never a delivery gate).
+    exhaustion the letter ships, and (RULING G-2, the CV's shape) ONE review-only
+    call reads the delivered letter before the row is written (``_finish``), so the
+    person decides on that verdict's findings, never on an unread change.
 
     Reviewer stack: the SAME five deterministic wrappers as the drafting loop
     (``wrap_reviewer``), over the terminal base prompt — so the clause-6
@@ -3827,7 +3897,9 @@ async def _terminal_review_letter(
     ``review_and_refine`` invocations (was <= 4: up to 2 per
     ``_terminal_review_letter`` invocation from the loop, x2 invocations,
     +1 from the floor on the first invocation only), exactly <= 1
-    final-floor step per invocation."""
+    final-floor step per invocation. RULING G-2 adds at most one review-only
+    ``review_and_refine`` invocation (``max_retries=0``: one reviewer call, no
+    corrector) per invocation of this function."""
 
     def _canon(d: dict) -> str:
         return json.dumps(d, sort_keys=True, default=str)
@@ -3986,7 +4058,8 @@ async def _terminal_review_letter(
         # ADVISORY notes — measured 55 true / 67 false on 20 condensed letters —
         # and the missing coverage terms come from the deterministic ledger scan
         # (``verified_missing_claimable``, one implementation), not the reviewer.
-        code_blocking = tuple(f"[{f.check}] {f.text}" for f in findings if f.blocking)
+        code_keys = tuple((f"[{f.check}] {f.text}", f.check) for f in findings if f.blocking)
+        code_blocking = tuple(t for t, _ in code_keys)
         reviewer_texts = tuple(i.text for i in issues)
         if reviewer_texts:
             # R2-5 (build 4, WP-T hunk): one structured reviewer note per text; the
@@ -4031,7 +4104,7 @@ async def _terminal_review_letter(
             path = "minor_only"
         _record_settle(ReviewSettle(
             path=path, approved=approved and not code_blocking, blocking_issues=code_blocking,
-            minor_issues=(), rounds=1, settled=d,
+            minor_issues=(), rounds=1, settled=d, check_keys=code_keys,
         ))
 
     def _v2_retained_terms(d: dict) -> str | None:
@@ -4095,6 +4168,54 @@ async def _terminal_review_letter(
         _v2_checks = combine_signal_fns(v2_signal_fn, _page_check, _new_figure_check)
         _limit_signal_fn = None
 
+    async def _review_only_round(d: dict) -> None:
+        """RULING G-2 (founder, 2026-11-28; GB-16): ONE review-only call on the delivered
+        letter, the CV's shape (``cv._terminal_review._review_only_round``): the existing
+        terminal reviewer reads the draft that ships and gives its verdict; no corrector
+        runs after it (ADR-021 / ADR-068 bound), so its open findings go to the person on
+        the card. A verdict that arrived is the statement about the delivered letter:
+        the earlier rounds' verdicts read drafts that no longer ship and are not folded
+        in (the W3-3a precedent, ``_v2_review_only``). A call that fails or returns no
+        verdict records nothing that supersedes them: the letter stays held."""
+
+        def _on_settle(settle) -> None:
+            if getattr(settle, "verdict_draft", None) is not None:
+                outcome_cell["raw"].clear()
+            _record_settle(settle)
+
+        await review_and_refine(
+            source=grounding_source,
+            draft=d,
+            generator_prompt_fn=_terminal_corrector_prompt_fn,
+            generator_system=letter_loop_prompts(is_v2)[2],
+            reviewer_prompt_fn=_reviewer_prompt,
+            reviewer_system=letter_loop_prompts(is_v2)[1],
+            provider=provider,
+            max_retries=0,
+            final_review=True,
+            chain_id="letter_terminal_review",
+            draft_shape_ok=letter_shape_ok,
+            generator_max_tokens=CV_GENERATION_MAX_TOKENS,
+            signal_issues_fn=_limit_signal_fn,
+            checks_fn=_v2_checks,
+            on_settle=_on_settle,
+            # GB-16 (Lead T): the final verdict's anchors are looked up in the letter
+            # the reviewer read; a point whose words are not there holds nothing.
+            **anchor_kwargs,
+        )
+
+    def _read_by_no_verdict(delivered: dict) -> bool:
+        """G-2: the folded row would say the delivered letter changed after its last
+        review (unverified) or that no review finished on it (incomplete)."""
+        from applire.services.terminal_review_outcome import build_terminal_review_check
+
+        folded = _fold_terminal_outcome(delivered)
+        if folded is None:
+            return False
+        return build_terminal_review_check(folded, document="cover_letter").details_key in (
+            "terminal-review-unverified", "terminal-review-unverified-clean", "terminal-review-incomplete",
+        )
+
     async def _finish(
         *, current, rounds, reentry_exhausted, condense_state, floor_hits,
         final_floor_fired, final_floor_selection, outcome_cell, pdf_cell, measure_cell,
@@ -4114,8 +4235,23 @@ async def _terminal_review_letter(
         deletion only, never a replacement (founder ruling L-1 = A) — and the
         ADR-039 ``terminal-review`` check names what was removed and why, so the
         candidate reads it with their letter. Fail-open throughout: a cut that
-        would empty the body keeps the letter and still reports."""
+        would empty the body keeps the letter and still reports.
+
+        RULING G-2: before the row is folded, a delivered letter no verdict read (the
+        corrector's last revision at the re-entry bound, the floor round's patch, a
+        selection that restored a composition) gets ONE review-only call — at most one
+        per invocation of this function."""
         delivered = cl.letter_data
+        if reviews_enabled and _read_by_no_verdict(delivered):
+            logger.warning(
+                "Letter terminal review for %s after %d rounds: the delivered letter was "
+                "not read by a verdict — one review-only round reads it (G-2)", cl.id, rounds,
+            )
+            rounds += 1
+            # v2 reviews the composition of the raw draft (cached: the record); v1's
+            # reviewed draft is the dict handed to the reviewer, so it gets the record.
+            await _review_only_round(current if is_v2 else cl.letter_data)
+            delivered = cl.letter_data
         if is_v2:
             # Ruling W2-2: findings, never deletions. What the loop left open is
             # named on the delivered letter's terminal-review check.
@@ -4210,7 +4346,16 @@ async def _terminal_review_letter(
                     + " ".join(f'"{q}"' for q in limit_cuts)
                 )
             # R2-5 (build 4, WP-T hunk): the same note as data — the sentences.
-            note = TerminalNote(kind="note", key=note_key, text=note, subjects=tuple(limit_cuts))
+            if note_key == "letter.limit_kept":
+                # A kept sentence denying what the person never stated is the same fact
+                # as the v2 ``letter.limit`` check: a truth point that holds the
+                # download until the person decides (``point_rules.TRUTH_CODE_KEYS``).
+                note = TerminalNote(
+                    kind="code", key="letter.limit", text=note,
+                    subjects=tuple(sorted({f.concept for f in findings})),
+                )
+            else:
+                note = TerminalNote(kind="note", key=note_key, text=note, subjects=tuple(limit_cuts))
             from applire.services.terminal_review_outcome import TerminalReviewOutcome
 
             if outcome is None:
@@ -4278,6 +4423,16 @@ async def _terminal_review_letter(
         reviewed_cell["draft"] = _subject_of(d) if is_v2 else d
         reviewed_cell["subject"] = copy.deepcopy(_subject_of(d))
         return _wrapped(source, _subject_of(d))
+
+    # GB-16 (v2): a loop run with ``final_review`` looks the final verdict's anchors (a
+    # separate anchor call) up in the composed letter the reviewer read; a loop without
+    # it carries the kwargs and checks nothing.
+    from applire.services.load_bearing import stringify_draft as _stringify
+
+    anchor_kwargs: dict = (
+        dict(anchor_text=lambda d: _stringify(_subject_of(d)), anchor_ledger=keyword_ledger)
+        if is_v2 else {}
+    )
 
     # ADR-076 amended 2026-08-29 (3-L1, #547 residual): the TERMINAL mount's
     # RENDER MEASURE wrapper — wraps the ALREADY drafting-wrapped
@@ -4475,6 +4630,7 @@ async def _terminal_review_letter(
             signal_issues_fn=_limit_signal_fn,
             checks_fn=_v2_checks,
             on_settle=_record_settle,
+            **anchor_kwargs,
         )
         entered_via_condense = False
         if _canon(settled) == _canon(current):
@@ -4497,8 +4653,8 @@ async def _terminal_review_letter(
             reentry_exhausted = True
             logger.warning(
                 "Letter terminal review re-entry bound reached for %s after %d "
-                "rounds — delivering the recomposed letter; its final change "
-                "was not re-reviewed (ship-and-report, ADR-076 clause 3)",
+                "rounds — the recomposed letter ships; its final change is read "
+                "by one review-only round before the row is written (G-2)",
                 cl.id, rounds,
             )
             break
@@ -4702,6 +4858,7 @@ async def _terminal_review_letter(
                     signal_issues_fn=_limit_signal_fn,
                     checks_fn=_v2_checks,
                     on_settle=_record_settle,
+                    **anchor_kwargs,
                 )
                 # 784:71: the floor round's patch ships unreviewed — a structural
                 # defect keeps the reviewed condensed draft.
@@ -5670,6 +5827,11 @@ async def _update_ats_report_letter(
             cl.id, exc_info=True,
         )
         cl.docx_ats_report = None
+    # T-7 (ADR-100 am.): a sentence that states a lack of an item the profile holds is a
+    # code fact about the delivered TEXT, not about the review that produced it — every
+    # audit door (generation, re-check, section edit, take-out, agent render) computes it
+    # on the text that ships; the hold reads it (review_signals.held_limit_points).
+    cl.ats_report = await _with_held_item_limits(cl, db)
     # ADR-099 cl. 4(d)/5 (WP-B): every audit door carries the delivery state;
     # cl. 7: a "behalten" on the letter's page card decides its length row.
     from applire.services.ats_audit import decide_kept_letter_page_length
@@ -5681,6 +5843,31 @@ async def _update_ats_report_letter(
         previous=previous_report, origin=getattr(cl, "origin", None),
     )
     await db.commit()
+
+
+async def _with_held_item_limits(cl: GeneratedCoverLetter, db: AsyncSession) -> dict | None:
+    """The letter's report with ``held_item_limits`` computed on the delivered text and
+    the letter's profile. A NULL report stays NULL (the "not re-checked" hold carries
+    the points that stood); a profile that cannot be read leaves the field unset —
+    never an empty list that would read as "none found"."""
+    report = cl.ats_report
+    if not isinstance(report, dict):
+        return report
+    out = {k: v for k, v in report.items() if k != "held_item_limits"}
+    try:
+        from applire.services.limit_grounding import held_limit_notes
+
+        profile_row = await db.get(MasterProfile, cl.profile_id)
+        if profile_row is None:
+            return out
+        out["held_item_limits"] = held_limit_notes(
+            _apply_section_overrides(cl.letter_data, cl.section_overrides or {}),
+            profile_row.profile_json,
+        )
+    except Exception as _exc:
+        logger.error("held-item limit check failed for cover letter %s (%s)", cl.id, type(_exc).__name__)
+        clog.debug("held-item limit check failed for cover letter %s", cl.id, exc_info=True)
+    return out
 
 
 async def _update_ats_report_letter_by_id(cl_id: uuid.UUID, *, user_id: uuid.UUID | None = None) -> None:

@@ -184,6 +184,10 @@ _LEADERSHIP_ITEMS_BY_EMPHASIS = {
 # because the run-5 leadership material (the mentoring arc, the distributed-
 # team line) lives under ``responsibilities``, not ``achievements``.
 _INITIATIVE_PATH_MARKERS = (".achievements[", ".responsibilities[")
+#: #856 (ADR-101 am. 2026-11-27): the label of a figure-bearing item of the same
+#: entry. It names what the item is (its own statement with its own figure),
+#: never a link to the anchor's work.
+_OWN_STATEMENT_LABEL = "a measured result of this entry, its own statement"
 
 # Deterministic, deliberately generic people-leadership vocabulary. ADR-062's
 # clause-1 survey names this list as a known violation site because it answered
@@ -621,7 +625,10 @@ def select_vault_evidence(
         for u in keep:
             selected.append(
                 EvidenceDigestItem(
-                    concept="same-initiative measured evidence",
+                    # #856: the item is ONE statement of the entry, not a result of
+                    # the anchor's work. "same-initiative" told the writer the
+                    # figure belonged to the anchor (a link the vault does not hold).
+                    concept=_OWN_STATEMENT_LABEL,
                     reason="same-initiative-evidence",
                     path=u.path,
                     text=u.text,
@@ -708,7 +715,8 @@ _LETTER_BLOCK_INSTRUCTION = (
     "may have compressed some of it away). Surface an item where it "
     "genuinely fits the letter's flow. Each item is grounded and claimable — "
     "quote or closely paraphrase it, never invent a connection between two "
-    "items that is not stated verbatim in either. This is ADDITIONAL "
+    "items that is not stated verbatim in either. A figure belongs to the "
+    "item it is written in, never to another item's work. This is ADDITIONAL "
     "evidence to choose from, not content that must all appear in the "
     "letter — selectivity is expected. It never overrides the GROUNDING "
     "CONTRACT above: an item is only ever used to support a claim, never as "
@@ -737,6 +745,8 @@ _CV_BLOCK_INSTRUCTION = (
     "bullet drawn from an item belongs under THAT work entry and nowhere "
     "else. Quote or closely paraphrase; never fuse two items into one claim "
     "and never invent a connection that is not stated verbatim in either. "
+    "A figure belongs to the item it is written in: carry it only in a bullet "
+    "about THAT item, never as the result of another item's work. "
     "This is evidence to choose from within the ROLE BULLET BUDGETS ceiling, "
     "not content that must all appear — selectivity is expected, and an item "
     "whose substance another bullet already carries needs no second one. "
@@ -809,4 +819,39 @@ def render_vault_evidence_block(
             )
         else:
             lines.append(f"  - [{item.concept}] {item.text} (source: {item.path})")
+    return "\n".join(lines)
+
+
+#: #856 (ADR-101 amended 2026-11-27, cl. 4): the work the candidate said has no figure.
+_NO_FIGURE_HEADER = "=== WORK THE CANDIDATE HAS NO FIGURE FOR (the candidate's own words) ==="
+_NO_FIGURE_RULE = (
+    "For each piece of work below the candidate said there is no figure. Claim the work as "
+    "the profile states it, and never write that there is no figure (DEL-1). Never give this "
+    "work a result figure from another statement: not as its effect, not joined into its line."
+)
+
+
+def render_no_figure_block(profile_json: dict[str, Any] | None) -> str:
+    """The person's stored no-figure answers (``metadata.unquantified_works``) for a
+    writer prompt; ``""`` when there are none or every one was withdrawn."""
+    from applire.services.profile.reconcile.no_figure import work_still_held
+
+    meta = (profile_json or {}).get("metadata") or {}
+    # F-5: a record whose entry is gone, or whose work line is no longer in
+    # that entry, says nothing about what the writer may write.
+    records = [r for r in meta.get("unquantified_works") or []
+               if isinstance(r, dict) and not r.get("withdrawn_at") and (r.get("statement") or "").strip()
+               and work_still_held(r, profile_json)]
+    if not records:
+        return ""
+    labels = {}
+    for e in (profile_json or {}).get("work_experience") or []:
+        if isinstance(e, dict) and e.get("id"):
+            labels[str(e["id"])] = " · ".join(x for x in (e.get("company"), e.get("role")) if x)
+    lines = [_NO_FIGURE_HEADER, _NO_FIGURE_RULE]
+    for r in records:
+        where = labels.get(str(r.get("entry_id")), "")
+        works = "; ".join(w for w in (r.get("works") or []) if isinstance(w, str) and w.strip())
+        said = r["statement"].strip()
+        lines.append(f"  - {where + ': ' if where else ''}{works + ' — ' if works else ''}\"{said}\"")
     return "\n".join(lines)

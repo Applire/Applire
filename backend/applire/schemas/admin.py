@@ -392,6 +392,7 @@ AdminNoticeCode = Literal[
     "ocr_needs_mistral_key",
     "settings_secret_unreadable",
     "log_consent_settings_missing",
+    "usage_row_set_aside",
 ]
 
 
@@ -498,6 +499,35 @@ class DashboardRetention(BaseModel):
     ttl_days: RetentionTtlDays
 
 
+class DashboardSetAsideUsage(BaseModel):
+    """GB-1: one provider call whose reported token figure was implausible. It
+    counts 0 toward the daily cap; this is the operator's record of it."""
+
+    at: datetime
+    user_id: uuid.UUID | None = None
+    user_email: str | None = None
+    stage: str
+    document_kind: str
+    provider: str
+    model: str
+    #: Which figure was implausible (``prompt_tokens``, ``completion_tokens``,
+    #: ``reasoning_tokens`` or ``total_tokens``) and what the provider reported.
+    field: str
+    figure: int
+
+
+class UsageSetAsideReadRequest(BaseModel):
+    """``POST /api/admin/dashboard/usage-set-aside/read`` (ruling H-3): the newest
+    set-aside call the admin saw; every call up to it is read for that admin."""
+
+    through: datetime
+
+
+class UsageSetAsideReadResponse(BaseModel):
+    #: The admin's read mark after the write (never later than the newest call).
+    read_through: datetime | None = None
+
+
 class AdminDashboardResponse(BaseModel):
     """``GET /api/admin/dashboard`` (#694)."""
 
@@ -507,4 +537,6 @@ class AdminDashboardResponse(BaseModel):
     failed_jobs: DashboardFailedJobs
     upgrade_notice: dict[str, Any] | None = None
     retention: DashboardRetention
+    #: GB-1: calls set aside for an implausible token figure (last 30 days, newest first).
+    usage_set_aside: list[DashboardSetAsideUsage] = []
     notices: list[AdminNotice]

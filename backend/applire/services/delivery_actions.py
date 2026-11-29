@@ -45,12 +45,17 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Literal
 from applire.content_log import content_logger
+from applire.utils.figure_notation import (
+    NUMBER_TOKEN_PATTERN,
+    canonical_number,
+    normalise_figure_text,
+)
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
 
 Kind = Literal["cv", "cover_letter"]
-NarrowMode = Literal["remove", "narrow", "as_goal"]
+NarrowMode = Literal["remove", "narrow", "as_goal", "drop_result"]
 
 
 class ActionNotApplicable(LookupError):
@@ -59,6 +64,25 @@ class ActionNotApplicable(LookupError):
 
 class RewriteFailed(RuntimeError):
     """The model edit returned nothing usable; nothing was written."""
+
+
+class ProposalStale(LookupError):
+    """#856 RULING M-13: the take-out proposal no longer matches the document (the
+    line changed, the finding left, or the line sent back is not the proposed
+    one). Nothing was written; the caller reads the card again (GB-6)."""
+
+
+@dataclass(frozen=True)
+class FigureOutProposal:
+    """#856 RULING M-13 — the line as it would read without the result. Never
+    stored: ``basis`` binds the proposal to the line as it stands now, and the
+    apply step re-derives it. ``after is None`` = not offered (``reason``)."""
+
+    before: str
+    after: str | None
+    basis: str | None
+    reason: str | None = None  # empty | edit_unusable | not_only_deleted | reviewer:<VERDICT>
+    llm_calls: int = 0
 
 
 @dataclass(frozen=True)
@@ -232,7 +256,7 @@ async def narrow_or_remove(
     erreicht?" → Nein). Re-audits."""
     from applire.services.review_actions import load_document, patchable_sections
 
-    if mode not in ("remove", "narrow", "as_goal"):
+    if mode not in ("remove", "narrow", "as_goal", "drop_result"):
         raise ActionNotApplicable(f"unknown mode {mode!r}")
     record = await load_document(kind, doc_id, db, user_id=user_id)
     claim, verdict = _listed_claim(record, finding_key)
@@ -263,6 +287,8 @@ async def narrow_or_remove(
         return await _apply(kind, record, db, changes, finding_key, calls=calls)
     if mode == "as_goal" and verdict.get("verdict") != "inflated":
         raise ActionNotApplicable("as_goal answers an inflatedAspirational finding only")
+    if mode == "drop_result" and verdict.get("detail_key") not in _FIGURE_PLACEMENT_KEYS:
+        raise ActionNotApplicable("drop_result answers a figure-placement finding only")
     hit = _locate(sections, text)
     if hit is None:
         raise ActionNotApplicable("the sentence is no longer in the document")
@@ -272,8 +298,138 @@ async def narrow_or_remove(
                       profile_excerpt=excerpt)
     if new is None:
         raise RewriteFailed(f"the {mode} edit returned nothing usable")
+    if mode == "drop_result" and not result_dropped(verdict, new):
+        logger.info("DELIVERY_EDIT_REFUSED mode=drop_result reason=figure_kept")
+        raise RewriteFailed("the drop_result edit kept the figure")
     changes = [{"section_id": sid, "before": full, "after": _splice(full, start, end, new)}]
     return await _apply(kind, record, db, changes, finding_key, calls=1)
+
+
+def only_deleted(before: str, after: str) -> bool:
+    """#856 RULING M-13 code check: ``after`` only deletes from ``before`` — its
+    words are a subsequence of the original's words (casefolded), so nothing was
+    added, reworded or reordered (a fact)."""
+    src = re.findall(r"\w+", (before or "").casefold())
+    out = re.findall(r"\w+", (after or "").casefold())
+    i = 0
+    for w in out:
+        while i < len(src) and src[i] != w:
+            i += 1
+        if i == len(src):
+            return False
+        i += 1
+    return bool(out)
+
+
+def _figure_out_basis(kind: Kind, doc_id: uuid.UUID, finding_key: str, before: str, after: str) -> str:
+    """The proposal's basis: a keyed digest of (document, finding, the line as it
+    stands, the proposed line). Only the server can mint it, so the apply step
+    writes exactly a line Applire proposed, on the line it was proposed for."""
+    import hashlib
+    import hmac
+
+    from applire.auth.links import derive_key
+
+    msg = "\x1f".join((kind, str(doc_id), finding_key, before, after)).encode("utf-8")
+    return hmac.new(derive_key("figure-out"), msg, hashlib.sha256).hexdigest()[:32]
+
+
+async def review_figure_out(provider, kind: Kind, record, before: str, after: str, figure: str) -> str | None:
+    """#856 RULING M-13: one reviewer call on the before/after pair. Returns the
+    verdict (``FIGURE_OUT_REVIEW_VERDICTS``) or None when unreadable."""
+    from applire.prompts import preamble as _prompt_context
+    from applire.prompts.review_rewrite import (
+        FIGURE_OUT_REVIEW_SYSTEM_PROMPT,
+        FIGURE_OUT_REVIEW_VERDICTS,
+        build_figure_out_review_prompt,
+    )
+    from applire.providers.llm.debug_log import llm_log_stage, set_review_call_meta
+    from applire.providers.llm.usage import llm_usage_context
+
+    set_review_call_meta("reviewer", 1)
+    try:
+        with llm_usage_context(stage="review_figure_out", document_kind=kind,
+                               document_id=getattr(record, "id", None)), llm_log_stage("review_figure_out"):
+            out = await _prompt_context.aparse_json(
+                provider, "review_delivery:figure_out_review",
+                build_figure_out_review_prompt(before, after, figure),
+                system=FIGURE_OUT_REVIEW_SYSTEM_PROMPT, temperature=0.1, max_tokens=200,
+                disable_thinking=True,
+            )
+    except Exception as exc:  # fail-safe: an unreadable review offers nothing
+        logger.info("FIGURE_OUT_REVIEW_UNAVAILABLE (%s)", type(exc).__name__)
+        return None
+    finally:
+        set_review_call_meta(None, None)
+    verdict = out.get("verdict") if isinstance(out, dict) else None
+    return verdict if verdict in FIGURE_OUT_REVIEW_VERDICTS else None
+
+
+async def propose_figure_out(
+    kind: Kind, doc_id: uuid.UUID, finding_key: str, db, provider, *, user_id: uuid.UUID | None = None,
+) -> FigureOutProposal:
+    """#856 RULING M-13 step 1 — "Nein, Zahl herausnehmen": the v2 edit, then the
+    code checks (figure gone, no new number, only deleted), then one reviewer
+    call. Nothing is written and nothing is stored."""
+    from applire.services.review_actions import load_document, patchable_sections
+
+    record = await load_document(kind, doc_id, db, user_id=user_id)
+    claim, verdict = _listed_claim(record, finding_key)
+    if verdict.get("detail_key") not in _FIGURE_PLACEMENT_KEYS:
+        raise ActionNotApplicable("a figure take-out answers a figure-placement finding only")
+    hit = _locate(await patchable_sections(kind, record, db), str(claim.get("text") or ""))
+    if hit is None:
+        raise ActionNotApplicable("the sentence is no longer in the document")
+    _sid, full, start, end = hit
+    before = full[start:end]
+    figures = [str(f) for f in verdict.get("figures") or [] if f]
+    language = await _language(kind, record, db)
+
+    def refused(reason: str, calls: int) -> FigureOutProposal:
+        logger.info("FIGURE_OUT_NOT_OFFERED reason=%s", reason)
+        return FigureOutProposal(before=before, after=None, basis=None, reason=reason, llm_calls=calls)
+
+    new = await _edit(provider, record, kind, "drop_result", before, language=language,
+                      figure=", ".join(figures) or None)
+    if new is None or not new.strip():
+        return refused("edit_unusable", 1)
+    if not result_dropped(verdict, new):
+        return refused("figure_kept", 1)
+    if not only_deleted(before, new):
+        return refused("not_only_deleted", 1)
+    review = await review_figure_out(provider, kind, record, before, new, ", ".join(figures))
+    if review != "SAME_MINUS_RESULT":
+        return refused(f"reviewer:{review}", 2)
+    return FigureOutProposal(before=before, after=new, llm_calls=2,
+                             basis=_figure_out_basis(kind, doc_id, finding_key, before, new))
+
+
+async def apply_figure_out(
+    kind: Kind, doc_id: uuid.UUID, finding_key: str, line: str, basis: str, db,
+    *, user_id: uuid.UUID | None = None,
+) -> DeliveryActionResult:
+    """#856 RULING M-13 step 2 — [Übernehmen]: write the proposed line. The basis
+    is re-derived from the line as it stands now; any difference (the line or
+    the finding changed, another line sent back) is :class:`ProposalStale` and
+    writes nothing. No model call; the re-audit runs as after every edit."""
+    import hmac
+
+    from applire.services.review_actions import load_document, patchable_sections
+
+    record = await load_document(kind, doc_id, db, user_id=user_id)
+    try:
+        claim, _verdict = _listed_claim(record, finding_key)
+    except ActionNotApplicable as exc:
+        raise ProposalStale("the finding is no longer open") from exc
+    hit = _locate(await patchable_sections(kind, record, db), str(claim.get("text") or ""))
+    if hit is None:
+        raise ProposalStale("the line is no longer in the document")
+    sid, full, start, end = hit
+    want = _figure_out_basis(kind, doc_id, finding_key, full[start:end], line)
+    if not basis or not hmac.compare_digest(want, basis):
+        raise ProposalStale("the proposal does not match the line as it stands")
+    changes = [{"section_id": sid, "before": full, "after": _splice(full, start, end, line)}]
+    return await _apply(kind, record, db, changes, finding_key, calls=0)
 
 
 async def translate_spans(
@@ -401,7 +557,10 @@ async def _letter_pin_quotes(record, db) -> list[str]:
 
 
 _WORK_REF = re.compile(r"^work_experience\[(\d+)\]")
-_NUM = re.compile(r"\d+(?:[.,]\d+)*")
+# #855: number tokens are read and compared through the Oracle's ONE figure
+# normaliser, so "1.200" == "1200" == "1 200" and "1,8" == "1.8" — a translation
+# or an edit that rewrites a figure's NOTATION no longer reads as a new number.
+_NUM = re.compile(NUMBER_TOKEN_PATTERN)
 _EMPTY = "<EMPTY>"
 
 
@@ -494,7 +653,7 @@ def _splice(full: str, start: int, end: int, new: str) -> str:
 
 
 def _numbers(s: str) -> list[str]:
-    return [n.replace(",", ".") for n in _NUM.findall(s or "")]
+    return [canonical_number(n) for n in _NUM.findall(normalise_figure_text(s or ""))]
 
 
 def _no_new_numbers(source: str, out: str) -> bool:
@@ -506,8 +665,23 @@ def _same_numbers(a: str, b: str) -> bool:
     return sorted(_numbers(a)) == sorted(_numbers(b))
 
 
+#: #856: the figure-placement detail keys (``review_state.FIGURE_PLACEMENT_KEYS``).
+_FIGURE_PLACEMENT_KEYS = frozenset({"figureOnOtherWork", "figureOnUnquantifiedWork", "figureOnOtherResult"})
+
+
+def result_dropped(verdict: dict, after: str) -> bool:
+    """#856 post-check of "Nein, Zahl herausnehmen": none of the verdict's figures is
+    left in the edited line (the no-new-number check runs in :func:`_edit`). Whether
+    the effect clause went with it is the prompt's task; no check reads it."""
+    from applire.services.review_rewrite import figure_present
+
+    figures = [str(f) for f in verdict.get("figures") or [] if f]
+    return bool(after.strip()) and not any(figure_present(f, after) for f in figures)
+
+
 async def _edit(provider, record, kind: Kind, mode: str, sentence: str, *, language: str,
-                station: str | None = None, profile_excerpt: str | None = None) -> str | None:
+                station: str | None = None, profile_excerpt: str | None = None,
+                figure: str | None = None) -> str | None:
     """One model edit of one sentence. ``""`` = the model answered <EMPTY> (only
     for ``narrow``); None = unusable (truncated, adds a number, unchanged)."""
     from applire.exceptions import LLMTruncatedError
@@ -517,7 +691,7 @@ async def _edit(provider, record, kind: Kind, mode: str, sentence: str, *, langu
     from applire.providers.llm.usage import llm_usage_context
 
     prompt = build_delivery_edit_prompt(mode, sentence, language=language, station=station,
-                                        profile_excerpt=profile_excerpt)
+                                        profile_excerpt=profile_excerpt, figure=figure)
     try:
         with llm_usage_context(stage="review_delivery_action", document_kind=kind,
                                document_id=getattr(record, "id", None)), llm_log_stage("review_delivery_action"):

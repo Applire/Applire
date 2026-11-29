@@ -138,10 +138,11 @@ async def test_without_a_shape_predicate_the_loop_is_unchanged():
 
 
 def test_every_letter_loop_passes_the_shape_predicate():
-    """v1 and v2 alike: the three letter review_and_refine call sites name it."""
+    """v1 and v2 alike: the four letter review_and_refine call sites name it (the fourth,
+    RULING G-2, is the review-only round over the delivered letter)."""
     src = (_backend / "applire" / "services" / "cover_letter.py").read_text()
     calls = src.split("await review_and_refine(")[1:]
-    assert len(calls) == 3
+    assert len(calls) == 4
     for call in calls:
         head = call.split("\n        )\n", 1)[0] if "\n        )\n" in call else call[:3000]
         assert "draft_shape_ok=letter_shape_ok" in call[:4000], head[:200]

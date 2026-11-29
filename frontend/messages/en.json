@@ -361,6 +361,8 @@
     "analysisKeyUnreadable": "Your stored key can't be read right now. Ask your admin."
   },
   "interview": {
+    "noExampleFollowUp": "Have you worked with it, even without a specific example?",
+    "noExampleFollowUpAbout": "About {item}: have you worked with it, even without a specific example?",
     "loading": "Starting interview…",
     "categoryBBadge": "We think you might have this experience based on your background — help us confirm.",
     "discrepancyDetected": "Discrepancy detected",
@@ -435,6 +437,12 @@
       "footnote": "Ticked terms are added to your profile as skills and may appear in your CV. Anything you leave unticked never appears there as your skill; your own words stay. If one of your skills is shown beside a term, the CV for this job names the term in its place.",
       "receipt": "{count, plural, one {# term from the job posting added as your skill: {terms}.} other {# terms from the job posting added as your skills: {terms}.}}",
       "saveFailed": "Your answer could not be saved. Please try again."
+    },
+    "noFigure": {
+      "toggle": "I have no figure for this",
+      "noted": "Noted: no figure for this work.",
+      "notNoted": "Not noted: the answer names no work from your profile.",
+      "notNotedFigure": "Not noted: your answer itself gives a figure."
     }
   },
   "cv": {
@@ -1269,6 +1277,21 @@
       "byAgent": "Confirmed via your agent on {date} · worded as in the job posting {posting}",
       "aliasByYou": "“{name}” confirmed by you · worded as in the job posting {posting}",
       "aliasByAgent": "“{name}” confirmed via your agent · worded as in the job posting {posting}"
+    },
+    "noFigure": {
+      "title": "What you have no figure for",
+      "intro": "Applire writes these pieces of work without a result figure. A figure from another statement is never attributed to them. If you do have a figure, take the entry back and add it.",
+      "youSaid": "“{works}” – you said: “{statement}”",
+      "source": {
+        "interview": "From your interview on {date}",
+        "gap": "From the gap view on {date}",
+        "agent": "Via your assistant on {date}"
+      },
+      "withdraw": "Take back",
+      "confirmBody": "For this work the usual rule applies again: Applire asks about a result, and a figure you give for it may stand with it in one sentence. The entry stays in your history.",
+      "cancel": "Cancel",
+      "confirmWithdraw": "Take back",
+      "error": "That did not work. Please try again."
     }
   },
   "health": {
@@ -1794,6 +1817,7 @@
       "codeHeadingLetter": "Also open in the finished letter:",
       "more": "… and {count} more.",
       "adviceHeading": "Optional – fine to leave as is:",
+      "anchorNotFound": "Refers to text that is not in your document as written. It does not hold the download.",
       "findingGeneric": "A note from the final check – look at that part of the document yourself.",
       "code": {
         "cv-claim_missing": "Your profile backs “{term}”, but the CV does not show it.",
@@ -1822,6 +1846,7 @@
         "letter-closing": "The last paragraph is not a real closing (interest and an invitation to talk).",
         "letter-figure": "In your profile, the figure “{term}” belongs to a different role than the sentence names.",
         "letter-limit": "The letter says you lack “{term}” – you never told us that.",
+        "letter-limit_held": "The letter says you lack “{term}” – but your profile lists “{term}” as your experience. Change the sentence, or correct your profile.",
         "letter-names": "“{term}” is not the name your profile records for it.",
         "letter-identifier": "“{term}” is not written like this in your profile – check the spelling.",
         "letter-availability": "The letter names a start date you did not give.",
@@ -1834,7 +1859,10 @@
         "generic": "An automatic check still flags something here – look at that part of the document.",
         "audit-not_rechecked": "Applire could not check this version; what was open before stays open.",
         "review-incomplete": "The final review did not finish on the delivered version.",
-        "review-unverified": "The document changed after its last review."
+        "review-unverified": "The document changed after its last review.",
+        "review-unnamed": "Our final check rejected this version without naming a reason, even when asked. Read the document once yourself, then decide.",
+        "oracle-figure_placement": "“{term}” — the result and its figure come from another statement of your profile.",
+        "oracle-figure_result": "“{term}” — your profile gives the figure for another result."
       },
       "note": {
         "letter-limit_cut": "We removed a sentence from the letter: it said you lack something you never told us. Removed: {terms}",
@@ -1916,6 +1944,9 @@
       "descOffered": "Everyone can pick these schemes under Settings → Appearance. If you take a chosen scheme off the list, that person sees the default again.",
       "offeredDefaultLocked": "Default – always offered",
       "errorOfferFailed": "The change could not be saved."
+    },
+    "usageSetAside": {
+      "markRead": "Mark as read"
     }
   },
   "documents": {
@@ -1953,6 +1984,7 @@
     "letterFailed": "Cover letter failed",
     "letterExpired": "Cover letter expired",
     "letterOpen": "Open cover letter",
+    "openFailed": "The document could not be opened. Please try again.",
     "typeLetter": "Cover letter"
   },
   "explainers": {
@@ -2075,7 +2107,9 @@
       "team_size_bullet_changed": "Number in the bullet changed: you put the corrected team size into this bullet.",
       "team_size_bullet_kept": "Bullet left as is: the CV shows no team-size line for this role, so two numbers never stand side by side.",
       "availability_recorded": "Recorded your availability.",
-      "availability_cleared": "Removed your availability."
+      "availability_cleared": "Removed your availability.",
+      "no_figure_recorded": "Noted: you have no figure for this work.",
+      "no_figure_withdrawn": "Taken back: the usual rule applies to this work again."
     }
   },
   "mergeGate": {
@@ -2343,7 +2377,18 @@
       "unaskedSend": "Answer",
       "unaskedDone": "Thanks – the next version can use it.",
       "unaskedQuestion": "Applire asks",
-      "errorOpenPointsChanged": "The open points just changed. Reload the page and decide on the current points."
+      "errorOpenPointsChanged": "The open points changed in the meantime. The card now shows the current ones: decide on those.",
+      "qFigureSource": "Did exactly this work produce that result?",
+      "qFigureResult": "Does the figure measure exactly this result?",
+      "keepFigure": "Yes, keep it",
+      "keepFigureAll": "Yes, keep it – for all {n} open points",
+      "keepFigureSub": "For this document only.",
+      "figureOut": "No, take the figure out",
+      "figureOutSub": "The result leaves the line with its figure; its own statement stays in your profile.",
+      "figureOutProposalIntro": "This is how the line would read:",
+      "figureOutApply": "Apply",
+      "figureOutCancel": "Cancel",
+      "figureOutFailed": "The figure could not be taken out cleanly."
     }
   },
   "upgradeNotice": {
@@ -2751,6 +2796,8 @@
     "activityTitle": "Latest in the activity log",
     "activityLink": "Full activity log",
     "retentionOffBanner": "Automatic deletion is off. {count, plural, one {# other person has} other {# other people have}} an account on this instance — their data stays until you or they delete it.",
+    "usageSetAsideBanner": "{count, plural, one {One AI call reported an implausible token figure and was not counted toward the daily limit.} other {# AI calls reported implausible token figures and were not counted toward the daily limit.}}",
+    "usageSetAsideItem": "{when} · {person} · {stage} ({kind}) · {provider} · {figure} tokens reported",
     "chipBackupPending": "Backup — not set up yet",
     "chipFailedJobs": "{count, plural, one {# failed job} other {# failed jobs}} — see below",
     "reasonKeyRequired": "The person has no AI provider key and no grant",
@@ -3100,9 +3147,20 @@
     "triageCandidateLimit": "An honest limit you state yourself — there is nothing positive your profile would need to back.",
     "crossLanguageUnconfirmed": "This sentence is in a different language from your profile. We could not confirm that it restates your profile entry — so it is a note, not an accusation.",
     "entailmentNarrow": "The automatic checks could not decide this; the result comes from a narrow content check.",
+    "figureOnOtherWork": "Writes {figure} as the result of “{work}”. Your profile states the figure on its own: “{recorded}”. Keep it only if this work produced it — otherwise write the figure with its own statement.",
+    "figureOnUnquantifiedWork": "Writes {figure} as the result of “{work}”, for which you said you have no figure. Write the work without it, or tell your profile which result it produced.",
+    "figureOnOtherResult": "Gives {figure} for “{result}”. Your profile gives the figure for another result: “{recorded}”. Keep it only if the figure measures exactly this result – otherwise write it with its own statement.",
     "figuresTrace": "Every figure is backed by your profile.",
     "noCheckableContent": "Nothing to check — a general or formulaic statement.",
     "titleNotHeld": "States the title “{title}”, which no position in your profile holds — a title is yours only when you hold or held it.",
+    "titleNotHeldAtPosition": "States the title “{title}” for this position; your profile records “{recorded}” there — a title is yours only where you hold or held it.",
+    "titleNotCompared": "Prints the title “{title}” in another language than your profile, which records “{recorded}”. A translated title is not compared — check that it says the same.",
+    "employerNotRecorded": "Names the employer “{employer}”, which no position in your profile records.",
+    "employerNotNamed": "This position names no employer your profile records.",
+    "levelNotRecorded": "States “{stated}” for {language}; your profile records “{recorded}”.",
+    "languageNotRecorded": "Names the language “{language}”, which your profile does not record.",
+    "datesNotRecorded": "Gives “{dates}” for this position; your profile records “{recorded}”.",
+    "institutionNotRecorded": "Names the institution “{institution}”; your profile records “{recorded}”.",
     "postingTermNotHeld": "Names “{term}” — the job posting’s word for a requirement your profile meets only in part, and a word your profile never uses. Write what you did in your own words.",
     "postingSkillNotHeld": "Names the skill “{term}” in the job posting’s words — your profile shows related work but never names this skill, and you have not confirmed it as yours.",
     "postingTermOtherLanguage": "Names “{term}” — the job posting’s word for a requirement your profile meets only in part. Your profile is in another language, so whether this is your own word could not be checked.",

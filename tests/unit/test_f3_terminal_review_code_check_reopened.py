@@ -15,8 +15,9 @@ fact, A-9); the corrector reproduced an earlier draft and the loop stopped on
 The rule now (ADR-076 / ADR-039, WP-FR): the row's status follows the VERDICT. A fail
 path whose last verdict raised no blocking finding is a ``pass`` that says a code check
 reopened the draft (the check reports itself — its own ATS row, or the delivered-draft
-note); a fail path whose verdict rejected the draft without naming anything is
-``not_applicable`` (unknown), never an open finding. A verdict-bearing fail stays a fail.
+note); a fail path whose final verdict rejected the draft without naming anything,
+also when asked once, is one open point (``review.unnamed``; Sorbet gate-blockers,
+GARH step 3). A verdict-bearing fail stays a fail.
 """
 import sys
 from pathlib import Path
@@ -65,10 +66,21 @@ def test_a_minor_only_verdict_reopened_by_a_code_check_is_a_pass():
     assert NO_ISSUE_TEXT not in (check.details or "")
 
 
-@pytest.mark.parametrize("path", ["cycle_detected", "exhausted"])
-def test_a_rejection_that_named_nothing_is_unknown_not_open(path):
-    check = _check(_settle(path, approved=False))
+def test_a_rejection_that_named_nothing_after_a_correction_is_unverified():
+    check = _check(_settle("exhausted", approved=False))
     assert check.status == "not_applicable", check.details
+    assert NO_ISSUE_TEXT not in (check.details or "")
+    assert "Open findings" not in (check.details or "")
+
+
+def test_a_final_rejection_that_named_nothing_is_one_open_point():
+    """GARH step 3 (Sorbet gate-blockers): the loop asks a nameless rejection once for
+    its reason; a final verdict that still names nothing is one point the person
+    decides (``review.unnamed``), never a list of findings it did not write."""
+    check = _check(_settle("cycle_detected", approved=False))
+    assert check.status == "fail", check.details
+    assert (check.details_key, check.details_params) == ("terminal-review-open", {"count": 1})
+    assert [n.key for n in check.notes] == ["review.unnamed"]
     assert NO_ISSUE_TEXT not in (check.details or "")
     assert "Open findings" not in (check.details or "")
 
