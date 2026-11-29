@@ -3106,9 +3106,9 @@ async def _record_no_figure_switch(
     The lines THIS answer wrote (per entry) are noted directly, except a line
     that itself carries a figure (MD-GB11 2: never "no figure"). When the
     answer wrote no line, the switch writes nothing by itself (MD-GB11 1): the
-    held lines that name a gap concept as a whole word and carry no figure are
-    put to the person in the ``no_figure`` confirmation, and only their choice
-    writes. ``{"works": [...]}``, or ``{"works": [], "reason": ...}`` with
+    held lines that carry no figure and name a gap concept as a whole word or
+    are restated by the answer (``no_figure.restates``) are put to the person in
+    the ``no_figure`` confirmation, and only their choice writes. ``{"works": [...]}``, or ``{"works": [], "reason": ...}`` with
     ``figure_in_answer`` / ``asked`` / ``no_work_in_answer``."""
     from applire.services.profile.commit import CommitProvenance, commit_ops
     from applire.services.profile.reconcile import no_figure as nf
@@ -3146,7 +3146,7 @@ async def _record_no_figure_switch(
         await commit_ops(db, ops, provenance, record=profile_record, grounding=None, snapshot=None)
         return {"works": [w for o in ops for w in o.works]}
     concepts = [str(c).strip() for c in (cluster or {}).get("gaps") or [] if str(c).strip()]
-    candidates = nf.switch_candidates(profile_record.profile_json or {}, concepts)
+    candidates = nf.switch_candidates(profile_record.profile_json or {}, concepts, answer=message)
     works: list[str] = []
     entry_ids: list[str] = []
     for entry_id, lines in candidates.items():
