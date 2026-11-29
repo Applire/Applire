@@ -102,7 +102,8 @@ def test_the_anchor_answer_is_read_one_entry_per_issue_or_not_at_all():
     assert read_anchors(ok, 2) == [("A", False), ("B", True)]
     assert read_anchors({"anchors": [{"anchor": "A"}, {"anchor": "B", "missing": "yes"}]}, 2) == [("A", False), ("B", False)]
     assert read_anchors({"anchors": [{"n": 1, "anchor": "A"}]}, 2) is None       # one short
-    assert read_anchors({"anchors": [{"n": True, "anchor": "A"}]}, 1) == [("A", False)]  # a bool is no index
+    # a bool is no index: True is read by position (here 2), so issue 1 has no answer
+    assert read_anchors({"anchors": [{"n": 2, "anchor": "B"}, {"n": True, "anchor": "A"}]}, 2) is None
     assert read_anchors({"issues": []}, 1) is None and read_anchors(None, 1) is None
 
 
@@ -384,3 +385,41 @@ def test_a_german_vault_sentence_in_an_english_bullet_counts_as_restated():
     assert vault_sentence_restated(vault, [bullet])
     # German function words are no content: they neither count nor carry the share
     assert not vault_sentence_restated(vault, ["Das wurde an die Teams so übergeben, werden wir sehen."])
+
+
+def test_a_short_subject_is_named_only_as_a_whole_token():
+    cap = TerminalNote(kind="code", key="cv.skills_cap", subjects=("S3",), text="x")
+    said = "Die Skills-Liste liegt über der Obergrenze; der Cap-Check nennt S3 als den zu entfernenden Eintrag."
+    assert _card([said], notes=(cap,))[said]["tag"] == "form"
+    inside = "The S3x bucket policy claims a hardening the profile does not record."
+    assert "tag" not in _card([inside], notes=(cap,))[inside]
+
+
+# --- 5. a limit the candidate stated with "nie" grounds the letter's sentence ---------
+
+from applire.services.limit_grounding import ungrounded_limits  # noqa: E402
+
+
+def test_a_limit_stated_with_nie_is_read_as_a_denial_on_both_sides():
+    ledger = [{"concept": "Integration platforms",
+               "surface_forms": ["Integration platforms", "Integrationsplattformen"]}]
+    denied = [{"concept": "Referenzarchitektur", "statement":
+               "Referenzdesigns für Integrationsplattformen habe ich nie erstellt; die zentrale "
+               "Schnittstellenplattform habe ich betrieben."}]
+    letter = {"body": {"paragraphs": ["I have not created reference designs for integration platforms."]}}
+    assert ungrounded_limits(letter, ledger, denied) == []
+    # the same sentence without that statement is still an invented limit
+    assert [f.concept for f in ungrounded_limits(letter, ledger, [])] == ["Integration platforms"]
+    # and a letter's own "nie" is read as a denial too
+    de = {"body": {"paragraphs": ["Integrationsplattformen habe ich nie aufgebaut."]}}
+    assert [f.concept for f in ungrounded_limits(de, ledger, [])] == ["Integration platforms"]
+
+
+def test_the_class_call_is_not_asked_about_a_point_not_found():
+    from applire.services.point_class import _open_findings
+
+    settle = ReviewSettle(path="review_only", approved=False, blocking_issues=(IAC[0], HELM[0]),
+                          minor_issues=(), rounds=1, settled={},
+                          anchor_facts=((IAC[0], IAC[1], False), (HELM[0], HELM[1], True)))
+    texts, _ = _open_findings(settle_to_outcome(settle, chain_id="cv_terminal_review"))
+    assert texts == [HELM[0]]

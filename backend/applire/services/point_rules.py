@@ -97,7 +97,11 @@ def advisory_class_restated(text: str, notes: list[dict], anchor: str = "") -> s
     the document words it is about, when it names them — is one of those subjects: a
     finding anchored on other words (the bullet that states a level, a title) is about
     those words and keeps its own class. ``coverage`` wins over ``form``."""
-    from applire.services.ats_audit import _norm, surface_present
+    from applire.services.ats_audit import _norm, surface_present, surface_present_whole_token
+
+    def _names(subject: str, t: str) -> bool:
+        # a short subject ("S3") only as a whole token
+        return (surface_present if len(subject.strip()) >= 4 else surface_present_whole_token)(subject, t)
 
     t = _norm(text or "")
     a = _norm(anchor or "")
@@ -106,8 +110,8 @@ def advisory_class_restated(text: str, notes: list[dict], anchor: str = "") -> s
         key = str(n.get("key") or "")
         if n.get("kind") != "code" or key not in _TERM_SUBJECT_KEYS:
             continue
-        subjects = [s for s in (n.get("subjects") or []) if isinstance(s, str) and len(s.strip()) >= 3]
-        named = [s for s in subjects if surface_present(s, t)]
+        subjects = [s for s in (n.get("subjects") or []) if isinstance(s, str) and len(s.strip()) >= 2]
+        named = [s for s in subjects if _names(s, t)]
         if named and (not a or any(_norm(s) == a for s in subjects)):
             found.add(advisory_class(key))
     if not found:
