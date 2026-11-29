@@ -78,6 +78,8 @@ class PlacementItem:
     #: same clause of the line, and the homes holding EVERY figure of that clause.
     partners: frozenset[str] = frozenset()
     joint: frozenset[str] = frozenset()
+    #: MD-GB17: when a home is a scope fact of its role, that role's scope facts.
+    scope: frozenset[str] = frozenset()
 
 
 def link_group(home: list[EvidenceUnit], index: VaultIndex) -> frozenset[str]:
@@ -137,6 +139,29 @@ def _no_figure_records(profile: Any, owners: set[str]) -> list[tuple[str, str]]:
             said = rec["statement"].strip()
             out.append((f"metadata.unquantified_works[{i}]", f"{works} — {said}" if works else said))
     return out
+
+
+_ENTRY = re.compile(r"^work_experience\[(\d+)\]")
+
+
+def _role_scope(profile: Any, index: VaultIndex, entry: int) -> frozenset[str]:
+    """MD-GB17: the paths of a role's scope facts, as the profile records them
+    (a fact, the schema's own): every ``role_fact_projections`` field of the
+    entry — its structured field, and the entry line its recorded quote is."""
+    raw = profile.model_dump(mode="json") if hasattr(profile, "model_dump") else profile
+    entries = (raw or {}).get("work_experience") or []
+    if not (0 <= entry < len(entries)) or not isinstance(entries[entry], dict):
+        return frozenset()
+    projections = entries[entry].get("role_fact_projections") or {}
+    if not isinstance(projections, dict):
+        return frozenset()
+    prefix = f"work_experience[{entry}]"
+    fields = {f"{prefix}.{k}" for k in projections}
+    quotes = {_bare_text(p.get("quote")) for p in projections.values() if isinstance(p, dict) and p.get("quote")}
+    return frozenset(
+        u.path for u in index.units
+        if u.path in fields or (u.path.startswith(prefix + ".") and _bare_text(u.text) in quotes)
+    )
 
 
 def _bare_text(text: str) -> str:
@@ -221,6 +246,11 @@ def collect_items(
             for u in units:
                 groups[alias[u.path]] = groups.get(alias[u.path], frozenset()) | link_group([u], index)
             owners = set().union(*(set(u.owner_ids) for u in listed)) if listed else set()
+            scope: frozenset[str] = frozenset()
+            for i in {int(m.group(1)) for u in units if (m := _ENTRY.match(u.path))}:
+                role = _role_scope(profile, index, i)
+                if role & {u.path for u in units}:
+                    scope |= role
             partners: frozenset[str] = frozenset()
             joint: frozenset[str] = frozenset()
             clause = held_by[fig.raw][0]
@@ -243,6 +273,7 @@ def collect_items(
                     alias=alias,
                     partners=partners,
                     joint=joint,
+                    scope=scope,
                 )
             )
     return items
@@ -349,6 +380,10 @@ def decide(
             # direction): the figure measures something else.
             return "other_result"
         allowed = frozenset().union(*(item.groups.get(h, frozenset({h})) for h in stating))
+        if stating & item.scope:
+            allowed |= item.scope  # MD-GB17: the stated home is a scope fact of its role
+    elif item.scope:
+        allowed |= item.scope
     if not works:
         return "placed"
     nf_paths = {p for p, _ in item.no_figure}

@@ -543,3 +543,120 @@ async def test_a_change_without_a_usable_answer_places_no_companion():
     shown): the period is not placed on the change's behalf."""
     v, _ = await _run(OEE_LINE, _PerFigure({"61": "MALFORMED", "73": "MALFORMED", "18": None}), vault=_oee_vault())
     assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherResult" and "18" in v.detail
+
+
+# ── MD-GB17: scope facts of one role listed together ─────────────────────────
+# Shape of the re-probe's 19296052 summary line (synthetic wording): two scope
+# facts of the role joined by "and"; the judge credits the budget to the other
+# scope fact. Fact (the schema's own record): the role's scope facts are its
+# `role_fact_projections` (the structured field and the entry line its quote
+# names). A scope figure of the role beside another scope fact of the same role
+# is that role's scope; a scope figure credited to a piece of work, or a result
+# credited to a scope fact, is still held.
+
+AREAS = "Verantwortung für zwei Fertigungsbereiche mit 38 Mitarbeitenden im Dreischichtbetrieb."
+BUDGET = "Budgetverantwortung ca. 6 Mio. € (Personal, Instandhaltung, Material-Gemeinkosten)."
+MES = "MES-Rollout an der Pilotlinie geleitet."
+
+
+def _scope_vault(projections=True):
+    v = _vault([BUDGET, OEE_OUTCOME], [AREAS, MES])
+    w = v["work_experience"][0]
+    w["budget_managed"] = "ca. 6 Mio. €"
+    if projections:
+        w["role_fact_projections"] = {
+            "team_size": {"unit": None, "quote": AREAS, "value": "38", "provenance": "derived"},
+            "budget_managed": {"unit": "€", "quote": BUDGET, "value": "ca. 6 Mio. €", "provenance": "derived"},
+        }
+    return v
+
+
+_SCOPE_RESULTS = {"€6": "6 Mio", "38": "38 Mitarbeitenden"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("line,works", [
+    ("Responsible for two production areas and an approximately €6 million budget.", {"€6": "zwei Fertigungsbereiche"}),
+    ("Led 38 people in three shifts and a budget of about €6 million.",
+     {"€6": "zwei Fertigungsbereiche", "38": "zwei Fertigungsbereiche"}),
+    ("Managed an approximately €6 million budget and 38 employees.", {"38": "Budgetverantwortung"}),
+], ids=["budget-beside-areas", "budget-beside-headcount", "headcount-beside-budget"])
+async def test_a_scope_figure_beside_another_scope_fact_of_the_role_is_placed(line, works):
+    v, unavailable = await _run(line, _PerFigure(_SCOPE_RESULTS, works=works), vault=_scope_vault())
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key, v.detail)
+
+
+@pytest.mark.asyncio
+async def test_a_scope_figure_credited_to_a_piece_of_work_is_still_held():
+    """The whole department's head count written as the size of one project."""
+    v, _ = await _run("Led a team of 38 on the MES rollout at the pilot line.", Judge(work="MES-Rollout", result="38 Mitarbeitenden"),
+                      vault=_scope_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_a_result_credited_to_a_scope_fact_is_still_held():
+    """A result figure (its home is no scope fact) credited to the role's areas."""
+    v, _ = await _run("Responsible for two production areas, raising OEE from 61% to 73% within 18 months.",
+                      Judge(work="zwei Fertigungsbereiche", result="von 61 % auf 73 %"), vault=_scope_vault())
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_without_the_roles_scope_record_the_budget_beside_the_areas_is_held():
+    """No projection records which lines are the role's scope: no fact, today's rule."""
+    v, _ = await _run("Responsible for two production areas and an approximately €6 million budget.",
+                      Judge(work="zwei Fertigungsbereiche", result="6 Mio"), vault=_scope_vault(projections=False))
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_a_figure_the_judge_places_on_a_statement_that_is_no_scope_fact_gets_no_scope_credit():
+    """The count 38 is held by the role's head-count line AND by a maintenance
+    line; the judge says the line's 38 is the maintenance one and credits it to
+    the production areas: the scope rule only applies when the stated home is a
+    scope fact."""
+    vault = _scope_vault()
+    vault["work_experience"][0]["achievements"].append("Wartungsplan für 38 Spritzgussmaschinen eingeführt.")
+    v, _ = await _run("Responsible for two production areas with 38 injection moulding machines under a maintenance plan.",
+                      Judge(work="zwei Fertigungsbereiche", result="Wartungsplan"), vault=vault)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_a_count_whose_home_is_no_scope_fact_credited_to_the_areas_is_still_held():
+    """14 machines belong to the MES line (no scope fact): crediting them to the
+    production areas is a moved count, whatever the role's scope record says."""
+    vault = _scope_vault()
+    vault["work_experience"][0]["achievements"].append("MES an 14 Spritzgussmaschinen eingeführt.")
+    v, _ = await _run("Responsible for two production areas with 14 injection moulding machines.",
+                      Judge(work="zwei Fertigungsbereiche", result="14 Spritzguss"), vault=vault)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
+
+
+@pytest.mark.asyncio
+async def test_the_structured_scope_field_alone_makes_the_budget_a_scope_fact():
+    """The budget is recorded only as the role's structured field (its projection
+    names no line): the field is the scope fact."""
+    vault = _scope_vault()
+    w = vault["work_experience"][0]
+    w["achievements"] = [OEE_OUTCOME]
+    w["role_fact_projections"]["budget_managed"]["quote"] = None
+    v, unavailable = await _run("Responsible for two production areas and an approximately €6 million budget.",
+                                Judge(work="zwei Fertigungsbereiche", result="6 Mio"), vault=vault)
+    assert unavailable == 0 and v.verdict == "grounded", (v.verdict, v.detail_key)
+
+
+@pytest.mark.asyncio
+async def test_another_roles_identical_line_is_not_this_roles_scope():
+    """An earlier role holds the same words as this role's scope quote (and a 6 Mio.
+    € figure of its own, so its lines are shown to the judge); the judge credits
+    this role's budget to that earlier role's line: a figure moved across roles."""
+    vault = _scope_vault()
+    vault["work_experience"].append({"id": "22222222-2222-2222-2222-222222222222", "role": "Schichtleiter",
+                                     "company": "Example Plastics GmbH", "start_date": "2012-01", "end_date": "2017-03",
+                                     "achievements": ["Ersatzteillager mit 6 Mio. € Bestand aufgebaut."],
+                                     "responsibilities": [AREAS.upper()]})
+    v, _ = await _run("Responsible for two production areas and an approximately €6 million budget.",
+                      Judge(work="VERANTWORTUNG", result="Budgetverantwortung"), vault=vault)
+    assert v.verdict == "misattributed" and v.detail_key == "figureOnOtherWork"
