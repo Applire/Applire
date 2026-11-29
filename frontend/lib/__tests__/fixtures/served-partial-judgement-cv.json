@@ -39,6 +39,7 @@
    "delivery": null,
    "document": "cv",
    "failed": 0,
+   "held_item_limits": null,
    "keywords": {
     "claimable_concepts": [],
     "delivery": {

@@ -369,6 +369,11 @@ class ATSReport(BaseModel):
     pinned_facts: Optional[list[PinnedFactReportEntry]] = None
     # ADR-099 cl. 4–5: None on reports persisted before the field.
     delivery: Optional[DeliveryState] = None
+    # ADR-100 am. (Sorbet gate blockers, T-7): the letter sentences that state a lack
+    # of an item the profile holds (``code``/``letter.limit_held`` notes), computed by
+    # EVERY audit door on the delivered text and profile. ``[]`` = audited, none; None
+    # = a report persisted before the field (or a CV), never read as "none found".
+    held_item_limits: Optional[list[CheckNote]] = None
 
 
 class TruthfulnessSummary(BaseModel):

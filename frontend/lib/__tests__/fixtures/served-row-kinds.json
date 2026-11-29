@@ -96,6 +96,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -268,6 +269,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -509,6 +511,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -681,6 +684,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -890,6 +894,7 @@
     },
     "document": "cv",
     "failed": 1,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -1079,6 +1084,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -1268,6 +1274,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -1452,6 +1459,7 @@
     "delivery": null,
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": null,
@@ -1605,6 +1613,7 @@
     },
     "document": "cover_letter",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -1794,6 +1803,7 @@
     },
     "document": "cover_letter",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -1983,6 +1993,7 @@
     },
     "document": "cover_letter",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -2188,6 +2199,7 @@
     },
     "document": "cover_letter",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -2377,6 +2389,7 @@
     },
     "document": "cover_letter",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -2582,6 +2595,7 @@
     },
     "document": "cover_letter",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -2754,6 +2768,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -2995,6 +3010,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -3272,6 +3288,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -3539,6 +3556,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -3720,6 +3738,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -3848,6 +3867,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -4040,6 +4060,7 @@
     },
     "document": "cv",
     "failed": 1,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -4233,6 +4254,7 @@
     },
     "document": "cv",
     "failed": 1,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -4428,6 +4450,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -4618,6 +4641,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -4827,6 +4851,7 @@
     },
     "document": "cv",
     "failed": 1,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -5079,6 +5104,7 @@
     },
     "document": "cv",
     "failed": 1,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -5337,6 +5363,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -5610,6 +5637,7 @@
     },
     "document": "cv",
     "failed": 1,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {
@@ -5814,6 +5842,7 @@
     },
     "document": "cv",
     "failed": 0,
+    "held_item_limits": null,
     "keywords": {
      "claimable_concepts": [],
      "delivery": {

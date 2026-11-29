@@ -187,6 +187,37 @@ def _strengths_the_ledger_supports(
     return kept
 
 
+def _keyword_gaps_the_ledger_supports(
+    keyword_gaps: list[str] | None, keyword_ledger: list[dict[str, Any]] | None
+) -> list[str]:
+    """The model's ``keyword_gaps`` list, minus every entry the published ledger marks
+    claimable — the twin of :func:`_strengths_the_ledger_supports` (E-4: the ledger has
+    the last word on every published list). Delivery run 3 (daniel5): the ledger read
+    "Django" as the person's own (a technology of a position, the denial contradicted),
+    and the agent's ``analyze_gaps`` still listed it as a missing keyword — the list the
+    CV writer is also handed as "keywords to address".
+
+    ADR-062 clause 1: **FACT** — a status-enum read of the row(s) naming that exact
+    concept; an entry naming no row is kept. The pass can only remove an entry."""
+    if not keyword_gaps:
+        return list(keyword_gaps or [])
+    claimable: set[str] = set()
+    for row in keyword_ledger or []:
+        if isinstance(row, dict) and row.get("claimable"):
+            for name in [row.get("concept", ""), *(row.get("surface_forms") or [])]:
+                if isinstance(name, str) and _norm_gap(name):
+                    claimable.add(_norm_gap(name))
+    kept: list[str] = []
+    for item in keyword_gaps:
+        if not isinstance(item, str):
+            continue
+        if _norm_gap(item) in claimable:
+            clog.debug("gap analysis: dropped %r from keyword_gaps — the ledger marks it claimable", item)
+            continue
+        kept.append(item)
+    return kept
+
+
 def _job_inputs(job: JobAnalysis) -> dict:
     """The JD fields that feed the analysis — also the score-bearing inputs."""
     return {
@@ -1599,7 +1630,9 @@ async def _run_analysis(
         strengths=_strengths_the_ledger_supports(
             data.get("strengths", []), keyword_ledger
         ),
-        keyword_gaps=data.get("keyword_gaps", []),
+        keyword_gaps=_keyword_gaps_the_ledger_supports(
+            data.get("keyword_gaps", []), keyword_ledger
+        ),
         category_a=scored["category_a"],
         category_b=scored["category_b"],
         category_c=scored["category_c"],

@@ -287,6 +287,7 @@ _STATE_NOTE_KEYS = {
     "terminal-review-unverified-clean": "review.unverified",
 }
 _NOT_RECHECKED_KEY = "audit.not_rechecked"
+_HELD_LIMIT_KEY = "letter.limit_held"  # limit_grounding.HELD_LIMIT_KEY
 
 
 def _is_letter(record) -> bool:
@@ -355,6 +356,42 @@ def _points_hash(base_hash: str | None, finding_keys: list[str]) -> str:
     payload = json.dumps({"terminal": base_hash, "truth": sorted(finding_keys)}, sort_keys=True,
                          ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def held_limit_points(record, base: dict | None = None) -> list[dict]:
+    """T-7: the letter sentences that state a lack of an item the profile holds, as
+    card notes — read from the LIVE report every audit door writes
+    (``ats_report.held_item_limits``), so a re-check, an edit or a take-out holds or
+    releases on the text that ships. A line the held terminal-review row ``base``
+    already lists (the generation loop's own delivered-draft note) is that row's
+    point, not a second one. ``[]`` for a CV and for a report persisted before the
+    field (no new hold on a stored report, as ``audit_state`` NULL: ADR-099)."""
+    if not _is_letter(record):
+        return []
+    report = getattr(record, "ats_report", None)
+    lines = report.get("held_item_limits") if isinstance(report, dict) else None
+    if not isinstance(lines, list):
+        return []
+
+    def _subject(n: dict) -> str:
+        subjects = n.get("subjects") or []
+        return rs.norm_quote(subjects[0]) if subjects and isinstance(subjects[0], str) else ""
+
+    listed = {
+        _subject(n) for n in ((base or {}).get("notes") or [])
+        if isinstance(n, dict) and n.get("kind") == "code" and n.get("key") == _HELD_LIMIT_KEY
+    }
+    points: list[dict] = []
+    for n in lines:
+        if not (isinstance(n, dict) and n.get("key") == _HELD_LIMIT_KEY and _subject(n)):
+            continue
+        if _subject(n) in listed:
+            continue
+        points.append({
+            "kind": "code", "key": _HELD_LIMIT_KEY, "subjects": list(n.get("subjects") or [])[:1],
+            "text": str(n.get("text") or ""), "finding_key": f"limit:{_subject(n)}",
+        })
+    return points
 
 
 def _audit_points(record) -> list[dict]:
@@ -446,7 +483,7 @@ def open_points_check(record) -> dict | None:
       :func:`truth_points`) and the audit-state lines (:func:`_audit_points`) into ONE
       ``terminal-review-open`` check whose ``open_points_hash`` covers all of them."""
     base = _terminal_check(record, _HELD_KEYS)
-    extra = _audit_points(record) + truth_points(record)
+    extra = _audit_points(record) + truth_points(record) + held_limit_points(record, base)
     base_key = base.get("details_key") if base else None
     # An incomplete review alone is still served as the ONE open-points card (with
     # its "no review read the delivered version" line), so the person can decide it.
