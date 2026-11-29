@@ -4405,6 +4405,16 @@ async def _terminal_review_letter(
         reviewed_cell["subject"] = copy.deepcopy(_subject_of(d))
         return _wrapped(source, _subject_of(d))
 
+    # GB-16 (v2): a loop run with ``final_review`` looks the final verdict's anchors (a
+    # separate anchor call) up in the composed letter the reviewer read; a loop without
+    # it carries the kwargs and checks nothing.
+    from applire.services.load_bearing import stringify_draft as _stringify
+
+    anchor_kwargs: dict = (
+        dict(anchor_text=lambda d: _stringify(_subject_of(d)), anchor_ledger=keyword_ledger)
+        if is_v2 else {}
+    )
+
     # ADR-076 amended 2026-08-29 (3-L1, #547 residual): the TERMINAL mount's
     # RENDER MEASURE wrapper — wraps the ALREADY drafting-wrapped
     # corrector_prompt_fn (words vs budget) once more with the REAL page
@@ -4601,6 +4611,7 @@ async def _terminal_review_letter(
             signal_issues_fn=_limit_signal_fn,
             checks_fn=_v2_checks,
             on_settle=_record_settle,
+            **anchor_kwargs,
         )
         entered_via_condense = False
         if _canon(settled) == _canon(current):
@@ -4828,6 +4839,7 @@ async def _terminal_review_letter(
                     signal_issues_fn=_limit_signal_fn,
                     checks_fn=_v2_checks,
                     on_settle=_record_settle,
+                    **anchor_kwargs,
                 )
                 # 784:71: the floor round's patch ships unreviewed — a structural
                 # defect keeps the reviewed condensed draft.

@@ -75,6 +75,46 @@ ADVICE_CODE_KEYS: dict[str, str] = {
 ADVICE_CLASSES = ("coverage", "form")
 
 
+#: Advisory code facts whose ``subjects`` are terms (a competence, a skill, a project) —
+#: a reviewer finding naming one of them restates the fact. Not the facts whose subjects
+#: are employers or pages (``cv.role_budget``, ``cv.page_length`` …): naming an employer
+#: restates nothing.
+_TERM_SUBJECT_KEYS = frozenset(
+    k for k, v in ADVICE_CODE_KEYS.items() if v.startswith("coverage")
+) | {"cv.skill_spelling", "cv.skill_duplicate", "cv.skills_cap", "cv.skills_cap_held"}
+
+
+def advisory_class(key: str) -> str:
+    """The class of an advisory code fact: ``coverage`` or ``form`` (its description's
+    first word; the composer facts are ``form``)."""
+    return "coverage" if ADVICE_CODE_KEYS.get(key, "").startswith("coverage") else "form"
+
+
+def advisory_class_restated(text: str, notes: list[dict], anchor: str = "") -> str | None:
+    """GB-16: the class of the advisory code fact among ``notes`` that the finding
+    ``text`` restates, else ``None``. A finding restates a fact when its text names one
+    of the fact's term subjects (the product's presence reading) and its ``anchor`` —
+    the document words it is about, when it names them — is one of those subjects: a
+    finding anchored on other words (the bullet that states a level, a title) is about
+    those words and keeps its own class. ``coverage`` wins over ``form``."""
+    from applire.services.ats_audit import _norm, surface_present
+
+    t = _norm(text or "")
+    a = _norm(anchor or "")
+    found: set[str] = set()
+    for n in notes:
+        key = str(n.get("key") or "")
+        if n.get("kind") != "code" or key not in _TERM_SUBJECT_KEYS:
+            continue
+        subjects = [s for s in (n.get("subjects") or []) if isinstance(s, str) and len(s.strip()) >= 3]
+        named = [s for s in subjects if surface_present(s, t)]
+        if named and (not a or any(_norm(s) == a for s in subjects)):
+            found.add(advisory_class(key))
+    if not found:
+        return None
+    return "coverage" if "coverage" in found else "form"
+
+
 def is_advice(note: dict) -> bool:
     """An advice line: a finding classed coverage/form, a coverage/form code fact, or a
     "… and N more" line that hides advice only (stored with ``advice: true``)."""
@@ -82,6 +122,9 @@ def is_advice(note: dict) -> bool:
     if key == "more":
         return note.get("advice") is True
     if kind == "finding":
+        if note.get("anchor_found") is False:
+            # GB-16: its anchor is not in the delivered document, also after one re-ask
+            return True
         return str(note.get("tag") or "").strip().lower() in ADVICE_CLASSES
     if kind == "code":
         return key in ADVICE_CODE_KEYS

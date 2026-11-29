@@ -44,9 +44,11 @@ def _open_findings(outcome) -> tuple[list[str], list[int]]:
     from applire.services.terminal_review_outcome import TerminalNote
 
     checks = {t for t, _ in (getattr(outcome, "check_issues", ()) or ())}
+    # GB-16: a finding whose anchor is not in the document holds nothing — not asked about
+    unanchored = {t for t, _, found in (getattr(outcome, "anchor_facts", ()) or ()) if not found}
     texts = [
         t for t in dict.fromkeys(outcome.blocking_issues)
-        if isinstance(t, str) and t.strip() and t not in checks
+        if isinstance(t, str) and t.strip() and t not in checks and t not in unanchored
     ]
     note_idx = [
         i for i, n in enumerate(outcome.notes)
