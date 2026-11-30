@@ -93,3 +93,36 @@ def test_reply_reading_accepts_only_the_three_verdicts():
     assert sc.read_verdict({"analysis": "no verdict"}) is None
     assert sc.read_verdict(["backed"]) is None
     assert sc.read_verdict(None) is None
+
+
+def test_profile_view_carries_technologies_project_roles_stories_summary_and_denials():
+    profile = {
+        "work_experience": [{"id": "w1", "role": "Engineer", "company": "Finleap", "start_date": "2019",
+                             "responsibilities": ["Built REST APIs."], "technologies": ["Python", "Flask", ""]}],
+        "projects": [{"name": "Migration", "role": "Lead", "associated_experience": "w1", "description": "ECS to EKS",
+                      "technologies": ["Helm"]}],
+        "signature_stories": [{"title": "Faster deploys", "challenge": "Deploys took 45 minutes.", "outcome": "8 minutes.",
+                               "experience_refs": ["w1"]}],
+        "volunteer_activities": [{"role": "Coach", "organization": "Club", "description": ""}],
+        "publications": [{"title": "Paper", "venue": "Journal", "published_date": "2020"}],
+        "professional_summary": {"en": "Backend engineer.", "de": None},
+        "metadata": {"denied_concepts": [{"concept": "Kubernetes"}, {"concept": "Kubernetes"}]},
+    }
+    view = sc.render_statement_check_profile(profile).split("\n")
+    assert view[0] == "Role: Engineer, Finleap, 2019 to present"
+    assert "  - Technologies used: Python, Flask" in view
+    assert "Project: Migration (Lead,  to present; in the role Engineer, Finleap): ECS to EKS" in view
+    assert "  - Technologies used: Helm" in view
+    assert "Volunteer: Coach, Club" in view
+    assert "Story: Faster deploys (in the role Engineer, Finleap): situation: Deploys took 45 minutes.; outcome: 8 minutes." in view
+    assert "Publication: Paper, Journal, 2020" in view
+    assert "Summary the person wrote: Backend engineer." in view
+    assert view[-1] == "The candidate stated they do NOT have: Kubernetes"
+    assert sc.render_statement_check_profile(None) == ""
+
+
+def test_profile_view_is_cut_at_a_line_and_says_so():
+    profile = {"work_experience": [{"role": "R", "company": "C", "responsibilities": ["x" * 900] * 40}]}
+    view = sc.render_statement_check_profile(profile)
+    assert len(view) <= sc._PROFILE_MAX_CHARS + 60
+    assert view.endswith("(… the profile records more; not shown)")

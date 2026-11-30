@@ -22,10 +22,9 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping
 
-from applire.prompts.point_class import render_profile_record
 
 #: The prompt's version, recorded with every measurement of it.
-STATEMENT_CHECK_PROMPT_VERSION = "v1"
+STATEMENT_CHECK_PROMPT_VERSION = "v2"
 
 STATEMENT_CHECK_SYSTEM_PROMPT = """Applire helps one person apply for one job. It keeps the person's profile (what they have recorded about their work, skills, qualifications and languages, and what they said they do not have), writes a CV and a cover letter from it, and checks every statement in those documents against the profile before the person sends them under their own name.
 
@@ -37,10 +36,10 @@ Why it matters, both ways:
 
 How to read:
 - The profile and the document may be in different languages. A faithful translation or paraphrase is backed.
-- Narrower, shorter or more careful wording than the profile is backed. A skill or tool may be backed by the work descriptions, not only by the skills list.
+- Narrower, shorter or more careful wording than the profile is backed. A skill or tool may be backed by the work descriptions or a role's technologies, not only by the skills list.
 - Where the statement stands is part of what it says: a bullet under a role claims the work for that role and employer; a sentence in a letter paragraph is read together with that paragraph.
 - A statement is not backed when it adds something the profile does not record, makes a figure, level, scope or result different or larger, places work at a different employer, project or role than the profile does, or claims something the person said they do not have.
-- Results and work: a result the profile records for a role or project may stand in the same sentence as a piece of work of that same role or project. The statement is not backed only when it says that this work caused the result ("thereby", "as a result", "which led to", "dadurch", "damit", "wodurch") and the profile does not say so.
+- Results and work: a result the profile records for a role or project may stand in the same sentence as other work of that same role or project. But when the statement says that the work caused the result, with words such as "thereby", "as a result", "which led to", "by doing this", "dadurch", "damit", "wodurch", "so dass", check the profile for that cause: if the profile records the result without saying that it came from this work, the statement is not backed, even though the work and the result are each recorded.
 - Work the person said has no figure: a statement that gives that work a figure as its result is not backed.
 - A statement that only describes the employer or the job, and claims nothing about the person, needs no backing: answer "backed".
 - The comparison results are facts about spelling and position, not verdicts. They miss translations, paraphrases and wording that differs, and they may point at the wrong line. Use them as pointers; decide from the profile.
@@ -73,6 +72,108 @@ def _txt(v: Any) -> str:
 def _q(text: Any, limit: int = 240) -> str:
     t = _txt(text)
     return "«" + (t if len(t) <= limit else t[: limit - 1] + "…") + "»"
+
+
+#: The profile block's bound: a profile is a few KB in this form; a larger one is
+#: cut at a line boundary and says so.
+_PROFILE_MAX_CHARS = 16_000
+
+
+def render_statement_check_profile(profile: Mapping[str, Any] | None) -> str:
+    """What the profile RECORDS, one item per line, as data: roles (employer, title,
+    dates, team size, budget, every responsibility and achievement, the technologies
+    used), projects with the role they belong to, degrees, certifications, language
+    levels, skills, the summary the person wrote, signature stories, volunteer work,
+    publications and the stated denials. Personal details, ids and provenance are
+    left out. The base lines follow ``prompts.point_class.render_profile_record``
+    (the view the measured arm used); the technologies, the project's role, the
+    summary, stories, volunteer work and publications are added because the Oracle's
+    own index holds them and a statement may rest on them. ``""`` for no profile."""
+    if not isinstance(profile, Mapping) or not profile:
+        return ""
+    lines: list[str] = []
+    owner_of: dict[str, str] = {}
+    for w in profile.get("work_experience") or []:
+        if not isinstance(w, Mapping):
+            continue
+        if w.get("id"):
+            owner_of[str(w["id"])] = f"{_txt(w.get('role'))}, {_txt(w.get('company'))}"
+        head = f"Role: {_txt(w.get('role'))}, {_txt(w.get('company'))}, {_txt(w.get('start_date'))} to {_txt(w.get('end_date')) or 'present'}"
+        if w.get("team_size"):
+            head += f"; team size {_txt(w.get('team_size'))}"
+        if w.get("budget_managed"):
+            head += f"; budget {_txt(w.get('budget_managed'))}"
+        lines.append(head)
+        lines += [f"  - {_txt(x)}" for x in (w.get("responsibilities") or []) + (w.get("achievements") or []) if _txt(x)]
+        tech = [_txt(t) for t in w.get("technologies") or [] if _txt(t)]
+        if tech:
+            lines.append("  - Technologies used: " + ", ".join(tech))
+    for p in profile.get("projects") or []:
+        if not isinstance(p, Mapping):
+            continue
+        at = owner_of.get(str(p.get("associated_experience") or ""), "")
+        lines.append(
+            f"Project: {_txt(p.get('name'))} ({_txt(p.get('role'))}, {_txt(p.get('start_date'))} to {_txt(p.get('end_date')) or 'present'}"
+            + (f"; in the role {at}" if at else "") + f"): {_txt(p.get('description'))}"
+        )
+        lines += [f"  - {_txt(x)}" for x in (p.get("responsibilities") or []) + (p.get("achievements") or []) if _txt(x)]
+        tech = [_txt(t) for t in p.get("technologies") or [] if _txt(t)]
+        if tech:
+            lines.append("  - Technologies used: " + ", ".join(tech))
+    for v in profile.get("volunteer_activities") or []:
+        if isinstance(v, Mapping):
+            lines.append(f"Volunteer: {_txt(v.get('role'))}, {_txt(v.get('organization') or v.get('org'))}: {_txt(v.get('description'))}".rstrip(": "))
+            lines += [f"  - {_txt(x)}" for x in (v.get("responsibilities") or []) + (v.get("achievements") or []) if _txt(x)]
+    for st in profile.get("signature_stories") or []:
+        if not isinstance(st, Mapping):
+            continue
+        at = "; ".join(owner_of[r] for r in st.get("experience_refs") or [] if r in owner_of)
+        parts = [f"{k}: {_txt(st.get(f))}" for k, f in (("situation", "challenge"), ("what the person did", "mechanism"),
+                                                         ("outcome", "outcome"), ("compared with", "benchmark")) if _txt(st.get(f))]
+        lines.append(f"Story: {_txt(st.get('title'))}" + (f" (in the role {at})" if at else "") + (": " + "; ".join(parts) if parts else ""))
+    for e in profile.get("education") or []:
+        if isinstance(e, Mapping):
+            lines.append(f"Degree: {_txt(e.get('degree'))} {_txt(e.get('field'))}, {_txt(e.get('institution'))}, {_txt(e.get('start_date'))} to {_txt(e.get('end_date'))}")
+    for c in profile.get("certifications") or []:
+        if isinstance(c, Mapping):
+            lines.append("Certification: " + ", ".join(x for x in (_txt(c.get("name")), _txt(c.get("issuing_organization")), _txt(c.get("date_obtained"))) if x))
+        elif _txt(c):
+            lines.append("Certification: " + _txt(c))
+    for pub in profile.get("publications") or []:
+        if isinstance(pub, Mapping):
+            lines.append("Publication: " + ", ".join(x for x in (_txt(pub.get("title")), _txt(pub.get("venue")), _txt(pub.get("published_date"))) if x))
+        elif _txt(pub):
+            lines.append("Publication: " + _txt(pub))
+    langs = [f"{_txt(x.get('language'))} {_txt(x.get('level'))}".strip() for x in profile.get("languages") or [] if isinstance(x, Mapping)]
+    if langs:
+        lines.append("Languages: " + ", ".join(langs))
+    skills = [
+        _txt(x.get("name")) + (f" ({_txt(x.get('proficiency'))})" if x.get("proficiency") else "")
+        for x in profile.get("skills") or [] if isinstance(x, Mapping) and _txt(x.get("name"))
+    ]
+    if skills:
+        lines.append("Skills: " + ", ".join(skills))
+    summary = profile.get("professional_summary")
+    if isinstance(summary, Mapping):
+        texts = [_txt(summary.get(k)) for k in ("en", "de") if _txt(summary.get(k))]
+    else:
+        texts = [_txt(summary)] if _txt(summary) else []
+    for t in texts:
+        lines.append("Summary the person wrote: " + t)
+    meta = profile.get("metadata") if isinstance(profile.get("metadata"), Mapping) else {}
+    denied = list(dict.fromkeys(
+        _txt(d.get("concept")) for d in (meta.get("denied_concepts") or []) if isinstance(d, Mapping) and _txt(d.get("concept"))
+    ))
+    if denied:
+        lines.append("The candidate stated they do NOT have: " + "; ".join(denied))
+    out, used = [], 0
+    for line in lines:
+        if used + len(line) + 1 > _PROFILE_MAX_CHARS:
+            out.append("(… the profile records more; not shown)")
+            break
+        out.append(line)
+        used += len(line) + 1
+    return "\n".join(out)
 
 
 def render_no_figure_records(profile: Mapping[str, Any] | None) -> list[str]:
@@ -206,7 +307,7 @@ def build_statement_check_prompt(
     if paragraph:
         parts.append(f"The whole paragraph: {_txt(paragraph)}")
     parts.append(f"Statement: {_txt(statement)}")
-    record = render_profile_record(dict(profile)) if isinstance(profile, Mapping) else ""
+    record = render_statement_check_profile(profile)
     parts.append("Profile:\n" + (record or "(none)"))
     nf = render_no_figure_records(profile)
     if nf:
