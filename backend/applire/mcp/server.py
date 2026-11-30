@@ -690,8 +690,13 @@ _JD_DERIVED_FIELDS: dict[str, list[str]] = {
 # Its own `kind` ("generated_document") and notice, never the job-posting one:
 # that notice says "neither you nor Applire authored", which is false here.
 # Marked only when the text is actually present (status ready).
-#: The open points' text and the advice lines' text in an ``open_points`` envelope.
-_POINT_TEXT = ("open_points.findings[].text", "open_points.advice[].text")
+#: The open points' and the advice lines' words in an ``open_points`` envelope: ``text``
+#: (a document sentence or a posting term) and ``plain`` (the reviewer's own note, or a
+#: catalog sentence that quotes the statement or names the terms; point_rules.plain_sentence).
+_POINT_TEXT = (
+    "open_points.findings[].text", "open_points.findings[].plain",
+    "open_points.advice[].text", "open_points.advice[].plain",
+)
 
 _GENERATED_DOCUMENT_FIELDS: dict[str, list[str]] = {
     "get_cv_status": ["tailored_data", *_POINT_TEXT],

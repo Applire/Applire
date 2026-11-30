@@ -110,7 +110,10 @@ async def test_status_tool_names_each_open_point_with_its_text_and_a_sentence(se
     assert f["plain"].endswith("Did exactly this work produce that result?")
     # the points' text is the document's own wording: marked like the document
     uc = out["untrusted_content"]
-    assert uc["kind"] == "generated_document" and "open_points.findings[].text" in uc["fields"]
+    assert uc["kind"] == "generated_document"
+    assert {"open_points.findings[].text", "open_points.findings[].plain"} <= set(uc["fields"])
+    # the sentence quotes the document's statement: its words are marked too
+    assert MES_EN.rstrip(".") in f["plain"]
 
 
 @pytest.mark.asyncio
@@ -273,7 +276,8 @@ async def test_decide_open_points_marks_the_point_text_as_document_content(seede
     out = await _call(seeded, "decide_open_points", {"cv_id": cv_id, "keep": True, "basis": basis})
     assert [f["text"] for f in out["open_points"]["findings"]] == [MES_EN]
     uc = out["untrusted_content"]
-    assert uc["kind"] == "generated_document" and uc["fields"] == ["open_points.findings[].text"]
+    assert uc["kind"] == "generated_document"
+    assert uc["fields"] == ["open_points.findings[].text", "open_points.findings[].plain"]
 
 
 @pytest.mark.asyncio
@@ -285,7 +289,7 @@ async def test_apply_figure_out_marks_the_remaining_point_text_as_document_conte
                                                    "line": proposal["line"], "basis": proposal["basis"]})
     assert [f["text"] for f in out["open_points"]["findings"]] == [MAINT_EN]
     assert out["untrusted_content"]["kind"] == "generated_document"
-    assert "open_points.findings[].text" in out["untrusted_content"]["fields"]
+    assert {"open_points.findings[].text", "open_points.findings[].plain"} <= set(out["untrusted_content"]["fields"])
 
 
 @pytest.mark.asyncio
@@ -294,7 +298,7 @@ async def test_take_out_point_marks_the_remaining_point_text_as_document_content
     rewrite, _seen = _removing(MAINT_EN)
     out = await _call(seeded, "take_out_point", {"cv_id": cv_id, "text": MAINT_EN}, rewrite=rewrite)
     assert set(out["untrusted_content"]["fields"]) >= {
-        "changes[].before", "changes[].after", "open_points.findings[].text",
+        "changes[].before", "changes[].after", "open_points.findings[].text", "open_points.findings[].plain",
     }
 
 
@@ -304,4 +308,6 @@ async def test_advice_text_on_the_status_door_is_marked_as_document_content(seed
     await _with_note(seeded, record)
     out = await _call(seeded, "get_cv_status", {"cv_id": cv_id})
     assert any(a["key"] == "cv.missing_terms" for a in out["open_points"]["advice"])
-    assert "open_points.advice[].text" in out["untrusted_content"]["fields"]
+    # the note's sentence (point_rules.NOTE_SENTENCES, Lead L's row) names the posting
+    # terms: its words are marked like the document's
+    assert {"open_points.advice[].text", "open_points.advice[].plain"} <= set(out["untrusted_content"]["fields"])

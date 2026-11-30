@@ -88,7 +88,7 @@ async def test_letter_status_names_each_held_statement_with_its_text(db, red_let
     assert op["count"] == 2 and op["decided"] is False and op["basis"] == _held_basis(red_letter)
     assert sorted(f["text"] for f in op["findings"]) == sorted([MISPLACED, UNBACKED])
     assert all(f["point"] is True and f["plain"] for f in op["findings"])
-    assert "open_points.findings[].text" in out["untrusted_content"]["fields"]
+    assert {"open_points.findings[].text", "open_points.findings[].plain"} <= set(out["untrusted_content"]["fields"])
 
 
 @pytest.mark.asyncio
@@ -123,4 +123,4 @@ async def test_letter_decision_marks_the_point_text_as_document_content(db, red_
                                                  "basis": _held_basis(red_letter)})
     assert out["open_points"]["decided"] is True and len(out["open_points"]["findings"]) == 2
     assert out["untrusted_content"]["kind"] == "generated_document"
-    assert out["untrusted_content"]["fields"] == ["open_points.findings[].text"]
+    assert out["untrusted_content"]["fields"] == ["open_points.findings[].text", "open_points.findings[].plain"]
