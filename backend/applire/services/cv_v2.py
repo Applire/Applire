@@ -1417,8 +1417,10 @@ def _results_a_cut_would_drop(before: dict, cut: Sequence[str], profile_json: An
     """
     from applire.services.figure_placement import change_figures
 
+    # The generation copy carries `WorkEntry.model_dump()` roles, whose provenance
+    # records hold a `datetime` — serialised as the stored profile writes it.
     held_numbers = (
-        set(_NUMBER.findall(json.dumps(profile_json, ensure_ascii=False).replace(",", ".")))
+        set(_NUMBER.findall(json.dumps(profile_json, ensure_ascii=False, default=str).replace(",", ".")))
         if profile_json is not None else None
     )
 
