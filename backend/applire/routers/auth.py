@@ -36,7 +36,7 @@ from applire.auth.sessions import (
     revoke_user_sessions,
 )
 from applire.auth.setup import setup_required
-from applire.auth.throttle import ThrottleSaturated, login_key, login_throttle
+from applire.auth.throttle import ThrottleSaturated, check_reentered_password, login_key, login_throttle
 from applire.config import settings
 from applire.db.session import get_db
 from applire.services.admin.links import revoke_open_links
@@ -218,7 +218,9 @@ async def change_password(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Self-service change (session only). Other sessions are revoked; this one stays."""
-    if not await verify_password(body.current, user.password_hash):
+    if not await check_reentered_password(
+        request, user.id, lambda: verify_password(body.current, user.password_hash)
+    ):
         # 403, not 401: the shell's 401 handler must not treat a typo as a lost session.
         raise auth_error(403, "invalid_credentials", "The current password is incorrect.")
     try:

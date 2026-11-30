@@ -51,7 +51,7 @@ import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import AsyncIterator
+from typing import AsyncIterator, Awaitable, Callable
 
 from fastapi import Request
 
@@ -221,3 +221,24 @@ def setup_key(request: Request) -> tuple[str]:
 #: Process-wide buckets. Separate objects = separate budgets (cl. 14).
 login_throttle = Throttle()
 setup_throttle = Throttle()
+
+
+async def check_reentered_password(
+    request: Request, user_id: object, check: "Callable[[], Awaitable[bool]]"
+) -> bool:
+    """A password a signed-in person re-enters (a password change, deleting the
+    account) is checked in the login bucket of that account and client: five
+    free failures, then the same doubling delay; a success clears the bucket.
+    A saturated queue answers ``False`` without running ``check``."""
+    key = login_key("", request, account_id=user_id)
+    try:
+        async with login_throttle.attempt(key):
+            await login_throttle.wait(key)
+            ok = await check()
+            if ok:
+                login_throttle.record_success(key)
+            else:
+                login_throttle.record_failure(key)
+            return ok
+    except ThrottleSaturated:
+        return False
