@@ -69,6 +69,9 @@ def test_every_cv_reviewer_door_states_the_rule_and_carries_no_coverage_demand()
         if p is None:
             continue
         assert "COVERAGE IS NOT A FINDING" in p, name
+        flat = " ".join(p.split())
+        assert ("a CLAIMABLE keyword the CV does not show is never an issue — do not raise it, "
+                "demand it or waive it, as blocking or as minor.") in flat, name
         assert "VERIFIED COVERAGE" not in p, name
         assert "set approved=false and name it in your issues so the writer surfaces it" not in p
         assert "incomplete against what the ledger required" not in p
@@ -81,6 +84,9 @@ def test_every_letter_reviewer_door_states_the_rule_and_carries_no_coverage_dema
     for p in doors:
         assert "VERIFIED COVERAGE CHECK" not in p
         assert "COVERAGE IS NOT A FINDING" in p
+        flat = " ".join(p.split())
+        assert ("a CLAIMABLE ledger term the letter does not use is never an issue — do not raise "
+                "it, demand it or waive it, as blocking or as minor.") in flat
         assert "GROUNDING WAIVER" not in p
 
 
