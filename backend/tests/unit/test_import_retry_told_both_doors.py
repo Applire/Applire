@@ -74,6 +74,8 @@ async def test_a_turn_that_timed_out_was_not_retried() -> None:
     with pytest.raises(ReconcileFailedError) as info:
         await _merge_failing("interview", LLMTimeoutError("t1"), dict(_EMPTY))
     assert info.value.retried is False
+    # The receipt counts the attempts it made (one: B4-4), never "twice".
+    assert "after 1 attempt(s)" in str(info.value)
 
 
 @pytest.mark.asyncio

@@ -196,7 +196,7 @@ async def reconcile(
             attempt, type(failure).__name__,
         )
         failed = ReconcileFailedError(
-            "The reconcile call failed twice; nothing was merged."
+            f"The reconcile call failed after {attempt} attempt(s); nothing was merged."
         )
         failed.retried = retried_after_timeout
         raise failed from failure
