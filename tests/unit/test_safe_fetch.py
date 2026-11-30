@@ -363,7 +363,8 @@ async def test_tier2_route_aborts_non_get_and_skipped_resources(net):
 
 @pytest.mark.asyncio
 async def test_tier2_installs_the_route_guard_before_navigating(net, monkeypatch):
-    """The guard must be on the page BEFORE goto, or the first request escapes."""
+    """The guard is on the browser context (every page of it, popups included)
+    BEFORE the first page exists and before goto."""
     from unittest.mock import AsyncMock, MagicMock
 
     from applire.services import scraper
@@ -371,12 +372,14 @@ async def test_tier2_installs_the_route_guard_before_navigating(net, monkeypatch
     net({"www.stepstone.de": [PUBLIC]})
     calls: list[str] = []
     page = MagicMock()
-    page.route = AsyncMock(side_effect=lambda *a, **k: calls.append("route"))
     page.goto = AsyncMock(side_effect=lambda *a, **k: calls.append("goto"))
     page.wait_for_selector = AsyncMock()
     page.content = AsyncMock(return_value="<html><body><main>" + "Engineer " * 60 + "</main></body></html>")
+    context = MagicMock()
+    context.route = AsyncMock(side_effect=lambda *a, **k: calls.append("route"))
+    context.new_page = AsyncMock(side_effect=lambda *a, **k: calls.append("page") or page)
     browser = MagicMock()
-    browser.new_page = AsyncMock(return_value=page)
+    browser.new_context = AsyncMock(return_value=context)
     browser.close = AsyncMock()
     pw = MagicMock()
     pw.chromium.launch = AsyncMock(return_value=browser)
@@ -386,8 +389,12 @@ async def test_tier2_installs_the_route_guard_before_navigating(net, monkeypatch
     monkeypatch.setattr("playwright.async_api.async_playwright", lambda: cm)
     text = await scraper._fetch_tier2("https://www.stepstone.de/job/1")
     assert "Engineer" in text
-    assert calls == ["route", "goto"]
-    assert page.route.call_args.args == ("**/*", scraper._tier2_route)
+    assert calls == ["route", "page", "goto"]
+    assert context.route.call_args.args == ("**/*", scraper._tier2_route)
+    assert browser.new_context.call_args.kwargs == {"service_workers": "block"}
+    launch = pw.chromium.launch.call_args.kwargs
+    assert launch["proxy"] == scraper._TIER2_NO_NETWORK_PROXY
+    assert list(launch["args"]) == list(scraper._TIER2_BROWSER_ARGS)
 
 
 def test_frozen_signature():

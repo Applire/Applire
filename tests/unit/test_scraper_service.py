@@ -84,8 +84,11 @@ def _mock_playwright_cm(html: str):
     mock_page = AsyncMock()
     mock_page.content = AsyncMock(return_value=html)
 
+    mock_context = AsyncMock()
+    mock_context.new_page = AsyncMock(return_value=mock_page)
+
     mock_browser = AsyncMock()
-    mock_browser.new_page = AsyncMock(return_value=mock_page)
+    mock_browser.new_context = AsyncMock(return_value=mock_context)
 
     mock_pw = MagicMock()
     mock_pw.chromium.launch = AsyncMock(return_value=mock_browser)

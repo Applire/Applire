@@ -367,6 +367,15 @@ _REFUSED_REASON = (
 # Tier 2 never needs these to read a posting's text — not fetched at all.
 _TIER2_SKIPPED_RESOURCES = frozenset({"image", "media", "font"})
 
+# Tier 2's browser has no network of its own: every request the route sees is
+# fetched by ``safe_get``, and the browser's own proxy is an address where
+# nothing listens (loopback included), so a connection the route does not see
+# (a WebSocket, a window the page opens, a worker) fails. WebRTC may send UDP
+# only through that proxy, i.e. not at all; service workers are blocked and the
+# route sits on the whole context (a popup is a new page of the same context).
+_TIER2_NO_NETWORK_PROXY = {"server": "http://127.0.0.1:9", "bypass": "<-loopback>"}
+_TIER2_BROWSER_ARGS = ("--force-webrtc-ip-handling-policy=disable_non_proxied_udp",)
+
 # Response headers that describe the ORIGINAL bytes; httpx hands back decoded
 # content, so passing them through to Chromium would corrupt the body.
 _HOP_HEADERS = frozenset({"content-encoding", "content-length", "transfer-encoding", "connection"})
@@ -434,7 +443,8 @@ async def _fetch_tier2(url: str) -> str | None:
     """Render *url* with Playwright Chromium and extract text.
 
     The URL is checked before Chromium starts; every request the page makes is
-    routed through :func:`_tier2_route` (the safe fetcher).
+    routed through :func:`_tier2_route` (the safe fetcher), and whatever the
+    route does not see fails at the browser's unreachable proxy.
     """
     from playwright.async_api import async_playwright
 
@@ -444,9 +454,14 @@ async def _fetch_tier2(url: str) -> str | None:
     token = _tier2_refusals.set(hits)
     try:
         async with async_playwright() as pw:
-            browser = await pw.chromium.launch(headless=True)
-            page = await browser.new_page()
-            await page.route("**/*", _tier2_route)
+            browser = await pw.chromium.launch(
+                headless=True,
+                proxy=_TIER2_NO_NETWORK_PROXY,
+                args=list(_TIER2_BROWSER_ARGS),
+            )
+            context = await browser.new_context(service_workers="block")
+            await context.route("**/*", _tier2_route)
+            page = await context.new_page()
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=30_000)
                 try:
