@@ -250,6 +250,7 @@ async def patch_user(
         user.disabled_at = _now()
         await seams.revoke_user_sessions(db, user.id)
         await seams.revoke_all_tokens(db, user.id)  # bumps link_epoch (cl. 18)
+        await revoke_open_links(db, user.id)  # an enable never revives an older link
         await audit.record(db, actor_id=actor.id, action="user.disabled", target_type="user",
                            target_id=user.id, details={})
     elif disabled is False and user.disabled_at is not None:

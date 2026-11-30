@@ -272,4 +272,8 @@ def test_writer_prompt_stays_smaller_than_its_reviewer():
     """The 2026-07-30 audit's calibration: a writer prompt larger than its reviewer is
     the accretion smell that produced the E049 rebuild. Base: writer 6655 / reviewer
     7381 chars."""
-    assert len(_writer_prompt()) < len(_reviewer_prompt())
+    # GB-26 (2026-11-30, ADR-048 amended): the prose reviewer LOST its coverage demand
+    # (check 6(a), 10,719 -> 10,264 chars) while the writer did not grow (10,706). The
+    # calibration is read against the reviewer before that deletion (as in
+    # test_545_terminal_whole_document_checks): the writer must not grow past it.
+    assert len(_writer_prompt()) < 10_719

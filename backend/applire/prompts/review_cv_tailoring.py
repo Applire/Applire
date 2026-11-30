@@ -237,15 +237,11 @@ Check for ALL of the following:
 6. KEYWORD LEDGER (ADR-048) — the source material ends with a KEYWORD LEDGER block listing
    CLAIMABLE keywords (terms the candidate truthfully supports) and a DO NOT CLAIM list (no
    evidence found for them in the profile). Two checks:
-   (a) VERIFIED COVERAGE (US213, #122): do NOT scan for absent claimable keywords yourself — a
-       deterministic literal check runs before you and, when claimable keywords are verifiably
-       absent, a VERIFIED COVERAGE CHECK block is appended to your input naming them with their
-       profile evidence. Treat that list as ground truth. While any listed term is un-waived,
-       set approved=false and name it in your issues so the writer surfaces it FROM THE GIVEN
-       EVIDENCE. Your only coverage judgment is the grounding WAIVER: if surfacing a term would
-       stretch beyond its stated evidence, waive it (name term + reason in feedback) — a waived
-       term does not block approval. Grounding strictly OUTRANKS coverage; NEVER ask the writer
-       to fabricate, stretch, or force a term that does not genuinely fit.
+   (a) COVERAGE IS NOT A FINDING: a CLAIMABLE keyword the CV does not show is never an issue —
+       do not raise it, demand it or waive it, as blocking or as minor. The writer had the list
+       before drafting; what is still missing reaches the candidate as an optional note.
+       Grounding strictly OUTRANKS coverage; NEVER ask the writer to fabricate, stretch, or
+       force a term.
    (b) FORBIDDEN CLAIM: if any DO NOT CLAIM (honest-gap) concept appears in the CV presented as
        something the candidate has, has done, or knows, flag it — this is a fabrication.
 7. PINNED FACT NOT DELIVERED (ADR-077): when a PINNED FACTS CHECK block is appended to your
@@ -285,7 +281,7 @@ _MANDATE_PROSE = """\
 WHAT IS BLOCKING IN THIS PASS: a failure of one of the numbered checks above EXCEPT check 2
 (role ownership is visibility-only — its enforcement is the deterministic audit that follows),
 and nothing else. Those checks are the whole of your mandate — they are the ways this CV can be
-untrue, misattributed, or incomplete against what the ledger required. Anything else you notice
+untrue, misattributed, or claiming what the ledger forbids. Anything else you notice
 is "minor" BY DEFINITION: bullet wording, bullet order, which achievement leads an entry,
 summary phrasing that does not change what is claimed, length. You are not the CV's
 editor. You are the check on whether it tells the truth.
@@ -331,7 +327,9 @@ noise, not thoroughness.
    practice") is a real strength, and a document that drops it under-sells the candidate. Name
    the profile evidence that is not represented and where it would belong. Never ask for a
    skills-list entry — a tag is not evidence — and never ask for anything the profile does not
-   already support. Checks 11 and 12 answer story figures and skills-list shape; not here.
+   already support. A posting term or keyword the CV does not use is not this finding (check
+   6(a)): name evidence, never a word. Checks 11 and 12 answer story figures and skills-list
+   shape; not here.
 
 10. VOICE — does this read as written by a person? The tell is mechanical uniformity, and every
    pattern below is one of our own quality rules applied without exception:

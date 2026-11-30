@@ -419,3 +419,22 @@ async def test_each_admin_action_writes_exactly_one_audit_row(env, erase_calls, 
     if target:
         assert rows[0].target_user_id == target.id
     assert all("@" not in str(v) for v in rows[0].detail.values())
+
+
+@pytest.mark.asyncio
+async def test_a_link_issued_before_a_disable_stays_dead_after_the_enable(env):
+    from applire.services.admin import links
+
+    db, client, _, _ = env
+    user = await add_user(db)
+    _, raw = await links.issue_link(db, user, "reset")
+    await db.commit()
+    for disabled in (True, False):
+        r = await client.patch(f"/api/admin/users/{user.id}", json={"disabled": disabled}, headers=ORIGIN_HEADERS)
+        assert r.status_code == 200
+    r = await client.post("/api/auth/links/inspect", json={"token": raw}, headers=ORIGIN_HEADERS)
+    assert r.status_code == 200 and r.json()["state"] == "used"
+    r = await client.post(
+        "/api/auth/links/redeem", json={"token": raw, "password": "a long new password"}, headers=ORIGIN_HEADERS
+    )
+    assert r.json()["detail"]["error_code"] == "link_used"

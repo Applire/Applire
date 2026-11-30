@@ -716,7 +716,7 @@ def build_v2_fields_block(
         )
     if required_vault_skills:
         lines.append(
-            "JD-REQUIRED SKILLS THE PROFILE HOLDS — each must be findable in the skills list, "
+            f"{JD_REQUIRED_SKILLS_HEAD} — each must be findable in the skills list, "
             "in the OUTPUT LANGUAGE (a translated or recorded form is the same skill). Two of "
             "them that name ONE competence (an acronym and its expansion, a synonym, a standard "
             "and its discipline) share ONE entry — an acronym with its expansion in parentheses, "
@@ -724,6 +724,18 @@ def build_v2_fields_block(
             + ", ".join(f'"{s}"' for s in required_vault_skills)
         )
     return "\n".join(lines)
+
+
+#: GB-26 (founder ruling 2026-11-30, ADR-048 amended 2026-11-30): the v2 fields block is
+#: the WRITER's — the reviewers and the corrector read the same block in their source, and
+#: its "JD-REQUIRED SKILLS … must be findable" line read there as a demand. Appended to
+#: the reviewer/corrector source only, after the block, when that line is present.
+JD_REQUIRED_SKILLS_HEAD = "JD-REQUIRED SKILLS THE PROFILE HOLDS"
+V2_REQUIRED_SKILLS_REVIEW_NOTE = (
+    "JD-REQUIRED SKILLS (above) were the writer's list before drafting. One of them the draft "
+    "does not show is never an issue — do not raise it, demand it or waive it, as blocking or "
+    "as minor; what is still missing reaches the candidate as an optional note."
+)
 
 
 # Sorbet WP-Q3 (2026-11-15, bench base 956bad2f, luna): the terminal corrector added
@@ -749,7 +761,7 @@ V2_REFINEMENT_ADDENDUM = """
 - LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked
   [listed only — no role bullet or story states it] may be named in the skills list or a
   list of tools, never written into a bullet or the summary as a responsibility, ownership
-  or outcome — also when a review asks for coverage of it.
+  or outcome.
 - ONE HOME PER FACT: when a finding says a work entry's bullet and its nested project state
   the same work or result, keep it in the project's bullets and remove it from the entry's
   bullets. Never drop the project for it. Only the SAME work moves: the entry keeps every

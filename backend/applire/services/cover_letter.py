@@ -125,16 +125,6 @@ def _critic_report_for_door(raw):
 
     return critic_report_for_door(raw)
 
-# M5.4.2 (3) (founder, 2026-09-11): how many absent claimable terms the LETTER's
-# reviewer may be shown — and therefore demand — in one round. The number is the
-# one `prompts/review_cover_letter.py` used to ASK for in prose ("DEMAND AT MOST
-# TWO terms per round") and did not get; it now bounds the deterministic block
-# instead (`keyword_ledger.rank_coverage_demand`). Letter-scoped on purpose: the
-# three CV call sites pass nothing and see an unchanged block (contract 3 of the
-# Nougat build-3 work packages; whether the CV side follows is a `decide:` line
-# on the Writer collector, not this build).
-LETTER_COVERAGE_TERMS_PER_ROUND: int = 2
-
 
 async def _condense_call(provider, prompt: str, *, stage: str, system: str = SYSTEM_PROMPT) -> dict:
     """The ONE shaping of a letter condense call, with its own stage label.
@@ -2245,14 +2235,12 @@ async def _render_cover_letter_body(
                     ensure_ascii=False,
                     indent=2,
                 )
-                # ADR-048 / US202+US213 (#122): ledger to the reviewer for the forbidden-claim
-                # check; the reviewer prompt is wrapped so each iteration carries the
-                # DETERMINISTIC verified-coverage state of the current draft (LLM detection
-                # retired — the reviewer only arbitrates grounding waivers).
+                # ADR-048 / US202: ledger to the reviewer for the forbidden-claim check.
+                # GB-26 (2026-11-30): no coverage demand in any letter loop — a claimable
+                # term the draft does not show is never a reviewer issue; the corrector
+                # keeps the terms the draft shows (#306 retention block).
                 from applire.services.keyword_ledger import (
                     coverage_corrector_prompt_fn,
-                    coverage_reviewer_prompt_fn,
-                    letter_coverage_budget,
                     render_ledger_reviewer_block,
                 )
                 ledger_block = render_ledger_reviewer_block(keyword_ledger)
@@ -2346,24 +2334,11 @@ async def _render_cover_letter_body(
                 demand_record = DemandRecord()
 
                 def _wrap_reviewer(base_fn):
+                    # GB-26 (2026-11-30): no VERIFIED COVERAGE wrapper — the
+                    # demand (#122, its M5.4.2 bound and D-28 paragraph) is gone
+                    # from every letter loop; `demand_record` stays empty.
                     fn = unaddressed_requirements_reviewer_prompt_fn(
-                        coverage_reviewer_prompt_fn(
-                            base_fn,
-                            keyword_ledger,
-                            on_demand=demand_record.record_round,
-                            budget=letter_coverage_budget(norm.letter_body_word_budget),
-                            # M5.4.2 (3) (2026-09-13): the per-round demand cap
-                            # is a BOUND here, not a request in the reviewer
-                            # prompt. `review_cover_letter.py` asked for "AT
-                            # MOST TWO terms per round" while this very wrapper
-                            # handed the model the full absent list and told it
-                            # to name the terms in its issues — the round-1
-                            # verdict of the captured 2026-09-05 run raised six
-                            # coverage demands, the terminal door's first round
-                            # ten issues. Both letter loops share this closure,
-                            # so the bound covers both doors from one site.
-                            max_terms_per_round=LETTER_COVERAGE_TERMS_PER_ROUND,
-                        ),
+                        base_fn,
                         keyword_ledger=keyword_ledger,
                     )
                     # #272 Task 6: a THIRD deterministic wrapper — each reviewer
@@ -4057,7 +4032,8 @@ async def _terminal_review_letter(
         # names, format). The reviewer's findings on the condensed letter are
         # ADVISORY notes — measured 55 true / 67 false on 20 condensed letters —
         # and the missing coverage terms come from the deterministic ledger scan
-        # (``verified_missing_claimable``, one implementation), not the reviewer.
+        # (``verified_missing_claimable``, one implementation), not the reviewer —
+        # GB-26: as the optional `letter.missing_terms` note on every delivered letter.
         code_keys = tuple((f"[{f.check}] {f.text}", f.check) for f in findings if f.blocking)
         code_blocking = tuple(t for t, _ in code_keys)
         reviewer_texts = tuple(i.text for i in issues)
@@ -4070,27 +4046,8 @@ async def _terminal_review_letter(
                 TerminalNote(kind="finding", key="letter.post_condense", text=i.text, plain=i.note or None)
                 for i in issues
             )
-        try:
-            from applire.services.keyword_ledger import verified_missing_claimable
-
-            missing = [
-                e.get("concept") for e in verified_missing_claimable(_subject_of(d), keyword_ledger)
-                if isinstance(e, dict) and e.get("concept")
-            ]
-        except Exception:  # pragma: no cover - a report line never fails a letter
-            missing = []
-        if missing:
-            from applire.services.terminal_review_outcome import TerminalNote
-
-            post_condense_notes.append(TerminalNote(
-                kind="note",
-                key="letter.missing_terms",
-                subjects=tuple(missing),
-                text=(
-                    "Job-posting terms your record supports that the shortened letter does "
-                    "not use: " + ", ".join(missing) + "."
-                ),
-            ))
+        # GB-26: the missing posting terms are no longer a shortened-letter note only —
+        # every letter's final review carries `letter.missing_terms` (set at delivery).
         # The delivered letter is THIS draft, and this verdict read it: the earlier
         # terminal rounds' verdicts read drafts that no longer ship, and folding them
         # in made the row say "revised and not re-reviewed" about a letter that was
@@ -4294,6 +4251,14 @@ async def _terminal_review_letter(
                     )
                 else:
                     outcome = dataclasses.replace(outcome, notes=outcome.notes + extra)
+            # GB-26 (ADR-048 am. 2026-11-30 decision 4): the optional missing-terms note,
+            # measured on the letter that ships — never a finding, never a hold.
+            from applire.services.terminal_review_outcome import with_missing_terms_note
+
+            outcome = with_missing_terms_note(
+                outcome, key="letter.missing_terms", document=cl.letter_data,
+                keyword_ledger=keyword_ledger,
+            )
             return LetterTerminalReviewResult(
                 draft=current,
                 pdf_bytes=pdf_cell["pdf"],
@@ -4370,6 +4335,13 @@ async def _terminal_review_letter(
                 )
             else:
                 outcome = dataclasses.replace(outcome, notes=outcome.notes + (note,))
+        # GB-26: the optional missing-terms note on the letter that ships.
+        from applire.services.terminal_review_outcome import with_missing_terms_note
+
+        outcome = with_missing_terms_note(
+            outcome, key="letter.missing_terms", document=cl.letter_data,
+            keyword_ledger=keyword_ledger,
+        )
         return LetterTerminalReviewResult(
             draft=current,
             pdf_bytes=pdf_cell["pdf"],

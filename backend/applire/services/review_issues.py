@@ -153,6 +153,10 @@ class ReviewSettle:
     #: anchor failed again after the one re-ask — shown on the card without holding.
     #: Empty when no anchor check ran.
     anchor_facts: tuple[tuple[str, str, bool], ...] = ()
+    #: GB-26 (ADR-048 am. 2026-11-30, decision 3(b)): the texts of the LAST verdict's
+    #: blocking issues the anchor check read as "a posting term the profile backs is
+    #: absent" — coverage points (shown, never holding). Empty when no anchor check ran.
+    coverage_points: tuple[str, ...] = ()
 
     @property
     def ran(self) -> bool:

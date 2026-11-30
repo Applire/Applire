@@ -15,7 +15,10 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
-# Prompt version: v7 (M5.4.2 (3), 2026-09-13 — check 5's per-round coverage cap stops
+# Prompt version: v8 (GB-26, 2026-11-30 — a missing posting term is never a finding: the
+#   VERIFIED COVERAGE CHECK block is gone from every letter loop and check 5 says so in
+#   its place; the AUTHORITY list no longer names it. ADR-048 am. 2026-11-30.)
+# Previous: v7 (M5.4.2 (3), 2026-09-13 — check 5's per-round coverage cap stops
 #   being a REQUEST and becomes a BOUND on the block. The prompt used to say "DEMAND AT
 #   MOST TWO terms per round" while `keyword_ledger.render_verified_coverage_block`
 #   handed the same call the full absent list and closed with "name the terms in your
@@ -162,8 +165,8 @@ another:
 - ``job_description`` (inside the source), and the candidate's own work AT the employer
   (``candidate_record``) — the only basis for a claim about the EMPLOYER: their product,
   market, domain, or achievements.
-- Any DETERMINISTIC BLOCK appended below, each titled in CAPS (VERIFIED COVERAGE CHECK,
-  FIGURE OWNERSHIP, DO-NOT-CLAIM PRESENCE, RECORDED JOB TITLES, and others) — computed
+- Any DETERMINISTIC BLOCK appended below, each titled in CAPS (FIGURE OWNERSHIP,
+  DO-NOT-CLAIM PRESENCE, RECORDED JOB TITLES, and others) — computed
   before you ran, and GROUND TRUTH. Do not re-derive, second-guess, or extend one. Each
   states a FACT: whether a string is present, who owns a figure, what status the ledger
   holds. None tells you what a sentence MEANS — that is yours.
@@ -265,16 +268,10 @@ or incomplete; anything you notice outside them is `minor` by definition.
    list, is a gap WITHOUT its decision: block. No transfer held: the einarbeiten clause
    makes it whole.
 5. A DETERMINISTIC BLOCK IS UNSATISFIED.
-   - VERIFIED COVERAGE CHECK — claimable terms the candidate supports whose posting
-     words the letter lacks. You judge two things: is its evidence already stated
-     (then it is delivered), and the GROUNDING WAIVER: a term that would stretch past its
-     evidence is waived (say why). Grounding outranks coverage, always. The block is
-     already ranked and already capped for this round: demand the terms it lists and no
-     others, and cite that term's own evidence from the block inside your issue text; a demand with no evidence
-     cited is not a valid demand, and a term you cannot tie to evidence is waived, never
-     demanded to fill a slot. Never phrase a demand in a way the writer can only satisfy
-     by listing terms: three or more claimable terms strung together as a flat enumeration
-     is itself a failure of this check.
+   - COVERAGE IS NOT A FINDING: a CLAIMABLE ledger term the letter does not use is never
+     an issue — do not raise it, demand it or waive it, as blocking or as minor. The writer
+     had the list before drafting; what is still missing reaches the candidate as an
+     optional note. Grounding outranks coverage, always.
    - CROSS-DOCUMENT CONSISTENCY. You hold the already-generated CV as well as this
      letter. They must not disagree about a concept the KEYWORD LEDGER marks CLAIMABLE.
      Such a concept is never a DO-NOT-CLAIM term and must never be named as an absence
@@ -339,7 +336,8 @@ their letter, and they decide.
    inside their own stated limit ("no IFS/BRC experience, but ten years of ISO-9001 audit
    practice") — that is a real strength, and a letter that drops it under-sells them. Name the
    evidence that is not represented. Never ask for a term to be listed, and never ask for
-   anything the source does not already support.
+   anything the source does not already support. A posting term the letter does not use is
+   not this finding (check 5: coverage is not a finding): name evidence, never a word.
 
 8. VOICE — does this read as written by a person? The tell is mechanical uniformity, and the
    patterns are our own rules applied without exception:
@@ -556,7 +554,7 @@ Rules:
   issue located in the closing paragraph means correcting the specific flagged text IN PLACE —
   never deleting or shrinking the paragraph itself, and never leaving availability/notice-
   period content standing alone as the letter's entire final line.
-- NEVER MINT A FIGURE: when correcting an absent-claimable coverage issue, use only wording
+- NEVER MINT A FIGURE: when you work a claimable ledger term into a sentence, use only wording
   already present verbatim in the CANDIDATE SOURCE (the profile, or a ledger entry's own
   ``evidence`` field) — never introduce a number, team size, budget, or metric that is not
   verbatim there. If the evidence carries no figure, describe the experience qualitatively
@@ -576,12 +574,12 @@ Rules:
   reviewer's check 2 flags it again next round. A vaguer letter is not a safer one — never
   let an achievement/figure ship in an unanchored paragraph and never quietly delete it to
   sidestep this rule; restore it WITH its correct anchor instead.
-- SPECIFICITY OUTRANKS COVERAGE TOO (#282): when correcting a coverage issue, never respond by
-  stringing three or more claimable terms together as a flat list ("team management,
-  mentoring, cross-functional collaboration, engineering standards..."). Fold at most one or
-  two terms per sentence into a concrete, specific statement of what was actually built,
-  owned, or delegated — a term that does not fit a specific sentence this way is better left
-  qualitative, or for the next round's grounding waiver, than jammed into a list.
+- SPECIFICITY OUTRANKS COVERAGE TOO (#282): never string three or more claimable terms
+  together as a flat list ("team management, mentoring, cross-functional collaboration,
+  engineering standards..."). Fold at most one or two terms per sentence into a concrete,
+  specific statement of what was actually built, owned, or delegated — a term that does not
+  fit a specific sentence this way is better left qualitative, or left out, than jammed into
+  a list.
 - CUT OR REPLACE UNSUPPORTED GENERALIZATIONS (wave-7): when the reviewer flags a body sentence
   as an unsupported generalization / filler (industry truism, aspirational framing, a generic
   statement about the field that asserts nothing about THIS candidate), either cut it or replace
@@ -641,8 +639,7 @@ _V2_CORRECTOR_RULES = (
     "  When a review asks for one without such input, write the closing without it.\n"
     "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked\n"
     "  [listed only — no role bullet or story states it] may be named in a list of tools or\n"
-    "  methods, never narrated as a responsibility, ownership or outcome — also when a review\n"
-    "  asks for coverage of it.\n"
+    "  methods, never narrated as a responsibility, ownership or outcome.\n"
     # 784:134 (Hazelnut build 8, case B of the build-6 delivery): consolidating a
     # repetition, the last correction wrote the candidate's career-wide "zehn Jahre
     # ISO-9001-Auditpraxis" into the sentence about the role that started later. The

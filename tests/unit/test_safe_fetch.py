@@ -261,7 +261,7 @@ def test_environment_proxies_are_ignored():
     """A proxy would resolve the name again and defeat the pinning."""
     import inspect
 
-    assert "trust_env=False" in inspect.getsource(safe_get)
+    assert "trust_env=False" in inspect.getsource(safe_fetch._get)
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +363,8 @@ async def test_tier2_route_aborts_non_get_and_skipped_resources(net):
 
 @pytest.mark.asyncio
 async def test_tier2_installs_the_route_guard_before_navigating(net, monkeypatch):
-    """The guard must be on the page BEFORE goto, or the first request escapes."""
+    """The guard is on the browser context (every page of it, popups included)
+    BEFORE the first page exists and before goto."""
     from unittest.mock import AsyncMock, MagicMock
 
     from applire.services import scraper
@@ -371,12 +372,14 @@ async def test_tier2_installs_the_route_guard_before_navigating(net, monkeypatch
     net({"www.stepstone.de": [PUBLIC]})
     calls: list[str] = []
     page = MagicMock()
-    page.route = AsyncMock(side_effect=lambda *a, **k: calls.append("route"))
     page.goto = AsyncMock(side_effect=lambda *a, **k: calls.append("goto"))
     page.wait_for_selector = AsyncMock()
     page.content = AsyncMock(return_value="<html><body><main>" + "Engineer " * 60 + "</main></body></html>")
+    context = MagicMock()
+    context.route = AsyncMock(side_effect=lambda *a, **k: calls.append("route"))
+    context.new_page = AsyncMock(side_effect=lambda *a, **k: calls.append("page") or page)
     browser = MagicMock()
-    browser.new_page = AsyncMock(return_value=page)
+    browser.new_context = AsyncMock(return_value=context)
     browser.close = AsyncMock()
     pw = MagicMock()
     pw.chromium.launch = AsyncMock(return_value=browser)
@@ -386,8 +389,85 @@ async def test_tier2_installs_the_route_guard_before_navigating(net, monkeypatch
     monkeypatch.setattr("playwright.async_api.async_playwright", lambda: cm)
     text = await scraper._fetch_tier2("https://www.stepstone.de/job/1")
     assert "Engineer" in text
-    assert calls == ["route", "goto"]
-    assert page.route.call_args.args == ("**/*", scraper._tier2_route)
+    assert calls == ["route", "page", "goto"]
+    assert context.route.call_args.args == ("**/*", scraper._tier2_route)
+    assert browser.new_context.call_args.kwargs == {"service_workers": "block"}
+    launch = pw.chromium.launch.call_args.kwargs
+    assert launch["proxy"] == scraper._TIER2_NO_NETWORK_PROXY
+    assert list(launch["args"]) == list(scraper._TIER2_BROWSER_ARGS)
+
+
+# ---------------------------------------------------------------------------
+# What one fetch may cost: a bounded body and a bounded total time
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_a_body_longer_than_the_bound_is_refused(net, monkeypatch):
+    monkeypatch.setattr(safe_fetch, "MAX_BODY_BYTES", 1000)
+    net({"jobs.example": [PUBLIC]}, {(PUBLIC, "/big"): _ok("x" * 1001)})
+    with pytest.raises(UnsafeFetchRefused):
+        await safe_get("https://jobs.example/big", timeout=5, headers=None)
+
+
+@pytest.mark.asyncio
+async def test_the_bound_counts_the_unpacked_body_not_the_compressed_one(net, monkeypatch):
+    import gzip
+
+    monkeypatch.setattr(safe_fetch, "MAX_BODY_BYTES", 1000)
+    packed = gzip.compress(b"x" * 100_000)
+    assert len(packed) < 1000
+    net(
+        {"jobs.example": [PUBLIC]},
+        {(PUBLIC, "/packed"): lambda: httpx.Response(200, content=packed, headers={"content-encoding": "gzip"})},
+    )
+    with pytest.raises(UnsafeFetchRefused):
+        await safe_get("https://jobs.example/packed", timeout=5, headers=None)
+
+
+@pytest.mark.asyncio
+async def test_a_body_within_the_bound_reads_as_before(net, monkeypatch):
+    import gzip
+
+    monkeypatch.setattr(safe_fetch, "MAX_BODY_BYTES", 1000)
+    net(
+        {"jobs.example": [PUBLIC]},
+        {
+            (PUBLIC, "/plain"): _ok("Stellenanzeige für Ingenieurin"),
+            (PUBLIC, "/packed"): lambda: httpx.Response(
+                200, content=gzip.compress("Grüße".encode()), headers={
+                    "content-encoding": "gzip", "content-type": "text/plain; charset=utf-8"}
+            ),
+        },
+    )
+    plain = await safe_get("https://jobs.example/plain", timeout=5, headers=None)
+    packed = await safe_get("https://jobs.example/packed", timeout=5, headers=None)
+    assert plain.text == "Stellenanzeige für Ingenieurin" and plain.status_code == 200
+    assert packed.text == "Grüße" and packed.content == "Grüße".encode()
+    assert str(packed.url) == "https://jobs.example/packed"
+
+
+class _Drip(httpx.AsyncByteStream):
+    """A body that arrives one byte at a time, each well inside the read timeout."""
+
+    async def __aiter__(self):  # noqa: ANN204
+        import asyncio
+
+        for _ in range(100):
+            await asyncio.sleep(0.05)
+            yield b"x"
+
+
+@pytest.mark.asyncio
+async def test_a_body_that_never_ends_in_time_is_cut_at_the_total_bound(net, monkeypatch):
+    import time
+
+    monkeypatch.setattr(safe_fetch, "TOTAL_SECONDS", 0.5)
+    net({"jobs.example": [PUBLIC]}, {(PUBLIC, "/drip"): lambda: httpx.Response(200, stream=_Drip())})
+    started = time.monotonic()
+    with pytest.raises(UnsafeFetchRefused):
+        await safe_get("https://jobs.example/drip", timeout=5, headers=None)
+    assert time.monotonic() - started < 2
 
 
 def test_frozen_signature():

@@ -175,13 +175,19 @@ async def _ocr_pdf(file_bytes: bytes, ocr_extractor: CVImageExtractor) -> str:
     if fitz is None:
         raise RuntimeError("pymupdf required for scanned PDF OCR")
 
+    from applire.services.upload_limits import check_ocr_pages, ocr_dpi
+
     doc = fitz.open(stream=file_bytes, filetype="pdf")
-    texts: list[str] = []
-    for page in doc:
-        pix = page.get_pixmap(dpi=200)
-        png_bytes = pix.tobytes("png")
-        page_text = await ocr_extractor.extract(png_bytes, "image/png")
-        if page_text:
-            texts.append(page_text)
-    doc.close()
+    try:
+        # MD-SG6: bounded pages and pixels, every page sized before any is read.
+        check_ocr_pages(doc.page_count)
+        dpis = [ocr_dpi(page.rect.width, page.rect.height) for page in doc]
+        texts: list[str] = []
+        for page, dpi in zip(doc, dpis):
+            png_bytes = page.get_pixmap(dpi=dpi).tobytes("png")
+            page_text = await ocr_extractor.extract(png_bytes, "image/png")
+            if page_text:
+                texts.append(page_text)
+    finally:
+        doc.close()
     return "\n".join(texts).strip()

@@ -177,19 +177,12 @@ async def test_render_cv_background_falls_back_to_region_standard_when_target_pa
 
 
 @pytest.mark.asyncio
-async def test_render_cv_background_threads_the_real_budget_into_the_tailoring_coverage_gate():
-    """ADR-076 clause 6 (#543): the SAME ``BudgetResult`` computed above must
-    reach ``coverage_reviewer_prompt_fn`` as a real ``CoverageBudget`` in the
-    main tailoring loop — not a silently-dropped ``None``. A wiring
-    regression here (the ``budget=`` kwarg quietly removed from the
-    ``coverage_reviewer_prompt_fn(...)`` call in ``services/cv.py``) reopens
-    the exact displacement-churn issue #543 fixes, and neither the pure unit
-    tests for ``rank_gate_missing_claimable`` nor
-    ``test_render_cv_background_threads_a_real_budget_into_the_fallback_call``
-    above would notice — this test exists to close precisely that gap.
-    """
-    from applire.services.keyword_ledger import CoverageBudget
-
+async def test_no_cv_review_chain_carries_a_coverage_demand():
+    """GB-26 (founder ruling 2026-11-30, ADR-048 amended 2026-11-30): the SEAM test for
+    both CV call sites that used to wrap the reviewer in the VERIFIED COVERAGE CHECK —
+    the tailoring loop and the terminal review. With a claimable ledger term the draft
+    does not show, neither chain's reviewer prompt carries a coverage demand. (Was:
+    ADR-076 clause 6 #543 — both sites threaded the real budget into the rank gate.)"""
     ledger = [
         {"concept": "Kubernetes", "surface_forms": ["Kubernetes"], "claimable": True,
          "status": "direct", "sources": ["required"], "fit_weight": 1.0, "evidence": "8y"},
@@ -225,14 +218,12 @@ async def test_render_cv_background_threads_the_real_budget_into_the_tailoring_c
     mock_result.scalar_one_or_none.return_value = mock_gap
     mock_db.execute.side_effect = _execute_by_entity(mock_cv, mock_result, job_id)
 
-    coverage_budgets_seen: list = []
+    prompts: dict[str, str] = {}
 
-    def spy_coverage_reviewer_prompt_fn(base_fn, keyword_ledger, budget=None, **kw):
-        # `**kw` absorbs `on_demand=` (#415, 2026-09-17): the terminal chain now passes a
-        # demand REPORT through this factory. A spy that pins the factory's signature
-        # would fail on any additive parameter — which is what this test caught.
-        coverage_budgets_seen.append(budget)
-        return lambda source, draft: base_fn(source, draft)
+    async def capture(**kw):
+        if kw.get("chain_id") in ("cv_tailoring", "cv_terminal_review"):
+            prompts[kw["chain_id"]] = kw["reviewer_prompt_fn"](kw["source"], kw["draft"])
+        return kw["draft"]
 
     with patch("applire.services.cv.AsyncSessionLocal") as mock_session_local, \
          patch("applire.services.cv.get_provider", return_value=AsyncMock()), \
@@ -240,11 +231,7 @@ async def test_render_cv_background_threads_the_real_budget_into_the_tailoring_c
              "applire.services.cv._tailor_cv_with_fallback",
              new=AsyncMock(side_effect=lambda *a, **kw: _tailored_raw()),
          ), \
-         patch(
-             "applire.services.keyword_ledger.coverage_reviewer_prompt_fn",
-             side_effect=spy_coverage_reviewer_prompt_fn,
-         ), \
-         patch("applire.services.cv.review_and_refine", new=AsyncMock(side_effect=lambda **kw: kw["draft"])), \
+         patch("applire.services.cv.review_and_refine", new=AsyncMock(side_effect=capture)), \
          patch("applire.services.cv._review_cv_language", new=AsyncMock(side_effect=lambda draft, *a, **kw: draft)), \
          patch("applire.services.cv._html_to_pdf", new=AsyncMock(return_value=b"pdf")), \
          patch("applire.services.cv_section_editor.build_content_snapshot", return_value={}):
@@ -252,55 +239,10 @@ async def test_render_cv_background_threads_the_real_budget_into_the_tailoring_c
         from applire.services.cv import _render_cv_background
         await _render_cv_background(cv_id, job_id, profile_id, "classic_german")
 
-    # Two consumers since #538: the tailoring loop AND the terminal review —
-    # BOTH must thread the real budget (a None in either silently disables the
-    # ADR-076 clause 6 rank gate for that round).
-    assert len(coverage_budgets_seen) == 2, (
-        f"expected 2 coverage_reviewer_prompt_fn calls (tailoring + terminal), "
-        f"saw {len(coverage_budgets_seen)}"
-    )
-    for cb in coverage_budgets_seen:
-        assert isinstance(cb, CoverageBudget), (
-            "budget=None reached coverage_reviewer_prompt_fn — the ADR-076 clause 6 "
-            "rank gate is silently disabled for one of the review rounds"
-        )
-        # target_pages=3 -> top ceiling 6 (see the sibling test above); one role only.
-        assert cb.capacity == 6
-
-
-@pytest.mark.asyncio
-async def test_review_cv_language_carries_no_coverage_gate():
-    """786:L43 (Hazelnut build 3 ruling, 2026-10-22): the language pass no longer
-    carries the US213 coverage demand — it was the LAST writer, its remedy is word
-    choice, and a demand it could not honestly satisfy blocked it (Luna replay of 8
-    captured reviewer calls: 2/24 approved with the block, 39 blocking issues, all
-    coverage terms). The coverage factory is therefore not consulted at all, with
-    or without a budget; the tailoring loop and the terminal review keep it."""
-    from applire.services.cv import _review_cv_language
-    from applire.services.cv_budget import BudgetResult, RoleBudget
-
-    budget_result = BudgetResult(
-        roles={"w1": RoleBudget(work_entry_id="w1", tier="top", max_bullets=6)},
-        tiers={}, target_pages=3, region="DACH",
-    )
-
-    seen: list = []
-
-    def spy_coverage_reviewer_prompt_fn(base_fn, keyword_ledger, budget=None, **kw):
-        seen.append(budget)
-        return lambda source, draft: base_fn(source, draft)
-
-    provider = AsyncMock()
-    provider.aparse_json.return_value = {"approved": True, "issues": [], "feedback": ""}
-    with patch(
-        "applire.services.keyword_ledger.coverage_reviewer_prompt_fn",
-        side_effect=spy_coverage_reviewer_prompt_fn,
-    ):
-        await _review_cv_language(
-            _tailored_raw(), "de", provider, keyword_ledger=[], budget=budget_result
-        )
-
-    assert seen == []
+    assert "cv_tailoring" in prompts, sorted(prompts)
+    for chain, prompt in prompts.items():
+        assert "VERIFIED COVERAGE" not in prompt.upper(), chain
+        assert "You MUST set approved=false" not in prompt, chain
 
 
 def _execute_by_entity(mock_cv, default_result, job_id):

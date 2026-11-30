@@ -192,6 +192,39 @@ def anchor_failure(
     return None if anchor_in_text(a, text_norm, lines) else NOT_FOUND
 
 
+def backed_terms(keyword_ledger: Iterable[dict[str, Any]] | None) -> Callable[[str], bool]:
+    """GB-26 (ADR-048 am. 2026-11-30, decision 3(b)): ``term → is it a posting term the
+    profile backs?`` — a CLAIMABLE ledger row names it (concept or surface form, compared
+    after normalisation, the :func:`ledger_forms` lookup). A scope row, an aim-only row and
+    a positioning-only row (an adjacent partial: the candidate does NOT hold the term) are
+    not backed. A FACT (ADR-062 cl. 1): the ledger's own classification.
+
+    The final review reads an issue the anchor call marks ``missing`` on such a term as a
+    COVERAGE point — "a backed term the document does not show" is never a truth point and
+    never holds (RULING GB-26, DH-1). A term with no claimable row (a gap, a denial, no
+    row) is not covered by this and keeps the fail-closed rule of :data:`RELEASING`."""
+    from applire.services.keyword_ledger import is_aim_only, is_positioning_only, is_scope_entry
+
+    names: set[str] = set()
+    for r in keyword_ledger or []:
+        if not isinstance(r, dict) or not r.get("claimable"):
+            continue
+        try:
+            if is_scope_entry(r) or is_aim_only(r) or is_positioning_only(r):
+                continue
+        except Exception:  # noqa: BLE001 — an unreadable row backs nothing (fail closed)
+            continue
+        for n in [r.get("concept"), *(r.get("surface_forms") or [])]:
+            if isinstance(n, str) and n.strip():
+                names.add(_norm(n))
+
+    def is_backed(term: str) -> bool:
+        t = _norm((term or "").strip().strip(_QUOTES).strip())
+        return bool(t) and t in names
+
+    return is_backed
+
+
 #: GB-16, fail closed (main session, G-3 measured): the ONE reason that releases a point
 #: and goes back to the reviewer — the words it names are not in the document at all.
 #: A "missing" term that IS in the document stays a point: on Luna the anchor call read
