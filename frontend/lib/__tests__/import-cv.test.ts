@@ -242,6 +242,35 @@ describe("sourceTruncatedPercent (R3-2 = B)", () => {
   });
 });
 
+describe("importErrorMessageKey — SG-9: a timed-out import tried twice says so", () => {
+  it("names the second try only for a timeout the backend retried", () => {
+    expect(importErrorMessageKey("llm_timeout", true)).toBe("uploadTryAgainRetried");
+    expect(importErrorMessageKey("llm_timeout", false)).toBe("uploadTryAgain");
+    expect(importErrorMessageKey("llm_timeout")).toBe("uploadTryAgain");
+  });
+
+  it("keeps every other failure's line, also when the backend retried", () => {
+    expect(importErrorMessageKey("not_saved", true)).toBe("uploadNotSaved");
+    expect(importErrorMessageKey("llm_truncated", true)).toBe("uploadTryAgain");
+    expect(importErrorMessageKey("import_failed", true)).toBe("uploadFailed");
+  });
+
+  it("the poll carries the job's retried flag on the error", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      res({ status: "failed", error_code: "llm_timeout", retried: true, result: null }),
+    );
+    await expect(pollCvImport("imp-1", { pollMs: 1 })).rejects.toMatchObject({
+      errorCode: "llm_timeout",
+      retried: true,
+    });
+  });
+
+  it("a job without the field (an older backend) is not retried", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(res({ status: "failed", error_code: "llm_timeout", result: null }));
+    await expect(pollCvImport("imp-1", { pollMs: 1 })).rejects.toMatchObject({ retried: false });
+  });
+});
+
 describe("importErrorMessageKey — provider key (ADR-096)", () => {
   it("names a missing or unreadable key instead of the generic failure", async () => {
     const { importErrorMessageKey } = await import("../import-cv");

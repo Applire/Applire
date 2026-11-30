@@ -127,6 +127,8 @@ export class CVImportError extends Error {
     public readonly errorCode: string | null,
     /** ADR-096: the refusal's renewal day (`renews_on`, ISO) — set on an allowance refusal. */
     public readonly renewsOn: string | null = null,
+    /** SG-9: the backend tried the import's merge a second time after a timeout, and that failed too. */
+    public readonly retried: boolean = false,
   ) {
     super(errorCode ?? "import_failed");
     this.name = "CVImportError";
@@ -170,7 +172,17 @@ async function allowanceRefusalOf(res: Response): Promise<CVImportError | null> 
  */
 export function importErrorMessageKey(
   code: string | null,
-): "uploadTooLarge" | "uploadNeedsKey" | "uploadKeyUnreadable" | "uploadNoOcr" | "uploadTryAgain" | "uploadNotSaved" | "uploadFailed" {
+  /** SG-9 (v/CONTRACT-IMPORT-RETRY.md): the job's `retried` flag. */
+  retried = false,
+):
+  | "uploadTooLarge"
+  | "uploadNeedsKey"
+  | "uploadKeyUnreadable"
+  | "uploadNoOcr"
+  | "uploadTryAgain"
+  | "uploadTryAgainRetried"
+  | "uploadNotSaved"
+  | "uploadFailed" {
   if (code === "file_too_large") return "uploadTooLarge";
   // R2-13 — the merge call failed after its retry; nothing was changed.
   if (code === "not_saved") return "uploadNotSaved";
@@ -178,6 +190,9 @@ export function importErrorMessageKey(
   // ADR-096: no usable AI provider key for this person.
   if (code === "provider_key_required") return "uploadNeedsKey";
   if (code === "provider_key_unreadable") return "uploadKeyUnreadable";
+  // RULING SG-9: a timed-out merge is tried once more by the backend; when that
+  // failed too, the person is told so. Every other failure keeps its line.
+  if (code === "llm_timeout" && retried) return "uploadTryAgainRetried";
   if (code === "llm_truncated" || code === "llm_timeout") return "uploadTryAgain";
   return "uploadFailed";
 }
@@ -274,10 +289,11 @@ export async function pollCvImport(importId: string, opts: PollOptions = {}): Pr
       const data = (await res.json()) as {
         status: string;
         error_code: string | null;
+        retried?: boolean;
         result: CVUploadResult | null;
       };
       if (data.status === "ready" && data.result) return data.result;
-      if (data.status === "failed") throw new CVImportError(data.error_code);
+      if (data.status === "failed") throw new CVImportError(data.error_code, null, data.retried === true);
       // pending | processing → keep polling
     }
     if (Date.now() > deadline) throw new CVImportError("import_timeout");

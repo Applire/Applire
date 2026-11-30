@@ -207,7 +207,7 @@ export function ProcessingOverlay({ files, jdMode, jdUrl, jdText, onCancel, guid
           : refusal === "allowance_unavailable"
             ? tAllowance("unavailable.title")
             : null;
-    const msg = consentRefused ? tLogConsent("cardTitle") : (refusalLine ?? t(importErrorMessageKey(code)));
+    const msg = consentRefused ? tLogConsent("cardTitle") : (refusalLine ?? t(importErrorMessageKey(code, e instanceof CVImportError && e.retried)));
     lastFailureRefusalRef.current = refusalLine;
     setFileErrors((prev) => ({ ...prev, [uploadIdx]: msg }));
     setRefusedFiles((prev) => {

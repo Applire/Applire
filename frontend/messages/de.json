@@ -106,6 +106,7 @@
     "cvUploaded": "{count, plural, one {1 Lebenslauf hochgeladen} other {# Lebensläufe hochgeladen}}",
     "profileUpdated": "{count, plural, one {Master-Profil mit 1 neuem Lebenslauf aktualisiert} other {Master-Profil mit # neuen Lebensläufen aktualisiert}}",
     "uploadTryAgain": "Wir konnten diesen Lebenslauf nicht rechtzeitig fertig einlesen — es wurde nichts geändert. Bitte versuche es erneut.",
+    "uploadTryAgainRetried": "Wir konnten diesen Lebenslauf nicht rechtzeitig fertig einlesen, auch nicht beim zweiten Versuch — es wurde nichts geändert. Bitte versuche es später erneut.",
     "uploadNotSaved": "Wir konnten diesen Lebenslauf diesmal nicht in dein Profil übernehmen — es wurde nichts geändert. Bitte versuche es erneut.",
     "notAppliedNote": "{count, plural, one {# Angabe aus der Datei ist nicht in deinem Profil angekommen} other {# Angaben aus der Datei sind nicht in deinem Profil angekommen}}: {labels}. Unter „Mein Profil“ siehst du den Grund und kannst sie übernehmen.",
     "notAppliedMore": "+{count} weitere",

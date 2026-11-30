@@ -106,6 +106,7 @@
     "cvUploaded": "{count, plural, one {1 CV uploaded} other {# CVs uploaded}}",
     "profileUpdated": "{count, plural, one {Updated master profile with 1 new CV} other {Updated master profile with # new CVs}}",
     "uploadTryAgain": "We couldn't finish reading this CV in time — nothing was changed. Please try again.",
+    "uploadTryAgainRetried": "We could not finish reading this CV in time, not on a second try either — nothing was changed. Please try again later.",
     "uploadNotSaved": "We couldn't merge this CV into your profile this time — nothing was changed. Please try again.",
     "notAppliedNote": "{count, plural, one {# item from the file did not reach your profile} other {# items from the file did not reach your profile}}: {labels}. Under “My Profile” you see why and can add them.",
     "notAppliedMore": "+{count} more",
