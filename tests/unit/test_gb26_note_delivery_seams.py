@@ -139,3 +139,43 @@ async def test_seam_letter_final_review_carries_the_note_to_its_audit(db_m542, p
 
 
 from test_m542_letter_coverage_bound import db_m542  # noqa: E402,F401
+
+
+@pytest.mark.asyncio
+async def test_seam_cv_v2_required_skills_line_reaches_the_reviewers_as_a_hint_only():
+    """GB-26: the v2 fields block (the WRITER's) rides in the reviewers' and the
+    corrector's source; its "JD-REQUIRED SKILLS … must be findable" line is followed
+    there by the sentence that a listed skill the draft does not show is never an issue.
+    The writer's own prompt is unchanged."""
+    import test_cv_terminal_review as tct
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from applire.db.session import Base
+    from applire.prompts.cv_tailoring import JD_REQUIRED_SKILLS_HEAD, V2_REQUIRED_SKILLS_REVIEW_NOTE
+
+    sources: dict[str, str] = {}
+
+    async def capture(**kw):
+        sources.setdefault(kw.get("chain_id"), str(kw.get("source", "")))
+        return kw["draft"]
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session = async_sessionmaker(engine, expire_on_commit=False)()
+    try:
+        ids = await tct._seed(session)
+        with patch.dict("os.environ", {"CV_PIPELINE": "v2"}):
+            await tct._run_pipeline(
+                session, ids, review_fake=capture,
+                extra_patches=[patch("applire.services.cv_v2.required_vault_skills",
+                                     return_value=[_ABSENT])],
+            )
+    finally:
+        await session.close()
+        await engine.dispose()
+    for chain in ("cv_tailoring", "cv_terminal_review"):
+        src = sources.get(chain, "")
+        assert JD_REQUIRED_SKILLS_HEAD in src, (chain, sorted(sources))
+        assert V2_REQUIRED_SKILLS_REVIEW_NOTE in src, chain
+        assert src.index(V2_REQUIRED_SKILLS_REVIEW_NOTE) > src.index(JD_REQUIRED_SKILLS_HEAD)

@@ -336,7 +336,8 @@ their letter, and they decide.
    inside their own stated limit ("no IFS/BRC experience, but ten years of ISO-9001 audit
    practice") — that is a real strength, and a letter that drops it under-sells them. Name the
    evidence that is not represented. Never ask for a term to be listed, and never ask for
-   anything the source does not already support.
+   anything the source does not already support. A posting term the letter does not use is
+   not this finding (check 5: coverage is not a finding): name evidence, never a word.
 
 8. VOICE — does this read as written by a person? The tell is mechanical uniformity, and the
    patterns are our own rules applied without exception:
@@ -553,7 +554,7 @@ Rules:
   issue located in the closing paragraph means correcting the specific flagged text IN PLACE —
   never deleting or shrinking the paragraph itself, and never leaving availability/notice-
   period content standing alone as the letter's entire final line.
-- NEVER MINT A FIGURE: when correcting an absent-claimable coverage issue, use only wording
+- NEVER MINT A FIGURE: when you work a claimable ledger term into a sentence, use only wording
   already present verbatim in the CANDIDATE SOURCE (the profile, or a ledger entry's own
   ``evidence`` field) — never introduce a number, team size, budget, or metric that is not
   verbatim there. If the evidence carries no figure, describe the experience qualitatively

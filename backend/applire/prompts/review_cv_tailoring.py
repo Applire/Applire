@@ -327,7 +327,9 @@ noise, not thoroughness.
    practice") is a real strength, and a document that drops it under-sells the candidate. Name
    the profile evidence that is not represented and where it would belong. Never ask for a
    skills-list entry — a tag is not evidence — and never ask for anything the profile does not
-   already support. Checks 11 and 12 answer story figures and skills-list shape; not here.
+   already support. A posting term or keyword the CV does not use is not this finding (check
+   6(a)): name evidence, never a word. Checks 11 and 12 answer story figures and skills-list
+   shape; not here.
 
 10. VOICE — does this read as written by a person? The tell is mechanical uniformity, and every
    pattern below is one of our own quality rules applied without exception:

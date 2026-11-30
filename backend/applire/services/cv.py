@@ -5197,6 +5197,14 @@ async def _render_cv_background(
                     source_material = (
                         f"{source_material}\n\n{render_budget_table(budget)}\n\n{v2_fields_block}"
                     )
+                    # GB-26: the required-skills line is the writer's hint, never a demand
+                    from applire.prompts.cv_tailoring import (
+                        JD_REQUIRED_SKILLS_HEAD,
+                        V2_REQUIRED_SKILLS_REVIEW_NOTE,
+                    )
+
+                    if JD_REQUIRED_SKILLS_HEAD in (v2_fields_block or ""):
+                        source_material = f"{source_material}\n{V2_REQUIRED_SKILLS_REVIEW_NOTE}"
                 # #703 (ADR-076 amended 2026-10-07): one record per delivery of what
                 # each reviewer round's VERIFIED COVERAGE block demanded — this
                 # tailoring loop and the terminal review below. A REPORT only; it

@@ -251,3 +251,29 @@ def test_both_missing_terms_note_keys_are_registered_as_notes():
     for key in MISSING_TERMS_NOTE_KEYS:
         hit = fr.resolve(fr.note_kinds({"kind": "note", "key": key}))
         assert hit is not None and hit[0] == f"terminal:note:{key}", (key, hit)
+
+
+def test_the_claim_balance_checks_agree_with_the_coverage_rule():
+    """The under-claim half of claim balance (CV check 9, letter check 7) asks for
+    evidence, never a posting term: it agrees with CV check 6(a) / letter check 5."""
+    def flat(s):
+        return " ".join(s.split())
+
+    cv_all = [v for k, v in vars(cv_prompts).items() if k.endswith("SYSTEM_PROMPT") and isinstance(v, str)]
+    letter_all = [v for k, v in vars(letter_prompts).items() if k.endswith("SYSTEM_PROMPT") and isinstance(v, str)]
+    cv_balance = [p for p in cv_all if "CLAIM BALANCE" in p]
+    letter_balance = [p for p in letter_all if "CLAIM BALANCE" in p]
+    assert cv_balance and letter_balance
+    for prompt in cv_balance:
+        assert "A posting term or keyword the CV does not use is not this finding" in flat(prompt)
+    for prompt in letter_balance:
+        assert "A posting term the letter does not use is not this finding" in flat(prompt)
+
+
+def test_no_writer_or_corrector_prompt_points_at_a_waiver_or_a_coverage_issue():
+    from applire.prompts import cover_letter as letter_writer
+
+    for prompt in (letter_prompts.COVER_LETTER_REFINEMENT_PROMPT, letter_writer.SYSTEM_PROMPT):
+        low = " ".join(prompt.lower().split())
+        assert "grounding waiver" not in low
+        assert "absent-claimable coverage issue" not in low
