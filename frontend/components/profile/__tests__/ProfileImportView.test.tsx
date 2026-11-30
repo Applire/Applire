@@ -725,6 +725,18 @@ describe("ProfileImportView", () => {
       await waitFor(() => expect(screen.getByText("uploadTryAgain")).toBeInTheDocument());
     });
 
+    it("SG-9: a timed-out import the backend tried twice says so", async () => {
+      global.fetch = urlMock({ status: "failed", error_code: "llm_timeout", retried: true, result: null });
+
+      render(<ProfileImportView />);
+      fireEvent.change(screen.getByTestId("main-file-input"), {
+        target: { files: [new File(["c"], "resume.pdf", { type: "application/pdf" })] },
+      });
+
+      await waitFor(() => expect(screen.getByText("uploadTryAgainRetried")).toBeInTheDocument());
+      expect(screen.queryByText("uploadTryAgain")).not.toBeInTheDocument();
+    });
+
     it("opens the merge-gate dialog when the async import resolves GATED", async () => {
       global.fetch = urlMock({
         status: "ready",

@@ -101,8 +101,8 @@ def test_the_status_envelope_names_the_open_points_and_whether_they_are_decided(
     from applire.mcp.server import _open_points_envelope
 
     a = "a" * 16
-    assert _open_points_envelope(_rec(_report(count=2))) == {"count": 2, "decided": False, "basis": a}
-    assert _open_points_envelope(_rec(_report(count=2), _kept(a))) == {"count": 2, "decided": True, "basis": a}
+    assert _open_points_envelope(_rec(_report(count=2))) == {"count": 2, "decided": False, "basis": a, "findings": []}
+    assert _open_points_envelope(_rec(_report(count=2), _kept(a))) == {"count": 2, "decided": True, "basis": a, "findings": []}
     assert _open_points_envelope(_rec(_report(key="terminal-review-clean"))) is None
     assert _open_points_envelope(_rec(None)) is None
 
@@ -126,12 +126,12 @@ async def test_decide_open_points_records_the_humans_keep_and_releases_the_downl
     await db.commit()
     with patch("applire.mcp.server.get_db", return_value=_db_cm(db)):
         out = await decide_open_points(str(ready_cv.id), keep=True, basis="a" * 16)
-    assert out["open_points"] == {"count": 2, "decided": True, "basis": "a" * 16}
+    assert out["open_points"] == {"count": 2, "decided": True, "basis": "a" * 16, "findings": []}
     assert (await client.get(f"/api/cv/{ready_cv.id}/docx")).status_code == 200
 
     with patch("applire.mcp.server.get_db", return_value=_db_cm(db)):
         out = await decide_open_points(str(ready_cv.id), keep=False)
-    assert out["open_points"] == {"count": 2, "decided": False, "basis": "a" * 16}
+    assert out["open_points"] == {"count": 2, "decided": False, "basis": "a" * 16, "findings": []}
     assert (await client.get(f"/api/cv/{ready_cv.id}/docx")).status_code == 409
 
 

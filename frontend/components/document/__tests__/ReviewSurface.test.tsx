@@ -99,7 +99,7 @@ function renderSurface(over: Partial<ReviewSurfaceProps> = {}) {
 
 /** The OPEN group-1 rows rendered. */
 const openRows = () => document.querySelectorAll('[data-testid^="review-item-g1-"][data-status="open"]');
-const verdictNumber = () => Number(screen.getByTestId("review-verdict").textContent?.match(/\d+/)?.[0]);
+const verdictNumber = () => Number(screen.getByTestId("review-verdict").dataset.count);
 
 // A preview document holding "AI governance" twice (one across an inline element).
 function previewDoc(): Document {
@@ -245,7 +245,10 @@ describe("ADR-081 cl. 4 (amended by ADR-090 cl. 6) — the verdict counts the OP
       gapClusters: [],
     });
     const head = screen.getByTestId("review-verdict");
-    expect(head.textContent).toBe("1 point needs you before you send.");
+    // GB-20: a failed check holds nothing — the headline counts it as one to look at.
+    expect(head.dataset.count).toBe("1");
+    expect(head.textContent).toBe("Ready to download");
+    expect(screen.getByTestId("review-verdict-look").textContent).toBe("1 point to look at");
     expect(head.className).toContain("font-bold");
     expect(screen.getByTestId("review-fallback-contact-name").dataset.counted).toBe("true");
     expect(screen.queryByText("Scrum")).toBeNull();
@@ -306,7 +309,9 @@ describe("ADR-081 cl. 9 — a producer that did not run renders as unknown, neve
     renderSurface({ atsReport: null, truthReport: null, criticReport: { ran: true, mount: "cv", advisories: [], dropped_citations: 0 } as never, gapClusters: null });
     expect(screen.getAllByTestId("review-unknown")).toHaveLength(2);
     expect(screen.getByTestId("review-verdict").getAttribute("data-count")).toBe("2");
-    expect(screen.getByTestId("review-verdict").textContent).toBe("2 points need you before you send.");
+    // GB-20: nothing holds the download here; both rows are to look at.
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Ready to download");
+    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("2 points to look at");
   });
 
   it("keeps an unknown group OUT of the passed-checks collapse", () => {
@@ -877,7 +882,8 @@ describe("#759 under ADR-099 — a failed document-language check is never the a
     const row = screen.getByTestId("review-fallback-document-language");
     expect(row.dataset.counted).toBe("true");
     expect(screen.getByTestId("review-surface").textContent ?? "").not.toMatch(/items not written/);
-    expect(screen.getByTestId("review-verdict").textContent).toBe("1 Punkt braucht Dich, bevor Du sendest.");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Download bereit");
+    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("1 Punkt zum Ansehen");
   });
 
   it("no row when the check passed", () => {

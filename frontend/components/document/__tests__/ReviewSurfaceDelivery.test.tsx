@@ -288,7 +288,8 @@ describe("ADR-099 cl. 3 — the page's own cards count in the same number", () =
     expect(count()).toBe("2");
     expect(screen.getByTestId("review-extra-signature").dataset.counted).toBe("true");
     expect(screen.getByTestId("review-extra-note").dataset.counted).toBe("false");
-    expect(screen.getByTestId("review-verdict").textContent).toBe("2 Punkte brauchen Dich, bevor Du sendest.");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Download bereit");
+    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("2 Punkte zum Ansehen");
   });
 });
 
@@ -672,7 +673,9 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     expect(within(card).getByTestId("review-open-points-regenerate")).toBeTruthy();
     // the headline (and the tab / phone badge, same view.count) says what the card says
     expect(count()).toBe("2");
-    expect(screen.getByTestId("review-verdict").textContent).toBe("2 Punkte brauchen Dich, bevor Du sendest.");
+    // GB-20: the card's two points hold the download
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Download wartet auf 2 Punkte");
+    expect(screen.queryByTestId("review-verdict-look")).toBeNull();
   });
 
   it("DH-1: advice (coverage / form) sits on the same card under its own heading, uncounted", () => {

@@ -106,6 +106,7 @@
     "cvUploaded": "{count, plural, one {1 CV uploaded} other {# CVs uploaded}}",
     "profileUpdated": "{count, plural, one {Updated master profile with 1 new CV} other {Updated master profile with # new CVs}}",
     "uploadTryAgain": "We couldn't finish reading this CV in time — nothing was changed. Please try again.",
+    "uploadTryAgainRetried": "We could not finish reading this CV in time, not on a second try either — nothing was changed. Please try again later.",
     "uploadNotSaved": "We couldn't merge this CV into your profile this time — nothing was changed. Please try again.",
     "notAppliedNote": "{count, plural, one {# item from the file did not reach your profile} other {# items from the file did not reach your profile}}: {labels}. Under “My Profile” you see why and can add them.",
     "notAppliedMore": "+{count} more",
@@ -1292,6 +1293,14 @@
       "cancel": "Cancel",
       "confirmWithdraw": "Take back",
       "error": "That did not work. Please try again."
+    },
+    "denialCheck": {
+      "cardLead": "Your profile contradicts itself on {term}.",
+      "confirmedNo": "Noted: never worked with {term}. {term} was taken out of {count, plural, one {# place} other {# places}} in your profile.",
+      "takenBack": "Nothing changed: {term} stays in your profile.",
+      "restore": "Restore",
+      "restored": "{term} is back in your profile.",
+      "deniedBadge": "Never worked with it"
     }
   },
   "health": {
@@ -1741,11 +1750,11 @@
     "presentUnsupported": "In the document but not supported by your profile — remove it or add evidence to your profile ({count}):",
     "presentDenied": "Named in the document although you told us you do not have it — check it reads as an honest mention, not a claim ({count}):",
     "missingKeywords": "Missing keywords ({count}):",
-    "missingClaimable": "Supported by your profile but not yet in the document ({count}):",
+    "missingClaimable": "Backed by your profile, not used word for word in the document – optional ({count}):",
     "missingHonestGap": "Not supported by your profile — an honest gap ({count}):",
     "structureOk": "ATS structure — all checks passed",
     "structureIssues": "{count, plural, one {# ATS check failed} other {# ATS checks failed}}",
-    "structureOkKeywordsMissing": "{count, plural, one {Structure passed — # supported keyword missing from the document} other {Structure passed — # supported keywords missing from the document}}",
+    "structureOkKeywordsMissing": "{count, plural, one {Structure passed — # backed term not used word for word (optional)} other {Structure passed — # backed terms not used word for word (optional)}}",
     "detailsButton": "Details",
     "groupCount": "({passed} of {total} parsed)",
     "notApplicableLabel": "Not applicable",
@@ -1867,7 +1876,8 @@
       "note": {
         "letter-limit_cut": "We removed a sentence from the letter: it said you lack something you never told us. Removed: {terms}",
         "letter-limit_kept": "The letter says you lack something you never told us. We could not remove the sentence without emptying the letter – check it yourself: {terms}",
-        "letter-missing_terms": "Terms from the role your profile backs that the shortened letter does not use: {terms}.",
+        "cv-missing_terms": "Optional: these job-posting terms are backed by your profile, and the CV does not use them word for word: {terms}.",
+        "letter-missing_terms": "Optional: these job-posting terms are backed by your profile, and the letter does not use them word for word: {terms}.",
         "generic": "Something else came up while finishing the document – read it once yourself."
       }
     }
@@ -2271,7 +2281,10 @@
     "cardEmployerSentence": "“{term}” only appears in sentences about the company you are applying to – most likely it describes their business, not your experience. If it reads like your own experience there after all, take it out or edit the passage.",
     "loading": "Loading the review …",
     "delivery": {
-      "headline": "{count, plural, one {# point needs you before you send.} other {# points need you before you send.}}",
+      "headlineHold": "{count, plural, one {Download waits on # point} other {Download waits on # points}}",
+      "headlineReady": "Ready to download",
+      "headlineLook": "{count, plural, one {# point to look at} other {# points to look at}}",
+      "headlineLookMore": "{count, plural, one {# more point to look at} other {# more points to look at}}",
       "headlineSub": "Each point asks you one question. Your answer settles it – then Applire checks the document again.",
       "clear": "Nothing needs you any more – the document is ready to send.",
       "cardKind": "In the document, but not like this in your profile",

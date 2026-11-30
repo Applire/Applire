@@ -1,6 +1,6 @@
 # Applire Agent Guide
 
-*Revision 2026-11-04 · re-fetch anytime with `get_guide`*
+*Revision 2026-11-30 · re-fetch anytime with `get_guide`*
 
 You are driving Applire — the open-source, agent-ready job application tool —
 on behalf of a real candidate. Division of labor: **you** elicit facts,
@@ -173,7 +173,10 @@ is `null` while the review is pending.
 - `fail` — the last review read the finished document and points are still
   **open** (`details` names them). The loop always ends on a reviewed version, so
   these points stand against the document that ships. On a CV,
-  `get_cv_status.open_points` is `{count, decided, basis}`. While `decided` is
+  `get_cv_status.open_points` is `{count, decided, basis, findings}`: each
+  finding is one point the count counts (`key`, the statement or term in
+  `text`, a sentence for the human in `plain`, `point: true`), the same lines the
+  web card shows. While `decided` is
   false, `pdf_url` and `docx_url` answer 409 `open_points_undecided` and the
   status carries no `html_url`. Put each point to the human. If they keep the CV
   as it is, relay that with `decide_open_points(cv_id, keep=true, basis=…)`,
@@ -200,11 +203,23 @@ is `null` while the review is pending.
   call `apply_figure_out` with that `line` and `basis` only on their yes. Nothing
   in the document changes before the human accepts; a refusal that the line
   changed means propose again. When the proposal is not offered
-  (`offered: false`), the human either leaves the line out (render it again
-  without it) or keeps it (`decide_open_points(keep=true)`). A line keyed
+  (`offered: false`), the human either takes the line out (`take_out_point`,
+  below) or keeps it (`decide_open_points(keep=true)`). A line keyed
   `oracle.figure_result` asks "Does the figure measure exactly this
   result?" (the profile gives that figure for another result) and takes the
   same answers.
+  **Taking a point out** (the web card's "Entfernen"): when the human does not
+  want a statement or term a finding names in the document, call
+  `take_out_point(cv_id|cover_letter_id, text=…)` on their yes (`text` exactly
+  as the finding shows it). Applire rewrites only the sections that hold it,
+  checks the document again, and returns `changes` (each section `before` and
+  `after`: show them to the human), `still_listed` and the new `open_points`.
+  A figure point loses its whole line, never the number alone. The human can
+  undo it on the web card. When Applire cannot take it out by itself (the words
+  stand only in another word form, or inside a job title or employer name) the
+  call is refused: the human edits the line, you render the document again
+  without it, or they keep it. A line the final review raised is no statement
+  point and is not taken out this way.
   Only truth holds a download:
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as
@@ -787,7 +802,16 @@ apply it.
   If your user wants the concept recorded as something they do NOT have, answer
   the confirmation with the `keep` option first, then say it as a normal
   interview answer ("I have not led formal Scrum or SAFe delivery") — that is
-  what records a denial; a confirmation answer never does.
+  what records a denial; a confirmation answer never does, with one exception:
+  **a "no" to something the profile holds** (`context.kind: "denial_check"`,
+  `option_keys` `confirm_no` / `worked_with`). Applire asks once, quoting the
+  profile's own words (`context.quote`), whether your user really never worked
+  with it. Put the question to them and relay their choice. Only `confirm_no`
+  records the no: the skill is marked as denied (kept with its history) and the
+  item is taken out of every position's and project's technologies
+  (`context.held_at`). `worked_with` records nothing (on an entry that was
+  already contradictory it withdraws the stored no and the skill counts again).
+  Your user can restore a confirmed no on their profile page ("Wiederherstellen").
 - **No figure for a piece of work** (#856): on a gap question (`no_figure_allowed` is true), when your user says they have no number or measured result for the work they describe, send their answer as usual with `no_figure: true`. Do not write "no figure" into `message` yourself, and never set it on their behalf. Applire then never writes a figure from another statement as that work's result. `no_figure_recorded` tells you what was noted; when `recorded` is false, tell your user why (`reason`). They can take the note back on their profile page. On any other turn the field is refused (`invalid_input`). If your user only says it in passing ("eine Kennzahl dazu habe ich nicht"), Applire may ask once whether to note it, or which of the works they named they meant: it comes back as `pending_confirmations` (`option_keys` `yes`/`no`, or one `work:<i>` per work plus `all` and `none`) — relay one option verbatim, like every confirmation.
 - **Replace question** (`current_gap_id` `bullet-replace-N`): its `choices` (`Ersetzen` / `Beide behalten`, `Replace` / `Keep both`) are closed answers, not openings to complete — send one of them alone, verbatim; any other message replaces nothing and the question comes back once.
 - **Repost hint**: `analyze_jd` may return `duplicate_of` — offer to open the

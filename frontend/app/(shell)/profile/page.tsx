@@ -34,7 +34,9 @@ import { ProfileImportView } from "@/components/profile/ProfileImportView";
 import { ImportSummaryCard, matchPairKey } from "@/components/profile/ImportSummaryCard";
 import {
   DeniedConceptsCard,
+  denialCheckAsks,
   type DeniedConceptItem,
+  type DenialCheckRecord,
   type WithdrawnDenialItem,
 } from "@/components/profile/DeniedConceptsCard";
 import { NoFigureCard, type UnquantifiedWorkItem } from "@/components/profile/NoFigureCard";
@@ -174,6 +176,10 @@ interface ProfileResponse {
     metadata?: {
       denied_concepts?: DeniedConceptItem[];
       withdrawn_denials?: WithdrawnDenialItem[];
+      // GB-22 (v/CONTRACT-GB22.md) — open denial checks ride the parked
+      // confirmations; answered ones are kept as history.
+      pending_confirmations?: unknown[];
+      denial_checks?: DenialCheckRecord[];
       // M-5c (#856) — work the candidate has no figure for.
       unquantified_works?: UnquantifiedWorkItem[];
     };
@@ -921,6 +927,8 @@ export default function ProfilePage() {
             <DeniedConceptsCard
               denied={profile.profile.metadata?.denied_concepts ?? []}
               withdrawn={profile.profile.metadata?.withdrawn_denials ?? []}
+              asks={denialCheckAsks(profile.profile.metadata?.pending_confirmations)}
+              checks={profile.profile.metadata?.denial_checks ?? []}
               onWithdrawn={loadProfile}
             />
           )}
