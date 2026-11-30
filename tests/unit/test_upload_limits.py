@@ -5,14 +5,18 @@
 Three readers unpack or render what a person uploads: the LinkedIn export
 (a ZIP of CSV files), a Word CV (a ZIP of XML parts) and a scanned PDF (each
 page rendered to an image for OCR). Each is checked before it unpacks or
-renders: a ZIP by the sizes its members declare (``zipfile`` never reads past
-a member's declared size), a scan by its page count and each page's pixel
-count. A refused upload is a ``ValueError``, so the import door answers with
-its existing ``invalid_document`` code and copy.
+renders: a Word CV by its whole size, each XML part and each member's
+compression ratio; a LinkedIn export by each CSV file it reads (bytes, ratio,
+rows); a scan by its page count and each page's pixel count. A refused upload
+is a ``ValueError``, so the import door answers with its existing
+``invalid_document`` code and copy.
 
-Bounds against the synthetic fixtures (measured 2026-11-30): 22 fixture PDFs,
-at most 4 pages, the largest page 3.9 megapixels at the OCR's 200 dpi; the
-ZIP bound is 200 MB unpacked against the 10 MB upload cap.
+Bounds against what real files reach (measured 2026-11-30): the fixture PDFs
+read at 200 dpi, at most 4 pages, the largest page 3.9 megapixels; a heavy
+synthetic Word CV (four pages of tables, a 1.8 MB photo) unpacks to 2.8 MB,
+largest XML part 0.44 MB, highest ratio 32 to 1; a LinkedIn export with 60
+long positions has a 0.15 MB Positions.csv. The bounds: 50 MB, 5 MB, 200 to 1,
+5 MB and 5,000 rows.
 """
 
 from __future__ import annotations
@@ -28,15 +32,15 @@ from applire.services.linkedin import parse_linkedin_zip
 from applire.services.office_export.extract import extract_docx_text
 
 
-def _zip(members: dict[str, bytes]) -> bytes:
+def _zip(members: dict[str, bytes], *, stored: tuple[str, ...] = ()) -> bytes:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for name, data in members.items():
-            zf.writestr(name, data)
+            zf.writestr(name, data, compress_type=zipfile.ZIP_STORED if name in stored else None)
     return buf.getvalue()
 
 
-def _docx(extra: bytes = b"") -> bytes:
+def _docx(extra: dict[str, bytes] | None = None, *, stored: tuple[str, ...] = ()) -> bytes:
     from docx import Document
 
     doc = Document()
@@ -51,30 +55,68 @@ def _docx(extra: bytes = b"") -> bytes:
     ) as dst:
         for info in src.infolist():
             dst.writestr(info, src.read(info))
-        dst.writestr("word/media/filler.bin", extra)
+        for name, data in extra.items():
+            dst.writestr(name, data, compress_type=zipfile.ZIP_STORED if name in stored else None)
     return out.getvalue()
 
 
+def _random(n: int) -> bytes:
+    import random
+
+    return random.Random(n).randbytes(n)  # does not compress: ratio about 1
+
+
 @pytest.fixture
-def small_bound(monkeypatch):
-    monkeypatch.setattr(upload_limits, "MAX_UNPACKED_BYTES", 1_000_000)
+def small_bounds(monkeypatch):
+    monkeypatch.setattr(upload_limits, "WORD_MAX_UNPACKED_BYTES", 3_000_000)
+    monkeypatch.setattr(upload_limits, "WORD_MAX_XML_PART_BYTES", 1_000_000)
+    monkeypatch.setattr(upload_limits, "LINKEDIN_MAX_CSV_BYTES", 1_000_000)
+    monkeypatch.setattr(upload_limits, "LINKEDIN_MAX_CSV_ROWS", 50)
+    monkeypatch.setattr(upload_limits, "RATIO_FROM_BYTES", 100_000)
 
 
 PROFILE = b"First Name,Last Name,Headline\nAnna,Beispiel,Ingenieurin\n"
 
 
+def _rows(n: int) -> bytes:
+    return b"Name\n" + b"".join(b"Skill %d\n" % i for i in range(n))
+
+
 # --- the LinkedIn export ------------------------------------------------------
 
 
-def test_a_linkedin_export_within_the_bound_is_read(small_bound):
-    assert "Anna Beispiel" in parse_linkedin_zip(_zip({"Profile.csv": PROFILE}))
+def test_a_linkedin_export_within_the_bounds_is_read(small_bounds):
+    text = parse_linkedin_zip(_zip({"Profile.csv": PROFILE, "Skills.csv": _rows(50)}))
+    assert "Anna Beispiel" in text and "Skill 49" in text
 
 
-def test_a_linkedin_export_that_unpacks_past_the_bound_is_refused_unread(small_bound):
-    bomb = _zip({"Profile.csv": PROFILE, "Positions.csv": b"a" * 2_000_000})
-    assert len(bomb) < 100_000
+def test_a_file_the_reader_never_opens_is_not_bounded(small_bounds):
+    export = _zip({"Profile.csv": PROFILE, "messages.csv": _random(2_000_000)}, stored=("messages.csv",))
+    assert "Anna Beispiel" in parse_linkedin_zip(export)
+
+
+def test_a_linkedin_csv_larger_than_the_bound_is_refused(small_bounds):
+    import random
+
+    rng = random.Random(7)
+    long_rows = b"Title,Description\n" + b"".join(
+        b"Leiter," + bytes(rng.choice(b"abcdefghij ") for _ in range(36_000)) + b"\n" for _ in range(30)
+    )  # valid text, 30 rows, about 1.08 MB
+    big = _zip({"Profile.csv": PROFILE, "Positions.csv": long_rows}, stored=("Positions.csv",))
+    with pytest.raises(upload_limits.UploadTooLarge):
+        parse_linkedin_zip(big)
+
+
+def test_a_linkedin_csv_that_unpacks_past_the_ratio_is_refused_unread(small_bounds):
+    bomb = _zip({"Profile.csv": PROFILE, "Positions.csv": b"a" * 900_000})
+    assert len(bomb) < 10_000
     with pytest.raises(ValueError):
         parse_linkedin_zip(bomb)
+
+
+def test_a_linkedin_csv_with_more_rows_than_the_bound_is_refused(small_bounds):
+    with pytest.raises(ValueError):
+        parse_linkedin_zip(_zip({"Profile.csv": PROFILE, "Skills.csv": _rows(51)}))
 
 
 def test_a_linkedin_export_with_more_files_than_the_bound_is_refused(monkeypatch):
@@ -87,18 +129,34 @@ def test_a_linkedin_export_with_more_files_than_the_bound_is_refused(monkeypatch
 # --- a Word CV -----------------------------------------------------------------
 
 
-def test_a_word_cv_within_the_bound_is_read(small_bound):
-    assert "Anna Beispiel" in extract_docx_text(_docx())
-    assert "Anna Beispiel" in cv_parser.extract_text_from_docx(_docx())
+def _both_readers_refuse(data: bytes) -> None:
+    with pytest.raises(ValueError):
+        extract_docx_text(data)
+    with pytest.raises(ValueError):
+        cv_parser.extract_text_from_docx(data)
 
 
-def test_a_word_cv_that_unpacks_past_the_bound_is_refused_unread(small_bound):
-    bomb = _docx(extra=b"\0" * 2_000_000)
+def test_a_word_cv_within_the_bounds_is_read(small_bounds):
+    photo = _docx({"word/media/photo.jpg": _random(1_500_000)}, stored=("word/media/photo.jpg",))
+    assert "Anna Beispiel" in extract_docx_text(photo)
+    assert "Anna Beispiel" in cv_parser.extract_text_from_docx(photo)
+
+
+def test_a_word_cv_larger_than_the_bound_in_all_is_refused(small_bounds):
+    _both_readers_refuse(
+        _docx({f"word/media/p{i}.jpg": _random(1_100_000) for i in range(3)},
+              stored=tuple(f"word/media/p{i}.jpg" for i in range(3)))
+    )
+
+
+def test_a_word_xml_part_larger_than_the_bound_is_refused(small_bounds):
+    _both_readers_refuse(_docx({"word/extra.xml": _random(1_100_000)}, stored=("word/extra.xml",)))
+
+
+def test_a_word_part_that_unpacks_past_the_ratio_is_refused_unread(small_bounds):
+    bomb = _docx({"word/media/filler.bin": b"\0" * 900_000})
     assert len(bomb) < 100_000
-    with pytest.raises(ValueError):
-        extract_docx_text(bomb)
-    with pytest.raises(ValueError):
-        cv_parser.extract_text_from_docx(bomb)
+    _both_readers_refuse(bomb)
 
 
 # --- a scanned PDF ---------------------------------------------------------------

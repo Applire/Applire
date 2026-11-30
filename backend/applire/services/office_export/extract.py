@@ -162,9 +162,9 @@ def extract_docx_text(data: bytes) -> str:
     table cells and text boxes (see module docstring for the joining rule and
     why the naive ``document.paragraphs`` reader misses both).
     """
-    from applire.services.upload_limits import check_zip_bytes
+    from applire.services.upload_limits import check_word_bytes
 
-    check_zip_bytes(data)  # MD-SG6: bounded in what it may unpack to
+    check_word_bytes(data)  # MD-SG6: bounded in what it may unpack to
     document = Document(BytesIO(data))
     buf: list[str] = []
     _walk_docx_body(document.element.body, buf)
