@@ -1365,7 +1365,12 @@
       "credential_id": "Zertifikats-ID",
       "credential_url": "Zertifikats-URL",
       "summaryDe": "deine Selbstbeschreibung (Deutsch)",
-      "summaryEn": "deine Selbstbeschreibung (Englisch)"
+      "summaryEn": "deine Selbstbeschreibung (Englisch)",
+      "date_obtained": "Erworben",
+      "expiry_date": "Gültig bis",
+      "venue": "Veröffentlicht in",
+      "published_date": "Veröffentlichungsdatum",
+      "doi": "DOI"
     },
     "conflictSourceUnknown": "einer späteren Änderung",
     "threadNotApplied": "Etwas aus deiner Eingabe kam nicht an — und warum",

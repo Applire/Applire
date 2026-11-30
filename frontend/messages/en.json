@@ -1365,7 +1365,12 @@
       "credential_id": "Credential ID",
       "credential_url": "Credential URL",
       "summaryDe": "your self-description (German)",
-      "summaryEn": "your self-description (English)"
+      "summaryEn": "your self-description (English)",
+      "date_obtained": "Obtained",
+      "expiry_date": "Valid until",
+      "venue": "Published in",
+      "published_date": "Publication date",
+      "doi": "DOI"
     },
     "conflictSourceUnknown": "a later change",
     "threadNotApplied": "Something you said did not land — and why",
