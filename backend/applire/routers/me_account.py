@@ -42,9 +42,7 @@ async def delete_my_account(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     if me.password_hash is not None:
-        if not body.password or not await check_reentered_password(
-            request, me.id, lambda: seams.verify_password(body.password, me.password_hash)
-        ):
+        if not await check_reentered_password(request, db, me, body.password):
             raise _forbidden("invalid_credentials", "The password is not correct.")
     elif not await seams.consume_reauth_grant(
         db, request=request, user=me, action="account.delete", target_id=me.id

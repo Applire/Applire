@@ -498,9 +498,11 @@ async def test_a_re_entered_password_is_delayed_after_five_failures_like_a_login
     await _user(async_db, "rita@example.org")
     assert (await _login(async_client, "rita@example.org")).status_code == 204
     slept: list[float] = []
+    held: list[bool] = []
 
     async def fake_sleep(seconds):
         slept.append(seconds)
+        held.append(async_db.in_transaction())  # a waiting attempt holds no connection
 
     monkeypatch.setattr(login_throttle, "_sleep", fake_sleep)
 
@@ -520,6 +522,7 @@ async def test_a_re_entered_password_is_delayed_after_five_failures_like_a_login
     slept.clear()
     right = await attempt(PASSWORD)
     assert right.status_code == 204 and slept == [4.0]  # delayed, never refused
+    assert held == [False, False, False]
 
 
 @pytest.mark.asyncio

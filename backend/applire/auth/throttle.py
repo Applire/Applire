@@ -51,7 +51,12 @@ import time
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import AsyncIterator, Awaitable, Callable
+from typing import TYPE_CHECKING, AsyncIterator
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from applire.models.user import User
 
 from fastapi import Request
 
@@ -224,17 +229,24 @@ setup_throttle = Throttle()
 
 
 async def check_reentered_password(
-    request: Request, user_id: object, check: "Callable[[], Awaitable[bool]]"
+    request: Request, db: "AsyncSession", user: "User", password: str | None
 ) -> bool:
     """A password a signed-in person re-enters (a password change, deleting the
     account) is checked in the login bucket of that account and client: five
     free failures, then the same doubling delay; a success clears the bucket.
-    A saturated queue answers ``False`` without running ``check``."""
-    key = login_key("", request, account_id=user_id)
+    A saturated queue answers ``False`` without checking.
+
+    As at login, the request's connection goes back to the pool before the
+    attempt queues, and the stored hash is read again after the wait."""
+    from applire.auth.passwords import verify_password
+
+    key = login_key("", request, account_id=user.id)
+    await db.commit()
     try:
         async with login_throttle.attempt(key):
             await login_throttle.wait(key)
-            ok = await check()
+            await db.refresh(user, attribute_names=["password_hash"])
+            ok = bool(password) and await verify_password(password, user.password_hash)
             if ok:
                 login_throttle.record_success(key)
             else:
