@@ -58,6 +58,7 @@ SUB_KEY_VALUES = {
     "cluster_id": "cluster-1",
     "gap_id": "cluster-1",
     "conflict_id": "conflict-1",
+    "record_id": "record-1",  # GB-22 denial-check history record (own vault)
     "pin_id": "pin-1",
     "scheme_id": str(uuid.UUID(int=7)),
     "key": "LLM_PROVIDER",  # ADR-093 instance setting (admin-only)
