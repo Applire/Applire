@@ -1250,29 +1250,11 @@ def _skill_findings(composed: "TailoredCVData", ctx: V2CheckContext, cv_mod: Any
                 "bullet that owns the evidence."
             ),
         ))
-    # D-11 (Hazelnut build 5): the respelling is read PER ENTRY. A positional zip of
-    # s3 against s4 misaligned as soon as the spelling pass collapsed one entry into
-    # another, and every later pair became a false "the profile's name is X" — the
-    # terminal corrector then copied vault names verbatim, a German one into an
-    # English CV.
-    respelled: list[tuple[str, str]] = []
-    for b in s3.skills:
-        if not isinstance(b, str) or b not in original:
-            continue
-        one = step(cv_mod._restore_skill_spelling, s3.model_copy(update={"skills": [b]}), ctx.profile_json)
-        a = one.skills[0] if one.skills else b
-        if a != b:
-            respelled.append((b, a))
-    if respelled:
-        out.append(CheckFinding(
-            check="cv.skill_spelling",
-            subjects=tuple(b for b, _a in respelled[:_MAX_ITEMS_PER_FINDING]),
-            text=(
-                "Skills entries that alter a name the profile records: "
-                + "; ".join(f"“{b}” — the profile's name is “{a}”" for b, a in respelled[:_MAX_ITEMS_PER_FINDING])
-                + ". Names are copied exactly."
-            ),
-        ))
+    # L-4 (Sorbet security-and-gate-2, 2026-11-30): no `cv.skill_spelling` finding. Over
+    # both gate runs of 2026-11-30 (235 skills lists) the per-entry respell was case or
+    # hyphenation in 111 of 115 cases and a rename into another skill in 4; it caught no
+    # acronym expansion, and in a German CV it ordered the English vault form against the
+    # corrector's language rule. The v1 post-pass `_restore_skill_spelling` is unchanged.
     over_cap = removed(s2, s3)
     if over_cap:
         out.append(CheckFinding(
