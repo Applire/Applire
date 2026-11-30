@@ -46,6 +46,7 @@ from applire.services.profile.reconcile.apply import (
     ApplyResult,
     _added,
     _fill_empties,
+    _record_filled_field_divergence,
     _merged,
     _norm,
     apply_ops,
@@ -234,6 +235,9 @@ def _union_certifications(
     incoming: MasterProfileData,
     changes: list[FieldChange],
     matched: Sequence[MatchReceipt] = (),
+    *,
+    source: str = "",
+    conflicts: list | None = None,
 ) -> None:
     """#190 (dupe instrument fixed for #618) — deterministically UNION
     ``incoming.certifications`` into ``merged``.
@@ -291,15 +295,19 @@ def _union_certifications(
     }
     by_id = {c.id: c for c in merged.certifications if c.id}
     for cert in incoming.certifications:
+        fields = {
+            "issuing_organization": cert.issuing_organization,
+            "date_obtained": normalise_partial_date(cert.date_obtained),
+            "expiry_date": normalise_partial_date(cert.expiry_date),
+            "credential_id": cert.credential_id,
+            "credential_url": cert.credential_url,
+        }
         target = by_id.get(bound.get(_norm(cert.name or "")))
         if target is not None:
-            if _fill_empties(target, {
-                "issuing_organization": cert.issuing_organization,
-                "date_obtained": normalise_partial_date(cert.date_obtained),
-                "expiry_date": normalise_partial_date(cert.expiry_date),
-                "credential_id": cert.credential_id,
-                "credential_url": cert.credential_url,
-            }):
+            # RULING SG-16 — a differing filled value is asked here too (the
+            # model may have routed the certificate elsewhere); once per import.
+            _record_filled_field_divergence(target, "certifications", fields, source, conflicts)
+            if _fill_empties(target, fields):
                 changes.append(_merged("certifications", "name", None, target.name))
             continue
         verdict = classify_certification_dupe(
@@ -312,13 +320,8 @@ def _union_certifications(
             credential_id_getter=lambda c: c.credential_id,
         )
         if verdict.match is not None:
-            changed = _fill_empties(verdict.match, {
-                "issuing_organization": cert.issuing_organization,
-                "date_obtained": normalise_partial_date(cert.date_obtained),
-                "expiry_date": normalise_partial_date(cert.expiry_date),
-                "credential_id": cert.credential_id,
-                "credential_url": cert.credential_url,
-            })
+            _record_filled_field_divergence(verdict.match, "certifications", fields, source, conflicts)  # SG-16
+            changed = _fill_empties(verdict.match, fields)
             if changed:
                 changes.append(_merged("certifications", "name", None, verdict.match.name))
             continue
@@ -425,7 +428,10 @@ async def reconcile_import(
     # #190 — deterministic certification passthrough (defense in depth). Runs on
     # BOTH the fast path and the segmented fallback (both funnel through `applied`),
     # AFTER apply_ops, so no incoming cert is lost to an LLM misroute into skills.
-    _union_certifications(applied.profile, incoming, applied.changes, applied.matched)
+    _union_certifications(
+        applied.profile, incoming, applied.changes, applied.matched,
+        source=source, conflicts=applied.conflicts,
+    )
     # D-5 — a certificate this import added under a translated or renamed title
     # of one the profile held: ONE model call, applied as a match_existing
     # binding (the witness and the alias writer read it from the emitted ops).
