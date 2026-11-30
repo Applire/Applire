@@ -569,7 +569,10 @@ function ConfirmationCard({
     <div data-testid="confirmation-card" className="mt-4 space-y-2">
       {/* #856 delivery finding 9 — the merge sub-line belongs to the merge questions;
           the no-figure question is a plain yes/no about one note. */}
-      {!isNoFigureConfirmation(confirmation) && <p className="text-xs text-gray-400">{t("confirmHint")}</p>}
+      {/* GB-22: the denial check is a plain two-button question too (RULING SG-2). */}
+      {!isNoFigureConfirmation(confirmation) && confirmation.context?.kind !== "denial_check" && (
+        <p className="text-xs text-gray-400">{t("confirmHint")}</p>
+      )}
       <div className="flex flex-wrap gap-2">
         {confirmation.options.map((option) => (
           <Button

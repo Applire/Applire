@@ -1292,6 +1292,14 @@
       "cancel": "Abbrechen",
       "confirmWithdraw": "Zurücknehmen",
       "error": "Das hat nicht geklappt. Bitte versuche es noch einmal."
+    },
+    "denialCheck": {
+      "cardLead": "Dein Profil widerspricht sich bei {term}.",
+      "confirmedNo": "Festgehalten: nie mit {term} gearbeitet. {term} ist aus {count} Stellen Deines Profils herausgenommen.",
+      "takenBack": "Nichts geändert: {term} bleibt in Deinem Profil.",
+      "restore": "Wiederherstellen",
+      "restored": "{term} steht wieder in Deinem Profil.",
+      "deniedBadge": "Nie damit gearbeitet"
     }
   },
   "health": {
