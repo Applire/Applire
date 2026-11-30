@@ -33,6 +33,12 @@ steer goes through :func:`safe_get`. Per hop it
    verified against the name) — a second DNS answer (rebinding) is never used;
 4. follows redirects **manually**, re-running 1–3 on every ``Location``.
 
+One fetch is also bounded in what it may cost: the body is read as it arrives
+and refused once its UNPACKED size passes :data:`MAX_BODY_BYTES` (a compressed
+answer counts at the size it unpacks to), and the whole fetch, every hop and
+the body included, ends after :data:`TOTAL_SECONDS` (the caller's ``timeout``
+bounds each single read).
+
 A refused URL or hop raises :class:`UnsafeFetchRefused`; callers (scraper, colour
 detection) catch that name. Environment proxies are ignored (``trust_env=False``):
 a proxy would resolve the name again and defeat step 3. No operator escape hatch
@@ -53,6 +59,14 @@ __all__ = ["PolicyRefused", "UnsafeFetchRefused", "check_address", "resolve_chec
 
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+#: The largest body one fetch reads, counted after unpacking (a job posting page
+#: with its markup is well under 2 MB; tier 2 fetches scripts through here too).
+MAX_BODY_BYTES = 10 * 1024 * 1024
+#: The longest one fetch may take, redirects and body included.
+TOTAL_SECONDS = 60.0
+#: Headers that describe the bytes on the wire, not the body handed back.
+_WIRE_HEADERS = ("content-encoding", "content-length", "transfer-encoding")
 
 #: Test seam: an ``httpx`` transport used instead of the network (unit tests).
 _TRANSPORT: httpx.AsyncBaseTransport | None = None
@@ -172,8 +186,46 @@ async def safe_get(
     redirect target alike (adv-admin ADM-2: a redirect to LinkedIn).
 
     The returned response's ``.url`` is the final hop's NAME-based URL (not the
-    pinned IP form), so callers resolve relative links as before.
+    pinned IP form), so callers resolve relative links as before. Its body is
+    already read (unpacked, at most :data:`MAX_BODY_BYTES`); the whole fetch
+    ends after :data:`TOTAL_SECONDS`. Either bound raises
+    :class:`UnsafeFetchRefused`.
     """
+    try:
+        async with asyncio.timeout(TOTAL_SECONDS):
+            return await _get(url, timeout=timeout, headers=headers,
+                              max_redirects=max_redirects, refuse=refuse)
+    except TimeoutError:
+        raise UnsafeFetchRefused(f"fetch took longer than {TOTAL_SECONDS:g} s") from None
+
+
+async def _read_bounded(response: httpx.Response, name_url: str, headers: httpx.Headers) -> httpx.Response:
+    """The response with its unpacked body read, at most ``MAX_BODY_BYTES``."""
+    body = bytearray()
+    try:
+        async for chunk in response.aiter_bytes():
+            body += chunk
+            if len(body) > MAX_BODY_BYTES:
+                raise UnsafeFetchRefused(f"response body larger than {MAX_BODY_BYTES} bytes")
+    finally:
+        await response.aclose()
+    kept = [(k, v) for k, v in response.headers.multi_items() if k.lower() not in _WIRE_HEADERS]
+    return httpx.Response(
+        response.status_code,
+        headers=kept,
+        content=bytes(body),
+        request=httpx.Request("GET", name_url, headers=headers),
+    )
+
+
+async def _get(
+    url: str,
+    *,
+    timeout: float | httpx.Timeout,
+    headers: Mapping[str, str] | None,
+    max_redirects: int,
+    refuse: Callable[[str], str | None] | None,
+) -> httpx.Response:
     current = url
     async with httpx.AsyncClient(
         follow_redirects=False,
@@ -186,13 +238,12 @@ async def safe_get(
                 raise PolicyRefused(current, code)
             address = await resolve_checked(current)
             request = _pinned_request(current, address, headers)
-            response = await client.send(request)
+            response = await client.send(request, stream=True)
             location = response.headers.get("location")
             if response.status_code in _REDIRECT_STATUSES and location:
                 await response.aclose()
                 current = urljoin(current, location)
                 continue
             # Present the response as fetched from the NAME, not the pinned IP.
-            response.request = httpx.Request("GET", current, headers=request.headers)
-            return response
+            return await _read_bounded(response, current, request.headers)
     raise UnsafeFetchRefused(f"more than {max_redirects} redirects from {url!r}")
