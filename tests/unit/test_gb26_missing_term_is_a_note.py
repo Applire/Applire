@@ -236,3 +236,15 @@ def test_the_point_class_prompt_reads_a_term_absent_finding_as_coverage():
     from applire.prompts.point_class import POINT_CLASS_SYSTEM_PROMPT
 
     assert "only says that a job-posting term or requirement the profile records is absent" in POINT_CLASS_SYSTEM_PROMPT
+
+
+def test_both_missing_terms_note_keys_are_registered_as_notes():
+    """ADR-099 registry (MD-SG1): the key is passed as a variable through
+    ``with_missing_terms_note``, so the AST census of literal ``TerminalNote`` keys
+    cannot see it — pinned here by name."""
+    from applire.services import finding_registry as fr
+    from applire.services.point_rules import MISSING_TERMS_NOTE_KEYS
+
+    for key in MISSING_TERMS_NOTE_KEYS:
+        hit = fr.resolve(fr.note_kinds({"kind": "note", "key": key}))
+        assert hit is not None and hit[0] == f"terminal:note:{key}", (key, hit)
