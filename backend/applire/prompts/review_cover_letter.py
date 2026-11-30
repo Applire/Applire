@@ -639,8 +639,7 @@ _V2_CORRECTOR_RULES = (
     "  When a review asks for one without such input, write the closing without it.\n"
     "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked\n"
     "  [listed only — no role bullet or story states it] may be named in a list of tools or\n"
-    "  methods, never narrated as a responsibility, ownership or outcome — also when a review\n"
-    "  asks for coverage of it.\n"
+    "  methods, never narrated as a responsibility, ownership or outcome.\n"
     # 784:134 (Hazelnut build 8, case B of the build-6 delivery): consolidating a
     # repetition, the last correction wrote the candidate's career-wide "zehn Jahre
     # ISO-9001-Auditpraxis" into the sentence about the role that started later. The

@@ -761,7 +761,7 @@ V2_REFINEMENT_ADDENDUM = """
 - LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked
   [listed only — no role bullet or story states it] may be named in the skills list or a
   list of tools, never written into a bullet or the summary as a responsibility, ownership
-  or outcome — also when a review asks for coverage of it.
+  or outcome.
 - ONE HOME PER FACT: when a finding says a work entry's bullet and its nested project state
   the same work or result, keep it in the project's bullets and remove it from the entry's
   bullets. Never drop the project for it. Only the SAME work moves: the entry keeps every

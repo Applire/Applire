@@ -283,3 +283,14 @@ def test_no_writer_or_corrector_prompt_points_at_a_waiver_or_a_coverage_issue():
         low = " ".join(prompt.lower().split())
         assert "grounding waiver" not in low
         assert "absent-claimable coverage issue" not in low
+
+
+def test_no_prompt_text_still_says_a_review_asks_for_coverage():
+    """GB-26: no review asks for a missing term any more, so no rule may say "also when
+    a review asks for coverage of it" (listed-only rule, CV and letter correctors)."""
+    import applire.prompts.cv_tailoring as cv_writer
+
+    texts = [v for m in (cv_writer, cv_prompts, letter_prompts) for v in vars(m).values() if isinstance(v, str)]
+    assert texts
+    for t in texts:
+        assert "asks for coverage" not in " ".join(t.split())
