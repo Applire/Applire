@@ -219,3 +219,13 @@ async def test_mark_as_read_is_refused_to_a_non_admin(two_admins):
     assert (await _read(client, "2999-01-01T00:00:00+00:00")).status_code == 403
     acting.user_id = admin_a.id
     assert await _shown(client) == (["first"], True, True)
+
+
+@pytest.mark.parametrize("figure", [float("inf"), float("-inf"), float("nan"), "12x", None])
+def test_a_figure_that_is_no_whole_number_sets_the_row_aside_without_raising(figure):
+    row = usage._set_aside({"prompt_tokens": figure, "completion_tokens": 10, "stage": "cv.write"})
+    if figure is None:  # an absent figure is a zero, not an implausible one
+        assert "_set_aside" not in row
+        return
+    assert row["_set_aside"]["field"] == "prompt_tokens"
+    assert (row["prompt_tokens"], row["completion_tokens"], row["total_tokens"]) == (0, 0, 0)
