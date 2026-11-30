@@ -2468,6 +2468,9 @@ class CVImportStatusResponse(BaseModel):
     import_id: uuid.UUID
     status: _IMPORT_STATUS
     error_code: str | None = None
+    #: RULING SG-9 — ``True`` when the import's merge timed out, was tried a
+    #: second time automatically, and that failed too (``error_code`` unchanged).
+    retried: bool = False
     result: CVUploadResponse | None = None
 
 

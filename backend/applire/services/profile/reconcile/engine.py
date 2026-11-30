@@ -144,6 +144,9 @@ async def reconcile(
     )
     prompt = build_reconcile_prompt(profile, new_info, source)
     data: Any = None
+    # RULING SG-9 — an import retried after a timeout says so when the second
+    # try fails too (both doors tell the person it was tried twice).
+    retried_after_timeout = False
     for attempt in range(1, _RECONCILE_ATTEMPTS + 1):
         try:
             # GB-28 step 1 — the merge keeps the model's later, corrected answer
@@ -185,15 +188,18 @@ async def reconcile(
                 "reconcile: attempt %d failed (%s); retrying once (R2-13)",
                 attempt, type(failure).__name__,
             )
+            retried_after_timeout = retried_after_timeout or isinstance(failure, LLMTimeoutError)
             continue
         logger.error(
             "reconcile: failed after %d attempts (%s); raising ReconcileFailedError — "
             "the new information was NOT merged (R2-13)",
             attempt, type(failure).__name__,
         )
-        raise ReconcileFailedError(
+        failed = ReconcileFailedError(
             "The reconcile call failed twice; nothing was merged."
-        ) from failure
+        )
+        failed.retried = retried_after_timeout
+        raise failed from failure
 
     # #370 — capture WHICH raw ops failed schema validation (not just drop
     # them), so the testimony write-loss witness can report an `op_rejected`

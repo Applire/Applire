@@ -108,6 +108,12 @@ _ANSWER_NOT_SAVED = (
     "message to retry."
 )
 _IMPORT_NOT_SAVED = "The import was not saved — nothing was stored; retry the import."
+#: RULING SG-9 — the import's merge timed out, was tried once more
+#: automatically, and failed again.
+_IMPORT_NOT_SAVED_RETRIED = (
+    "The import was not saved — nothing was stored; an automatic second try "
+    "also failed. Retry the import later."
+)
 #: LLMResponseParseError is also a ValueError (json.JSONDecodeError): without
 #: its own arm the ValueError arm below would tell the agent its INPUT was bad.
 _REPLY_UNREADABLE = (
@@ -821,8 +827,10 @@ async def import_cv(
                     filename=filename or "import.pdf",
                     user_id=uid,
                 )
-            except ReconcileFailedError:
-                raise internal(_IMPORT_NOT_SAVED)
+            except ReconcileFailedError as exc:
+                raise internal(
+                    _IMPORT_NOT_SAVED_RETRIED if getattr(exc, "retried", False) else _IMPORT_NOT_SAVED
+                )
             except LLMResponseParseError:
                 raise internal(_REPLY_UNREADABLE)
             except ValueError as exc:
@@ -847,8 +855,10 @@ async def import_cv(
                     filename=filename or "import.txt",
                     user_id=uid,
                 )
-            except ReconcileFailedError:
-                raise internal(_IMPORT_NOT_SAVED)
+            except ReconcileFailedError as exc:
+                raise internal(
+                    _IMPORT_NOT_SAVED_RETRIED if getattr(exc, "retried", False) else _IMPORT_NOT_SAVED
+                )
             except LLMResponseParseError:
                 raise internal(_REPLY_UNREADABLE)
             except ValueError as exc:

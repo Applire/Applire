@@ -373,6 +373,7 @@ async def get_cv_import_status_endpoint(
         import_id=job.id,
         status=CVImportStatus(job.status),
         error_code=job.error_code,
+        retried=bool(job.retried),
         result=result,
     )
 
