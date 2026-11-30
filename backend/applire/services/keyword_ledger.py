@@ -4082,6 +4082,11 @@ _DENIAL_TEXT_METADATA_KEYS: tuple[str, ...] = (
     "denial_scope_answered",
     # #856 — the answered no-figure questions' keys (they restate the question).
     "no_figure_answered",
+    # GB-22 — the denial-check answered keys and history records: a confirmed
+    # no keeps the removed technology and the profile's quote for the restore,
+    # which must never affirm the item it denied.
+    "denial_check_answered",
+    "denial_checks",
 )
 
 

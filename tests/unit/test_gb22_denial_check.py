@@ -616,3 +616,25 @@ async def test_the_profile_review_walks_a_parked_check_with_one_reask(db):
     pj = await _vault(db)
     assert _techs(pj) == (["Python", "FastAPI"], ["PostgreSQL"])
     assert [r["state"] for r in pj["metadata"]["denial_checks"]] == ["confirmed_no"]
+
+
+def test_a_confirmed_nos_history_record_grounds_nothing_and_reaches_no_prompt():
+    """The record keeps the removed technology and the quote for the restore;
+    neither may make the denied item "literally in the vault" nor reach a prompt."""
+    from applire.services.keyword_ledger import _strip_denial_text, profile_literal_corpus
+    from applire.services.prompt_view import PROMPT_EXCLUDED_METADATA_KEYS
+
+    profile = {
+        "skills": [{"name": "Python", "status": "confirmed"}],
+        "metadata": {
+            "denial_check_answered": ["kubernetes|confirm_no"],
+            "denial_checks": [{
+                "id": "r1", "concept": "Kubernetes", "answer": "confirm_no",
+                "quote": "Platform Engineer, Beispiel AG: Kubernetes, Helm",
+                "removed_technologies": [{"entry_id": "e1", "value": "Kubernetes"}],
+            }],
+        },
+    }
+    assert "kubernetes" not in profile_literal_corpus(profile)
+    assert {"denial_check_answered", "denial_checks"} <= PROMPT_EXCLUDED_METADATA_KEYS
+    assert "denial_checks" not in _strip_denial_text(profile)["metadata"]

@@ -102,6 +102,11 @@ PROMPT_EXCLUDED_METADATA_KEYS: frozenset[str] = frozenset(
         # answered-question keys are bookkeeping.
         "unquantified_works",
         "no_figure_answered",
+        # GB-22 — the denial-check questions' answered keys and their history
+        # records (the quote and the removed technologies restate the denied
+        # item); read by the profile card's restore only, never by a prompt.
+        "denial_check_answered",
+        "denial_checks",
     }
 )
 
