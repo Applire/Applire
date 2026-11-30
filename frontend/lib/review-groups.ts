@@ -970,6 +970,24 @@ export function openPointsHold(
   return { held: true, count: Number.isFinite(n) && n > 0 ? n : fromNotes };
 }
 
+/**
+ * GB-20 — the headline's count split into what holds the download and what is only
+ * to look at. The count is ADR-099's (`buildDeliveryView().count`, unchanged); the
+ * hold is the number the download hint, the documents list, the refused download and
+ * the agent door name (`openPointsHold`). The hold never exceeds the count (a lone
+ * unverified row names its changed passages in the hint, one row in the headline),
+ * and a held download is never told "ready", even on a count of 0.
+ */
+export function headlineSplit(
+  count: number,
+  hold: { held: boolean; count: number },
+): { hold: number; look: number } {
+  if (!hold.held) return { hold: 0, look: count };
+  if (count <= 0) return { hold: Math.max(hold.count, 1), look: 0 };
+  const h = Math.max(1, Math.min(hold.count, count));
+  return { hold: h, look: count - h };
+}
+
 export function isUnreviewedAcknowledged(check: ATSCheck, reviewState: ReviewState | null | undefined): boolean {
   const current = check.unreviewed_changes_hash ?? null;
   return (reviewState?.decisions ?? []).some(

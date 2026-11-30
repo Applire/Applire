@@ -2271,7 +2271,10 @@
     "cardEmployerSentence": "„{term}“ steht nur in Sätzen über das Unternehmen, bei dem Du Dich bewirbst – wahrscheinlich beschreibt es dessen Geschäft, nicht Deine Erfahrung. Klingt es dort doch wie Deine eigene Erfahrung, nimm es heraus oder bearbeite die Stelle.",
     "loading": "Prüfung wird geladen …",
     "delivery": {
-      "headline": "{count, plural, one {# Punkt braucht Dich, bevor Du sendest.} other {# Punkte brauchen Dich, bevor Du sendest.}}",
+      "headlineHold": "{count, plural, one {Download wartet auf # Punkt} other {Download wartet auf # Punkte}}",
+      "headlineReady": "Download bereit",
+      "headlineLook": "{count, plural, one {# Punkt zum Ansehen} other {# Punkte zum Ansehen}}",
+      "headlineLookMore": "{count, plural, one {# weiterer Punkt zum Ansehen} other {# weitere Punkte zum Ansehen}}",
       "headlineSub": "Jeder Punkt stellt Dir eine Frage. Deine Antwort erledigt ihn – danach prüft Applire das Dokument neu.",
       "clear": "Nichts braucht Dich mehr – das Dokument ist versandbereit.",
       "cardKind": "Im Dokument, aber so nicht in Deinem Profil",

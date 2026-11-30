@@ -2271,7 +2271,10 @@
     "cardEmployerSentence": "“{term}” only appears in sentences about the company you are applying to – most likely it describes their business, not your experience. If it reads like your own experience there after all, take it out or edit the passage.",
     "loading": "Loading the review …",
     "delivery": {
-      "headline": "{count, plural, one {# point needs you before you send.} other {# points need you before you send.}}",
+      "headlineHold": "{count, plural, one {Download waits on # point} other {Download waits on # points}}",
+      "headlineReady": "Ready to download",
+      "headlineLook": "{count, plural, one {# point to look at} other {# points to look at}}",
+      "headlineLookMore": "{count, plural, one {# more point to look at} other {# more points to look at}}",
       "headlineSub": "Each point asks you one question. Your answer settles it – then Applire checks the document again.",
       "clear": "Nothing needs you any more – the document is ready to send.",
       "cardKind": "In the document, but not like this in your profile",

@@ -60,7 +60,7 @@ function renderDaniel(locale: "en" | "de" = "en") {
 
 afterEach(cleanup);
 
-const headlineNumber = () => Number(screen.getByTestId("review-verdict").textContent?.match(/\d+/)?.[0]);
+const headlineNumber = () => Number(screen.getByTestId("review-verdict").dataset.count);
 const chipNumber = (id: number) =>
   Number(screen.queryByTestId(`review-group-decisions-${id}`)?.textContent?.match(/\d+/)?.[0] ?? 0);
 
@@ -95,7 +95,8 @@ describe("re-probe N1 — the panel shows every decision the headline counts", (
 
   it("German: the same count, in the ADR-099 headline", () => {
     renderDaniel("de");
-    expect(screen.getByTestId("review-verdict").textContent).toBe("1 Punkt braucht Dich, bevor Du sendest.");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Download bereit");
+    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("1 Punkt zum Ansehen");
   });
 
   it("without the failed check nothing is counted and the clear line shows", () => {
