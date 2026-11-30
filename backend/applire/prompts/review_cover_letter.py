@@ -573,12 +573,12 @@ Rules:
   reviewer's check 2 flags it again next round. A vaguer letter is not a safer one — never
   let an achievement/figure ship in an unanchored paragraph and never quietly delete it to
   sidestep this rule; restore it WITH its correct anchor instead.
-- SPECIFICITY OUTRANKS COVERAGE TOO (#282): when correcting a coverage issue, never respond by
-  stringing three or more claimable terms together as a flat list ("team management,
-  mentoring, cross-functional collaboration, engineering standards..."). Fold at most one or
-  two terms per sentence into a concrete, specific statement of what was actually built,
-  owned, or delegated — a term that does not fit a specific sentence this way is better left
-  qualitative, or for the next round's grounding waiver, than jammed into a list.
+- SPECIFICITY OUTRANKS COVERAGE TOO (#282): never string three or more claimable terms
+  together as a flat list ("team management, mentoring, cross-functional collaboration,
+  engineering standards..."). Fold at most one or two terms per sentence into a concrete,
+  specific statement of what was actually built, owned, or delegated — a term that does not
+  fit a specific sentence this way is better left qualitative, or left out, than jammed into
+  a list.
 - CUT OR REPLACE UNSUPPORTED GENERALIZATIONS (wave-7): when the reviewer flags a body sentence
   as an unsupported generalization / filler (industry truism, aspirational framing, a generic
   statement about the field that asserts nothing about THIS candidate), either cut it or replace

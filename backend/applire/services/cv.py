@@ -5525,7 +5525,6 @@ async def _render_cv_background(
                         language=document_language,
                         posting_terms=language_terms,
                         condense_ctx=condense_ctx,
-                        coverage_budget=coverage_budget,
                         measured=measured,
                         preseed=preseed_plan,
                         demand_record=cv_demand_record,
@@ -5635,7 +5634,6 @@ async def _render_cv_background(
                             language=document_language,
                             posting_terms=language_terms,
                             condense_ctx=condense_ctx,
-                            coverage_budget=coverage_budget,
                             measured=measured,
                             preseed=preseed_plan,
                             v2=v2_terminal,
@@ -6923,7 +6921,6 @@ async def _terminal_review(
     job_dict: dict,
     language: str,
     condense_ctx: CondenseContext,
-    coverage_budget,
     measured: MeasuredRender | None,
     preseed: "PreseedPlan | None" = None,
     demand_record: "DemandRecord | None" = None,
@@ -7097,7 +7094,7 @@ async def _terminal_review(
     #
     # NEITHER wrapper takes a `structured_document_fn`, and that is load-bearing:
     # `_reviewer_prompt` below calls this chain as `_subject_fn(source, COMPOSED.model_dump())`,
-    # exactly as it calls `coverage_reviewer_prompt_fn` and `pinned_facts_reviewer_prompt_fn`
+    # exactly as it calls `pinned_facts_reviewer_prompt_fn`
     # (whose `composed=True` says the same thing). The argument these wrappers receive IS the
     # composed document — which is what both facts need, since the skills list a reader sees is
     # the post-pipeline one — so re-composing it would compose a TailoredCVData dump as if it

@@ -140,7 +140,9 @@ def _terminal_codes():
 
 def test_the_terminal_code_enumeration_is_not_empty():
     codes = set(_terminal_codes())
-    assert {"cv.role_budget", "letter.language", "letter.salutation", "cv.claim_missing"} <= codes, codes
+    assert {"cv.role_budget", "letter.language", "letter.salutation", "cv.project_not_mentioned"} <= codes, codes
+    # GB-26 (ADR-048 amended 2026-11-30): the coverage demands left the loop
+    assert not {"cv.claim_missing", "cv.skill_without_bullet", "cv.project_missing"} & codes, codes
 
 
 @pytest.mark.parametrize("code", _terminal_codes())
