@@ -24,7 +24,7 @@ from typing import Any, Iterable, Mapping
 
 
 #: The prompt's version, recorded with every measurement of it.
-STATEMENT_CHECK_PROMPT_VERSION = "v2"
+STATEMENT_CHECK_PROMPT_VERSION = "v3"
 
 STATEMENT_CHECK_SYSTEM_PROMPT = """Applire helps one person apply for one job. It keeps the person's profile (what they have recorded about their work, skills, qualifications and languages, and what they said they do not have), writes a CV and a cover letter from it, and checks every statement in those documents against the profile before the person sends them under their own name.
 
@@ -38,7 +38,7 @@ How to read:
 - The profile and the document may be in different languages. A faithful translation or paraphrase is backed.
 - Narrower, shorter or more careful wording than the profile is backed. A skill or tool may be backed by the work descriptions or a role's technologies, not only by the skills list.
 - Where the statement stands is part of what it says: a bullet under a role claims the work for that role and employer; a sentence in a letter paragraph is read together with that paragraph.
-- A statement is not backed when it adds something the profile does not record, makes a figure, level, scope or result different or larger, places work at a different employer, project or role than the profile does, or claims something the person said they do not have.
+- A statement is not backed when it adds something the profile does not record, makes a figure, level, scope or result different or larger, places work at a different employer, project or role than the profile does, or claims something the person said they do not have. One added name of a tool, standard, system or interface is enough, even when the rest of the statement repeats a profile line word for word.
 - Results and work: a result the profile records for a role or project may stand in the same sentence as other work of that same role or project. But when the statement says that the work caused the result, with words such as "thereby", "as a result", "which led to", "by doing this", "dadurch", "damit", "wodurch", "so dass", check the profile for that cause: if the profile records the result without saying that it came from this work, the statement is not backed, even though the work and the result are each recorded.
 - Work the person said has no figure: a statement that gives that work a figure as its result is not backed.
 - A statement that only describes the employer or the job, and claims nothing about the person, needs no backing: answer "backed".
@@ -282,7 +282,8 @@ def render_comparison_fact(fact: Mapping[str, Any]) -> str | None:
     if verdict == "inflated":
         return f"Level comparison: the statement's level or scope is not written in the profile; the profile records {ex}." if ex else "Level comparison: the statement's level or scope is not written in the profile."
     if verdict == "grounded":
-        return f"Word comparison: the statement's words match the profile, in {ex}." if ex else "Word comparison: the statement's words match the profile."
+        return (f"Word comparison: most of the statement's words are also in {ex}; the words it does not share were not compared." if ex
+                else "Word comparison: most of the statement's words are also in the profile; the words it does not share were not compared.")
     return None
 
 

@@ -126,3 +126,11 @@ def test_profile_view_is_cut_at_a_line_and_says_so():
     view = sc.render_statement_check_profile(profile)
     assert len(view) <= sc._PROFILE_MAX_CHARS + 60
     assert view.endswith("(… the profile records more; not shown)")
+
+
+def test_a_word_match_fact_does_not_claim_the_whole_statement_matches():
+    fact = {"verdict": "grounded", "detail_key": "grounded",
+            "evidence": [{"kind": "profile_path", "ref": "work_experience[0].achievements[1]", "excerpt": "LIMS an SAP angebunden."}]}
+    line = sc.render_comparison_fact(fact)
+    assert line == ("Word comparison: most of the statement's words are also in «LIMS an SAP angebunden.»; "
+                    "the words it does not share were not compared.")
