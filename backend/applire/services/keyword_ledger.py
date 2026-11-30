@@ -30,8 +30,6 @@ derived ``fit_weight`` — never the LLM (mirrors ADR-035's slot-weight rule).
 
 import logging
 import re
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 from applire.services.profile.reconcile.stance import (
@@ -1895,13 +1893,10 @@ def render_ledger_reviewer_block(
     """Render the Keyword Ledger as a block appended to the REVIEWER source (ADR-048 §8 /
     US202).
 
-    The reviewer reads this to perform two checks that the bounded ADR-047 refine loop
-    then acts on (no new loop, no forced injection):
-      * report which CLAIMABLE keywords are ABSENT from the draft, and
-      * flag any forbidden honest-gap concept that appears as a claim.
-
-    Grounding still strictly OUTRANKS coverage — an absent-claimable note is a *surfacing*
-    suggestion, never licence to fabricate. Returns "" for an empty/legacy ledger.
+    The reviewer reads the CLAIMABLE half as a reference for its grounding judgments and
+    flags any forbidden honest-gap concept that appears as a claim. GB-26 (2026-11-30): a
+    claimable term the draft does not show is never a reviewer issue — the block says so.
+    Returns "" for an empty/legacy ledger.
     """
     claimable, forbidden = split_ledger_for_prompt(keyword_ledger)
     aims = [e.get("concept", "") for e in keyword_ledger or [] if is_aim_only(e) and e.get("concept")]
@@ -1912,14 +1907,16 @@ def render_ledger_reviewer_block(
     from applire.services.untrusted_text import items_note
 
     lines: list[str] = [
-        "KEYWORD LEDGER (ADR-048) — for your two ledger checks. Grounding strictly "
-        "OUTRANKS coverage: an absent claimable keyword is a surfacing suggestion only, "
-        "NEVER a reason to fabricate or stretch.",
+        "KEYWORD LEDGER (ADR-048) — reference for your grounding judgments and the "
+        "DO NOT CLAIM check. Grounding strictly OUTRANKS coverage.",
         items_note("concept terms and surface forms"),
         "",
+        # GB-26 (2026-11-30): a claimable term the draft does not show is the writer's
+        # hint and the person's optional note — never a reviewer's issue.
         "CLAIMABLE KEYWORDS (the candidate truthfully supports these). Reference list for "
-        "your grounding judgments — do NOT scan the draft for absent ones yourself; a "
-        "deterministic VERIFIED COVERAGE CHECK handles absence detection (US213, #122):",
+        "your grounding judgments. A term on this list that the draft does not show is "
+        "NEVER an issue: do not raise, demand or waive it — the person sees what is still "
+        "missing as an optional note:",
     ]
     quoted = False
     if claimable:
@@ -2239,431 +2236,52 @@ def verified_missing_load_bearing(
     return missing
 
 
-# ── ADR-076 clause 6 (#543) — coverage yields to rank under the length budget ──
+# ── GB-26 (founder ruling 2026-11-30): a missing posting term is a hint and a note ──
 #
-# Run A of the 2026-08-14 model comparison (letter chain, real provider):
-# the coverage check demanded two NEW claimable keywords every round while the
-# corrector's insertions displaced earlier ones — att1 SAP+Shopfloor -> att2
-# 5S+Arbeitssicherheit -> att3 Arbeitsvorbereitung+Fuehrungserfahrung -> att4
-# Budgetplanung+Supply Chain. Pure displacement churn, never convergence
-# (#525's mechanism). Root cause per ADR-076/ADR-048 (amended 2026-08-15):
-# coverage and the ADR-042/051 length budget were two absolutes with no
-# arbiter — the ledger's OWN ``fit_weight`` (required=1.0 > nice_to_have=0.5 >
-# keyword-only=0.0, ADR-048 clause 1) is the one ranking this module already
-# carries, so it is reused here rather than invented: a below-rank absence
-# stops being commanded once the draft has reached its length budget, because
-# cutting by rank is the writer/corrector's legal move (the friend model's
-# step 5, ADR-076 Context).
-#
-# This is deliberately NOT a new deterministic gate on ``approved`` (the
-# 2026-08-13 precedent, restated by ADR-076's own consequences section): it
-# only changes WHICH facts the coverage demand asserts into the prompt as
-# blocking. A below-rank concept is still visible to the writer/corrector —
-# it never left the CLAIMABLE KEYWORDS reference list :func:`render_ledger_reviewer_block`
-# renders — only the "you MUST set approved=false" command for it is
-# withheld. Nothing here overrides a reviewer verdict.
+# The VERIFIED COVERAGE CHECK that used to sit here (US213/#122 and its descendants:
+# the ADR-076 cl. 6 rank gate, the M5.4.2 per-round bound, the D-20 placement and
+# D-28 evidence-not-word paragraphs) told every reviewer round of the CV and letter
+# loops and both final reviews "ground truth … You MUST set approved=false while any
+# term above remains both absent and un-waived". The 20-application gate set on
+# gpt-6-luna@eu (2026-11-30) traced 2 of its 5 wrong holds to it: the literal scan
+# misses a compound or a paraphrase, the reviewer obeyed the block against its own
+# reading, and the point that came out of it held the download. RULING GB-26: the
+# writer gets the backed terms ONCE, before writing (the CLAIMABLE ledger block,
+# clause 6); no reviewer, corrector or final review rejects, demands or waives for a
+# term the document does not show; what is still missing is one optional note
+# (:func:`backed_terms_not_shown`). ADR-048 amended 2026-11-30.
+
+#: The most terms one note names (the keyword panel lists them all).
+MISSING_TERMS_NOTE_LIMIT = 8
 
 
-@dataclass(frozen=True)
-class CoverageBudget:
-    """The ADR-042/051 length budget, expressed in whatever unit the caller
-    already measures its OWN draft in — bullets for the CV, words for the
-    letter. This module invents no length metric of its own: ``capacity`` and
-    ``measure`` are built from the existing ADR-051 budget objects by
-    :func:`cv_coverage_budget` / :func:`letter_coverage_budget` below, never
-    computed here.
-    """
-
-    capacity: int
-    measure: Callable[[dict[str, Any]], int]
-
-    def under_pressure(self, draft: dict[str, Any]) -> bool:
-        """True once the CURRENT draft's own occupancy has reached the
-        budget's capacity. Recomputed every round from the draft actually
-        being reviewed — exactly like :func:`verified_missing_claimable` —
-        never estimated once before generation."""
-        if self.capacity <= 0:
-            return True
-        return self.measure(draft) >= self.capacity
-
-
-def cv_coverage_budget(budget: Any) -> "CoverageBudget | None":
-    """ADR-076 clause 6 — the CV's coverage budget. ``budget`` is the
-    ``cv_budget.BudgetResult`` that ``compute_bullet_budgets`` already
-    computes for this generation (ADR-051 §3): the SAME per-role bullet
-    ceilings ``cv_budget.condense_to_budget`` enforces after render, so the
-    coverage demand and the length guarantee read one number, not two
-    (ADR-066). ``None`` when no budget was computed (a legacy call site) —
-    the gate then stays fully open, i.e. today's behaviour: it can never make
-    a coverage demand MORE aggressive than before this clause.
-
-    **Fixed 2026-09-05 (founder ruling 4, v0.41.1-beta).** ``measure`` read
-    ``work_history`` directly, so on the CV DRAFTING loop (``cv_tailoring``) and the
-    LANGUAGE loop (``cv_language``) — both of which review the writer's PROSE draft,
-    whose work list is named ``work`` — it returned 0 for every draft and
-    ``under_pressure`` was permanently ``False``. Clause 6's rank gate therefore never
-    engaged on either loop; only ``cv_terminal_review``, which reviews the COMPOSED
-    ``TailoredCVData``, ever saw a real occupancy. The measure now goes through
-    :func:`narrative_corpus_view` — the SAME adapter the #542 under-claim signal uses —
-    so the demand and the budget read one definition of "narrative space" on every
-    shape (ADR-066).
-    """
-    if budget is None:
-        return None
-    capacity = sum(rb.max_bullets for rb in budget.roles.values())
-    return CoverageBudget(
-        capacity=capacity,
-        measure=lambda draft: len(_tailored_narrative_texts(narrative_corpus_view(draft))),
-    )
-
-
-def letter_coverage_budget(word_budget: int | None) -> "CoverageBudget | None":
-    """ADR-076 clause 6 — the letter's coverage budget, in words: the SAME
-    ``RegionNorm.letter_body_word_budget`` the word-floor/word-ceiling
-    reviewer wrappers (``cover_letter_positioning``) already enforce, so
-    coverage and the letter's own length guarantee read one budget.
-    """
-    if not word_budget:
-        return None
-    from applire.services.cover_letter_positioning import body_word_count
-
-    return CoverageBudget(capacity=word_budget, measure=body_word_count)
-
-
-def rank_gate_missing_claimable(
-    missing: list[dict[str, Any]],
-    draft: dict[str, Any],
-    budget: "CoverageBudget | None",
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """ADR-076 clause 6 — split verified-missing claimable entries into
-    ``(blocking, below_rank)`` by the ledger's own ``fit_weight``, under the
-    ADR-042/051 length budget.
-
-    Absent a budget, or while the draft still has room in it, every missing
-    claimable entry stays blocking — today's behaviour, unchanged. Once the
-    draft has reached its budget, a ``required`` absence
-    (``fit_weight == REQUIRED_WEIGHT``, the JD's own stated requirement)
-    still blocks: rank puts it first, so it never loses the budget fight
-    while there is competition for the same space — the friend model's
-    "prioritise and cut" trims the LOW end, not the top. A
-    ``nice_to_have``/keyword-only absence below that rank becomes
-    ``below_rank``: its absence is no longer a blocking issue, because
-    cutting it is the writer/corrector's legal move.
-    """
-    if budget is None or not budget.under_pressure(draft):
-        return list(missing), []
-    blocking = [e for e in missing if (e.get("fit_weight") or 0) >= REQUIRED_WEIGHT]
-    below_rank = [e for e in missing if (e.get("fit_weight") or 0) < REQUIRED_WEIGHT]
-    return blocking, below_rank
-
-
-def rank_coverage_demand(
-    blocking: list[dict[str, Any]],
-    max_terms_per_round: int | None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """M5.4.2 (3) — split the blocking coverage entries into
-    ``(demanded_this_round, deferred)`` at ``max_terms_per_round``.
-
-    **A bound, not a request** (the founder's M5.4.2 wording; memory rule "a
-    bound replaces verdict memory"). ``review_cover_letter.py`` used to ask the
-    reviewer for the cap in prose — *"DEMAND AT MOST TWO terms per round"* —
-    while :func:`render_verified_coverage_block` handed it the FULL absent list
-    and closed with *"name the terms in your issues"*. Two halves of one prompt
-    stating opposite instructions: on the captured 2026-09-05 run the round-1
-    verdict raised **6 coverage demands** against a stated cap of 2, and the
-    terminal door's first round raised 10 issues
-    (`Runs/Nougat/build-1/p/prompts/review_cover_letter.md` §7). The list the
-    model receives IS the cap; nothing else can be.
-
-    Ranking is the ledger's own ``fit_weight``, descending, ties broken by the
-    caller's order — the same key :func:`rank_gate_missing_claimable` already
-    uses, so "which terms matter most for this role" has ONE definition
-    (ADR-066). The reviewer is no longer asked to rank; it is handed the ranked
-    head. Deferred terms are neither demanded nor waived: they are recomputed
-    next round from the new draft and return if still absent.
-
-    ``max_terms_per_round=None`` (the default everywhere but the letter's own
-    wiring point) returns ``(blocking, [])`` — today's behaviour, byte-identical.
-    """
-    if max_terms_per_round is None or len(blocking) <= max_terms_per_round:
-        return list(blocking), []
-    if max_terms_per_round <= 0:
-        return [], list(blocking)
-    ordered = sorted(
-        blocking, key=lambda e: -(e.get("fit_weight") or 0)
-    )
-    return ordered[:max_terms_per_round], ordered[max_terms_per_round:]
-
-
-#: D-28 (Hazelnut build 5, delivery run 6): in a letter a coverage term is delivered by its
-#: EVIDENCE, not by its word. The demand "surface Technical leadership …" was executed as
-#: "I provide technical leadership by …, and technical strategy by …" and as the gloss
-#: "an agentic GenAI system—an AI agent and LLM-based solution—". Replay of the four
-#: captured letter reviewer calls (gpt-6-luna, n=5 each): feedback naming the posting
-#: term 17/20 -> 3/20, approved 1/20 -> 5/20. Letters only (a CV keeps the skills-list
-#: placement sentence above).
-LETTER_COVERAGE_BY_EVIDENCE = (
-    'IN A LETTER, A TERM IS DELIVERED BY ITS EVIDENCE: a term above counts as '
-    "delivered when the letter already states the candidate's evidence for it, under "
-    "the position that owns it, even though the posting's word does not appear. Such "
-    'a term raises no issue and does not block approval. Demand only a term whose '
-    'evidence the letter does not state, and ask for that EVIDENCE, never for the '
-    'word: never ask for a term to be named verbatim or "explicitly", as a label ("I '
-    'provide <term> by …"), or as an inserted gloss ("… — a <term> — …").'
-)
-
-#: Letter #784 (WP3, ADR-100 tiers, Hazelnut collectors 2026-11-04): on a LETTER the
-#: scan below is a HINT — it reads the posting's WORDS and cannot see the same evidence
-#: written in other words or another language. The block used to open "this is ground
-#: truth … ABSENT" and close "You MUST set approved=false", with D-28's
-#: "delivered by its evidence" appended after: a block that states its own negation.
-#: Replay of the captured 11-04 state (luna, full loop): round 1 "team leadership
-#: evidence is delivered through leading six employees", round 3 "does not deliver the
-#: team-leadership evidence required by the coverage check" — REVIEW_EXHAUSTED on that
-#: one issue. On a letter the head and the obligation are stated at their true strength,
-#: as one confirm-or-demand task per term.
-_LETTER_COVERAGE_HEAD = (
-    "VERIFIED COVERAGE CHECK (deterministic literal scan of the posting's WORDS — it "
-    "cannot see the same evidence written in other words or another language). For these "
-    "claimable requirements the posting's words do not appear in the draft:"
-)
-_LETTER_COVERAGE_HEAD_BOUNDED = (
-    _LETTER_COVERAGE_HEAD[:-1]
-    + ". The list below IS THIS ROUND'S COMPLETE DEMAND SET, already ranked by how "
-    "central each is to this role: raise coverage for no term it does not carry:"
-)
-_LETTER_COVERAGE_TASK = (
-    "For EACH term above, quote in your analysis the letter's sentence that states its "
-    'evidence, or write "none" (ADR-100 cl. 6: a Hint is a task with a checkable answer). '
-    "Only a term whose evidence the letter does not state blocks: set approved=false and "
-    "name it in your issues so the writer surfaces the evidence from the candidate's own "
-    "source. EXCEPTION — the grounding waiver: if surfacing it would stretch beyond what "
-    "that source states, WAIVE it instead (name the term and the reason in your feedback). "
-    "Grounding strictly outranks coverage — never ask the writer to fabricate."
-)
-
-
-def render_verified_coverage_block(
-    entries: list[dict[str, Any]],
-    *,
-    bounded: bool = False,
-    deferred_count: int = 0,
-    skills_list: bool = False,
-    letter: bool = False,
-) -> str:
-    """Render the verified-absent claimable entries for the REVIEWER (US213, #122).
-
-    ``letter`` (D-28, Hazelnut build 5 delivery run 6): the document is a cover letter.
-    The block then says that a term is delivered by the evidence the letter states, and
-    never asks for the posting's word as a label (:data:`LETTER_COVERAGE_BY_EVIDENCE`).
-
-    ``skills_list`` (D-20, Hazelnut build 5 delivery run 4): the document has a skills
-    list (a CV draft). The block then says where a term is surfaced — in the sentence
-    that carries its evidence, never as a skills-list entry. Without it the demand
-    named no place, the corrector put the posting phrase into the skills list (5/5 in
-    the replay of the captured round), the skills-shape chain removed it as untied
-    (``cv.skill_untied``), and the next round demanded it again as absent: four
-    rounds, the cap, UNVERIFIED. With it 0/5 skills-list placements.
-
-    This replaces the reviewer's own coverage *detection* (US202) with ground truth:
-    the list is the output of a deterministic literal check, not something to
-    re-derive. The reviewer's only coverage judgment left is the grounding waiver
-    (ADR-048 §8 — grounding strictly outranks coverage). Returns "" when empty.
-
-    ``bounded`` (M5.4.2 (3)) states that the list is THIS ROUND'S COMPLETE DEMAND
-    SET — already ranked and already capped by :func:`rank_coverage_demand` — so
-    the block no longer contradicts a prose cap the caller's prompt used to state.
-    ``deferred_count`` is named honestly in that sentence: terms held back are not
-    waived, and the reviewer must not go looking for them.
-    """
-    if not entries:
-        return ""
-    # ADR-084 embedding point 17 (Form B). Highest fan-out point in the system:
-    # `coverage_reviewer_prompt_fn` injects this block into EVERY reviewer round
-    # of four chains (cv_language, cv_tailoring, cv_terminal_review,
-    # cover_letter), so marking it here is four chains marked at one site
-    # (ADR-066).
-    from applire.services.untrusted_text import items_note
-
-    head = (
-        "VERIFIED COVERAGE CHECK (deterministic literal scan — this is ground truth, do "
-        "not re-derive it). The following claimable keywords are ABSENT from the draft "
-        "in every known surface form:"
-    )
-    if bounded:
-        head = (
-            "VERIFIED COVERAGE CHECK (deterministic literal scan — this is ground truth, "
-            "do not re-derive it). The list below IS THIS ROUND'S COMPLETE DEMAND SET: "
-            "claimable keywords absent from the draft in every known surface form, "
-            "already ranked by how central each is to this role and already capped for "
-            "this round. Demand every term on it and no other — do not add a coverage "
-            "demand for a term the list does not carry."
-        )
-    if letter:
-        head = _LETTER_COVERAGE_HEAD_BOUNDED if bounded else _LETTER_COVERAGE_HEAD
-    lines = [head, items_note("concept terms and surface forms")]
-    any_owner = False
-    for entry in entries:
-        forms = ", ".join(entry.get("surface_forms") or [entry.get("concept", "")])
-        # ADR-048 amended 2026-10-18 (ruling DEL-5 (2)): no evidence string here.
-        # A row's `evidence` is the gap analysis's own `reason` — the classifier's
-        # summary of the profile, not a quote — and this block calls itself
-        # "ground truth". Delivery run 2: the summary said "14 Jahre
-        # Führungserfahrung in der Produktion" for a vault that says "14 Jahren
-        # Erfahrung in der diskreten Fertigung"; the letter reviewer demanded
-        # "14 years of production leadership" and the corrector wrote it in.
-        # Replay of that reviewer call: the demand carried the figure 3/3 as
-        # captured, 4/5 with the summary labelled as a summary, 0/5 without it.
-        # The reviewer has the source; the demand needs the term and its owner.
-        line = f"  - {entry.get('concept', '')} [forms: {forms}]"
-        # #525: the demand names the position that OWNS the term. Without it, a
-        # corrector obeying "surface SAP MM" welded it onto the wrong employer
-        # and every downstream check passed (2026-08-11). Deterministic vault
-        # lookup, stamped at the ledger's construction sites — see
-        # :func:`annotate_evidence_owners`.
-        owners = [o for o in (entry.get("evidence_owners") or []) if isinstance(o, str)]
-        if owners:
-            any_owner = True
-            line += f" — owned by: {', '.join(owners)}"
-        lines.append(line)
-    if any_owner:
-        lines += [
-            "",
-            "Where a term names its owner(s), that is the same deterministic vault "
-            "lookup and is equally ground truth: every vault fact carrying that term "
-            "belongs to the position(s) named, so a sentence surfacing it belongs "
-            "under THAT position and nowhere else. Never ask the writer to attach it "
-            "to a position the list does not name. A term with no owner line is owned "
-            "by no position in particular (summary, skills, education) — nothing is "
-            "claimed either way there, and the anchoring judgement stays yours.",
-        ]
-    if letter:
-        lines += ["", LETTER_COVERAGE_BY_EVIDENCE, "", _LETTER_COVERAGE_TASK]
-    else:
-        lines += [
-            "",
-            "You MUST set approved=false while any term above remains both absent and "
-            "un-waived, and name the terms in your issues so the writer surfaces them from "
-            "the candidate's own source. EXCEPTION — the grounding waiver: if surfacing a "
-            "term would stretch beyond what that source states, WAIVE it instead (name the term "
-            "and the reason in your feedback); a waived term does not block approval. "
-            "Grounding strictly outranks coverage — never ask the writer to fabricate.",
-        ]
-    if skills_list:
-        lines += [
-            "",
-            "WHERE A TERM IS SURFACED: in the sentence that carries its evidence — the "
-            "summary, or a bullet of the position that owns it — with the candidate's own "
-            "facts around it. Name that place in your issue. Never ask for a term as a "
-            "skills-list entry: the skills list takes only forms the profile itself "
-            "records, a deterministic check removes a posting phrase from it, and the term "
-            "then comes back on this list as absent in the next round.",
-        ]
-    if bounded and deferred_count:
-        lines += [
-            "",
-            f"{deferred_count} further claimable term(s) are also absent and are HELD "
-            "BACK from this round on purpose. They are neither demanded nor waived here "
-            "and they are not yours to raise: the same deterministic scan puts them in "
-            "front of you in a later round if the next draft still omits them. Asking "
-            "for them now is what produces the flat enumeration this check forbids.",
-        ]
-    return "\n".join(lines)
-
-
-def coverage_reviewer_prompt_fn(
-    base_fn,
+def backed_terms_not_shown(
+    document: dict[str, Any] | None,
     keyword_ledger: list[dict[str, Any]] | None,
-    budget: "CoverageBudget | None" = None,
-    max_terms_per_round: int | None = None,
-    on_demand: "Callable[[Sequence[dict[str, Any]]], None] | None" = None,
-):
-    """Wrap a reviewer_prompt_fn so every review sees the CURRENT draft's verified
-    coverage state (US213, #122).
+    *,
+    limit: int = MISSING_TERMS_NOTE_LIMIT,
+) -> list[str]:
+    """GB-26: the concepts of the posting terms the profile backs that ``document``
+    does not show — the content of the optional ``cv.missing_terms`` /
+    ``letter.missing_terms`` note on the final-review card. Never a demand.
 
-    review_and_refine calls reviewer_prompt_fn(source, draft) each iteration with the
-    latest draft, so the verified list is recomputed per pass and the block disappears
-    once the refiner has surfaced the terms — deterministic convergence signal riding
-    the existing bounded ADR-047 loop (no new loop).
-
-    ADR-076 clause 6 (#543): ``budget``, when given (build with
-    :func:`cv_coverage_budget` / :func:`letter_coverage_budget`), rank-gates the
-    demand under the ADR-042/051 length budget — see
-    :func:`rank_gate_missing_claimable`. ``None`` (the default) reproduces
-    today's behaviour exactly: every missing claimable entry blocks.
-
-    M5.4.2 (3) (2026-09-13): ``max_terms_per_round``, when given, makes the
-    per-round demand cap a BOUND instead of a prose request — the block carries
-    at most that many terms, ranked by ``fit_weight``, and says so
-    (:func:`rank_coverage_demand`). ``None`` (the default, and what the three CV
-    call sites in ``services/cv.py`` pass) leaves the rendered block
-    byte-identical. The letter's single wiring point
-    (``cover_letter.py::_wrap_reviewer``) passes 2, which is the number
-    ``prompts/review_cover_letter.py`` used to ask for and did not get.
-
-    #415 (2026-09-17, ADR-072 clause 4 amended; founder ruling W-1): ``on_demand`` is
-    called with the entries this round actually DEMANDS — after the rank gate and after
-    the per-round bound, i.e. the terms the block really carries, never the raw missing
-    list. It is a REPORT, the same contract ``underclaim_signal_issues_fn`` has carried
-    since #666 and ``review_and_refine`` has carried for ``on_settle``: it returns
-    nothing, it cannot change which terms are demanded, and it is called on every
-    evaluation including the empty one, so a caller can see that a round demanded nothing
-    rather than having to infer it. Its consumer is the deterministic tail's cap
-    exemption, so the bullet this demand produces is not deleted inside the round that
-    demanded it (`SF-WRITE.29`'s measured deadlock: 2 of 3 repairs never reached the
-    document).
-    """
-
-    def fn(source: str, draft: dict[str, Any]) -> str:
-        prompt = base_fn(source, draft)
-        missing = verified_missing_claimable(draft, keyword_ledger)
-        blocking, below_rank = rank_gate_missing_claimable(missing, draft, budget)
-        blocking, deferred = rank_coverage_demand(blocking, max_terms_per_round)
-        if on_demand is not None:
-            on_demand(blocking)
-        if deferred:
-            logger.info("M5.4.2 coverage bound: %d of %d absent claimable term(s) demanded this "
-                "round (cap=%s); %d held back",
-                len(blocking),
-                len(blocking) + len(deferred),
-                max_terms_per_round,
-                len(deferred),
-            )
-            clog.debug(
-                "M5.4.2 coverage bound: %d of %d absent claimable term(s) demanded this "
-                "round (cap=%s); held back: %s",
-                len(blocking),
-                len(blocking) + len(deferred),
-                max_terms_per_round,
-                [e.get("concept", "") for e in deferred],
-            )
-        if below_rank:
-            logger.info("ADR-076 clause 6: %d claimable term(s) below rank under the length "
-                "budget — not raised as blocking (cutting by rank is legal)",
-                len(below_rank),
-            )
-            clog.debug(
-                "ADR-076 clause 6: %d claimable term(s) below rank under the length "
-                "budget — not raised as blocking (cutting by rank is legal): %s",
-                len(below_rank),
-                [e.get("concept", "") for e in below_rank],
-            )
-        if blocking:
-            logger.info("verified coverage check: %d claimable term(s) absent from draft",
-                len(blocking),
-            )
-            clog.debug(
-                "verified coverage check: %d claimable term(s) absent from draft: %s",
-                len(blocking),
-                [e.get("concept", "") for e in blocking],
-            )
-            prompt = (
-                f"{prompt}\n\n"
-                f"{render_verified_coverage_block(blocking, bounded=max_terms_per_round is not None, deferred_count=len(deferred), skills_list=isinstance(draft, dict) and 'skills' in draft, letter=isinstance(draft, dict) and 'body' in draft)}"
-            )
-        return prompt
-
-    return fn
+    THE coverage scan (:func:`verified_missing_claimable`, the shared presence
+    predicate): the same universe the old demand used, in ledger order, de-duplicated,
+    at most ``limit``. It is a WORD scan — a term the document says as a compound or in
+    other words can be listed — so the note's copy says the document does not use the
+    posting's word, never that the competence is missing. Fails to ``[]``: a report line
+    never fails a delivery."""
+    if not isinstance(document, dict) or not keyword_ledger:
+        return []
+    try:
+        missing = verified_missing_claimable(document, keyword_ledger)
+    except Exception as _exc:  # noqa: BLE001 — a note never fails a delivery
+        logger.warning("GB-26 missing-terms scan failed (%s); no note", type(_exc).__name__)
+        return []
+    out = [c for c in dict.fromkeys(
+        str(e.get("concept") or "").strip() for e in missing if isinstance(e, dict)
+    ) if c]
+    return out[: max(0, limit)]
 
 
 # ── ADR-021 amended 2026-08-13, clause 4 (#531): the DO-NOT-CLAIM presence fact ──

@@ -85,6 +85,12 @@ _TERM_SUBJECT_KEYS = frozenset(
 ) | {"cv.skill_spelling", "cv.skill_duplicate", "cv.skills_cap", "cv.skills_cap_held"}
 
 
+#: GB-26 (ADR-048 am. 2026-11-30, decision 4): the optional note naming the posting terms
+#: the profile backs that the delivered document does not use (``kind: note`` — never a
+#: point). :func:`advisory_class_restated` reads it like a coverage code fact.
+MISSING_TERMS_NOTE_KEYS = frozenset({"cv.missing_terms", "letter.missing_terms"})
+
+
 def advisory_class(key: str) -> str:
     """The class of an advisory code fact: ``coverage`` or ``form`` (its description's
     first word; the composer facts are ``form``)."""
@@ -131,12 +137,15 @@ def advisory_class_restated(text: str, notes: list[dict], anchor: str = "") -> s
     found: set[str] = set()
     for n in notes:
         key = str(n.get("key") or "")
-        if n.get("kind") != "code" or key not in _TERM_SUBJECT_KEYS:
+        if n.get("kind") == "note" and key in MISSING_TERMS_NOTE_KEYS:
+            # GB-26: the missing-terms note is coverage advice like a coverage code fact
+            pass
+        elif n.get("kind") != "code" or key not in _TERM_SUBJECT_KEYS:
             continue
         subjects = [s for s in (n.get("subjects") or []) if isinstance(s, str) and len(s.strip()) >= 2]
         named = [s for s in subjects if _names(s, t)]
         if named and (not a or _only_subjects(a, subjects)):
-            found.add(advisory_class(key))
+            found.add("coverage" if key in MISSING_TERMS_NOTE_KEYS else advisory_class(key))
     if not found:
         return None
     return "coverage" if "coverage" in found else "form"
@@ -216,7 +225,8 @@ CODE_SENTENCES: dict[str, str] = {
 NOTE_SENTENCES: dict[str, str] = {
     "letter.limit_cut": "We removed a sentence from the letter: it said you lack something you never told us. Removed: {terms}",
     "letter.limit_kept": "The letter says you lack something you never told us. We could not remove the sentence without emptying the letter – check it yourself: {terms}",
-    "letter.missing_terms": "Terms from the role your profile backs that the shortened letter does not use: {terms}.",
+    "letter.missing_terms": "Optional: these job-posting terms are backed by your profile, and the letter does not use them word for word: {terms}.",
+    "cv.missing_terms": "Optional: these job-posting terms are backed by your profile, and the CV does not use them word for word: {terms}.",
     "cv.skill_twin_left_out": "A skill was left out of the skills list because a job-posting term you confirmed stands in for it; your profile keeps both.",
 }
 #: An unlisted code fact is a point (fails closed), so its fallback says to look.

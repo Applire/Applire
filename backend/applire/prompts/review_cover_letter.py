@@ -15,7 +15,10 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
-# Prompt version: v7 (M5.4.2 (3), 2026-09-13 — check 5's per-round coverage cap stops
+# Prompt version: v8 (GB-26, 2026-11-30 — a missing posting term is never a finding: the
+#   VERIFIED COVERAGE CHECK block is gone from every letter loop and check 5 says so in
+#   its place; the AUTHORITY list no longer names it. ADR-048 am. 2026-11-30.)
+# Previous: v7 (M5.4.2 (3), 2026-09-13 — check 5's per-round coverage cap stops
 #   being a REQUEST and becomes a BOUND on the block. The prompt used to say "DEMAND AT
 #   MOST TWO terms per round" while `keyword_ledger.render_verified_coverage_block`
 #   handed the same call the full absent list and closed with "name the terms in your
@@ -162,8 +165,8 @@ another:
 - ``job_description`` (inside the source), and the candidate's own work AT the employer
   (``candidate_record``) — the only basis for a claim about the EMPLOYER: their product,
   market, domain, or achievements.
-- Any DETERMINISTIC BLOCK appended below, each titled in CAPS (VERIFIED COVERAGE CHECK,
-  FIGURE OWNERSHIP, DO-NOT-CLAIM PRESENCE, RECORDED JOB TITLES, and others) — computed
+- Any DETERMINISTIC BLOCK appended below, each titled in CAPS (FIGURE OWNERSHIP,
+  DO-NOT-CLAIM PRESENCE, RECORDED JOB TITLES, and others) — computed
   before you ran, and GROUND TRUTH. Do not re-derive, second-guess, or extend one. Each
   states a FACT: whether a string is present, who owns a figure, what status the ledger
   holds. None tells you what a sentence MEANS — that is yours.
@@ -265,16 +268,10 @@ or incomplete; anything you notice outside them is `minor` by definition.
    list, is a gap WITHOUT its decision: block. No transfer held: the einarbeiten clause
    makes it whole.
 5. A DETERMINISTIC BLOCK IS UNSATISFIED.
-   - VERIFIED COVERAGE CHECK — claimable terms the candidate supports whose posting
-     words the letter lacks. You judge two things: is its evidence already stated
-     (then it is delivered), and the GROUNDING WAIVER: a term that would stretch past its
-     evidence is waived (say why). Grounding outranks coverage, always. The block is
-     already ranked and already capped for this round: demand the terms it lists and no
-     others, and cite that term's own evidence from the block inside your issue text; a demand with no evidence
-     cited is not a valid demand, and a term you cannot tie to evidence is waived, never
-     demanded to fill a slot. Never phrase a demand in a way the writer can only satisfy
-     by listing terms: three or more claimable terms strung together as a flat enumeration
-     is itself a failure of this check.
+   - COVERAGE IS NOT A FINDING: a CLAIMABLE ledger term the letter does not use is never
+     an issue — do not raise it, demand it or waive it, as blocking or as minor. The writer
+     had the list before drafting; what is still missing reaches the candidate as an
+     optional note. Grounding outranks coverage, always.
    - CROSS-DOCUMENT CONSISTENCY. You hold the already-generated CV as well as this
      letter. They must not disagree about a concept the KEYWORD LEDGER marks CLAIMABLE.
      Such a concept is never a DO-NOT-CLAIM term and must never be named as an absence

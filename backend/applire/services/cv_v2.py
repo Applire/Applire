@@ -817,18 +817,12 @@ def v2_checks(
             text=identifier_finding_text(named, stated),
         ))
 
-    # 4b. C5 (ruling W1-1 r1, #234): a claimable concept the vault evidences is absent
-    #     from the CV. Detection and the vault-sentence selection are v1's own
-    #     (``ledger_restore.select_restore_candidates`` — ADR-066, one definition); the
-    #     corrector writes the bullet. No verbatim append; on exhaustion the CV ships
-    #     and the ATS ``narrative-evidence`` check reports the absence (ADR-039).
-    claim = _claim_missing_findings(composed, ctx)
-    findings.extend(claim)
-    # 4b'. 786:289 (Hazelnut build 8): the same selection over the CV's NARRATIVE
-    #     only — a claimable concept the skills list names, whose vault evidence sits
-    #     in a rendered role's own lines, and that no bullet states.
-    findings.extend(_skill_without_bullet_findings(composed, ctx, claim))
-    # 4c. C2 (ruling W1-1 r2): a vault project neither nested nor mentioned.
+    # 4b. GB-26 (founder ruling 2026-11-30, ADR-048 am. 2026-11-30): a backed posting
+    #     term the CV does not show is no finding — the loop never demands it (C5's
+    #     `cv.claim_missing`, 786:289's `cv.skill_without_bullet` and C2's
+    #     `cv.project_missing` are withdrawn). The final review names what is still
+    #     missing in one optional note (`cv.missing_terms`, `V2Terminal.report_delivered`).
+    # 4c. C2 (ruling W1-1 r2): a vault project neither nested nor mentioned (advisory).
     findings.extend(_project_findings(composed, ctx))
     # 4d. Sorbet WP-Q3: the posting's scale question answered by an attested vault
     #     line (ADR-070) that the role does not carry.
@@ -1028,71 +1022,6 @@ def _module_chip_findings(composed: "TailoredCVData", ctx: V2CheckContext) -> li
     )]
 
 
-def _claim_missing_findings(composed: "TailoredCVData", ctx: V2CheckContext) -> list[CheckFinding]:
-    """C5 as a finding: what ``_restore_ledger_bullets`` would append verbatim becomes
-    one blocking finding naming the concept, the vault sentence and the role id."""
-    if not ctx.keyword_ledger:
-        return []
-    from applire.services.ledger_restore import select_restore_candidates
-
-    try:
-        candidates = select_restore_candidates(
-            composed.model_dump(mode="json"), ctx.profile_json, ctx.keyword_ledger, ctx.budget,
-        )
-    except Exception as _exc:  # noqa: BLE001 — a detector failure loses its finding only
-        logger.error("v2 check detector select_restore_candidates raised; finding skipped (%s)", type(_exc).__name__)
-        clog.debug("v2 check detector select_restore_candidates raised; finding skipped", exc_info=True)
-        return []
-    companies = {w.id: w.company for w in composed.work_history}
-
-    def _carrying_phrase(c) -> str:
-        """786:241: the surface form the vault sentence itself carries — the
-        phrase that satisfies this check in running text (the label alone was
-        pasted capitalised mid-sentence: "Provided Backend service operations")."""
-        from applire.services.ats_audit import _norm, surface_present
-
-        vb = _norm(c.vault_text)
-        for e in ctx.keyword_ledger or []:
-            if not isinstance(e, dict) or e.get("concept") != c.concept:
-                continue
-            for f in e.get("surface_forms") or []:
-                if f and f != c.concept and surface_present(f, vb):
-                    return f
-        return ""
-
-    parts = []
-    for eid, cands in candidates.items():
-        for c in cands:
-            phrase = _carrying_phrase(c)
-            parts.append(
-                f"claimable concept “{c.concept}” is absent from the CV — the vault says: "
-                f"“{c.vault_text}”, under {eid} ({companies.get(eid, '')})"
-                + (f"; the vault's own phrase “{phrase}” carries it" if phrase else "")
-            )
-    if not parts:
-        return []
-    return [CheckFinding(
-        check="cv.claim_missing",
-        subjects=tuple(dict.fromkeys(c.concept for cands in candidates.values() for c in cands)),
-        text=(
-            "; ".join(parts[:_MAX_ITEMS_PER_FINDING])
-            + (f" (+{len(parts) - _MAX_ITEMS_PER_FINDING} more)" if len(parts) > _MAX_ITEMS_PER_FINDING else "")
-            + ". Write each into that role as one bullet in the document language, stating "
-            "what the vault sentence says the candidate did, in ordinary running text (the "
-            "vault's own phrase, where one is named, carries the concept): the quoted concept "
-            "name is a label, not a phrase to paste — never insert it capitalised "
-            "mid-sentence (786:241); "
-            "if the role is at its bullet budget, replace its weakest bullet instead of adding."
-        ),
-    )]
-
-
-#: 786:289: the share of a vault sentence's content tokens one bullet must carry for the
-#: sentence to count as restated. Measured on the 11 concept cases the first version
-#: raised on the captured luna drafts (ux-audit-3, b6 delivery): the 4 true omissions
-#: share <= 0.25 with every bullet of their role, the restated ones >= 0.5 (or carry
-#: every figure of the sentence) — 0.4 sits in the gap.
-RESTATED_TOKEN_SHARE = 0.4
 #: GB-16 (re-probe efc9890c): the content tokens of a GERMAN vault sentence — its function
 #: words are no content, and counted they kept a role that restates the sentence in English
 #: below the share ("werden", "sodass" … in the denominator). Closed list.
@@ -1106,137 +1035,6 @@ _GERMAN_FUNCTION_WORDS = frozenset({
     "vor", "war", "waren", "was", "weil", "wenn", "werden", "wird", "wurde", "wurden",
     "zum", "zur", "zwischen", "sodas", "wie", "als", "ist",
 })
-
-_DIGITS_RE = re.compile(r"\d+(?:[.,]\d+)?")
-
-
-def vault_sentence_restated(vault_text: str, bullets: Sequence[str]) -> bool:
-    """A FACT (ADR-062 cl. 1, token presence): one bullet carries EVERY figure of the
-    vault sentence (when it has one), or at least :data:`RESTATED_TOKEN_SHARE` of its
-    content tokens (a five-character prefix match, so "Managed"/"Manages" and
-    "BfArM-Rezertifizierung"/"BfArM" meet; names and figures survive translation)."""
-    from applire.services.ats_audit import skill_tokens
-    from applire.services.oracle.matchers.grounding import _NARRATIVE_STOPWORDS
-
-    def toks(text: str) -> set[str]:
-        return {
-            t for t in skill_tokens(text) - _NARRATIVE_STOPWORDS - _GERMAN_FUNCTION_WORDS
-            if len(t) >= 4 or any(ch.isdigit() for ch in t)
-        }
-
-    vt = toks(vault_text)
-    from applire.utils.figure_notation import NUMBER_TOKEN_PATTERN, canonical_number, normalise_figure_text
-
-    def nums(text: str) -> set[str]:  # #855: one figure normaliser
-        return {canonical_number(f) for f in re.findall(NUMBER_TOKEN_PATTERN, normalise_figure_text(text))}
-
-    figures = nums(vault_text)
-    for b in bullets:
-        if figures and figures <= nums(b):
-            return True
-        if not vt:
-            continue
-        bt = toks(b)
-        hit = sum(1 for t in vt if any((t[:5] == u[:5]) if len(t) >= 5 and len(u) >= 5 else t == u for u in bt))
-        if hit / len(vt) >= RESTATED_TOKEN_SHARE:
-            return True
-    return False
-
-
-def _skill_without_bullet_findings(
-    composed: "TailoredCVData", ctx: V2CheckContext, claim: list[CheckFinding]
-) -> list[CheckFinding]:
-    """786:289 / u6 (Hazelnut build 8): a skills chip whose claimable concept has a
-    recorded line in the OWNING role, and no bullet of the CV carries it.
-
-    Rule 2 of the v2 writer already demands it ("every CLAIMABLE Keyword-Ledger
-    concept whose evidence lives in a work entry's own responsibilities or
-    achievements must reach that entry's bullets … not only the skills list"), and
-    gpt-6-luna violates it in round 1: ux-audit-3 rec 432 (Felix CV #2) dropped
-    "Mentor two mid-level engineers" from Cargonaut while the chip "Mentoring" stayed
-    — 3/3 luna replays, 0/2 Sonnet 5.5 (build-7 L). ``cv.claim_missing`` cannot see
-    it: its presence test reads the WHOLE document, and the chip satisfies it; the
-    under-claim signal can, but only at ``REQUIRED_WEIGHT`` and two concepts per
-    round, and only in a round something else opened (it demanded "Testing" and
-    "Payments" there, never "Mentoring"). Category C (applire-prompt-first).
-
-    One definition (ADR-066): ``ledger_restore.select_restore_candidates`` — the C5
-    selection ``cv.claim_missing`` reads — run on the composed CV with its skills list
-    and summary emptied, so "absent" means "absent from every bullet"; kept only for
-    concepts a skills entry names. A FACT (ADR-062 cl. 1): surface presence of the
-    ledger's forms and the vault sentence of a role the CV renders. The corrector
-    writes the clause; code never adds or deletes a bullet (ADR-082/094 cl. 1)."""
-    if not ctx.keyword_ledger or not (composed.skills or composed.summary):
-        return []
-    from applire.services.ats_audit import _norm, surface_present
-    from applire.services.ledger_restore import select_restore_candidates
-
-    already = {s for f in claim for s in f.subjects}
-    doc = composed.model_dump(mode="json")
-    narrative = {**doc, "skills": [], "summary": ""}
-    try:
-        candidates = select_restore_candidates(narrative, ctx.profile_json, ctx.keyword_ledger, ctx.budget)
-    except Exception as _exc:  # noqa: BLE001 — a detector failure loses its finding only
-        logger.error("v2 check detector select_restore_candidates (narrative) raised; finding skipped (%s)", type(_exc).__name__)
-        clog.debug("v2 check detector select_restore_candidates (narrative) raised; finding skipped", exc_info=True)
-        return []
-    chips = _norm("\n".join(str(x) for x in composed.skills if isinstance(x, str)))
-    summary = _norm(str(composed.summary or ""))
-    forms_by_concept: dict[str, list[str]] = {}
-    for e in ctx.keyword_ledger:
-        if isinstance(e, dict) and e.get("concept"):
-            forms_by_concept[str(e["concept"])] = [
-                f for f in [*(e.get("surface_forms") or []), e["concept"]] if isinstance(f, str) and f.strip()
-            ]
-    companies = {w.id: w.company for w in composed.work_history}
-    role_bullets = {
-        w.id: [*w.bullets, *(b for pr in w.projects for b in pr.bullets)] for w in composed.work_history
-    }
-    parts: list[str] = []
-    subjects: list[str] = []
-    quoted: set[str] = set()
-    for eid, cands in candidates.items():
-        for c in cands:
-            if c.concept in already or c.concept in subjects or c.vault_text in quoted:
-                continue
-            if vault_sentence_restated(c.vault_text, role_bullets.get(eid, [])):
-                # The role already carries that sentence in other words (or another
-                # language): the ledger's form is simply not the bullet's word.
-                continue
-            forms = forms_by_concept.get(c.concept, [])
-            chip = next((f for f in forms if surface_present(f, chips)), None)
-            # 786:291 (c): a summary that names it with no bullet behind it is the same fact.
-            said = None if chip else next((f for f in forms if surface_present(f, summary)), None)
-            if chip is None and said is None:
-                continue
-            subjects.append(c.concept)
-            quoted.add(c.vault_text)
-            where = f"the skills list names “{chip}”" if chip else f"the summary names “{said}”"
-            parts.append(
-                f"{where}, and no bullet shows it — the profile records it "
-                f"under {eid} ({companies.get(eid, '')}): “{c.vault_text}”"
-            )
-    if not parts:
-        return []
-    return [CheckFinding(
-        check="cv.skill_without_bullet",
-        subjects=tuple(subjects[:_MAX_ITEMS_PER_FINDING]),
-        text=(
-            "; ".join(parts[:_MAX_ITEMS_PER_FINDING])
-            + ". State each in a bullet of that role, in the document language and in the "
-            "candidate's own terms; when the role is at its bullet budget, fold it into a "
-            "related bullet there as a compound clause. Never under another employer, never "
-            "by dropping a figure, and keep the skills entry or summary phrase."
-        ),
-    )]
-
-
-def _project_text(p: dict) -> str:
-    parts: list[str] = [str(p.get("name") or ""), str(p.get("description") or "")]
-    for key in ("responsibilities", "achievements", "technologies", "highlights", "bullets"):
-        parts.extend(str(x) for x in (p.get(key) or []) if isinstance(x, str))
-    return "\n".join(x for x in parts if x.strip())
-
 
 #: Words that name the KIND of a project, not which one ("Implementation of …").
 _GENERIC_PROJECT_WORDS = frozenset({
@@ -1275,127 +1073,26 @@ def _parent_role_names_project(project: dict, composed: "TailoredCVData", profil
     return False
 
 
-def _project_budget_fact(
-    composed: "TailoredCVData", ctx: V2CheckContext, parents: Sequence[str]
-) -> str:
-    """D-20 (Hazelnut build 5, round 9): the count a project demand lands on, as a fact.
-
-    ``cv.project_missing`` asks for one or two project bullets under a role; the role
-    budget counts those same bullets (``cv.role_budget``: own + nested project). Told
-    only "if the role is at its bullet budget", the corrector added the project and
-    kept every own bullet — replayed on the delivery-run-7 rounds that carried this
-    finding (log 156/167/172, gpt-6-luna, n=15), the next draft was over budget 11/15;
-    with the role's own count stated, 6/15. Empty when no parent role is at budget."""
-    if ctx.budget is None:
-        return ""
-    facts: list[str] = []
-    for w in composed.work_history:
-        if w.id not in parents:
-            continue
-        rb = ctx.budget.roles.get(w.id)
-        if rb is None:
-            continue
-        n = len(w.bullets) + sum(len(p.bullets) for p in w.projects)
-        if n >= rb.max_bullets:
-            facts.append(f"{w.id} already holds {n} bullets against its budget of {rb.max_bullets}")
-    if not facts:
-        return ""
-    return (
-        " " + "; ".join(facts) + " (own and nested project bullets together), so this is a "
-        "rewrite, not an addition: state the concept in one of its existing bullets, or give "
-        "the project one bullet in place of the role's weakest."
-    )
-
-
 def _project_findings(composed: "TailoredCVData", ctx: V2CheckContext) -> list[CheckFinding]:
     """C2 as findings (inventory C2, ruling W1-1 r2) — v1's ``_nest_projects`` appended
     an untailored vault project's own text; v2 hands projects to the writer and checks.
 
-    * ``cv.project_missing`` (BLOCKING): a JD-required claimable concept the CV states
-      in no bullet (``cv_gap_hints.verified_narrative_underclaim`` — the instrument
-      behind the ATS ``narrative-evidence`` row, ADR-066) is evidenced by a vault
-      project the CV does not carry. Complying is always right: the claim is the
-      posting's own requirement and the project is the candidate's own evidence.
     * ``cv.project_not_mentioned`` (advisory): a vault project whose name is neither a
       project heading nor mentioned anywhere — only when the document is in the vault's
       language (a translated heading cannot be matched by a closed normalisation, and a
-      false "missing" would ask for a duplicate)."""
+      false "missing" would ask for a duplicate).
+
+    GB-26 (2026-11-30): the blocking ``cv.project_missing`` (a posting term evidenced by a
+    vault project the CV does not carry) is withdrawn — a missing posting term is never a
+    demand; the final review's ``cv.missing_terms`` note names it."""
     from applire.services import cv as cv_mod
     from applire.services.ats_audit import _norm, surface_present
-    from applire.services.cv_gap_hints import verified_narrative_underclaim
 
     vault_projects = [p for p in (ctx.profile_json.get("projects") or []) if isinstance(p, dict)]
     if not vault_projects:
         return []
     doc = composed.model_dump(mode="json")
-    work_ids = {str(w.get("id") or "") for w in ctx.profile_json.get("work_experience") or []}
-
-    def _where(p: dict) -> str:
-        parent = str(p.get("associated_experience") or "")
-        return f"under {parent}" if parent in work_ids else "as a standalone project"
-
     out: list[CheckFinding] = []
-    parts: list[str] = []
-    missing_concepts: list[str] = []
-    parents: list[str] = []
-    if ctx.keyword_ledger:
-        try:
-            under = verified_narrative_underclaim(doc, ctx.keyword_ledger, structured_document=doc)
-        except Exception as _exc:  # noqa: BLE001 — a detector failure loses its finding only
-            logger.error("v2 check detector verified_narrative_underclaim raised; finding skipped (%s)", type(_exc).__name__)
-            clog.debug("v2 check detector verified_narrative_underclaim raised; finding skipped", exc_info=True)
-            under = []
-        texts = [(p, _norm(_project_text(p))) for p in vault_projects]
-        for c in under:
-            hit = next((p for p, t in texts if t and any(surface_present(f, t) for f in c.surface_forms)), None)
-            if hit is None:
-                continue
-            desc = str(hit.get("description") or "").strip()
-            missing_concepts.append(c.concept)
-            parents.append(str(hit.get("associated_experience") or ""))
-            parts.append(
-                f"“{c.concept}” is required by the posting and no bullet states it — the vault "
-                f"project “{hit.get('name')}” ({hit.get('id')}, {_where(hit)}) is its evidence"
-                + (f": “{desc[:240]}”" if desc else "")
-            )
-    if parts:
-        shown = parents[:_MAX_ITEMS_PER_FINDING]
-        tied = [p for p in shown if p in work_ids]
-        # WP-Q5 (b), SF-ORACLE.35: the instruction follows the vault's link. A
-        # project the profile ties to no position is written as a standalone project
-        # — told "as a project of its role" beside "(…, as a standalone project)",
-        # the corrector nested Katrin's POC project under w1 and the Oracle graded it
-        # misattributed (delivery 1b run 3, rec 189 -> 191).
-        if not tied:
-            close = (
-                ". Write that project into the CV as a standalone project (the top-level "
-                "projects list, one or two bullets in the document language) — never under a "
-                "role: the profile ties it to no position."
-            )
-        elif len(tied) == len(shown):
-            close = (
-                ". Write that project into the CV (as a project of its role, one or two "
-                "bullets in the document language) or state the concept in a bullet of that "
-                "role."
-            )
-        else:
-            close = (
-                ". Write each project where the profile places it — a project under a role as "
-                "a project of that role (or state the concept in a bullet of that role), a "
-                "standalone project in the top-level projects list and never under a role — "
-                "one or two bullets in the document language."
-            )
-        budget = _project_budget_fact(composed, ctx, tied) if tied else ""
-        out.append(CheckFinding(
-            check="cv.project_missing",
-            subjects=tuple(missing_concepts[:_MAX_ITEMS_PER_FINDING]),
-            text=(
-                "; ".join(parts[:_MAX_ITEMS_PER_FINDING])
-                + close
-                + (budget or (" If the role is at its bullet budget, replace its weakest bullet."
-                              if tied else ""))
-            ),
-        ))
 
     try:
         same_language = cv_mod._vault_dominant_language(ctx.profile_json) == ctx.language

@@ -5165,24 +5165,14 @@ async def _render_cv_background(
                 # check or a new LLM pass.
                 if stated_limits_block:
                     source_material = f"{source_material}\n\n{stated_limits_block}"
-                # ADR-048 / US202+US213 (#122): route the Keyword Ledger to the reviewer for the
-                # forbidden-claim check, and wrap the reviewer prompt so each iteration carries
-                # the DETERMINISTIC verified-coverage state of the current draft (the LLM no
-                # longer detects absent claimable terms — it only arbitrates grounding waivers).
-                from applire.services.keyword_ledger import (
-                    coverage_reviewer_prompt_fn,
-                    cv_coverage_budget,
-                    render_ledger_reviewer_block,
-                )
+                # ADR-048 / US202: route the Keyword Ledger to the reviewer for the
+                # forbidden-claim check. GB-26 (2026-11-30): no coverage demand — a
+                # claimable term the draft does not show is never a reviewer issue.
+                from applire.services.keyword_ledger import render_ledger_reviewer_block
+
                 ledger_block = render_ledger_reviewer_block(keyword_ledger)
                 if ledger_block:
                     source_material = f"{source_material}\n\n{ledger_block}"
-
-                # ADR-076 clause 6 (#543): the coverage demand yields to the ledger's
-                # own fit_weight once the draft has reached the SAME per-role bullet
-                # budget the post-render condense pass (cv_budget.condense_to_budget)
-                # enforces — one owner, one ranking (ADR-048 amended 2026-08-15).
-                coverage_budget = cv_coverage_budget(budget)
 
                 # ADR-077 amended 2026-08-26 (#580): the PINNED FACTS block joins the
                 # loop's `source` (the ledger-block fold above) so the corrector
@@ -5213,14 +5203,13 @@ async def _render_cv_background(
                 # never reaches a prompt (ADR-021 cl. 6). Read once, at the audit.
                 from applire.services.terminal_review_outcome import (
                     DemandRecord,
+                    with_missing_terms_note,
                     with_repeated_demands,
                 )
 
+                # GB-26: nothing demands coverage any more, so the record stays empty.
                 cv_demand_record = DemandRecord()
-                reviewer_fn = coverage_reviewer_prompt_fn(
-                    _build_cv_review_prompt, keyword_ledger, budget=coverage_budget,
-                    on_demand=cv_demand_record.record_round,
-                )
+                reviewer_fn = _build_cv_review_prompt
                 if cv_pins:
                     reviewer_fn = pinned_facts_reviewer_prompt_fn(
                         reviewer_fn, cv_pins, profile_json, keyword_ledger
@@ -5587,9 +5576,16 @@ async def _render_cv_background(
                         # the composed CV this audit reads.
                         terminal_review=with_repeated_demands(
                             _with_unreviewed_delta(
-                                terminal_outcome if v2_terminal is None
-                                else v2_terminal.report_delivered(
-                                    terminal_outcome, prose_draft, record.tailored_data
+                                # GB-26: the optional `cv.missing_terms` note, measured
+                                # on the CV that ships (never a finding, never a hold).
+                                with_missing_terms_note(
+                                    terminal_outcome if v2_terminal is None
+                                    else v2_terminal.report_delivered(
+                                        terminal_outcome, prose_draft, record.tailored_data
+                                    ),
+                                    key="cv.missing_terms",
+                                    document=record.tailored_data,
+                                    keyword_ledger=keyword_ledger,
                                 ),
                                 final_raw, record,
                             ),
@@ -6913,15 +6909,6 @@ def _cv_prose_shape_ok(draft: Any) -> bool:
     )
 
 
-def _terminal_vault_index(profile_json: dict | None) -> Any:
-    """The vault index the ledger's backing ``unit_path`` was verified in (gap.py builds
-    it the same way: ``build_vault_index(exclude_unconfirmed(profile))``). None on any
-    failure — the under-claim demand then keeps its literal wording."""
-    from applire.services.ats_audit import grounding_vault_index
-
-    return grounding_vault_index(profile_json)
-
-
 async def _terminal_review(
     record: GeneratedCV,
     db: AsyncSession,
@@ -6981,8 +6968,6 @@ async def _terminal_review(
         build_terminal_review_prompt,
     )
     from applire.services.cv_section_editor import build_content_snapshot
-    from applire.services.keyword_ledger import coverage_reviewer_prompt_fn
-
     def _canon(d: dict) -> str:
         return _json.dumps(d, sort_keys=True, default=str)
 
@@ -7068,39 +7053,10 @@ async def _terminal_review(
     # the composed document — so restored/joined content finally counts toward
     # coverage (the run-C class: evidence present in the writer's input,
     # invisible to a prose-only coverage check).
-    def _record_coverage_demand(entries) -> None:
-        """#415: remember which claimable concepts THIS round's VERIFIED COVERAGE block
-        actually demanded, so the tail that runs after the corrector does not delete the
-        answer inside the round that asked for it.
-
-        ACCUMULATES for the same reason ``_record_demand`` does (#666): a round-scoped set
-        protects round 1's answers through round 1's compose and then hands them to round
-        2's cap unprotected — the loop deleting its own repair one round late. Bounded by
-        the ledger: at most one group per claimable entry, deduped, per invocation.
-
-        The groups are derived through ``cv_budget._group_claimable_forms`` — the SAME
-        function that built ``BudgetResult.claimable_concepts`` — and not through a second
-        call to ``retention_forms``. ``demanded_exempt_indices`` matches a demanded group
-        against the concept groups by tuple IDENTITY, so a derivation that merely looks
-        equivalent (an un-deduped list, an unfiltered empty form) matches nothing and the
-        exemption silently does not exist. ADR-066, in its smallest possible shape.
-        """
-        from applire.services.cv_budget import _group_claimable_forms
-
-        coverage_demanded_cell["groups"] = tuple(
-            dict.fromkeys(
-                coverage_demanded_cell["groups"]
-                + _group_claimable_forms(list(entries))
-            )
-        )
-        # #703: the same round's demand, into the delivery's record (report only).
-        if demand_record is not None:
-            demand_record.record_round(entries)
-
-    _coverage_fn = coverage_reviewer_prompt_fn(
-        _terminal_base, keyword_ledger, budget=coverage_budget,
-        on_demand=_record_coverage_demand,
-    )
+    # GB-26 (founder ruling 2026-11-30, ADR-048 am. 2026-11-30): the final review
+    # carries no VERIFIED COVERAGE block — a claimable term the composed CV does not
+    # show is never a reviewer issue; it is the optional ``cv.missing_terms`` note.
+    # `coverage_demanded_cell` stays empty (the #415 exemption receives nothing).
 
     # ADR-077 amended 2026-08-26 (#580): the PINNED FACTS CHECK over the COMPOSED
     # subject (certifications/education joined — measurable here, still never
@@ -7114,10 +7070,10 @@ async def _terminal_review(
 
     _pinned_fn = (
         pinned_facts_reviewer_prompt_fn(
-            _coverage_fn, list(condense_ctx.pins), profile_json, keyword_ledger, composed=True
+            _terminal_base, list(condense_ctx.pins), profile_json, keyword_ledger, composed=True
         )
         if condense_ctx.pins
-        else _coverage_fn
+        else _terminal_base
     )
     ensure_pinned_fact_signal_registered()
 
@@ -7227,7 +7183,6 @@ async def _terminal_review(
 
     # #563 (D) / #542: the settle report, and the deterministic under-claim signal.
     # Both hooks are inert by default; naming them here is this chain's opt-in.
-    from applire.services.cv_gap_hints import underclaim_signal_issues_fn
     from applire.services.bullet_redundancy_signal import redundancy_signal_issues_fn
     from applire.services.terminal_review_outcome import TerminalReviewOutcome, settle_to_outcome
 
@@ -7263,40 +7218,10 @@ async def _terminal_review(
             reviewed_subject=reviewed_subject,
         ).after(outcome_cell["outcome"])
 
-    def _record_demand(concepts) -> None:
-        """#666: remember what the signal asked for, so the tail that runs after the
-        corrector does not delete the answer.
-
-        ACCUMULATES across this terminal review's rounds rather than replacing.
-        The ruling's words are *"a bullet the same round's signal demanded"*, and
-        same-round-only was built first and measured: with the captured RC run's
-        provenance (round 1 demanded Produktionsverantwortung + ISO 9001, round 2
-        demanded Deutsch), a round-scoped set protects the round-1 answers through
-        round 1's compose and then hands them to round 2's cap unprotected — the loop
-        deletes its own repair one round late, which is the same defect one step
-        along. The set is bounded by construction: at most
-        ``UNDERCLAIM_ISSUE_LIMIT`` concepts per round over at most
-        ``CV_TERMINAL_REVIEW_MAX_RETRIES`` x (1 + ``CV_TERMINAL_REENTRY_MAX``)
-        rounds, and it is per-invocation — a new document starts empty."""
-        demanded_cell["groups"] = tuple(
-            dict.fromkeys(
-                demanded_cell["groups"]
-                + tuple(tuple(c.surface_forms) for c in concepts if c.surface_forms)
-            )
-        )
-
-    _underclaim_fn = underclaim_signal_issues_fn(
-        keyword_ledger,
-        on_demand=_record_demand,
-        # #666 (founder ruling, 2026-09-08): the demand reads the COMPOSED document's
-        # vault-joined structured sections too — a cache HIT on the composition the
-        # reviewer just read, since `review_and_refine` evaluates the signal on the same
-        # `current_draft` it handed the reviewer.
-        structured_document_fn=lambda d: _subject_for(d).model_dump(mode="json"),
-        # ADR-100 tier (WP3, 2026-11-04): a row's verified backing in a rendered entry
-        # turns the demand into a confirm-or-surface Hint (cv_gap_hints._issue_text).
-        vault_index=_terminal_vault_index(raw_profile_json or profile_json),
-    )
+    # GB-26: the under-claim signal (ADR-076 cl. 5 carrier) no longer reaches the
+    # corrector — it demanded a backed posting term the document does not show. Its
+    # instrument stays as the delivered `narrative-evidence` report; `demanded_cell`
+    # stays empty (the #666 exemption receives nothing).
 
     # #659 (ruling W-1, 2026-09-13): the redundant bullet pairs the ATS audit computes
     # one stage LATER reach the corrector while a round can still act on them. Same
@@ -7322,7 +7247,7 @@ async def _terminal_review(
         demand is bounded by construction: at most `UNDERCLAIM_ISSUE_LIMIT` +
         `REDUNDANCY_ISSUE_LIMIT` issues per round.
         """
-        return [*_underclaim_fn(draft), *_redundancy_fn(draft)]
+        return list(_redundancy_fn(draft))
 
     async def _review_only_round(why: str) -> None:
         """WP-C (GARH) / MD-G9: ONE review-only call on the delivered document (no
