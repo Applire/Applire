@@ -1912,6 +1912,17 @@ export function ReviewSurface({
       )}
       {view.openPoints && renderOpenPoints(view.openPoints)}
       {!view.openPoints && view.advice && renderAdvice(view.advice)}
+
+      {/* GB-26: the optional "still missing" note — any card state, never counted, never held. */}
+      {view.missingTerms && (
+        <p
+          data-testid="review-missing-terms"
+          data-key={view.missingTerms.key}
+          className="rounded-xl border border-dashed border-outline-variant px-3 py-2 text-[13px] leading-snug text-on-surface-variant"
+        >
+          {tTR(`note.${view.missingTerms.key.replace(/\./g, "-")}`, { terms: view.missingTerms.terms.join(", ") })}
+        </p>
+      )}
       {error?.scope === "keep-unreviewed" && (
         <p data-testid="review-open-points-error" role="alert" className="text-[13px] text-critical">
           {error.text}

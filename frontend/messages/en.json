@@ -1741,7 +1741,7 @@
     "presentUnsupported": "In the document but not supported by your profile — remove it or add evidence to your profile ({count}):",
     "presentDenied": "Named in the document although you told us you do not have it — check it reads as an honest mention, not a claim ({count}):",
     "missingKeywords": "Missing keywords ({count}):",
-    "missingClaimable": "Supported by your profile but not yet in the document ({count}):",
+    "missingClaimable": "Backed by your profile, not used word for word in the document – optional ({count}):",
     "missingHonestGap": "Not supported by your profile — an honest gap ({count}):",
     "structureOk": "ATS structure — all checks passed",
     "structureIssues": "{count, plural, one {# ATS check failed} other {# ATS checks failed}}",
@@ -1867,7 +1867,8 @@
       "note": {
         "letter-limit_cut": "We removed a sentence from the letter: it said you lack something you never told us. Removed: {terms}",
         "letter-limit_kept": "The letter says you lack something you never told us. We could not remove the sentence without emptying the letter – check it yourself: {terms}",
-        "letter-missing_terms": "Terms from the role your profile backs that the shortened letter does not use: {terms}.",
+        "cv-missing_terms": "Optional: these job-posting terms are backed by your profile, and the CV does not use them word for word: {terms}.",
+        "letter-missing_terms": "Optional: these job-posting terms are backed by your profile, and the letter does not use them word for word: {terms}.",
         "generic": "Something else came up while finishing the document – read it once yourself."
       }
     }

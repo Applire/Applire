@@ -1741,7 +1741,7 @@
     "presentUnsupported": "Im Dokument, aber nicht durch dein Profil belegt — entfernen oder Nachweis im Profil ergänzen ({count}):",
     "presentDenied": "Im Dokument genannt, obwohl du angegeben hast, dass du es nicht hast — prüfe, dass es eine ehrliche Erwähnung ist und kein Anspruch ({count}):",
     "missingKeywords": "Fehlende Keywords ({count}):",
-    "missingClaimable": "Durch dein Profil belegt, aber noch nicht im Dokument ({count}):",
+    "missingClaimable": "Durch Dein Profil belegt, im Dokument nicht wörtlich verwendet – optional ({count}):",
     "missingHonestGap": "Nicht durch dein Profil belegt — eine ehrliche Lücke ({count}):",
     "structureOk": "ATS-Struktur — alle Prüfungen bestanden",
     "structureIssues": "{count, plural, one {# ATS-Prüfung fehlgeschlagen} other {# ATS-Prüfungen fehlgeschlagen}}",
@@ -1867,7 +1867,8 @@
       "note": {
         "letter-limit_cut": "Wir haben einen Satz aus dem Anschreiben entfernt: Er sagte, Dir fehle etwas, das Du uns nie so gesagt hast. Entfernt: {terms}",
         "letter-limit_kept": "Das Anschreiben sagt, Dir fehle etwas, das Du uns nie so gesagt hast. Wir konnten den Satz nicht entfernen, ohne das Anschreiben zu leeren – prüfe ihn selbst: {terms}",
-        "letter-missing_terms": "Begriffe der Stelle, die Dein Profil belegt, die das gekürzte Anschreiben aber nicht nutzt: {terms}.",
+        "cv-missing_terms": "Optional: Diese Begriffe aus der Stellenanzeige belegt Dein Profil, der Lebenslauf verwendet sie aber nicht wörtlich: {terms}.",
+        "letter-missing_terms": "Optional: Diese Begriffe aus der Stellenanzeige belegt Dein Profil, das Anschreiben verwendet sie aber nicht wörtlich: {terms}.",
         "generic": "Beim Fertigstellen ist noch etwas aufgefallen – sieh Dir das Dokument einmal selbst an."
       }
     }

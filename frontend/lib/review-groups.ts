@@ -1055,6 +1055,13 @@ export interface DeliveryView {
    * `terminal-review-advice` row whose lines the card shows, uncounted, no decision.
    */
   advice: ATSCheck | null;
+  /**
+   * GB-26 — the optional "still missing" note of the final review: posting terms the
+   * profile backs that the delivered document does not use word for word
+   * (`cv.missing_terms` / `letter.missing_terms`, kind `note`). Shown on any card state;
+   * never a point, never counted, never holding (ADR-099 counting rule unchanged).
+   */
+  missingTerms: { key: string; terms: string[] } | null;
   /** "N Prüfungen bestanden" — passed checks + class-F rows the loop handled (cl. 3). */
   passed: number;
   /** ADR-099 cl. 5 — the collapsed, uncounted removal line. */
@@ -1242,6 +1249,7 @@ export function buildDeliveryView(inputs: DeliveryInputs): DeliveryView {
   }
 
   const removals = atsReport?.delivery?.removals ?? [];
+  const missingTerms = missingTermsNote(checks);
   // DH item 2 — ONE count: the open-points card counts its points (the same number
   // its title, the download hint and the server's 409 name), and a truth point the
   // card lists is not counted a second time as its group-1 question — nor after the
@@ -1279,8 +1287,23 @@ export function buildDeliveryView(inputs: DeliveryInputs): DeliveryView {
     // `delivery.fixed`. `hiddenF` stays for a row a future producer stamps F.
     passed: passed + hiddenF + (atsReport?.delivery?.fixed?.length ?? 0),
     removals,
+    missingTerms,
     count,
   };
+}
+
+/** GB-26 — the note keys the final review writes for backed posting terms the document does not use. */
+export const MISSING_TERMS_KEYS = ["cv.missing_terms", "letter.missing_terms"] as const;
+
+/** GB-26 — the "still missing" note of the `terminal-review` row, whatever its state; null when absent or empty. */
+export function missingTermsNote(checks: ATSCheck[]): { key: string; terms: string[] } | null {
+  const terminal = checks.find((c) => baseId(c.id) === "terminal-review");
+  for (const n of terminal?.notes ?? []) {
+    if (n.kind !== "note" || !(MISSING_TERMS_KEYS as readonly string[]).includes(n.key ?? "")) continue;
+    const terms = (n.subjects ?? []).map((x) => x.trim()).filter(Boolean);
+    if (terms.length > 0) return { key: n.key as string, terms: [...new Set(terms)] };
+  }
+  return null;
 }
 
 /** True when an unkeyed check would render server prose (ADR-099 cl. 12) — the surface shows only the label then. */
