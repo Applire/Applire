@@ -89,6 +89,9 @@ _OP_ADAPTER: TypeAdapter[ReconcileOp] = TypeAdapter(ReconcileOp)
 #: budget, and the import door has its own segmented fallback for it); a
 #: timeout is not retried either (RULING B4-4) — it fails at once.
 _RECONCILE_ATTEMPTS = 2
+#: The import intakes (the person's own document): a timed-out merge is retried
+#: once there; an interview or statement turn is not (RULING B4-4).
+_IMPORT_SOURCES = frozenset({"cv_upload", "cv_paste", "linkedin_import", "xing_import"})
 
 
 async def reconcile(
@@ -114,7 +117,8 @@ async def reconcile(
     * Every OTHER provider/transport/parse error — and a reply that is not a
       JSON object — is RETRIED ONCE (R2-13, Hazelnut build 4). If the retry fails
       too, ``ReconcileFailedError`` is raised (chained to the last cause). An
-      ``LLMTimeoutError`` raises ``ReconcileFailedError`` WITHOUT a retry
+      ``LLMTimeoutError`` on a turn raises ``ReconcileFailedError`` WITHOUT a retry (an
+      import's merge is retried once: no turn to resend, GB-28 step 1)
       (RULING B4-4: the wait already spent the whole ``LLM_TIMEOUT``). This
       used to degrade to an empty result on the theory that "an additive merge
       that produced no ops is safe"; it is not: an empty result means "this
@@ -173,7 +177,9 @@ async def reconcile(
         # RULING B4-4 (Hazelnut build 4): a timeout already spent the full
         # LLM_TIMEOUT budget — a retry would double the wait before the user
         # hears "not saved". The user's resend is the retry.
-        retryable = not isinstance(failure, LLMTimeoutError)
+        # GB-28 step 1 (WP-V) — an IMPORT has no turn to resend: its merge is
+        # tried once more after a timeout, then fails the import as before.
+        retryable = not isinstance(failure, LLMTimeoutError) or source in _IMPORT_SOURCES
         if retryable and attempt < _RECONCILE_ATTEMPTS:
             logger.warning(
                 "reconcile: attempt %d failed (%s); retrying once (R2-13)",
