@@ -1065,12 +1065,13 @@ def test_v2_writer_rule_keeps_a_target_a_target_and_v1_is_unchanged():
 async def test_seam_v2_w3_3c_reviewer_findings_alone_never_fail_the_row(db, v2):
     """RULING W3-3c: the condensed letter fits (code facts clean) and the reviewer
     still rejects it — the row is an advisory PASS with the reviewer's notes, and
-    the missing coverage terms come from the ledger scan."""
+    the missing coverage terms come from the ledger scan — since GB-26 as the optional
+    `letter.missing_terms` note (`backed_terms_not_shown`), on every letter."""
     verdict = {"approved": False, "issues": [
         {"severity": "blocking", "issue": "Figure '2019' is unanchored."}]}
     entry = {"concept": "SAP S/4HANA", "surface_forms": ["S/4HANA"], "status": "claimable"}
     # 2 pages through the terminal loop, 1 page once condensed
-    with patch("applire.services.keyword_ledger.verified_missing_claimable", return_value=[entry]):
+    with patch("applire.services.keyword_ledger.backed_terms_not_shown", return_value=[entry["concept"]]):
         rec = await _run(db, await _seed(db), payload=_draft(_ENGLISH_BODY),
                          pages_seq="fits_after_final_condense", review_verdict=verdict,
                          settle_exhausted=True)
@@ -1079,7 +1080,8 @@ async def test_seam_v2_w3_3c_reviewer_findings_alone_never_fail_the_row(db, v2):
     assert post, outcome.notes
     assert outcome.status == "pass" and outcome.blocking_issues == ()  # an advisory PASS row
     assert "Figure '2019' is unanchored." in post[0]
-    assert any("does not use: SAP S/4HANA." in n for n in _note_texts(outcome.notes))
+    assert any("does not use word for word (never a finding): SAP S/4HANA." in n
+               for n in _note_texts(outcome.notes))
     # the earlier terminal round's verdict read a draft that no longer ships
     assert "an earlier round's finding" not in " ".join(outcome.blocking_issues)
     assert outcome.path == "minor_only"

@@ -215,39 +215,8 @@ def test_one_claim_sentence_beside_a_disclosure_keeps_it_flagged():
 
 # ── seams: each call site hands the vault index over ─────────────────────────
 
-class _Captured(Exception):
-    pass
-
-
-def test_SEAM_cv_terminal_review_hands_the_vault_index_to_the_underclaim_signal(monkeypatch):
-    """cv._terminal_review → underclaim_signal_issues_fn(vault_index=…): stop the
-    terminal review at the signal's construction and read what it was given."""
-    import asyncio
-    from unittest.mock import MagicMock
-
-    import applire.services.cv_gap_hints as hints
-    from applire.services import cv as cv_mod
-
-    seen: dict = {}
-
-    def _spy(ledger, **kw):
-        seen.update(kw)
-        raise _Captured
-
-    monkeypatch.setattr(hints, "underclaim_signal_issues_fn", _spy)
-    try:
-        record = MagicMock()
-        record.tailored_data = _cv()
-        asyncio.run(cv_mod._terminal_review(
-            record, MagicMock(), prose_draft={}, source_material="", provider=MagicMock(),
-            profile_json=_PROFILE, raw_profile_json=_PROFILE, keyword_ledger=[_LEAD_ROW],
-            budget=MagicMock(), job_dict={}, language="en", condense_ctx=MagicMock(pins=[]),
-            coverage_budget=None, measured=None))
-    except _Captured:
-        pass
-    vi = seen.get("vault_index")
-    assert vi is not None
-    assert any(u.path == "work_experience[0].responsibilities[0]" for u in vi.units)
+# GB-26 (2026-11-30): the CV final review no longer calls the under-claim signal, so its
+# vault-index seam test is gone; the narrative-evidence seam below stays.
 
 
 def test_SEAM_cv_ats_audit_hands_the_vault_index_to_the_narrative_check():

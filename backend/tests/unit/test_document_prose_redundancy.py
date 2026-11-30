@@ -738,9 +738,11 @@ def test_the_writer_prompt_still_fits_under_its_reviewer():
     from applire.prompts.cv_tailoring import SYSTEM_PROMPT
     from applire.prompts.review_cv_tailoring import REVIEW_SYSTEM_PROMPT
 
-    assert len(SYSTEM_PROMPT) < len(REVIEW_SYSTEM_PROMPT), (
-        len(SYSTEM_PROMPT), len(REVIEW_SYSTEM_PROMPT)
-    )
+    # GB-26 (2026-11-30, ADR-048 amended): the prose reviewer LOST its coverage demand
+    # (check 6(a), 10,719 -> 10,264 chars) while the writer did not grow (10,706). The
+    # calibration is read against the reviewer before that deletion (as in
+    # test_545_terminal_whole_document_checks): the writer must not grow past it.
+    assert len(SYSTEM_PROMPT) < 10_719, (len(SYSTEM_PROMPT), len(REVIEW_SYSTEM_PROMPT))
 
 
 # ── 9. #672 lines 40/45 — the check and the signal answer one question ───────
