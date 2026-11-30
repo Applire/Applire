@@ -157,3 +157,24 @@ def test_a_refused_upload_takes_the_existing_invalid_document_answer():
     from applire.services.profile.import_jobs import classify_import_error
 
     assert classify_import_error(upload_limits.UploadTooLarge("x")) == "invalid_document"
+
+
+def test_a_page_that_would_need_less_than_the_lowest_resolution_is_refused():
+    side = 72 * (upload_limits.OCR_MAX_PIXELS ** 0.5) / upload_limits.OCR_MIN_DPI  # 7200 pt
+    assert upload_limits.ocr_dpi(side, side) == upload_limits.OCR_MIN_DPI
+    with pytest.raises(ValueError):
+        upload_limits.ocr_dpi(side + 100, side + 100)
+    with pytest.raises(ValueError):
+        upload_limits.ocr_dpi(75e9, 75e9)  # what a MediaBox with a UserUnit can report
+
+
+def test_a_scan_with_one_page_too_large_is_refused_before_any_page_is_read():
+    import fitz
+
+    doc = fitz.open()
+    doc.new_page(width=595, height=842)
+    doc.new_page(width=1_000_000, height=1_000_000)
+    reader = _Reader()
+    with pytest.raises(ValueError):
+        asyncio.run(cv_parser._ocr_pdf(doc.tobytes(), reader))
+    assert reader.pixels == []

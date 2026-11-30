@@ -30,6 +30,9 @@ OCR_MAX_PAGES = 20
 OCR_MAX_PIXELS = 25_000_000
 #: The resolution a page is rendered at for OCR when it fits the pixel bound.
 OCR_DPI = 200
+#: Below this resolution OCR reads nothing useful: a page that needs a lower one
+#: to fit the pixel bound (larger than about 100 x 100 inches) is refused.
+OCR_MIN_DPI = 50
 
 
 class UploadTooLarge(ValueError):
@@ -63,8 +66,11 @@ def check_ocr_pages(count: int) -> None:
 
 def ocr_dpi(width_pt: float, height_pt: float) -> int:
     """The dpi a page of ``width_pt`` x ``height_pt`` points is rendered at:
-    ``OCR_DPI``, lowered so the image stays within ``OCR_MAX_PIXELS``."""
+    ``OCR_DPI``, lowered so the image stays within ``OCR_MAX_PIXELS`` (rounding
+    the dpi down keeps it inside; the renderer adds at most one pixel per side).
+    A page that would need less than ``OCR_MIN_DPI`` is refused."""
     inches = max(width_pt, 1.0) / 72 * max(height_pt, 1.0) / 72
-    if inches * OCR_DPI * OCR_DPI <= OCR_MAX_PIXELS:
-        return OCR_DPI
-    return max(1, int((OCR_MAX_PIXELS / inches) ** 0.5))
+    dpi = min(OCR_DPI, int((OCR_MAX_PIXELS / inches) ** 0.5))
+    if dpi < OCR_MIN_DPI:
+        raise UploadTooLarge("a page of the scan is too large to read")
+    return dpi
