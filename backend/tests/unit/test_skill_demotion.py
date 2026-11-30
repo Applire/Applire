@@ -214,11 +214,17 @@ def test_certifications_and_languages_are_out_of_scope_for_demotion() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_shared_reconcile_core_emits_the_demote_op() -> None:
-    """ADR-066 — the emission rule lives in the core, not per door: every
-    caller of `reconcile` gets the op in `result.ops` and hands it to
-    `apply_ops` unchanged."""
+async def test_the_shared_reconcile_core_asks_before_it_demotes() -> None:
+    """ADR-066 — the rule lives in the core, not per door. GB-22 (founder ruling
+    2026-11-30): a "no" to a skill the vault holds is asked first. The turn
+    carries ONE family-9 question and no demotion, and does not record the no;
+    the person's "Stimmt, nie mit X gearbeitet" demotes (through `apply_ops`)."""
+    from applire.services.profile.reconcile import denial_check as dc
+    from applire.services.profile.reconcile.ops import RequestConfirmation, ResolveConfirmation
+    from applire.schemas.profile import ProfileMetadata
+
     profile = _vault_with(Skill(name="Kubernetes", status="confirmed"))
+    profile.metadata = ProfileMetadata()
     provider = _StubProvider(
         {"ops": [], "ambiguities": [], "denials": ["Kubernetes"]}
     )
@@ -227,9 +233,24 @@ async def test_the_shared_reconcile_core_emits_the_demote_op() -> None:
         profile, {"answer": "I have never touched Kubernetes."}, SOURCE, provider
     )
 
-    assert [type(o) for o in result.ops] == [DemoteSkill]
-    applied = apply_ops(profile, result.ops, SOURCE)
-    assert applied.profile.skills[0].status == "denied"
+    assert [type(o) for o in result.ops] == [RequestConfirmation]
+    assert result.ops[0].context["kind"] == dc.KIND
+    assert result.ops[0].option_keys == dc.OPTION_KEYS
+    assert result.denials == []
+    asked = apply_ops(profile, result.ops, SOURCE)
+    assert asked.profile.skills[0].status == "confirmed"
+    # What the committer parks (`commit._to_pending_confirmation`).
+    from applire.services.profile.commit import _to_pending_confirmation
+
+    parked = [_to_pending_confirmation(a, source=SOURCE) for a in asked.pending_confirmations]
+    assert len(parked) == 1
+    asked.profile.metadata.pending_confirmations = parked
+    answered = apply_ops(
+        asked.profile,
+        [ResolveConfirmation(confirmation_id=parked[0].confirmation_id, chosen_option=dc.CONFIRM_NO)],
+        "manual_edit",
+    )
+    assert answered.profile.skills[0].status == "denied"
 
 
 @pytest.mark.asyncio
@@ -419,8 +440,25 @@ _RETRACTION_PAYLOAD = {
 }
 
 
+async def _answer_the_denial_check(db, key: str) -> None:
+    """GB-22 — the person answers the parked "Bist Du sicher?" question through
+    the resolve route's service (the profile card / Health hub door)."""
+    from applire.models.profile import MasterProfile
+    from applire.services.profile import resolve_confirmation
+    from sqlalchemy import select
+
+    record = (await db.execute(select(MasterProfile))).scalars().first()
+    await db.refresh(record)
+    open_checks = [
+        c for c in record.profile_json["metadata"]["pending_confirmations"]
+        if (c.get("context") or {}).get("kind") == "denial_check" and not c.get("resolved")
+    ]
+    assert len(open_checks) == 1, "one question for the one held item"
+    await resolve_confirmation(open_checks[0]["confirmation_id"], key, db)
+
+
 @pytest.mark.asyncio
-async def test_testimony_door_demotes_the_retracted_skill(async_db) -> None:
+async def test_testimony_door_asks_then_demotes_the_retracted_skill(async_db) -> None:
     from applire.services.profile.reconcile.testimony_bridge import submit_testimony
 
     record = await _seed_vault_with_confirmed_kubernetes(async_db)
@@ -431,12 +469,19 @@ async def test_testimony_door_demotes_the_retracted_skill(async_db) -> None:
         _StubProvider(_RETRACTION_PAYLOAD),
     )
     await async_db.refresh(record)
+    # GB-22 — asked first: nothing demoted, no "no" recorded yet.
+    assert {s["name"]: s["status"] for s in record.profile_json["skills"]}["Kubernetes"] == "confirmed"
+    assert not record.profile_json["metadata"].get("denied_concepts")
+
+    await _answer_the_denial_check(async_db, "confirm_no")
+    await async_db.refresh(record)
 
     by_name = {s["name"]: s for s in record.profile_json["skills"]}
     assert by_name["Kubernetes"]["status"] == "denied"
     # Mark, don't delete — and the untouched sibling is untouched.
     assert by_name["Kubernetes"]["category"] == "technical"
     assert by_name["CSS"]["status"] == "confirmed"
+    assert [d["concept"] for d in record.profile_json["metadata"]["denied_concepts"]] == ["Kubernetes"]
 
     receipts = [
         c
@@ -450,7 +495,7 @@ async def test_testimony_door_demotes_the_retracted_skill(async_db) -> None:
 
 
 @pytest.mark.asyncio
-async def test_agent_door_demotes_the_retracted_skill(async_db) -> None:
+async def test_agent_door_asks_then_demotes_the_retracted_skill(async_db) -> None:
     from applire.schemas.claims import ClaimItem, ClaimsSubmission
     from applire.services.profile.reconcile.agent_bridge import submit_agent_claims
 
@@ -471,6 +516,10 @@ async def test_agent_door_demotes_the_retracted_skill(async_db) -> None:
         _StubProvider(_RETRACTION_PAYLOAD),
     )
     await async_db.refresh(record)
+    assert {s["name"]: s["status"] for s in record.profile_json["skills"]}["Kubernetes"] == "confirmed"
+
+    await _answer_the_denial_check(async_db, "confirm_no")
+    await async_db.refresh(record)
 
     by_name = {s["name"]: s for s in record.profile_json["skills"]}
     assert by_name["Kubernetes"]["status"] == "denied"
@@ -488,7 +537,7 @@ async def test_agent_door_demotes_the_retracted_skill(async_db) -> None:
 
 
 @pytest.mark.asyncio
-async def test_interview_door_demotes_the_retracted_skill() -> None:
+async def test_interview_door_asks_then_demotes_the_retracted_skill() -> None:
     from applire.services.profile.reconcile.interview_bridge import (
         reconcile_interview_turn,
     )
@@ -499,6 +548,8 @@ async def test_interview_door_demotes_the_retracted_skill() -> None:
 
     from applire.db.session import Base
     from applire.models.profile import MasterProfile, authorized_profile_write
+    from applire.services.profile.commit import CommitProvenance, commit_ops
+    from applire.services.profile.reconcile.ops import ResolveConfirmation
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
@@ -524,19 +575,33 @@ async def test_interview_door_demotes_the_retracted_skill() -> None:
             session_id="s1",
         )
         await db.commit()
+        # GB-22 — the turn asks; nothing demoted, no "no" recorded.
+        assert turn.profile_dict["skills"][0]["status"] == "confirmed"
+        assert turn.denial_recorded is False
+        assert [c.context.get("kind") for c in turn.pending_confirmations] == ["denial_check"]
+        # F8 — a retraction is not a resolved gap.
+        assert turn.addressed is False
+
+        answered = await commit_ops(
+            db,
+            [ResolveConfirmation(
+                confirmation_id=turn.pending_confirmations[0].confirmation_id,
+                chosen_option="Stimmt, nie mit Kubernetes gearbeitet",
+            )],
+            CommitProvenance(source="manual_edit", intake="confirmation_resolution", actor="candidate"),
+            record=record,
+            grounding=None,
+            snapshot=None,
+        )
+        await db.commit()
     await engine.dispose()
 
-    assert turn.profile_dict["skills"][0]["status"] == "denied"
-    # F8 — a retraction is not a resolved gap, however much it changed the
-    # vault. `addressed` drives the ledger upgrade and gap-advance in
-    # session.py, and it must stay False for a turn whose only vault effect is
-    # the candidate taking something back.
-    assert turn.addressed is False
-    assert turn.denial_recorded is True
-    # ...and the demotion is still receipted (ADR-059 clause 1).
+    assert answered.record.profile_json["skills"][0]["status"] == "denied"
+    assert [d["concept"] for d in answered.record.profile_json["metadata"]["denied_concepts"]] == ["Kubernetes"]
+    # ...and the demotion is receipted (ADR-059 clause 1), on the denial channel.
     assert any(
         c.section == "skills" and c.field == "status" and c.new_value == "denied"
-        for c in turn.changes
+        for c in answered.denials
     )
 
 

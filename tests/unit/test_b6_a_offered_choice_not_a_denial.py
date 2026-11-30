@@ -415,11 +415,14 @@ async def test_engine_keeps_a_typed_denial_of_an_unheld_skill_beside_the_chip():
 
 
 @pytest.mark.asyncio
-async def test_a_typed_denial_of_a_held_skill_beside_the_chip_demotes_on_it():
-    """#485 (MD-GB20 withdrawn 2026-11-29): a retraction of a CONFIRMED skill
-    stated beside the chip is stored and demotes it on that turn."""
+async def test_a_typed_denial_of_a_held_skill_beside_the_chip_is_asked_on_it():
+    """GB-22 (founder ruling 2026-11-30; was #485 / MD-GB20): a retraction of a
+    CONFIRMED skill stated beside the chip is not stored and demotes nothing on
+    that turn; it is asked, once, as a code-built family-9 question. The chip
+    itself still is no denial."""
     from applire.schemas.profile import MasterProfileData
     from applire.services.profile.reconcile.engine import reconcile
+    from applire.services.profile.reconcile.ops import RequestConfirmation
 
     prof = copy.deepcopy(_PROFILE)
     prof["skills"].append({"name": "Kafka", "category": "technical", "status": "confirmed"})
@@ -428,8 +431,10 @@ async def test_a_typed_denial_of_a_held_skill_beside_the_chip_demotes_on_it():
         MasterProfileData.model_validate(prof), _new_info(answer), "interview",
         _Reply(denials=["Kafka"]), "de",
     )
-    assert result.denials == ["Kafka"]
-    assert [o.name for o in result.ops if type(o).__name__ == "DemoteSkill"] == ["Kafka"]
+    assert result.denials == []
+    assert [o.name for o in result.ops if type(o).__name__ == "DemoteSkill"] == []
+    asks = [o for o in result.ops if isinstance(o, RequestConfirmation)]
+    assert [(a.context["kind"], a.context["concept"]) for a in asks] == [("denial_check", "Kafka")]
 
 
 def test_the_offered_choices_never_become_grounding_text():

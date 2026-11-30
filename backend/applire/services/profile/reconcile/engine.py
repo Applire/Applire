@@ -373,6 +373,19 @@ async def reconcile(
     # code check, ONE question to the person per answer; nothing is written
     # until they say yes (``apply._apply_resolve_confirmation``).
     ops = list(ops) + _no_figure_asks(data.get("no_figure"), new_info, source, profile, ops)
+    # GB-22 (founder ruling 2026-11-30; ADR-046 amended, family 9) — a turn's
+    # "no" to an item the profile holds (a claimable skill, a technology of a
+    # position or project) is asked once before anything changes: it is held
+    # back from `denials` (not recorded, no demotion on this turn; it already
+    # vetoed a claim above) and becomes one question per concept. Only the
+    # person's "Stimmt, nie mit X gearbeitet" records it and takes X out
+    # (`apply._apply_resolve_confirmation`). A "no" to an item the profile does
+    # not hold is recorded on its turn as before.
+    from applire.services.profile.reconcile import denial_check as _denial_check
+    from applire.services.profile.reconcile.confirmations import denial_check_confirmation
+
+    denials, check_contexts = _denial_check.split_held_denials(profile, denials, new_info, source)
+    ops = list(ops) + [denial_check_confirmation(context=c) for c in check_contexts]
     ops = list(ops) + demote_ops_for_denials(profile, denials)
     return ReconcileResult(
         ops=ops,

@@ -138,8 +138,9 @@ def test_only_confirmations_module_and_parse_ambiguities_construct_request_confi
     )
 
 
-def test_confirmations_module_exposes_exactly_seven_builder_functions():
-    """Seven ask families, seven public builders (family 6, ``project_parent_confirmation``,
+def test_confirmations_module_exposes_exactly_nine_builder_functions():
+    """Nine ask families, nine public builders (family 9, ``denial_check_confirmation``,
+    is GB-22, founder ruling 2026-11-30; before it: seven (family 6, ``project_parent_confirmation``,
     is D-8, Hazelnut build 5; family 7, ``position_title_confirmation``, is #831 /
     founder ruling T-1, Sorbet WP-T), plus the ONE reader of the keys
     they write — the count this module's own docstring claims.
@@ -160,6 +161,9 @@ def test_confirmations_module_exposes_exactly_seven_builder_functions():
     assert public_names == [
         "attribution_confirmation",
         "attribution_entry_confirmation",
+        # GB-22 (founder ruling 2026-11-30) — family 9, "Bist Du sicher? Dein
+        # Profil nennt X …".
+        "denial_check_confirmation",
         "entity_dupe_confirmation",
         # #730 (2026-09-20) — the skill-decision resolution moved here whole, so
         # the module that WRITES the option keys is the only one that reads them:

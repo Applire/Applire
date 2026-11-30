@@ -195,13 +195,20 @@ async def test_reconcile_drops_hallucinated_demotion_end_to_end():
 
 
 @pytest.mark.asyncio
-async def test_deterministic_demotion_path_still_emits_and_applies():
-    """The retraction the candidate ACTUALLY made still demotes: the emitter
-    constructs typed `DemoteSkill` objects and never crosses the parse seam."""
+async def test_deterministic_demotion_path_asks_then_applies():
+    """The retraction the candidate ACTUALLY made still demotes — after they
+    confirm it (GB-22, founder ruling 2026-11-30): the core emits a code-built
+    family-9 ask (never a model op, never across the parse seam), and the
+    answer „Stimmt, nie mit X gearbeitet" applies the typed `DemoteSkill`."""
+    from applire.schemas.profile import ProfileMetadata
+    from applire.services.profile.commit import _to_pending_confirmation
+    from applire.services.profile.reconcile import denial_check as dc
     from applire.services.profile.reconcile.apply import apply_ops
     from applire.services.profile.reconcile.engine import reconcile
+    from applire.services.profile.reconcile.ops import RequestConfirmation, ResolveConfirmation
 
     profile = _profile_with_confirmed_skill()
+    profile.metadata = ProfileMetadata()
     provider = _Provider({"ops": [], "ambiguities": [], "denials": ["Kubernetes"]})
 
     result = await reconcile(
@@ -211,10 +218,22 @@ async def test_deterministic_demotion_path_still_emits_and_applies():
         provider,
     )
 
-    assert [type(o) for o in result.ops] == [DemoteSkill]
-    applied = apply_ops(profile, list(result.ops), "testimony")
-    assert applied.profile.skills[0].status == "denied"
-    assert applied.demotions and applied.changes == []
+    assert [type(o) for o in result.ops] == [RequestConfirmation]
+    assert result.ops[0].option_keys == dc.OPTION_KEYS
+    asked = apply_ops(profile, list(result.ops), "testimony")
+    assert asked.profile.skills[0].status == "confirmed"
+    asked.profile.metadata.pending_confirmations = [
+        _to_pending_confirmation(a, source="testimony") for a in asked.pending_confirmations
+    ]
+    answered = apply_ops(
+        asked.profile,
+        [ResolveConfirmation(
+            confirmation_id=asked.profile.metadata.pending_confirmations[0].confirmation_id,
+            chosen_option=dc.CONFIRM_NO,
+        )],
+        "manual_edit",
+    )
+    assert answered.profile.skills[0].status == "denied"
 
 
 # ── #480 PR 2: `ApplyImportMerge`, the second adapter-only op ─────────────────

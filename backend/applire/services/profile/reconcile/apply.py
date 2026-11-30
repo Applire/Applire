@@ -122,6 +122,7 @@ from applire.services.profile.reconcile.ops import (
     WithdrawDenial,
     RecordNoFigure,
     WithdrawNoFigure,
+    RestoreDenialCheck,
     SetAvailability,
     DismissAvailabilityReminder,
     MergeEntries,
@@ -785,6 +786,9 @@ def apply_ops(
         elif isinstance(op, WithdrawNoFigure):
             # #856 (RULING M-5c) — "Zurücknehmen" on the profile card.
             _apply_withdraw_no_figure(op, new_profile, changes)
+        elif isinstance(op, RestoreDenialCheck):
+            # GB-22 — "Wiederherstellen" after a confirmed "nie mit X gearbeitet".
+            _apply_restore_denial_check(op, new_profile, changes, denials)
         elif isinstance(op, MatchExisting):
             # #707 (ADR-046 amended 2026-09-16) — the model's "already there":
             # a receipt on `matched`, never a change, never a write.
@@ -2013,6 +2017,16 @@ def _apply_resolve_confirmation(
     )
     if entry is None:
         return
+    # GB-22 (family 9) — an answer that is neither button writes nothing and
+    # leaves the question open (closed-forms rule: a button, else one re-ask at
+    # the door; after that the question stays on the profile card).
+    from applire.services.profile.reconcile import denial_check as _dc
+
+    if (entry.context or {}).get("kind") == _dc.KIND and _dc.is_code_built(entry) and (
+        resolve_option_key(entry.model_dump(), op.chosen_option) not in _dc.OPTION_KEYS
+    ):
+        logger.info("resolve_confirmation: a denial_check answer names neither button — left open (GB-22)")
+        return
     metadata.pending_confirmations = [
         c
         for c in metadata.pending_confirmations
@@ -2037,6 +2051,12 @@ def _apply_resolve_confirmation(
     # explicit choice on a question that names the denial is the confirmation
     # cl. 3 requires; no model and no import ever reaches this branch.
     context = entry.context or {}
+    # ── GB-22 family 9 — "Bist Du sicher? Dein Profil nennt X …" ────────────
+    if context.get("kind") == _dc.KIND:
+        _apply_denial_check_answer(
+            entry, op, profile, changes, denials if denials is not None else []
+        )
+        return
     # ── #856 family 8 — "no figure for this work, shall I note that?" ───────
     # (RULINGS M-5d / M-5e.) Only the person's yes writes: one record per work
     # it names (``all`` = every work, each with their own sentence); "Nein" /
@@ -2798,6 +2818,161 @@ def _apply_withdraw_denial(
             )
         )
     return True
+
+
+def _apply_denial_check_answer(
+    entry: Any,
+    op: ResolveConfirmation,
+    profile: MasterProfileData,
+    changes: list[FieldChange],
+    denials: list[FieldChange],
+) -> None:
+    """GB-22 (founder ruling 2026-11-30; ADR-046 amended, family 9) — what the
+    person's answer to "Bist Du sicher? Dein Profil nennt X …" writes.
+
+    * ``confirm_no`` — the no stands: recorded (in flight; a contradicted one is
+      recorded already), every ``confirmed`` skill that names X marked
+      ``denied`` (#485's applier, entry kept), X taken out of every position's
+      and project's technologies that name it. One receipt per change.
+    * ``worked_with`` — in flight: nothing is written (the no is dropped).
+      Contradicted: the stored no is withdrawn (G-5's act) and the skill goes to
+      ``confirmed`` (RULING SG-3: the person said they worked with X; the bare
+      "Zurücknehmen" stays V-5b, to ``unconfirmed``).
+
+    Either answer is remembered (``denial_check_answered``) and leaves one
+    history record (``denial_checks``) that the restore reads. MD-4: without
+    the code-built option keys the ask is not family 9 and writes nothing."""
+    from datetime import date as _date
+
+    from applire.schemas.profile import DenialCheckRecord, RemovedTechnology
+    from applire.services.profile.reconcile import denial_check as dc
+    from applire.services.profile.reconcile.stance import demote_ops_for_denials, record_denials
+
+    metadata = profile.metadata
+    context = dict(entry.context or {})
+    if not dc.is_code_built(entry):
+        logger.warning(
+            "resolve_confirmation: a denial_check ask without the code-built option keys "
+            "(model-emitted?) — nothing written (MD-4)"
+        )
+        return
+    key = resolve_option_key(entry.model_dump(), op.chosen_option)
+    concept = str(context.get("concept") or "").strip()
+    if not concept or metadata is None:
+        return
+    state = context.get("state") if context.get("state") in (dc.IN_FLIGHT, dc.CONTRADICTED) else dc.IN_FLIGHT
+    today = _date.today().isoformat()
+    record = DenialCheckRecord(
+        concept=concept,
+        state="taken_back",
+        asked_as=state,
+        door=str(context.get("door") or "interview"),
+        statement=str(context.get("statement") or ""),
+        quote=str(context.get("quote") or ""),
+        asked_at=context.get("asked_at"),
+        answered_at=today,
+    )
+    if key == dc.CONFIRM_NO:
+        record.state = "confirmed_no"
+        if state == dc.IN_FLIGHT:
+            source = context.get("source")
+            denials.extend(record_denials(
+                metadata, [concept],
+                statement=record.statement or concept,
+                source=source if source in ("interview", "agent_interview", "testimony") else "interview",
+            ))
+        before = {s.id: s.status for s in profile.skills}
+        for demote in demote_ops_for_denials(profile, [concept]):
+            _apply_demote_skill(demote, profile, denials)
+        record.demoted_skill_ids = [
+            s.id for s in profile.skills if s.status == "denied" and before.get(s.id) != "denied"
+        ]
+        for item in dc.remove_technologies(profile, concept):
+            record.removed_technologies.append(RemovedTechnology(**item))
+            changes.append(FieldChange(
+                section=item["section"],
+                field="technologies",
+                action="removed",
+                old_value=item["value"],
+                new_value=None,
+                entity_id=item["entry_id"],
+                rationale=(
+                    f"{item['value']} taken out of this entry's technologies: the candidate "
+                    f"confirmed they never worked with {concept}."
+                ),
+                rationale_key="denial_check_technology_removed",
+            ))
+    elif state == dc.CONTRADICTED:
+        released_from = len(denials)
+        _apply_withdraw_denial(concept, profile, denials)
+        released = {
+            c.entity_id for c in denials[released_from:]
+            if c.section == "skills" and c.rationale_key == "denial_withdrawn_skill" and c.entity_id
+        }
+        for skill in profile.skills:
+            if skill.id in released and skill.status == "unconfirmed":
+                skill.status = "confirmed"
+                denials.append(FieldChange(
+                    section="skills",
+                    field="status",
+                    action="updated",
+                    old_value="unconfirmed",
+                    new_value="confirmed",
+                    entity_id=skill.id,
+                    rationale=(
+                        f"{skill.name} counts again: the candidate answered that they did "
+                        f"work with {concept} (ruling SG-3)."
+                    ),
+                    rationale_key="denial_check_worked_with",
+                ))
+    answered = str(context.get("answer_key") or "")
+    if answered and answered not in metadata.denial_check_answered:
+        metadata.denial_check_answered.append(answered)
+    metadata.denial_checks.append(record)
+
+
+def _apply_restore_denial_check(
+    op: RestoreDenialCheck,
+    profile: MasterProfileData,
+    changes: list[FieldChange],
+    denials: list[FieldChange],
+) -> None:
+    """GB-22 — undo one confirmed "nie mit X gearbeitet": the denial is withdrawn
+    (G-5's act; revoking is not claiming, V-5b: the skill returns to
+    ``unconfirmed``) and every removed technology goes back at its index. A
+    technology whose entry is gone, or that the entry names again, is skipped
+    with a not-applied note in the log; the record is marked ``restored``.
+    A record that is not ``confirmed_no`` is a no-op (the door answers 409)."""
+    from datetime import date as _date
+
+    from applire.services.profile.reconcile import denial_check as dc
+
+    metadata = profile.metadata
+    if metadata is None:
+        return
+    record = next((r for r in metadata.denial_checks if r.id == op.id), None)
+    if record is None or record.state != "confirmed_no":
+        logger.info("apply_ops: restore_denial_check found no confirmed record — no-op (GB-22)")
+        return
+    _apply_withdraw_denial(record.concept, profile, denials)
+    restored, skipped = dc.restore_technologies(
+        profile, [t.model_dump() for t in record.removed_technologies]
+    )
+    for item in restored:
+        changes.append(FieldChange(
+            section=item["section"],
+            field="technologies",
+            action="added",
+            old_value=None,
+            new_value=item["value"],
+            entity_id=item["entry_id"],
+            rationale=f"{item['value']} put back: the candidate restored {record.concept}.",
+            rationale_key="denial_check_technology_restored",
+        ))
+    if skipped:
+        logger.info("apply_ops: restore_denial_check skipped %d technology(ies) (entry gone or named again)", len(skipped))
+    record.state = "restored"
+    record.restored_at = _date.today().isoformat()
 
 
 def withdrawn_skill_ids(receipts: list[FieldChange]) -> set[str]:

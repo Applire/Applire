@@ -413,6 +413,29 @@ def no_figure_confirmation(*, context: dict[str, Any]) -> RequestConfirmation:
     )
 
 
+def denial_check_confirmation(*, context: dict[str, Any]) -> RequestConfirmation:
+    """Family 9 — "Bist Du sicher? Dein Profil nennt X …" (GB-22, founder ruling
+    2026-11-30; question and buttons ruled SG-2, capital Du / Dein).
+
+    [„Stimmt, nie mit X gearbeitet" ``confirm_no``] [„Doch, ich habe mit X
+    gearbeitet" ``worked_with``]. ``denial_check`` plans what each answer writes;
+    only ``confirm_no`` changes the profile (and ``worked_with`` on an already
+    contradictory entry withdraws the stored no, ruling SG-3)."""
+    from applire.services.profile.reconcile import denial_check as dc
+
+    x = str(context.get("concept") or "").strip()
+    quote = str(context.get("quote") or x).strip()
+    return _build(
+        f"Bist Du sicher? Dein Profil nennt {x}: „{quote}“. Hast Du mit {x} gearbeitet?",
+        f"Are you sure? Your profile names {x}: “{quote}”. Have you worked with {x}?",
+        [
+            ({"de": f"Stimmt, nie mit {x} gearbeitet", "en": f"Right, I never worked with {x}"}, dc.CONFIRM_NO),
+            ({"de": f"Doch, ich habe mit {x} gearbeitet", "en": f"No, I did work with {x}"}, dc.WORKED_WITH),
+        ],
+        context,
+    )
+
+
 def resolve_option_key(pending_conf: dict, chosen: str) -> str | None:
     """The stable key of the option the candidate picked (#669), or ``None``.
 
