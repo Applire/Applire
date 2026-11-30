@@ -148,3 +148,89 @@ async def test_the_posting_browser_opens_no_connection_of_its_own(
     assert text and "senior engineer" in text.lower()
     assert listener.lines == []
     assert udp_listener.packets == []
+
+
+@pytest.fixture
+def busy_posting(monkeypatch):
+    """A posting whose script never yields the page back."""
+    page = "<html><body><main><p>" + "Job text. " * 80 + "</p></main><script>while (true) {}</script></body></html>"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=page, headers={"content-type": "text/html"})
+
+    async def resolve(host: str, port: int) -> list[str]:
+        return [PUBLIC]
+
+    monkeypatch.setattr(safe_fetch, "_resolve", resolve)
+    monkeypatch.setattr(safe_fetch, "_TRANSPORT", httpx.MockTransport(handler))
+
+
+@pytest.mark.asyncio
+async def test_a_posting_page_that_never_finishes_ends_at_the_time_bound(busy_posting, monkeypatch):
+    import time
+
+    monkeypatch.setattr(scraper, "TIER2_SECONDS", 3.0)
+    started = time.monotonic()
+    with pytest.raises(Exception):
+        await scraper._fetch_tier2("https://jobs.posting.example/job/2")
+    assert time.monotonic() - started < 10
+
+
+@pytest.mark.asyncio
+async def test_posting_browsers_run_a_bounded_number_at_once(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    monkeypatch.setattr(scraper, "TIER2_AT_ONCE", 1)
+
+    async def resolve_checked(url: str) -> str:
+        return PUBLIC
+
+    monkeypatch.setattr(scraper, "resolve_checked", resolve_checked)
+    running = {"now": 0, "most": 0}
+
+    async def content() -> str:
+        running["now"] += 1
+        running["most"] = max(running["most"], running["now"])
+        await asyncio.sleep(0.2)
+        running["now"] -= 1
+        return "<html><body><main>" + "Engineer " * 60 + "</main></body></html>"
+
+    def playwright_cm():
+        page = MagicMock()
+        page.goto = AsyncMock()
+        page.wait_for_selector = AsyncMock()
+        page.content = content
+        page.url = "https://jobs.posting.example/job/1"
+        context = MagicMock()
+        context.route = AsyncMock()
+        context.new_page = AsyncMock(return_value=page)
+        browser = MagicMock()
+        browser.new_context = AsyncMock(return_value=context)
+        browser.close = AsyncMock()
+        pw = MagicMock()
+        pw.chromium.launch = AsyncMock(return_value=browser)
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=pw)
+        cm.__aexit__ = AsyncMock(return_value=False)
+        return cm
+
+    monkeypatch.setattr("playwright.async_api.async_playwright", playwright_cm)
+    texts = await asyncio.gather(
+        *(scraper._fetch_tier2(f"https://jobs.posting.example/job/{i}") for i in range(3))
+    )
+    assert all("Engineer" in t for t in texts)
+    assert running["most"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_failed_render_answers_with_the_paste_it_instead_sentence(monkeypatch):
+    async def fails(url: str) -> str:
+        raise RuntimeError("Page.goto: net::ERR_FAILED at http://10.0.0.7/admin (call log …)")
+
+    monkeypatch.setattr(scraper, "_fetch_tier2", fails)
+    monkeypatch.setattr(scraper, "_requires_js", lambda url: True)
+    with pytest.raises(scraper.ScraperError) as raised:
+        await scraper.scrape_job_url("https://jobs.posting.example/job/3")
+    assert raised.value.reason == (
+        "Could not extract job text from this page. Please paste the job description manually."
+    )

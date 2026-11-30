@@ -36,12 +36,18 @@ Public API:
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 from contextvars import ContextVar
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
+from applire.content_log import content_logger
 from applire.services.safe_fetch import PolicyRefused, UnsafeFetchRefused, resolve_checked, safe_get
+
+logger = logging.getLogger(__name__)
+clog = content_logger(__name__)
 
 _MIN_TEXT_LENGTH = 200
 
@@ -364,6 +370,11 @@ _REFUSED_REASON = (
     "Please paste the job description manually."
 )
 
+_UNREADABLE_REASON = (
+    "Could not extract job text from this page. "
+    "Please paste the job description manually."
+)
+
 # Tier 2 never needs these to read a posting's text — not fetched at all.
 _TIER2_SKIPPED_RESOURCES = frozenset({"image", "media", "font"})
 
@@ -375,6 +386,26 @@ _TIER2_SKIPPED_RESOURCES = frozenset({"image", "media", "font"})
 # route sits on the whole context (a popup is a new page of the same context).
 _TIER2_NO_NETWORK_PROXY = {"server": "http://127.0.0.1:9", "bypass": "<-loopback>"}
 _TIER2_BROWSER_ARGS = ("--force-webrtc-ip-handling-policy=disable_non_proxied_udp",)
+
+#: A posting page gets this long in the browser, waiting for a free browser
+#: included; then the scrape ends with the "paste it instead" answer.
+TIER2_SECONDS = 60.0
+#: At most this many posting browsers run at once in one process; a further
+#: scrape waits for one to finish (within ``TIER2_SECONDS``).
+TIER2_AT_ONCE = 2
+_tier2_slots: dict[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]] = {}
+
+
+def _tier2_slot() -> asyncio.Semaphore:
+    """The posting-browser slots of the running event loop."""
+    loop = asyncio.get_running_loop()
+    held = _tier2_slots.get(loop)
+    if held is None or held[0] != TIER2_AT_ONCE:
+        for old in [lp for lp in _tier2_slots if lp.is_closed()]:
+            del _tier2_slots[old]
+        held = _tier2_slots[loop] = (TIER2_AT_ONCE, asyncio.Semaphore(TIER2_AT_ONCE))
+    return held[1]
+
 
 # Response headers that describe the ORIGINAL bytes; httpx hands back decoded
 # content, so passing them through to Chromium would corrupt the body.
@@ -444,7 +475,8 @@ async def _fetch_tier2(url: str) -> str | None:
 
     The URL is checked before Chromium starts; every request the page makes is
     routed through :func:`_tier2_route` (the safe fetcher), and whatever the
-    route does not see fails at the browser's unreachable proxy.
+    route does not see fails at the browser's unreachable proxy. The whole
+    render, the wait for a free browser included, ends after ``TIER2_SECONDS``.
     """
     from playwright.async_api import async_playwright
 
@@ -453,7 +485,7 @@ async def _fetch_tier2(url: str) -> str | None:
     hits: list[str] = []
     token = _tier2_refusals.set(hits)
     try:
-        async with async_playwright() as pw:
+        async with asyncio.timeout(TIER2_SECONDS), _tier2_slot(), async_playwright() as pw:
             browser = await pw.chromium.launch(
                 headless=True,
                 proxy=_TIER2_NO_NETWORK_PROXY,
@@ -525,10 +557,10 @@ async def scrape_job_url(url: str) -> str:
     except ScraperError:
         raise
     except Exception as exc:
-        raise ScraperError(url, f"JS render failed: {exc}") from exc
+        # The browser's own error text stays in the log (it can carry the page's
+        # internals); the person and the agent get the "paste it instead" answer.
+        logger.info("posting render failed (%s)", type(exc).__name__)
+        clog.debug("posting render failed for %s: %s", url, exc)
+        raise ScraperError(url, _UNREADABLE_REASON) from exc
 
-    raise ScraperError(
-        url,
-        "Could not extract job text from this page. "
-        "Please paste the job description manually.",
-    )
+    raise ScraperError(url, _UNREADABLE_REASON)
