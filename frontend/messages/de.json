@@ -1296,7 +1296,7 @@
     },
     "denialCheck": {
       "cardLead": "Dein Profil widerspricht sich bei {term}.",
-      "confirmedNo": "Festgehalten: nie mit {term} gearbeitet. {term} ist aus {count} Stellen Deines Profils herausgenommen.",
+      "confirmedNo": "Festgehalten: nie mit {term} gearbeitet. {term} ist aus {count, plural, one {# Stelle} other {# Stellen}} Deines Profils herausgenommen.",
       "takenBack": "Nichts geändert: {term} bleibt in Deinem Profil.",
       "restore": "Wiederherstellen",
       "restored": "{term} steht wieder in Deinem Profil.",

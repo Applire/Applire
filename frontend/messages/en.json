@@ -1296,7 +1296,7 @@
     },
     "denialCheck": {
       "cardLead": "Your profile contradicts itself on {term}.",
-      "confirmedNo": "Noted: never worked with {term}. {term} was taken out of {count} places in your profile.",
+      "confirmedNo": "Noted: never worked with {term}. {term} was taken out of {count, plural, one {# place} other {# places}} in your profile.",
       "takenBack": "Nothing changed: {term} stays in your profile.",
       "restore": "Restore",
       "restored": "{term} is back in your profile.",

@@ -70,6 +70,22 @@ describe("GB-22 on the card of stored no answers", () => {
     );
   });
 
+  it("one place taken out reads in the singular, in both languages", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    const one = { ...ask(), context: { ...ask().context, held_at: [{ section: "skills" }] } };
+    const { unmount } = render(withIntl(<DeniedConceptsCard denied={DENIED} withdrawn={[]} onWithdrawn={vi.fn()} asks={[one]} />, "de"));
+    fireEvent.click(screen.getByTestId("denial-check-confirm_no"));
+    await waitFor(() => expect(screen.getByTestId("denial-check-receipt").textContent).toBe(
+      "Festgehalten: nie mit Django gearbeitet. Django ist aus 1 Stelle Deines Profils herausgenommen.",
+    ));
+    unmount();
+    render(withIntl(<DeniedConceptsCard denied={DENIED} withdrawn={[]} onWithdrawn={vi.fn()} asks={[one]} />, "en"));
+    fireEvent.click(screen.getByTestId("denial-check-confirm_no"));
+    await waitFor(() => expect(screen.getByTestId("denial-check-receipt").textContent).toBe(
+      "Noted: never worked with Django. Django was taken out of 1 place in your profile.",
+    ));
+  });
+
   it("'Doch, …' sends worked_with; the receipt says nothing changed", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
     vi.stubGlobal("fetch", fetchMock);
