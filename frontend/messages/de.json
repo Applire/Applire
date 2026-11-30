@@ -1753,7 +1753,7 @@
     "missingHonestGap": "Nicht durch dein Profil belegt — eine ehrliche Lücke ({count}):",
     "structureOk": "ATS-Struktur — alle Prüfungen bestanden",
     "structureIssues": "{count, plural, one {# ATS-Prüfung fehlgeschlagen} other {# ATS-Prüfungen fehlgeschlagen}}",
-    "structureOkKeywordsMissing": "{count, plural, one {Struktur bestanden — # belegtes Keyword fehlt im Dokument} other {Struktur bestanden — # belegte Keywords fehlen im Dokument}}",
+    "structureOkKeywordsMissing": "{count, plural, one {Struktur bestanden — # belegter Begriff nicht wörtlich im Dokument (optional)} other {Struktur bestanden — # belegte Begriffe nicht wörtlich im Dokument (optional)}}",
     "detailsButton": "Details",
     "groupCount": "({passed} von {total} erkannt)",
     "notApplicableLabel": "Nicht anwendbar",
