@@ -411,3 +411,65 @@ async def test_the_certificate_applier_asks_without_the_union(db):
     pj = await _vault(db)
     assert [(d["field"], d["incoming_value"]) for d in _open_disputes(pj)] == [(field, new)]
     assert _entry(pj, "certifications", eid)[field] == stored
+
+
+# ── MD-SG8: the review question names the entry (#604/#626) ───────────────
+
+Q_LEVEL_EN = ("Your profile has two values for Level (German): currently 'Learning', "
+              "but a CV you uploaded said 'B1'. Which is correct?")
+
+
+@pytest.mark.parametrize("section, field, entity, lang, label", [
+    ("languages", "level", "German", "en", "Level (German)"),
+    ("languages", "level", "German", "de", "Niveau (German)"),
+    ("work_experience", "end_date", "Senior Engineer @ Acme", "en", "End date (Senior Engineer @ Acme)"),
+    ("certifications", "date_obtained", "AWS Certified Solutions Architect @ Amazon Web Services", "de",
+     "Erworben (AWS Certified Solutions Architect @ Amazon Web Services)"),
+    # no entry resolves: the section stands in, as before
+    ("languages", "level", None, "en", "Level (Languages)"),
+    ("languages", "level", "  ", "de", "Niveau (Sprachen)"),
+])
+def test_the_question_names_the_entry_and_falls_back_to_the_section(section, field, entity, lang, label):
+    from applire.services.interview_graph import conflict_question
+
+    q = conflict_question(section, field, "a", "b", lang, source="cv_upload", entity_label=entity)
+    assert f" {label}: " in q["question"]
+
+
+@pytest.mark.asyncio
+async def test_the_web_route_asks_with_the_entry(db):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    from applire.auth import get_auth_provider
+    from applire.db.session import get_db
+    from applire.routers import session as session_router
+
+    op = CASES["languages"][0]
+    await _seed(db)
+    await _import(db, [op], _incoming("languages", op))
+    app = FastAPI()
+    app.include_router(session_router.router)
+
+    async def _get_db():
+        yield db
+
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[session_router._get_provider] = lambda: _Provider([])
+    auth = MagicMock()
+    auth.get_current_user = AsyncMock(return_value=MagicMock(id=HARNESS_USER_ID))
+    app.dependency_overrides[get_auth_provider] = lambda: auth
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test",
+                           headers={"Origin": "http://test"}) as client:
+        r = await client.post("/api/session/profile-review", json={})
+    assert r.status_code == 201, r.text
+    assert r.json()["first_question"] == Q_LEVEL_EN
+
+
+@pytest.mark.asyncio
+async def test_the_agent_door_asks_with_the_entry(db):
+    op = CASES["languages"][0]
+    await _seed(db)
+    await _import(db, [op], _incoming("languages", op))
+    started = await _call(db, "run_interview", {})
+    assert started["first_question"] == Q_LEVEL_EN

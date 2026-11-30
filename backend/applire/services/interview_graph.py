@@ -1061,16 +1061,19 @@ _CONFLICT_SOURCE_FALLBACK = {"en": "a later change", "de": "einer späteren Änd
 _CONFLICT_VALUE_EXCERPT = 160
 
 
-def _conflict_label(section: str, field: str, lang: str) -> str:
+def _conflict_label(section: str, field: str, lang: str, entity_label: str | None = None) -> str:
     """The dispute's subject, in words — never the raw `section.field` key."""
     entry = _SECTION_FIELD_LABEL.get((section, field))
     if entry:
         return entry.get(lang) or entry["en"]
     # 789:201 — never the dotted key ("personal info.location"): the field in
-    # words with its section, from the shared mirror of the frontend catalogs.
-    from applire.services.profile.field_labels import field_label
+    # words, from the shared mirror of the frontend catalogs. MD-SG8 (#604) —
+    # with the ENTRY it belongs to ("Level (German)"), the label the web card's
+    # heading shows (`entity_label.label_for`, computed by the caller); the
+    # section stands in when no entry resolves.
+    from applire.services.profile.field_labels import entry_field_label
 
-    return field_label(section, field, lang)
+    return entry_field_label(section, field, entity_label, lang)
 
 
 def _conflict_source_label(source: str | None, lang: str) -> str:
@@ -1105,6 +1108,7 @@ def conflict_question(
     incoming_value,
     lang: str = "en",
     source: str | None = None,
+    entity_label: str | None = None,
 ) -> dict:
     """Deterministic (no-LLM) correction prompt + the two value choices.
 
@@ -1114,7 +1118,7 @@ def conflict_question(
     """
     copy = _CONFLICT_COPY.get(lang, _CONFLICT_COPY["en"])
     fmt = dict(
-        label=_conflict_label(section, field, lang),
+        label=_conflict_label(section, field, lang, entity_label),
         source=_conflict_source_label(source, lang),
         existing=_excerpt(format_display_value(existing_value)),
         incoming=_excerpt(format_display_value(incoming_value)),
@@ -1144,6 +1148,7 @@ def build_conflict_clusters(
             c["section"], c["field"],
             c["existing_value"], c["incoming_value"], lang,
             source=c.get("source"),
+            entity_label=c.get("entity_label"),  # MD-SG8: `label_for`, set by `_open_conflicts`
         )
         cluster_ids.append(cid)
         categories[cid] = CONFLICT_CATEGORY

@@ -77,6 +77,19 @@ SECTION_LABELS: dict[str, dict[str, str]] = {
 }
 
 
+def entry_field_label(section: str, field: str, entry: str | None, lang: str) -> str:
+    """MD-SG8 (#604/#626) — ``"Level (German)"`` / ``"Enddatum (Backend Engineer @
+    Cargonaut GmbH)"``: the field with the ENTRY it belongs to, the same entry
+    label the web card's heading shows (``entity_label.label_for``). Without an
+    entry (a profile-level dispute, or an id no longer in the vault) the section
+    stands in, as :func:`field_label`."""
+    if not (entry or "").strip():
+        return field_label(section, field, lang)
+    lang = lang if lang in ("de", "en") else "en"
+    f = FIELD_LABELS.get(field, {}).get(lang) or field.replace("_", " ")
+    return f"{f} ({entry.strip()})"
+
+
 def field_label(section: str, field: str, lang: str) -> str:
     """``"Ort (Persönliche Daten)"`` / ``"Level (Languages)"`` — the field's
     label with its section in parentheses; the key's own words for a field the
