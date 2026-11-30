@@ -85,10 +85,12 @@ EXPECTED_MARKED = {
 #: as the one above.
 EXPECTED_UNMARKED = {
     "get_guide",
-    # WP-C (C-1 B): records the human's answer on open review points; no posting text.
+    # WP-C (C-1 B): records the human's answer on open review points. SG2-F: it returns
+    # the points' text, marked with kind `generated_document` (never `job_posting`).
     "decide_open_points",
     # #856 M-13: the human's own document line (as open_points.findings[].text shows it).
     "propose_figure_out",
+    # SG2-F: like decide_open_points, the points' text with kind `generated_document`.
     "apply_figure_out",
     # SG2-F: the take-out shows the document's own sections (kind `generated_document`).
     "take_out_point",
@@ -261,12 +263,15 @@ def test_generated_document_marking_is_its_own_kind():
     """788:L22: a generated document's text is marked with its own kind and
     notice. The job-posting notice ("neither you nor Applire authored") would be
     false on a document Applire's writer produced; the map names exactly the
-    doors that return document text (the two status doors, and since SG2-F the
-    take-out, which returns the changed sections and the open points' text)."""
+    doors that return document text (the two status doors, and since SG2-F every
+    door that returns the open points' text: the take-out, the decision, the
+    figure take-out)."""
     from applire.mcp.server import _GENERATED_DOCUMENT_FIELDS, _marked_document
     from applire.services.untrusted_text import GENERATED_DOCUMENT_NOTICE
 
-    assert set(_GENERATED_DOCUMENT_FIELDS) == {"get_cv_status", "get_cover_letter_status", "take_out_point"}
+    assert set(_GENERATED_DOCUMENT_FIELDS) == {
+        "get_cv_status", "get_cover_letter_status", "take_out_point", "decide_open_points", "apply_figure_out",
+    }
     out = _marked_document({"tailored_data": {"summary": "x"}}, "get_cv_status")
     assert out["untrusted_content"]["kind"] == "generated_document"
     assert out["untrusted_content"]["notice"] == GENERATED_DOCUMENT_NOTICE

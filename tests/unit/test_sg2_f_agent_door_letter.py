@@ -115,3 +115,12 @@ async def test_letter_take_out_refuses_a_text_that_is_no_open_point(db, red_lett
         await _call(db, "take_out_point",
                     {"cover_letter_id": str(red_letter.id), "text": "Mit freundlichen Grüßen"}, rewrite=rewrite)
     assert "No open point with that text" in str(exc.value) and seen == []
+
+
+@pytest.mark.asyncio
+async def test_letter_decision_marks_the_point_text_as_document_content(db, red_letter):  # noqa: F811
+    out = await _call(db, "decide_open_points", {"cover_letter_id": str(red_letter.id), "keep": True,
+                                                 "basis": _held_basis(red_letter)})
+    assert out["open_points"]["decided"] is True and len(out["open_points"]["findings"]) == 2
+    assert out["untrusted_content"]["kind"] == "generated_document"
+    assert out["untrusted_content"]["fields"] == ["open_points.findings[].text"]

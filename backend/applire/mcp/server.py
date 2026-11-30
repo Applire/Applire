@@ -690,11 +690,18 @@ _JD_DERIVED_FIELDS: dict[str, list[str]] = {
 # Its own `kind` ("generated_document") and notice, never the job-posting one:
 # that notice says "neither you nor Applire authored", which is false here.
 # Marked only when the text is actually present (status ready).
+#: The open points' text and the advice lines' text in an ``open_points`` envelope.
+_POINT_TEXT = ("open_points.findings[].text", "open_points.advice[].text")
+
 _GENERATED_DOCUMENT_FIELDS: dict[str, list[str]] = {
-    "get_cv_status": ["tailored_data", "open_points.findings[].text"],
-    "get_cover_letter_status": ["letter_data", "section_overrides", "open_points.findings[].text"],
-    # Sorbet SG2-F: the take-out shows the document's own sections before and after.
-    "take_out_point": ["changes[].before", "changes[].after", "open_points.findings[].text"],
+    "get_cv_status": ["tailored_data", *_POINT_TEXT],
+    "get_cover_letter_status": ["letter_data", "section_overrides", *_POINT_TEXT],
+    # Sorbet SG2-F: every door that returns the open points returns their text (a
+    # document sentence, or a posting term the document uses), marked like the
+    # document; the take-out also shows the document's own sections before and after.
+    "take_out_point": ["changes[].before", "changes[].after", *_POINT_TEXT],
+    "decide_open_points": list(_POINT_TEXT),
+    "apply_figure_out": list(_POINT_TEXT),
 }
 
 
@@ -1873,7 +1880,9 @@ async def decide_open_points(
                 f"{status_tool}.open_points again, put the current points to the "
                 "human, and relay their answer with the basis from that read."
             )
-        return {id_name: str(cid), "open_points": _open_points_envelope(out.record)}
+        return _marked_document(
+            {id_name: str(cid), "open_points": _open_points_envelope(out.record)}, "decide_open_points",
+        )
 
 
 def _figure_kind(cv_id: str, cover_letter_id: str):
@@ -1971,11 +1980,11 @@ async def apply_figure_out(
         except (review_actions.ProposalStale, review_actions.FindingNotListed,
                 review_actions.ResolverNotApplicable):
             raise stale
-        return {
+        return _marked_document({
             id_name: str(cid),
             "open_points": _open_points_envelope(out.record),
             "still_listed": out.still_listed,
-        }
+        }, "apply_figure_out")
 
 
 def _point_finding_key(record, text: str, status_tool: str) -> str:

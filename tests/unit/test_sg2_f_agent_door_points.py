@@ -261,3 +261,47 @@ async def test_gb26_note_on_a_clean_document_reaches_the_agent_and_holds_nothing
     assert op["count"] == 0 and op["decided"] is True and op["findings"] == []
     assert [a["key"] for a in op["advice"]] == ["cv.missing_terms"]
     assert op["advice"][0]["blocks"] is False
+
+
+# ── the points' text is marked as document content on every door that returns it ──
+
+
+@pytest.mark.asyncio
+async def test_decide_open_points_marks_the_point_text_as_document_content(seeded):
+    cv_id, _record = await _held(seeded)
+    basis = (await _call(seeded, "get_cv_status", {"cv_id": cv_id}))["open_points"]["basis"]
+    out = await _call(seeded, "decide_open_points", {"cv_id": cv_id, "keep": True, "basis": basis})
+    assert [f["text"] for f in out["open_points"]["findings"]] == [MES_EN]
+    uc = out["untrusted_content"]
+    assert uc["kind"] == "generated_document" and uc["fields"] == ["open_points.findings[].text"]
+
+
+@pytest.mark.asyncio
+async def test_apply_figure_out_marks_the_remaining_point_text_as_document_content(seeded):
+    cv_id, _record = await _held(seeded, content=_content(MES_EN, MAINT_EN))
+    proposal = await _call(seeded, "propose_figure_out", {"cv_id": cv_id, "text": MES_EN})
+    assert proposal["offered"] is True
+    out = await _call(seeded, "apply_figure_out", {"cv_id": cv_id, "text": MES_EN,
+                                                   "line": proposal["line"], "basis": proposal["basis"]})
+    assert [f["text"] for f in out["open_points"]["findings"]] == [MAINT_EN]
+    assert out["untrusted_content"]["kind"] == "generated_document"
+    assert "open_points.findings[].text" in out["untrusted_content"]["fields"]
+
+
+@pytest.mark.asyncio
+async def test_take_out_point_marks_the_remaining_point_text_as_document_content(seeded):
+    cv_id, _record = await _held(seeded, content=_content(MES_EN, MAINT_EN))
+    rewrite, _seen = _removing(MAINT_EN)
+    out = await _call(seeded, "take_out_point", {"cv_id": cv_id, "text": MAINT_EN}, rewrite=rewrite)
+    assert set(out["untrusted_content"]["fields"]) >= {
+        "changes[].before", "changes[].after", "open_points.findings[].text",
+    }
+
+
+@pytest.mark.asyncio
+async def test_advice_text_on_the_status_door_is_marked_as_document_content(seeded):
+    cv_id, record = await _held(seeded)
+    await _with_note(seeded, record)
+    out = await _call(seeded, "get_cv_status", {"cv_id": cv_id})
+    assert any(a["key"] == "cv.missing_terms" for a in out["open_points"]["advice"])
+    assert "open_points.advice[].text" in out["untrusted_content"]["fields"]
