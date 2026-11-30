@@ -27,9 +27,10 @@ def _tailored(skills: list[str]) -> TailoredCVData:
                                           "work_history": [], "skills": skills})
 
 
-def test_the_spelling_finding_pairs_each_entry_with_its_own_vault_name():
-    """The spelling pass collapses the first entry into a later one; a positional
-    zip then paired every later entry with its neighbour's name."""
+def test_a_respelled_skill_raises_no_finding_l4():
+    """L-4 (2026-11-30): the v2 chain no longer asks the corrector to copy a vault
+    spelling — not when the spelling pass changes an entry, not after a collapse (the
+    D-11 positional zip had paired the wrong names)."""
     def spelling(t, _profile):
         out = []
         for s in t.skills:
@@ -46,9 +47,8 @@ def test_the_spelling_finding_pairs_each_entry_with_its_own_vault_name():
     composed = _tailored(["AI governance & risk management", "AI governance and risk management",
                           "Cross-functional team leadership and mentoring", "System architecture"])
     found = {f.check: f for f in _skill_findings(composed, ctx, fake)}
-    spell = found["cv.skill_spelling"]
-    assert spell.subjects == ("AI governance and risk management",)
-    assert "Cross-functional" not in spell.text and "System architecture" not in spell.text
+    assert "cv.skill_spelling" not in found
+    assert not any("the profile's name is" in f.text for f in found.values())
 
 
 def test_an_ordinary_leftover_word_is_no_acronym_expansion():

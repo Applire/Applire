@@ -449,7 +449,6 @@ def test_a_finding_restating_a_form_fact_is_form():
 # --- 4. the presence producers across word endings and languages ---------------------
 
 from applire.services.ats_audit import surface_present  # noqa: E402
-from applire.services.cv_v2 import vault_sentence_restated  # noqa: E402
 
 
 @pytest.mark.parametrize("form,text", [
@@ -469,15 +468,8 @@ def test_the_participle_fold_stays_closed(form, text):
     assert not surface_present(form, _norm(text))
 
 
-def test_a_german_vault_sentence_in_an_english_bullet_counts_as_restated():
-    # re-probe CV efc9890c (synthetic copy): the role states it in the document language
-    vault = ("Das Fertigungsleitsystem der Reagenzienproduktion an die Laborsysteme gekoppelt, "
-             "sodass Chargendaten automatisch übernommen werden.")
-    bullet = ("Connected the reagent-production manufacturing execution system to the laboratory "
-              "systems, enabling automatic transfer of batch data.")
-    assert vault_sentence_restated(vault, [bullet])
-    # German function words are no content: they neither count nor carry the share
-    assert not vault_sentence_restated(vault, ["Das wurde an die Teams so übergeben, werden wir sehen."])
+# GB-26 (ADR-048 amended 2026-11-30): the vault-sentence restatement test left with
+# `cv.skill_without_bullet`, the only check that read it.
 
 
 def test_a_short_subject_is_named_only_as_a_whole_token():

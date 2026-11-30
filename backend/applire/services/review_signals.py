@@ -52,13 +52,17 @@ _UNVERIFIED_KEYS = ("terminal-review-unverified", "terminal-review-unverified-cl
 _OPEN_KEYS = ("terminal-review-open",)
 #: MD-G9 (adv/holds H-1/H-2): no verdict read the delivered draft.
 _INCOMPLETE_KEYS = ("terminal-review-incomplete",)
+#: A stored row of a final verdict that rejected the document and named no reason.
+#: Since GARH step 3 such a verdict persists as ``terminal-review-open`` with the
+#: ``review.unnamed`` point; a report stored before that still carries this key and
+#: holds like it — a rejection is not a verdict that cleared the document.
+_UNNAMED_KEYS = ("terminal-review-unnamed",)
 #: MD-G9: every terminal-review state that holds the download until the person
 #: decides. NOT held, by design: clean / observations / clean-code-open (a verdict
-#: read the delivered draft and found nothing blocking), unnamed (a rejection that
-#: named nothing: nothing to decide), not-run (no terminal review configured or
+#: read the delivered draft and found nothing blocking), not-run (no terminal review configured or
 #: recorded — a legacy row, or LLM_REVIEW_MAX_RETRIES / CV_TERMINAL_REVIEW_MAX_RETRIES
 #: = 0 by the operator). See the state table in the WP-C report.
-_HELD_KEYS = _OPEN_KEYS + _INCOMPLETE_KEYS + _UNVERIFIED_KEYS
+_HELD_KEYS = _OPEN_KEYS + _INCOMPLETE_KEYS + _UNVERIFIED_KEYS + _UNNAMED_KEYS
 
 
 def unverified_terminal_check(record) -> dict | None:

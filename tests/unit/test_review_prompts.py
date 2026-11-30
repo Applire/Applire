@@ -1780,16 +1780,6 @@ class TestKeywordListSpecificityRequirement:
         assert "specificity" in low
         assert "#282" in p or "282" in p
 
-    def test_review_system_prompt_flags_flat_keyword_lists(self):
-        """v2 keeps this as a clause of the coverage check rather than a
-        standalone rule, because keyword stuffing is caused BY that check —
-        the demand and the failure it can produce belong in one place."""
-        from applire.prompts.review_cover_letter import REVIEW_SYSTEM_PROMPT as p
-
-        low = _flat(p)
-        assert "flat enumeration" in low
-        assert "never phrase a demand in a way the writer can only satisfy by listing" in low
-
     def test_refinement_prompt_requires_folding_terms_into_concrete_sentences(self):
         from applire.prompts.review_cover_letter import COVER_LETTER_REFINEMENT_PROMPT as p
 
@@ -2156,79 +2146,27 @@ class TestCoverLetterServiceThreadsPositioningToReviewer:
 # ---------------------------------------------------------------------------
 
 
-class TestCoverageDemandCap:
-    """Rule 1 — the reviewer's coverage check must bound what it demands per
-    round to at most two evidenced terms, ranked by fit/JD importance, never
-    the full VERIFIED COVERAGE CHECK list at once.
-
-    **M5.4.2 (3), 2026-09-13 — the cap moved out of this prompt.** These tests
-    used to pin the prose request *"DEMAND AT MOST TWO terms per round"*. On the
-    captured 2026-09-05 run the model was handed the FULL absent list by
-    ``render_verified_coverage_block`` in the same prompt and raised six coverage
-    demands in round 1 — the pin was green throughout. The cap is now a BOUND on
-    the list (``keyword_ledger.rank_coverage_demand``, letter wiring point
-    ``cover_letter.py::_wrap_reviewer``, tests in
-    ``tests/unit/test_m542_letter_coverage_bound.py``); what this prompt still
-    owes is the statement that the block IS the demand set, and the rules that
-    never moved (evidence citation, the waiver, the flat-enumeration shape)."""
+class TestCoverageIsNotAFinding:
+    """GB-26 (founder ruling 2026-11-30, ADR-048 amended 2026-11-30) replaces the
+    coverage demand cap (M5.4.2 (3)) and its evidence/waiver rules: the letter
+    reviewer never raises, demands or waives a claimable term the letter does not use."""
 
     @property
     def _prompt(self):
         from applire.prompts.review_cover_letter import REVIEW_SYSTEM_PROMPT
         return _flat(REVIEW_SYSTEM_PROMPT)
 
-    def test_the_prompt_no_longer_states_a_number_the_block_contradicts(self):
+    def test_the_prompt_states_no_number_and_no_demand(self):
         low = self._prompt
         assert "demand at most two terms per round" not in low
-        assert "at most two terms" not in low
+        assert "demand the terms it lists" not in low
+        assert "grounding waiver" not in low
 
-    def test_the_block_is_declared_the_demand_set(self):
+    def test_a_missing_claimable_term_is_never_an_issue(self):
         low = self._prompt
-        assert "already ranked and already capped for this round" in low
-        assert "demand the terms it lists and no others" in low
-
-    def test_requires_evidence_cited_for_each_demanded_term(self):
-        low = self._prompt
-        assert "cite that term's own evidence" in low
-        assert "not a valid demand" in low
-
-    def test_uncited_term_must_be_waived_not_demanded(self):
-        low = self._prompt
-        assert "waived" in low
-        assert "never demanded to fill a slot" in low
-
-    def test_cap_does_not_relax_the_existing_approval_gate(self):
-        """The demand cap bounds what is ASKED for per round — it must not be
-        confused with a gating change: a capped-out term is still outstanding,
-        not approved around. Since M5.4.2 (3) the deterministic block carries
-        that sentence (it is the half that knows how many terms were held
-        back), so the guarantee is asserted where it now lives."""
-        from applire.services.keyword_ledger import (
-            rank_coverage_demand,
-            render_verified_coverage_block,
-        )
-
-        entries = [
-            {"concept": f"Term {i}", "surface_forms": [f"Term {i}"], "claimable": True,
-             "status": "direct", "sources": ["keyword"], "fit_weight": 1.0 - i / 10,
-             "evidence": f"evidence {i}"}
-            for i in range(4)
-        ]
-        demanded, deferred = rank_coverage_demand(entries, 2)
-        block = _flat(render_verified_coverage_block(
-            demanded, bounded=True, deferred_count=len(deferred)
-        ))
-        assert "neither demanded nor waived" in block
-        assert "in a later round if the next draft still omits them" in block
-        assert "you must set approved=false while any term above remains both absent" in block
-
-    def test_grounding_still_outranks_coverage(self):
-        """The waiver is the reviewer's ONLY coverage judgement, and a term
-        that would stretch past its evidence is waived rather than demanded —
-        the rule that keeps this check from manufacturing fabrications."""
-        low = self._prompt
+        assert "coverage is not a finding" in low
+        assert "do not raise it, demand it or waive it" in low
         assert "grounding outranks coverage, always" in low
-        assert "grounding waiver" in low
 
 
 class TestUnsupportedGeneralizationCheck:

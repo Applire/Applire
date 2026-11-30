@@ -282,6 +282,7 @@ _DOC: dict[str, Entry] = {
     "terminal:note:letter.limit_cut": _e("S"),
     "terminal:note:letter.limit_kept": _e("S"),
     "terminal:note:letter.missing_terms": _e("S"),
+    "terminal:note:cv.missing_terms": _e("S"),
     # Ruling Q10-8 (Sorbet WP-Q10): a skill a ticked posting term stands in for on
     # this posting's CV — a composition rule on the person's own answer; report,
     # agent door (``details``) and operator log.

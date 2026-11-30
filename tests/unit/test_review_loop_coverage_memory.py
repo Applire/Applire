@@ -290,19 +290,11 @@ class TestCoverageCorrectorPromptFn:
         assert coverage_corrector_prompt_fn(base, [])(_letter(ALL_TERMS, 1), "f", "s") == "BASE"
 
     def test_states_the_grounding_outranks_coverage_precedence(self):
-        """ADR-062 clause 4: this block and the reviewer's verified-coverage
-        block reach the same loop, so they must not contradict each other about
-        one concept. Both carry the SAME precedence — grounding outranks
-        coverage — so a term is never kept by writing something untrue."""
-        from applire.services.keyword_ledger import (
-            coverage_corrector_prompt_fn,
-            render_verified_coverage_block,
-            verified_missing_claimable as vmc,
-        )
+        """ADR-062 clause 4: the retention block carries the precedence — grounding
+        outranks coverage — so a term is never kept by writing something untrue. (Its
+        reviewer twin, the VERIFIED COVERAGE CHECK block, is withdrawn: GB-26.)"""
+        from applire.services.keyword_ledger import coverage_corrector_prompt_fn
 
         base = lambda draft, feedback, source: "BASE"  # noqa: E731
-        block = coverage_corrector_prompt_fn(base, LEDGER)(_letter(["SMED"], 1), "f", "s")
-        reviewer_block = render_verified_coverage_block(vmc(_letter(["SMED"], 1), LEDGER))
-        for text in (block, reviewer_block):
-            low = text.lower()
-            assert "grounding" in low and "coverage" in low
+        low = coverage_corrector_prompt_fn(base, LEDGER)(_letter(["SMED"], 1), "f", "s").lower()
+        assert "grounding" in low and "coverage" in low

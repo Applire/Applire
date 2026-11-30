@@ -46,9 +46,12 @@ def _open_findings(outcome) -> tuple[list[str], list[int]]:
     checks = {t for t, _ in (getattr(outcome, "check_issues", ()) or ())}
     # GB-16: a finding whose anchor is not in the document holds nothing — not asked about
     unanchored = {t for t, _, found in (getattr(outcome, "anchor_facts", ()) or ()) if not found}
+    # GB-26: a finding anchored as "a backed posting term is absent" is coverage by a fact
+    coverage = set(getattr(outcome, "coverage_points", ()) or ())
     texts = [
         t for t in dict.fromkeys(outcome.blocking_issues)
         if isinstance(t, str) and t.strip() and t not in checks and t not in unanchored
+        and t not in coverage
     ]
     note_idx = [
         i for i, n in enumerate(outcome.notes)

@@ -14,8 +14,8 @@ where the two new arguments are actually passed:
 | 2 | `_restore_ledger_bullets`' own ranked branch | a restoration fired AND the entry is over its ceiling |
 | 3 | `cv_budget.condense_to_budget` | the page-overrun path, iterations 1 and 2 |
 
-Plus the producer seam: `keyword_ledger.coverage_reviewer_prompt_fn(on_demand=…)`, which
-is where the second demand PROVENANCE is recorded.
+The producer seam (`keyword_ledger.coverage_reviewer_prompt_fn(on_demand=…)`, the second
+demand PROVENANCE) was deleted by GB-26 (ADR-048 amended 2026-11-30).
 
 Each test below drives the real service function and asserts on the artefact it produced.
 Revert any ONE call site (drop `evidence_external_text=` / `coverage_demanded_groups=`
@@ -310,31 +310,11 @@ def test_seam_3_iteration_2_lowers_the_ceiling_and_still_reads_it():
     assert SOLE in kept
 
 
-# ── the producer seam: the coverage demand's own report ──────────────────────────────
-
-
-def test_seam_4_the_coverage_demand_reports_what_it_demanded():
-    """ADR-048 cross-reference (2026-09-17). The report carries the terms the block really
-    carries — after the rank gate and after the per-round bound — and it fires on every
-    evaluation, including the empty one, so a caller can SEE that a round demanded
-    nothing rather than having to infer it (`on_settle`'s contract)."""
-    from applire.services.keyword_ledger import coverage_reviewer_prompt_fn
-
-    seen = []
-    fn = coverage_reviewer_prompt_fn(
-        lambda source, draft: "BASE", _ledger(), on_demand=seen.append
-    )
-
-    absent = {"summary": "Produktionsleiter.", "skills": [], "work": []}
-    prompt = fn("src", absent)
-    assert len(seen) == 1 and [e["concept"] for e in seen[0]] == [CONCEPT]
-    assert "VERIFIED COVERAGE" in prompt.upper() or CONCEPT in prompt
-
-    present = {"summary": "Produktionsleiter.", "skills": [CONCEPT], "work": []}
-    fn("src", present)
-    assert len(seen) == 2 and seen[1] == [], (
-        "an empty round must be reported, not inferred from silence"
-    )
+# ── the producer seam: withdrawn (GB-26) ─────────────────────────────────────────────
+# `coverage_reviewer_prompt_fn(on_demand=…)` was deleted with the coverage demand (founder
+# ruling GB-26, ADR-048 amended 2026-11-30): no round demands a missing term, so the second
+# provenance receives nothing. The enforcers above keep honouring a provenance a caller
+# passes; seam 5 pins that the terminal review records none.
 
 
 def test_seam_5_the_terminal_review_threads_both_provenances_into_the_budget():
@@ -348,7 +328,6 @@ def test_seam_5_the_terminal_review_threads_both_provenances_into_the_budget():
     src = inspect.getsource(cv_mod._terminal_review)
     assert "coverage_demanded_concepts=coverage_demanded_cell" in src
     assert "demanded_concepts=demanded_cell" in src
-    assert "on_demand=_record_coverage_demand" in src
-    # the derivation must be the SAME one that built `claimable_concepts`, or the
-    # exemption matches nothing and silently does not exist
-    assert "_group_claimable_forms" in src
+    # GB-26: nothing records a coverage or under-claim demand any more
+    assert "_record_coverage_demand" not in src and "coverage_reviewer_prompt_fn" not in src
+    assert "underclaim_signal_issues_fn" not in src

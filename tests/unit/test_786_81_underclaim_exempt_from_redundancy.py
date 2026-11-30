@@ -261,10 +261,14 @@ def _demanding_underclaim(demand_rounds):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pipeline", ["v1", "v2"])
-@pytest.mark.parametrize("demand,expect_pair", [((("Lean-Produktion",),), False), ((), True)])
-async def test_the_cv_chain_hands_the_recorded_demand_to_the_redundancy_signal(
-    db, monkeypatch, pipeline, demand, expect_pair
+async def test_the_cv_chain_consults_no_underclaim_demand_and_the_pair_is_raised(
+    db, monkeypatch, pipeline
 ):
+    """GB-26 (ADR-048 amended 2026-11-30): the CV final review no longer sends the
+    under-claim demand to the corrector — the chain never builds the signal, so no demand
+    exempts a bullet and the redundancy signal raises the pair. (Was: the recorded demand
+    exempted its bullet, 786:81; the signal-level exemption above stays for a caller
+    that passes a demand.)"""
     monkeypatch.setenv("CV_PIPELINE", pipeline)
     ids = await _seed(db)
     captured: list = []
@@ -274,9 +278,10 @@ async def test_the_cv_chain_hands_the_recorded_demand_to_the_redundancy_signal(
         review_fake=_capture_signal(captured),
         extra_patches=[patch(
             "applire.services.cv_gap_hints.underclaim_signal_issues_fn",
-            new=_demanding_underclaim([demand]),
+            new=_demanding_underclaim([(("Lean-Produktion",),)]),
         )],
     )
     assert captured, "the terminal chain ran"
     raised = [t for t in captured[0] if "state the same achievement" in t]
-    assert bool(raised) is expect_pair, captured
+    assert raised, captured
+    assert not [t for t in captured[0] if "reads this requirement as unmet" in t]
