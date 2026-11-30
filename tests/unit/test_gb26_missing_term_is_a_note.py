@@ -122,9 +122,12 @@ def test_the_note_is_measured_again_on_a_re_entry_and_vanishes_when_nothing_is_m
 
 
 def test_the_agent_sentence_names_the_terms_and_says_optional():
-    for key in ("cv.missing_terms", "letter.missing_terms"):
-        s = point_rules.NOTE_SENTENCES[key]
-        assert s.startswith("Optional:") and "{terms}" in s and "word for word" in s
+    # RULING SG-8 (founder, 2026-11-30): the EN card sentence, word for word
+    for key, doc in (("cv.missing_terms", "the CV"), ("letter.missing_terms", "the letter")):
+        assert point_rules.NOTE_SENTENCES[key] == (
+            "Optional: these job-posting terms are backed by your profile, and "
+            f"{doc} does not use them word for word: {{terms}}."
+        )
 
 
 # --- 3. a term-absent finding never holds -------------------------------------------
