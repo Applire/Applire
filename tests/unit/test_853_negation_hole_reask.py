@@ -378,8 +378,8 @@ async def test_the_gap_click_ends_after_the_budget_too(db):
 
 # --- Delivery run 3 (2026-11-29): naming is not denying. The delivered answer
 # named Django as context; the reconciler denied it; the profile lists Django.
-# Now: refused by the clause rule, the topic stays open, a plain "No." stores
-# AND demotes it (#485). ---
+# Now: refused by the clause rule, the topic stays open, a plain "No." is
+# asked once before anything is written (GB-22; was #485: stored and demoted). ---
 
 _BACKEND = "cluster-backend"
 DJANGO_DELIVERED = (
@@ -402,7 +402,7 @@ async def _django_skill_status(db):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("door", ["interview", "agent"])
-async def test_the_delivered_django_answer_is_refused_the_topic_stays_open_and_a_plain_no_demotes(db, door):
+async def test_the_delivered_django_answer_is_refused_the_topic_stays_open_and_a_plain_no_is_asked(db, door):
     from unittest.mock import patch
 
     from applire.schemas.session import SessionCreateRequest
@@ -423,5 +423,22 @@ async def test_the_delivered_django_answer_is_refused_the_topic_stays_open_and_a
     assert not out[0].complete
     denied, refused_log = await _denied(db)
     assert refused_log[0] == ["Django"], "T1: naming Django as context is no denial of it"
-    assert denied == ["Django"]
-    assert await _django_skill_status(db) == ["denied"], "the plain no demotes the held skill as before (#485)"
+    # GB-22: the plain no names a HELD skill, so it is asked once, not written
+    # on its turn (was #485: stored and demoted at once). The answer to the
+    # question is pinned in test_gb22_denial_check.py at both doors.
+    assert denied == []
+    assert await _django_skill_status(db) == ["confirmed"]
+    assert await _open_denial_checks(db) == ["Django"]
+
+
+async def _open_denial_checks(db):
+    from sqlalchemy import select
+
+    from applire.models.profile import MasterProfile
+
+    db.expire_all()
+    rows = (await db.execute(select(MasterProfile))).scalars().all()
+    live = [r for r in rows if (r.profile_json or {}).get("metadata") is not None] or rows
+    pending = ((live[-1].profile_json or {}).get("metadata") or {}).get("pending_confirmations") or []
+    return [(c.get("context") or {}).get("concept") for c in pending
+            if (c.get("context") or {}).get("kind") == "denial_check" and not c.get("resolved")]

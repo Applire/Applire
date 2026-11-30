@@ -38,6 +38,7 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from applire.providers.llm.json_reply import later_answer_wins
 from applire.constants import RECONCILE_MAX_TOKENS
 from applire.exceptions import LLMTimeoutError, LLMTruncatedError, ReconcileFailedError
 from applire.prompts.reconcile import (
@@ -88,6 +89,9 @@ _OP_ADAPTER: TypeAdapter[ReconcileOp] = TypeAdapter(ReconcileOp)
 #: budget, and the import door has its own segmented fallback for it); a
 #: timeout is not retried either (RULING B4-4) — it fails at once.
 _RECONCILE_ATTEMPTS = 2
+#: The import intakes (the person's own document): a timed-out merge is retried
+#: once there; an interview or statement turn is not (RULING B4-4).
+_IMPORT_SOURCES = frozenset({"cv_upload", "cv_paste", "linkedin_import", "xing_import"})
 
 
 async def reconcile(
@@ -113,7 +117,8 @@ async def reconcile(
     * Every OTHER provider/transport/parse error — and a reply that is not a
       JSON object — is RETRIED ONCE (R2-13, Hazelnut build 4). If the retry fails
       too, ``ReconcileFailedError`` is raised (chained to the last cause). An
-      ``LLMTimeoutError`` raises ``ReconcileFailedError`` WITHOUT a retry
+      ``LLMTimeoutError`` on a turn raises ``ReconcileFailedError`` WITHOUT a retry (an
+      import's merge is retried once: no turn to resend, GB-28 step 1)
       (RULING B4-4: the wait already spent the whole ``LLM_TIMEOUT``). This
       used to degrade to an empty result on the theory that "an additive merge
       that produced no ops is safe"; it is not: an empty result means "this
@@ -139,9 +144,14 @@ async def reconcile(
     )
     prompt = build_reconcile_prompt(profile, new_info, source)
     data: Any = None
+    # RULING SG-9 — an import retried after a timeout says so when the second
+    # try fails too (both doors tell the person it was tried twice).
+    retried_after_timeout = False
     for attempt in range(1, _RECONCILE_ATTEMPTS + 1):
         try:
-            with llm_log_stage("reconcile"):
+            # GB-28 step 1 — the merge keeps the model's later, corrected answer
+            # when a reply holds several (``json_reply.later_answer_wins``).
+            with llm_log_stage("reconcile"), later_answer_wins():
                 data = await llm.aparse_json(
                     prompt,
                     system=RECONCILE_SYSTEM_PROMPT,
@@ -170,21 +180,26 @@ async def reconcile(
         # RULING B4-4 (Hazelnut build 4): a timeout already spent the full
         # LLM_TIMEOUT budget — a retry would double the wait before the user
         # hears "not saved". The user's resend is the retry.
-        retryable = not isinstance(failure, LLMTimeoutError)
+        # GB-28 step 1 (WP-V) — an IMPORT has no turn to resend: its merge is
+        # tried once more after a timeout, then fails the import as before.
+        retryable = not isinstance(failure, LLMTimeoutError) or source in _IMPORT_SOURCES
         if retryable and attempt < _RECONCILE_ATTEMPTS:
             logger.warning(
                 "reconcile: attempt %d failed (%s); retrying once (R2-13)",
                 attempt, type(failure).__name__,
             )
+            retried_after_timeout = retried_after_timeout or isinstance(failure, LLMTimeoutError)
             continue
         logger.error(
             "reconcile: failed after %d attempts (%s); raising ReconcileFailedError — "
             "the new information was NOT merged (R2-13)",
             attempt, type(failure).__name__,
         )
-        raise ReconcileFailedError(
-            "The reconcile call failed twice; nothing was merged."
-        ) from failure
+        failed = ReconcileFailedError(
+            f"The reconcile call failed after {attempt} attempt(s); nothing was merged."
+        )
+        failed.retried = retried_after_timeout
+        raise failed from failure
 
     # #370 — capture WHICH raw ops failed schema validation (not just drop
     # them), so the testimony write-loss witness can report an `op_rejected`
@@ -358,6 +373,19 @@ async def reconcile(
     # code check, ONE question to the person per answer; nothing is written
     # until they say yes (``apply._apply_resolve_confirmation``).
     ops = list(ops) + _no_figure_asks(data.get("no_figure"), new_info, source, profile, ops)
+    # GB-22 (founder ruling 2026-11-30; ADR-046 amended, family 9) — a turn's
+    # "no" to an item the profile holds (a claimable skill, a technology of a
+    # position or project) is asked once before anything changes: it is held
+    # back from `denials` (not recorded, no demotion on this turn; it already
+    # vetoed a claim above) and becomes one question per concept. Only the
+    # person's "Stimmt, nie mit X gearbeitet" records it and takes X out
+    # (`apply._apply_resolve_confirmation`). A "no" to an item the profile does
+    # not hold is recorded on its turn as before.
+    from applire.services.profile.reconcile import denial_check as _denial_check
+    from applire.services.profile.reconcile.confirmations import denial_check_confirmation
+
+    denials, check_contexts = _denial_check.split_held_denials(profile, denials, new_info, source)
+    ops = list(ops) + [denial_check_confirmation(context=c) for c in check_contexts]
     ops = list(ops) + demote_ops_for_denials(profile, denials)
     return ReconcileResult(
         ops=ops,

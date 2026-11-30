@@ -107,6 +107,8 @@ from applire.services.profile import (
     DenialNotFound,
     withdraw_no_figure,
     NoFigureNotFound,
+    restore_denial_check,
+    DenialCheckNotRestorable,
     get_import_summary,
     apply_restated,
     RestatedNotApplicable,
@@ -373,6 +375,7 @@ async def get_cv_import_status_endpoint(
         import_id=job.id,
         status=CVImportStatus(job.status),
         error_code=job.error_code,
+        retried=bool(job.retried),
         result=result,
     )
 
@@ -581,6 +584,28 @@ async def withdraw_denial_endpoint(
         return await withdraw_denial(db, concept=body.concept, user_id=_uid(current_user))
     except DenialNotFound:
         raise HTTPException(status_code=409, detail="denial_not_found")
+    except LookupError:
+        raise HTTPException(status_code=404, detail="No profile found")
+
+
+@router.post(
+    "/denial-checks/{record_id}/restore",
+    response_model=MasterProfileResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def restore_denial_check_endpoint(
+    record_id: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+) -> MasterProfileResponse:
+    """GB-22 — "Wiederherstellen" after a confirmed "nie mit X gearbeitet": the
+    denial is withdrawn (the skill back to unconfirmed, V-5b) and every removed
+    technology is put back. 404 = no profile; 409 ``denial_check_not_restorable``
+    = no confirmed record with that id (nothing written)."""
+    try:
+        return await restore_denial_check(db, record_id=record_id, user_id=_uid(current_user))
+    except DenialCheckNotRestorable:
+        raise HTTPException(status_code=409, detail="denial_check_not_restorable")
     except LookupError:
         raise HTTPException(status_code=404, detail="No profile found")
 

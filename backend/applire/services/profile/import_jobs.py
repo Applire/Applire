@@ -442,6 +442,8 @@ async def _process_import_job(
                 job.status = CVImportStatus.failed.value
                 job.error_code = code
                 job.error_message = scrub_secrets(str(exc))[:500]
+                # RULING SG-9 — the merge timed out twice (one automatic retry).
+                job.retried = bool(getattr(exc, "retried", False))
                 await db.commit()
             return
 

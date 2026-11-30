@@ -1725,6 +1725,42 @@ class UnquantifiedWork(BaseModel):
     answer_key: str | None = None
 
 
+class RemovedTechnology(BaseModel):
+    """GB-22 — one technology a confirmed "no" took out of an entry, kept so the
+    person's "Wiederherstellen" can put it back at its place."""
+
+    section: Literal["work_experience", "projects"]
+    entry_id: str
+    index: int
+    value: str
+
+
+class DenialCheckRecord(BaseModel):
+    """GB-22 (founder ruling 2026-11-30; ADR-046 amended, family 9) — the history
+    of one answered "Bist Du sicher? Dein Profil nennt X …" question.
+
+    Written only by the person's answer (``confirm_no`` / ``worked_with``) and by
+    their "Wiederherstellen" (``restored``); never by a model. ``confirmed_no``
+    lists what the answer took back (``demoted_skill_ids``, ``removed_technologies``)
+    so the restore can put exactly that back. Only ``reconcile.apply`` and
+    ``profile.restore_denial_check`` write this list."""
+
+    id: str = Field(default_factory=lambda: __import__("uuid").uuid4().hex[:12])
+    concept: str
+    state: Literal["confirmed_no", "taken_back", "restored"]
+    #: Was the question raised by a turn's "no" (``in_flight``) or by a recorded
+    #: "no" the profile already contradicted (``contradicted``)?
+    asked_as: Literal["in_flight", "contradicted"] = "in_flight"
+    door: str = "interview"
+    statement: str = ""
+    quote: str = ""
+    asked_at: str | None = None
+    answered_at: str | None = None
+    demoted_skill_ids: list[str] = Field(default_factory=list)
+    removed_technologies: list[RemovedTechnology] = Field(default_factory=list)
+    restored_at: str | None = None
+
+
 def render_localized_confirmation(
     *,
     question: str,
@@ -1844,6 +1880,11 @@ class ProfileMetadata(BaseModel):
     # (any answer, "Nein" included), keyed by ``no_figure.answer_key``: the same
     # answer is never asked about again.
     no_figure_answered: list[str] = Field(default_factory=list)
+    # GB-22 (family 9) — the "Bist Du sicher?" questions the person answered,
+    # keyed by ``denial_check.answer_key``: never asked twice. And their history
+    # (:class:`DenialCheckRecord`), which the restore reads.
+    denial_check_answered: list[str] = Field(default_factory=list)
+    denial_checks: list[DenialCheckRecord] = Field(default_factory=list)
     # ADR-099 cl. 11 / ADR-046 am. (Hazelnut build 5, WP-A1, U-9) — two entries
     # the candidate keeps as SEPARATE entries: answered "Nein, getrennt" on the
     # duplicate-entry question, or "Beide behalten" on an entry dispute
@@ -2468,6 +2509,9 @@ class CVImportStatusResponse(BaseModel):
     import_id: uuid.UUID
     status: _IMPORT_STATUS
     error_code: str | None = None
+    #: RULING SG-9 — ``True`` when the import's merge timed out, was tried a
+    #: second time automatically, and that failed too (``error_code`` unchanged).
+    retried: bool = False
     result: CVUploadResponse | None = None
 
 

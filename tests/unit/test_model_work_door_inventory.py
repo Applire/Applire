@@ -210,6 +210,7 @@ NO_MODEL_WORK = frozenset({
     "POST /api/profile/confirmations/resolve",
     "POST /api/profile/conflicts/{conflict_id}/resolve",
     "POST /api/profile/denials/withdraw",
+    "POST /api/profile/denial-checks/{record_id}/restore",  # GB-22: deterministic restore of a confirmed no
     "POST /api/profile/no-figure/withdraw",  # #856 M-5c
     "GET /api/profile/enrichment-history",
     "POST /api/profile/entries/keep-separate",

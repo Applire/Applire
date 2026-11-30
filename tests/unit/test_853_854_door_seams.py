@@ -600,8 +600,8 @@ async def test_seam_i4_opening_no_without_answer_about_is_refused(db):
 # --------------------------------------------------------------------------
 # Delivery run 3 (2026-11-29): "Not the whole platform, the Django monolith
 # remains" denied and demoted Django. The CLAUSE rule refuses it; a retraction
-# stated in a sentence still demotes on its turn (#485; MD-GB20 withdrawn,
-# MD-GB21: a held item is decided by the clause rule like any other).
+# stated in a sentence passes it and, the skill being held, is asked once
+# (GB-22; was #485: demoted on its turn. MD-GB21: the clause rule decides first).
 
 DJANGO_DELIVERED = (
     "I migrated two internal Frachtwerk services from Flask to FastAPI in 2024: async endpoints "
@@ -643,10 +643,17 @@ async def _profile_json(db) -> dict:
      "das war ein anderes Team.", True),
     ("Nein.", True),
 ], ids=["delivered", "non_denying_nicht_nur", "retraction_in_a_longer_answer", "plain_no"])
-async def test_seam_md_gb21_a_held_skill_is_denied_and_demoted_by_the_clause_rule(db, door, answer, stored):
+async def test_seam_md_gb21_a_held_skill_passing_the_clause_rule_is_asked_not_written(db, door, answer, stored):
+    # ``stored`` = the clause rule lets the denial through. GB-22: for a HELD
+    # skill that means one question, nothing written on the turn (was #485:
+    # denied and demoted at once); the answer is pinned in test_gb22_denial_check.py.
     await _seed_django(db)
     await _run(door, db, _Provider(_deny("Django")), answer, None)
     meta = await _meta(db)
-    assert ("Django" in _denied(meta)) is stored
+    pj = await _profile_json(db)
+    assert "Django" not in _denied(meta)
     assert _refused_concepts(meta) == ([] if stored else ["Django"])
-    assert _skill_status(await _profile_json(db), "Django") == (["denied"] if stored else ["confirmed"])
+    assert _skill_status(pj, "Django") == ["confirmed"]
+    asked = [(c.get("context") or {}).get("concept") for c in (pj.get("metadata") or {}).get("pending_confirmations") or []
+             if (c.get("context") or {}).get("kind") == "denial_check" and not c.get("resolved")]
+    assert asked == (["Django"] if stored else [])
