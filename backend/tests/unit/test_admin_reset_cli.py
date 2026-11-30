@@ -88,3 +88,17 @@ def test_prompt_mismatch_is_refused():
     answers = iter(["one passphrase here", "another passphrase"])
     with pytest.raises(reset.ResetRefused):
         reset._read_password(args, prompt=lambda _: next(answers))
+
+
+@pytest.mark.asyncio
+async def test_a_reset_by_the_operator_command_ends_the_persons_api_and_agent_tokens(async_db):
+    from applire.auth import tokens
+
+    user = await add_user(async_db, email="t@example.org")
+    _, api = await tokens.create_token(async_db, user_id=user.id, scope="api", name="script")
+    _, agent = await tokens.create_token(async_db, user_id=user.id, scope="agent", name="kaile")
+    await async_db.commit()
+    await reset.reset_password(async_db, "t@example.org", PW)
+    assert await tokens.resolve_bearer(async_db, api, "api") is None
+    with pytest.raises(tokens.InvalidToken):
+        await tokens.resolve_agent_token(async_db, agent)

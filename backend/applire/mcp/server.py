@@ -108,6 +108,12 @@ _ANSWER_NOT_SAVED = (
     "message to retry."
 )
 _IMPORT_NOT_SAVED = "The import was not saved — nothing was stored; retry the import."
+#: RULING SG-9 — the import's merge timed out, was tried once more
+#: automatically, and failed again.
+_IMPORT_NOT_SAVED_RETRIED = (
+    "The import was not saved — nothing was stored; an automatic second try "
+    "also failed. Retry the import later."
+)
 #: LLMResponseParseError is also a ValueError (json.JSONDecodeError): without
 #: its own arm the ValueError arm below would tell the agent its INPUT was bad.
 _REPLY_UNREADABLE = (
@@ -169,7 +175,7 @@ MAX_CV_BYTES = 10 * 1024 * 1024  # 10 MB pre-encode cap (ADR-010 amendment)
 # 2026-08-25 while the document it returned said 2026-07-25. An agent that
 # caches by version could not tell it had a stale document. Pinned in both
 # directions by `test_guide_version_matches_the_guides_own_revision_line`.
-GUIDE_VERSION = "2026-11-04"
+GUIDE_VERSION = "2026-11-30"
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -690,10 +696,41 @@ _JD_DERIVED_FIELDS: dict[str, list[str]] = {
 # Its own `kind` ("generated_document") and notice, never the job-posting one:
 # that notice says "neither you nor Applire authored", which is false here.
 # Marked only when the text is actually present (status ready).
+#: The open points' and the advice lines' words in an ``open_points`` envelope: ``text``
+#: (a document sentence or a posting term) and ``plain`` (the reviewer's own note, or a
+#: catalog sentence that quotes the statement or names the terms; point_rules.plain_sentence).
+_POINT_TEXT = (
+    "open_points.findings[].text", "open_points.findings[].plain",
+    "open_points.advice[].text", "open_points.advice[].plain",
+)
+
 _GENERATED_DOCUMENT_FIELDS: dict[str, list[str]] = {
-    "get_cv_status": ["tailored_data"],
-    "get_cover_letter_status": ["letter_data", "section_overrides"],
+    "get_cv_status": ["tailored_data", *_POINT_TEXT],
+    "get_cover_letter_status": ["letter_data", "section_overrides", *_POINT_TEXT],
+    # Sorbet SG2-F: every door that returns the open points returns their text (a
+    # document sentence, or a posting term the document uses), marked like the
+    # document; the take-out also shows the document's own sections before and after.
+    "take_out_point": ["changes[].before", "changes[].after", *_POINT_TEXT],
+    "decide_open_points": list(_POINT_TEXT),
+    "apply_figure_out": list(_POINT_TEXT),
 }
+
+
+def _field_present(payload: dict, path: str) -> bool:
+    """A declared field path (``a.b[].c``) names text that is in ``payload``."""
+    nodes: list = [payload]
+    for part in path.split("."):
+        many = part.endswith("[]")
+        name = part[:-2] if many else part
+        nxt: list = []
+        for node in nodes:
+            value = node.get(name) if isinstance(node, dict) else None
+            if many:
+                nxt.extend(value if isinstance(value, list) else [])
+            elif value is not None:
+                nxt.append(value)
+        nodes = nxt
+    return any(bool(n) for n in nodes)
 
 
 def _marked_document(payload, tool: str):
@@ -703,7 +740,7 @@ def _marked_document(payload, tool: str):
 
     if not isinstance(payload, dict):
         return payload
-    fields = [f for f in _GENERATED_DOCUMENT_FIELDS[tool] if payload.get(f)]
+    fields = [f for f in _GENERATED_DOCUMENT_FIELDS[tool] if _field_present(payload, f)]
     if not fields:
         return payload
     return mark_tool_result(payload, fields, kind="generated_document")
@@ -821,8 +858,10 @@ async def import_cv(
                     filename=filename or "import.pdf",
                     user_id=uid,
                 )
-            except ReconcileFailedError:
-                raise internal(_IMPORT_NOT_SAVED)
+            except ReconcileFailedError as exc:
+                raise internal(
+                    _IMPORT_NOT_SAVED_RETRIED if getattr(exc, "retried", False) else _IMPORT_NOT_SAVED
+                )
             except LLMResponseParseError:
                 raise internal(_REPLY_UNREADABLE)
             except ValueError as exc:
@@ -847,8 +886,10 @@ async def import_cv(
                     filename=filename or "import.txt",
                     user_id=uid,
                 )
-            except ReconcileFailedError:
-                raise internal(_IMPORT_NOT_SAVED)
+            except ReconcileFailedError as exc:
+                raise internal(
+                    _IMPORT_NOT_SAVED_RETRIED if getattr(exc, "retried", False) else _IMPORT_NOT_SAVED
+                )
             except LLMResponseParseError:
                 raise internal(_REPLY_UNREADABLE)
             except ValueError as exc:
@@ -1692,6 +1733,7 @@ def _open_points_envelope(record) -> dict | None:
 
     check = review_signals.open_points_check(record)
     advice = [_advice_line(n) for n in review_signals.advice_notes(record)] + _field_advice(record)
+    advice += _optional_note_lines(record, advice)
     if check is None:
         if not advice:
             return None
@@ -1703,10 +1745,27 @@ def _open_points_envelope(record) -> dict | None:
         "decided": review_signals.open_points_pending(record) is None,
         # MD-G9 (D-9): the set the human is shown — decide_open_points names it back.
         "basis": review_signals.decision_basis(check),
+        # Sorbet SG2-F: every door that names the count names the points too — the
+        # agent puts THESE to the human (the web card's lines), never a bare number.
+        "findings": _point_findings(check),
     }
     if advice:
         envelope["advice"] = advice
     return envelope
+
+
+def _point_findings(check: dict) -> list[dict]:
+    """The open points of ``check`` as the agent relays them: ``key``, the statement or
+    term in ``text``, a sentence for the person in ``plain``, and ``point: true``
+    (DH-1: advice lines ride ``advice``, never here)."""
+    return [
+        {"key": n.get("key") or n.get("kind"), "text": n.get("text"),
+         "plain": point_rules.plain_sentence(n), "point": True}
+        for n in (check.get("notes") or []) if isinstance(n, dict)
+        # a served note carries its mark; an unmarked one is classed by the same rules
+        # (a `note` line — a cut, the optional missing terms — is never a point)
+        and (n["point"] if isinstance(n.get("point"), bool) else point_rules.is_point(n))
+    ]
 
 
 def _field_advice(record) -> list[dict]:
@@ -1732,6 +1791,31 @@ def _field_advice(record) -> list[dict]:
 #: Ruling T-6 (GB-16): why a final-review finding whose words are not in the delivered
 #: document is advice — the card's line, in English, for the agent to relay.
 ANCHOR_NOT_FOUND_WHY = "Refers to text that is not in your document as written. It does not hold the download."
+
+
+#: GB-26 (founder ruling 2026-11-30): the final review's optional "still missing" note.
+_OPTIONAL_NOTE_KEYS = ("cv.missing_terms", "letter.missing_terms")
+
+
+def _optional_note_lines(record, have: list[dict]) -> list[dict]:
+    """GB-26: the optional "still missing" note as an advice line on EVERY card state —
+    also a clean one, where nothing else reaches the agent — exactly as the web card
+    shows it; never a point, never holding. A key already among ``have`` (a held card
+    serves it as a marked note) is not repeated."""
+    report = getattr(record, "ats_report", None)
+    checks = report.get("checks") if isinstance(report, dict) else None
+    seen = {line.get("key") for line in have}
+    out: list[dict] = []
+    for c in checks or []:
+        if not (isinstance(c, dict) and str(c.get("id") or "").split("#")[0] == "terminal-review"):
+            continue
+        for n in c.get("notes") or []:
+            if (isinstance(n, dict) and n.get("kind") == "note" and n.get("key") in _OPTIONAL_NOTE_KEYS
+                    and n["key"] not in seen and any(str(x).strip() for x in n.get("subjects") or [])):
+                out.append(_advice_line(n))
+                seen.add(n["key"])
+        break
+    return out
 
 
 def _advice_line(note: dict) -> dict:
@@ -1811,7 +1895,9 @@ async def decide_open_points(
                 f"{status_tool}.open_points again, put the current points to the "
                 "human, and relay their answer with the basis from that read."
             )
-        return {id_name: str(cid), "open_points": _open_points_envelope(out.record)}
+        return _marked_document(
+            {id_name: str(cid), "open_points": _open_points_envelope(out.record)}, "decide_open_points",
+        )
 
 
 def _figure_kind(cv_id: str, cover_letter_id: str):
@@ -1872,9 +1958,10 @@ async def propose_figure_out(cv_id: str = "", cover_letter_id: str = "", text: s
         )
     else:
         out["plain"] = "The figure could not be taken out cleanly."
+        # SG2-F: the web card then offers "Entfernen"; so does this door.
         out["next"] = (
-            "The human either leaves the line out (re-render without it) or keeps it "
-            "(decide_open_points with keep=true)."
+            "The human either takes the line out (take_out_point with the same text) or "
+            "keeps it (decide_open_points with keep=true)."
         )
     return out
 
@@ -1908,11 +1995,77 @@ async def apply_figure_out(
         except (review_actions.ProposalStale, review_actions.FindingNotListed,
                 review_actions.ResolverNotApplicable):
             raise stale
-        return {
+        return _marked_document({
             id_name: str(cid),
             "open_points": _open_points_envelope(out.record),
             "still_listed": out.still_listed,
+        }, "apply_figure_out")
+
+
+def _point_finding_key(record, text: str, status_tool: str) -> str:
+    """Sorbet SG2-F: the key of the open point whose ``text`` is the one
+    ``open_points.findings[].text`` shows (a statement or a posting term the check
+    holds). A line the final review raised, advice, or anything else is no point
+    that can be taken out."""
+    from applire.services import review_signals, review_state
+
+    want = review_state.norm_quote(text)
+    if want:
+        for n in review_signals.truth_points(record):
+            if review_state.norm_quote(n.get("text")) == want and n.get("finding_key"):
+                return n["finding_key"]
+    raise invalid_input(
+        f"No open point with that text can be taken out. Read {status_tool}.open_points "
+        "again and pass the text of a statement point exactly as it shows."
+    )
+
+
+@agent_tool(
+    admits="model_work",
+    description=(
+        "Only on the human's yes: take an open point's statement out of the document "
+        "(the web card's Remove). text = the point's text exactly."
+    ),
+)
+async def take_out_point(cv_id: str = "", cover_letter_id: str = "", text: str = "") -> dict:
+    from applire.services import review_actions
+
+    kind, Model, label, id_name, raw, status_tool = _figure_kind(cv_id, cover_letter_id)
+    cid = _parse_uuid(raw, id_name)
+    uid = await _current_user_id()
+    provider = get_provider()
+    by_hand = invalid_input(
+        "Applire cannot take this point out by itself: the human edits the line in the "
+        "document, or you render it again without the statement, or they keep it "
+        "(decide_open_points with keep=true)."
+    )
+    async with get_db() as db:
+        record = await _owned(db, Model, cid, label)
+        key = _point_finding_key(record, text, status_tool)
+        try:
+            out = await review_actions.take_out(kind, cid, key, db, provider, user_id=uid)
+        except review_actions.FindingNotListed:
+            raise invalid_input(f"That point is no longer open. Read {status_tool}.open_points again.")
+        except (review_actions.TakeOutStemOnly, review_actions.TakeOutProtectedName):
+            raise by_hand
+        except review_actions.RewriteUnavailable:
+            raise by_hand
+        except LookupError as exc:
+            raise not_found(str(exc))
+        result = {
+            id_name: str(cid),
+            "taken_out": bool(out.changes),
+            # The web card's "This is what changed": each section before and after.
+            "changes": [
+                {"section_id": c["section_id"], "before": c["before"], "after": c["after"]}
+                for c in out.changes
+            ],
+            "still_listed": out.still_listed,
+            "open_points": _open_points_envelope(out.record),
         }
+        if not out.changes:
+            result["plain"] = "Nothing in the document held this point's words; nothing was changed."
+        return _marked_document(result, "take_out_point")
 
 
 def _cv_readback(record: GeneratedCV) -> dict | None:
@@ -2167,23 +2320,14 @@ def _render_held(result: dict, record) -> bool:
     carries ``open_points`` (count, decided, basis) and the findings the person
     decides on — no ``html_url`` and no inline Word file; ``pdf_url`` (and the Word
     door) answer 409 ``open_points_undecided`` until ``decide_open_points``."""
-    from applire.services import review_signals
-
     envelope = _open_points_envelope(record)
     if envelope is None or envelope.get("decided"):
         # RULING T-1: a render that holds nothing still carries its advice lines.
         if envelope is not None and envelope.get("advice"):
             result["open_points"] = envelope
         return False
-    check = review_signals.open_points_check(record) or {}
     # DH item 2: every finding carries a sentence to put to the human (``plain``; the
-    # claim or term itself stays in ``text``). DH-1: ``findings`` are the points to
-    # decide; the advice lines ride ``advice`` (``blocks: false``), never here.
-    envelope["findings"] = [
-        {"key": n.get("key") or n.get("kind"), "text": n.get("text"),
-         "plain": point_rules.plain_sentence(n), "point": True}
-        for n in (check.get("notes") or []) if isinstance(n, dict) and n.get("point", True)
-    ]
+    # claim or term itself stays in ``text``) — the envelope's own ``findings``.
     result["open_points"] = envelope
     result.pop("html_url", None)
     return True

@@ -95,7 +95,7 @@ Rules:
   terms per sentence into a concrete, specific statement of what was actually built, owned,
   or delegated — the same level of specificity the rest of the letter uses. A claimable term
   that cannot be folded into a specific sentence this way is better surfaced qualitatively in
-  a later sentence, or left for the reviewer's grounding waiver, than jammed into a list.
+  a later sentence, or left out, than jammed into a list.
 - A FIGURE KEEPS ITS OWN ACHIEVEMENT (#856): a figure belongs to the CV line or profile statement
   it is written in. Never make it the result of another line's work ("These integrations
   shortened …", "…, reducing X by 30 %", "through …") and never put it into a sentence about

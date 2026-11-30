@@ -30,6 +30,7 @@ from applire.db.session import get_db
 from applire.exceptions import (
     LLMProviderUnavailableError,
     LLMRateLimitError,
+    LLMResponseParseError,
     LLMTimeoutError,
     LLMTruncatedError,
     ReconcileFailedError,
@@ -319,12 +320,31 @@ async def post_message(
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except LLMResponseParseError:
+        # GB-28 step 1 (WP-V) — an unreadable model reply (e.g. the question
+        # writer's second JSON object) is a ValueError subclass and used to fall
+        # into the 409 arm below, unlogged. The turn commits once, after its
+        # question is written, so nothing was saved: same answer as a failed
+        # merge, and one log line (session + class, never the answer).
+        logger.warning(
+            "session message %s: turn not saved (LLMResponseParseError: unreadable reply)",
+            session_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=answer_not_saved_detail(),
+        )
     except json.JSONDecodeError:
+        # Before the ValueError arm (JSONDecodeError is one); it was unreachable.
+        logger.warning("session message %s: turn not saved (JSONDecodeError)", session_id)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="LLM returned invalid JSON",
         )
+    except ValueError as exc:
+        logger.warning(
+            "session message %s: refused with 409 (%s)", session_id, type(exc).__name__
+        )
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except Exception as exc:
         raise internal_server_error(exc, where="session.post_message", logger=logger)

@@ -632,9 +632,12 @@ async def commit_ops(
     # (The second sanctioned route — the candidate's `cv_holds` answer to a
     # parked "Stimmt deine frühere Angabe noch?" item — runs inside the
     # adapter-only `ResolveConfirmation` and never reaches this check.)
-    from applire.services.profile.reconcile.ops import WithdrawDenial
+    # GB-22: the restore of a confirmed "nie mit X gearbeitet" is the same act
+    # (the G-5 withdrawal plus the technologies the answer took out) and rides
+    # the same intake, and no other.
+    from applire.services.profile.reconcile.ops import RestoreDenialCheck, WithdrawDenial
 
-    withdraws = [op for op in ops if isinstance(op, WithdrawDenial)]
+    withdraws = [op for op in ops if isinstance(op, (WithdrawDenial, RestoreDenialCheck))]
     if provenance.intake == UN_DENIAL_INTAKE:
         if not ops or len(withdraws) != len(ops) or grounding is not None:
             raise NotImplementedError(
@@ -788,6 +791,14 @@ async def commit_ops(
     refloored += _refloor_persisted_denied_status(
         profile, record, released=withdrawn_skill_ids(denial_changes)
     )
+
+    # GB-22 (family 9) — a recorded "no" the same profile contradicts (a
+    # claimable skill or a technology names it) parks ONE "Bist Du sicher?"
+    # question, never twice (after the floors, so it reads the skills as they
+    # land); migration 0095 parks the same item at upgrade.
+    from applire.services.profile.reconcile.denial_check import park_contradicted
+
+    park_contradicted(profile.metadata, profile, source=provenance.source)
 
     # ── Invariant 6 — deterministic skill enrichment (policy-gated) ──────────
     # `enrich_skills` IS the deterministic pass plus the LLM estimate for the

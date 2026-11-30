@@ -19,6 +19,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applire.auth.deps import require_session_user
+from applire.auth.throttle import check_reentered_password
 from applire.db.session import get_db
 from applire.models.user import User
 from applire.schemas.me import AccountDeleteRequest
@@ -41,7 +42,7 @@ async def delete_my_account(
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     if me.password_hash is not None:
-        if not body.password or not await seams.verify_password(body.password, me.password_hash):
+        if not await check_reentered_password(request, db, me, body.password):
             raise _forbidden("invalid_credentials", "The password is not correct.")
     elif not await seams.consume_reauth_grant(
         db, request=request, user=me, action="account.delete", target_id=me.id

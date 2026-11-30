@@ -234,6 +234,11 @@ async def red_letter(db):  # noqa: F811
     return cl
 
 
+def _bare(envelope: dict) -> dict:
+    """The envelope without its `findings` lines (pinned on their own)."""
+    return {k: v for k, v in envelope.items() if k != "findings"}
+
+
 def _db_cm(session):
     cm = MagicMock()
     cm.__aenter__ = AsyncMock(return_value=session)
@@ -308,16 +313,18 @@ async def test_the_agent_status_names_the_points_and_decide_releases_then_withdr
          patch("applire.auth.links.sign_document_url", side_effect=lambda k, i, u, v: v):
         status = await get_cover_letter_status(str(red_letter.id))
         basis = _held_basis(red_letter)
-        assert status["open_points"] == {"count": 2, "decided": False, "basis": basis}
+        assert _bare(status["open_points"]) == {"count": 2, "decided": False, "basis": basis}
+        # SG2-F: the status names the points with their text, not only their count
+        assert sorted(f["text"] for f in status["open_points"]["findings"]) == sorted([MISPLACED, UNBACKED])
         # MD-G9 (D-1): the signed html is a download door — not handed out while held
         assert "html_url" not in status
         out = await decide_open_points(cover_letter_id=str(red_letter.id), keep=True, basis=basis)
-        assert out == {"cover_letter_id": str(red_letter.id),
-                       "open_points": {"count": 2, "decided": True, "basis": basis}}
+        assert out["cover_letter_id"] == str(red_letter.id)
+        assert _bare(out["open_points"]) == {"count": 2, "decided": True, "basis": basis}
         assert (await client.get(f"/api/cover-letter/{red_letter.id}/docx")).status_code == 200
         assert "html_url" in await get_cover_letter_status(str(red_letter.id))
         out = await decide_open_points(cover_letter_id=str(red_letter.id), keep=False)
-        assert out["open_points"] == {"count": 2, "decided": False, "basis": basis}
+        assert _bare(out["open_points"]) == {"count": 2, "decided": False, "basis": basis}
     assert (await client.get(f"/api/cover-letter/{red_letter.id}/docx")).status_code == 409
 
 

@@ -176,14 +176,6 @@ def _p16_ledger_reviewer_block() -> str:
     return render_ledger_reviewer_block(_ledger(concept=CANARY))
 
 
-def _p17_verified_coverage_block() -> str:
-    from applire.services.keyword_ledger import render_verified_coverage_block
-
-    # DEL-5 (2), ADR-048 amended 2026-10-18: the block no longer renders a row's
-    # evidence, so the posting-derived text that still reaches it is the concept.
-    return render_verified_coverage_block([_ledger(concept=CANARY)[0]])
-
-
 def _p18_forbidden_presence_block() -> str:
     from applire.services.keyword_ledger import render_forbidden_presence_block
 
@@ -377,7 +369,6 @@ EMBEDDING_POINTS: dict[str, Callable[[], str]] = {
     "13_letter_jd_excerpt": _p13_letter_jd_excerpt,
     "15_ledger_writer_block": _p15_ledger_writer_block,
     "16_ledger_reviewer_block": _p16_ledger_reviewer_block,
-    "17_verified_coverage_block": _p17_verified_coverage_block,
     "18_forbidden_presence_block": _p18_forbidden_presence_block,
     "19_coverage_retention_block": _p19_coverage_retention_block,
     "20_unaddressed_requirements_block": _p20_unaddressed_requirements_block,
@@ -473,10 +464,6 @@ def test_point_15_ledger_writer_block_carries_concepts_and_evidence():
 
 def test_point_16_ledger_reviewer_block_carries_concepts():
     _assert_covered("16_ledger_reviewer_block")
-
-
-def test_point_17_verified_coverage_block_carries_concepts_and_evidence():
-    _assert_covered("17_verified_coverage_block")
 
 
 def test_point_18_forbidden_presence_block_carries_terms():
@@ -606,9 +593,11 @@ def test_the_registry_covers_every_point_the_adr_lists():
     32 again from ADR-089 clause 6's point 25e (the partial-coverage follow-up
     focus, a NEW embedding point, not a re-add of 21), 33 from ADR-090
     clause 3's point 29 (the take-out removal rewrite), and 34 from ADR-089
-    ruling M-1c's point 25f (the no-change retry's open members); this
-    assertion must move with the registry or it stops proving anything."""
-    assert len(EMBEDDING_POINTS) == 34
+    ruling M-1c's point 25f (the no-change retry's open members), 33 since point 17
+    (the VERIFIED COVERAGE CHECK block) was deleted with the coverage demand (GB-26,
+    ADR-048 amended 2026-11-30); this assertion must move with the registry or it
+    stops proving anything."""
+    assert len(EMBEDDING_POINTS) == 33
     named = {
         name.split("test_point_")[1].split("_")[0]
         for name in globals()

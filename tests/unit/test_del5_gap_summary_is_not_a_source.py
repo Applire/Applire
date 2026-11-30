@@ -12,12 +12,11 @@ Fertigung". Two views handed that string on as the candidate's evidence — the
 CV corrector's under-claim finding ("The candidate's profile evidence for it")
 and the reviewer's VERIFIED COVERAGE CHECK ("profile evidence:", in a block that
 calls itself ground truth) — and both documents carried the figure. One seam
-test per call site.
+test per call site (the reviewer block was deleted by GB-26).
 """
 from __future__ import annotations
 
 from applire.services.cv_gap_hints import UnderclaimedConcept, _issue_text
-from applire.services.keyword_ledger import render_verified_coverage_block
 
 _SUMMARY = "14 Jahre Führungserfahrung in der Produktion, darunter zwei Fertigungsbereiche."
 
@@ -47,20 +46,6 @@ def test_corrector_finding_without_evidence_names_no_summary() -> None:
     assert "summarised" not in text
 
 
-def test_reviewer_coverage_block_carries_no_summary_string() -> None:
-    block = render_verified_coverage_block(
-        [
-            {
-                "concept": "Führungserfahrung in der Produktion",
-                "surface_forms": ["Führungserfahrung in der Produktion", "Mitarbeiterführung"],
-                "evidence": _SUMMARY,
-                "evidence_owners": ["Weberit Kunststofftechnik GmbH"],
-            }
-        ],
-        bounded=True,
-    )
-    assert "14 Jahre" not in block
-    assert "profile evidence" not in block
-    assert "Führungserfahrung in der Produktion [forms: Führungserfahrung in der Produktion, Mitarbeiterführung]" in block
-    assert "owned by: Weberit Kunststofftechnik GmbH" in block
-    assert "beyond what that source states, WAIVE it" in block
+# GB-26 (ADR-048 amended 2026-11-30): the reviewer's VERIFIED COVERAGE CHECK block, the
+# second call site, was deleted with the coverage demand; no reviewer view renders the
+# summary string any more.

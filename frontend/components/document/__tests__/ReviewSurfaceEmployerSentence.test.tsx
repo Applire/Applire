@@ -51,7 +51,7 @@ function props(report: ATSReport): ReviewSurfaceProps {
   };
 }
 
-const verdictNumber = () => Number(screen.getByTestId("review-verdict").textContent?.match(/\d+/)?.[0]);
+const verdictNumber = () => Number(screen.getByTestId("review-verdict").dataset.count);
 
 describe("#803 belt — a term only in sentences about the employer", () => {
   it("is listed but not counted: headline and badge count the other term only", () => {

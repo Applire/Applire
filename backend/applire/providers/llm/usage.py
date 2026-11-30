@@ -399,7 +399,7 @@ def _implausible_figure(row: dict[str, Any]) -> tuple[str, int] | None:
     for field in _TOKEN_FIELDS:
         try:
             value = int(row.get(field) or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):  # OverflowError: an infinite float
             return field, 0
         if value < 0 or value > PLAUSIBLE_CALL_TOKENS:
             return field, value

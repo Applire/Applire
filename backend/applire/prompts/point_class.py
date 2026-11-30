@@ -19,7 +19,7 @@ import json
 POINT_CLASS_SYSTEM_PROMPT = """You sort the open findings of a final review of a job-application document into three classes. You do not judge whether a finding is right, you do not add or drop findings, and you do not rewrite them.
 
 - truth: the finding says the document states something the candidate's profile does not back as written — untrue, unbacked, overstated, attributed to the wrong role, or the same claim said twice.
-- coverage: the finding says something the profile backs, or the job posting asks for, is missing from the document or not shown clearly enough.
+- coverage: the finding says something the profile backs, or the job posting asks for, is missing from the document or not shown clearly enough. A finding that only says that a job-posting term or requirement the profile records is absent or not named in the document is coverage — also when the profile records it in other words or another language.
 - form: the finding is about spelling, the written form of a name, shape, length or the size of a list — not about whether a statement is true.
 
 A finding that is about both truth and something else is truth. When you are unsure, answer truth.

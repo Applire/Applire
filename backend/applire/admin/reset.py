@@ -7,7 +7,8 @@ password").
 Whoever can run this has server access and could read the database anyway, so the
 operator types the new password here (prompted twice, never echoed; or one line
 on stdin with ``--password-stdin`` for scripts). The command signs the person out
-everywhere, kills their open invite/reset links and writes an audit row
+everywhere, ends their api and agent tokens, kills their open invite/reset links
+and writes an audit row
 (``password.reset``, ``via=cli``, no actor). It does not re-enable a disabled
 account or change a role.
 
@@ -58,6 +59,7 @@ async def reset_password(db: AsyncSession, email: str, password: str) -> str:
     user.password_hash = await seams.hash_password(password)
     await seams.revoke_user_sessions(db, user.id)
     await revoke_open_links(db, user.id)
+    await seams.revoke_all_tokens(db, user.id)  # SG-14: as a reset by link
     await audit.record(db, actor_id=None, action="password.reset", target_type="user",
                        target_id=user.id, details={"via": "cli"})
     await db.commit()

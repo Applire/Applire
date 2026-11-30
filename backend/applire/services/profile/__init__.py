@@ -894,6 +894,44 @@ async def withdraw_denial(
     return _to_response(result.record)
 
 
+class DenialCheckNotRestorable(Exception):
+    """GB-22 — no ``confirmed_no`` history record with that id."""
+
+
+async def restore_denial_check(
+    db: AsyncSession,
+    *,
+    record_id: str,
+    user_id: uuid.UUID | None = None,
+) -> MasterProfileResponse:
+    """GB-22 — the person's "Wiederherstellen" after a confirmed "nie mit X
+    gearbeitet": one ``RestoreDenialCheck`` through the un-denial intake (the
+    G-5 act plus the technologies put back). Both doors reach this function.
+    :class:`DenialCheckNotRestorable` when the record is not ``confirmed_no``."""
+    from applire.services.profile.commit import UN_DENIAL_INTAKE
+    from applire.services.profile.reconcile.ops import RestoreDenialCheck
+
+    record = await _get_latest(db, user_id)
+    if not record:
+        raise LookupError("No profile found")
+    data = MasterProfileData.model_validate(record.profile_json)
+    meta = data.metadata
+    if meta is None or not any(r.id == record_id and r.state == "confirmed_no" for r in meta.denial_checks):
+        raise DenialCheckNotRestorable(record_id)
+    result = await commit_ops(
+        db,
+        [RestoreDenialCheck(id=record_id)],
+        CommitProvenance(source="manual_edit", intake=UN_DENIAL_INTAKE, actor="candidate"),
+        record=record,
+        grounding=None,
+        snapshot=None,
+        llm_provider=None,
+    )
+    await db.commit()
+    await db.refresh(result.record)
+    return _to_response(result.record)
+
+
 class NoFigureNotFound(Exception):
     """#856 — no live no-figure record with that id (already taken back)."""
 
@@ -1481,7 +1519,52 @@ async def resolve_confirmation(
     # the parked ask comes back in the next session.
     await db.commit()
     await db.refresh(result.record)
+    if (confirmation.context or {}).get("kind") == "denial_check":
+        await _floor_ledgers_after_denial_check(db, result.record, str(confirmation.context.get("concept") or ""))
     return _to_response(result.record)
+
+
+async def _floor_ledgers_after_denial_check(db: AsyncSession, record: "MasterProfile", concept: str) -> None:
+    """GB-22 — a confirmed "nie mit X gearbeitet" reaches the requirement ledger
+    of every live analysis of the person (ADR-059 cl. 3: polarity is consulted at
+    every ledger write seam). Before GB-22 the turn's own ledger seam recorded
+    the no; now the no is recorded at this answer, so the answer is that seam.
+    Same call as the claims door (``upgrade_ledger_for_concepts`` with the live
+    denials and the release corpus), upgrade off: it only records ``denied``.
+    Nothing happens when the answer did not record a no (``worked_with``)."""
+    from applire.models.gap import GapAnalysis
+    from applire.services.keyword_ledger import assert_claimable_backed, upgrade_ledger_for_concepts
+    from applire.services.profile.reconcile.denial_check import _fold
+    from applire.services.profile.reconcile.stance import denial_release_corpus
+
+    pj = record.profile_json or {}
+    denied = [d for d in (pj.get("metadata") or {}).get("denied_concepts") or [] if d.get("concept")]
+    if not concept or not any(_fold(d["concept"]) == _fold(concept) for d in denied):
+        return
+    rows = (
+        await db.execute(
+            select(GapAnalysis).where(
+                GapAnalysis.user_id == record.user_id, GapAnalysis.deleted_at.is_(None)
+            )
+        )
+    ).scalars().all()
+    corpus = denial_release_corpus(pj)
+    moved = 0
+    for row in rows:
+        if not row.keyword_ledger:
+            continue
+        new_ledger, changed = upgrade_ledger_for_concepts(
+            row.keyword_ledger, [concept], "", denied_concepts=denied, upgrade=False, vault_corpus=corpus,
+        )
+        # #318 / ADR-061: the affirmative invariant at this seam too (door parity);
+        # the confirmed no just removed X from technology lists.
+        new_ledger, violations = assert_claimable_backed(new_ledger, pj, seam="denial check answer")
+        if changed or violations:
+            row.keyword_ledger = new_ledger
+            moved += 1
+    if moved:
+        logger.info("denial check: a confirmed no reached %d requirement ledger(s) (GB-22)", moved)
+        await db.commit()
 
 
 # US154 (document-type) and US155 (name-mismatch) detection live in the canonical

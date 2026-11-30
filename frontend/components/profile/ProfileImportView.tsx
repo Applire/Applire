@@ -292,7 +292,7 @@ export function ProfileImportView({ flowId, hideTopbar, onImported }: ProfileImp
           // refusal; the file was not "unreadable".
           setError("");
         } else {
-          setError(tproc(importErrorMessageKey(e.errorCode)));
+          setError(tproc(importErrorMessageKey(e.errorCode, e.retried)));
         }
       } else {
         setError(e instanceof Error ? e.message : t("uploadErrorGeneric"));

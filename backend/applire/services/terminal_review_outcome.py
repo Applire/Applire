@@ -345,6 +345,47 @@ def with_repeated_demands(
     return replace(outcome, repeated_demands=record.repeated(delivered_draft))
 
 
+def with_missing_terms_note(
+    outcome: "TerminalReviewOutcome | None",
+    *,
+    key: str,
+    document: dict | None,
+    keyword_ledger: list[dict] | None,
+) -> "TerminalReviewOutcome | None":
+    """GB-26 (founder ruling 2026-11-30, ADR-048 am. 2026-11-30 decision 4): ``outcome``
+    with ONE optional note (``kind: note``, ``key`` = ``cv.missing_terms`` /
+    ``letter.missing_terms``) naming the posting terms the profile backs that the
+    DELIVERED ``document`` does not show (``keyword_ledger.backed_terms_not_shown`` —
+    the same scan that used to demand them). A note holds nothing and counts nothing.
+
+    ``None`` in, ``None`` out (no final review ran: the keyword panel still lists the
+    terms). A previous note of the same key is replaced, so a re-entry measures the
+    document that ships. Never raises."""
+    if outcome is None:
+        return None
+    try:
+        from applire.services.keyword_ledger import backed_terms_not_shown
+
+        terms = backed_terms_not_shown(document, keyword_ledger)
+    except Exception as _exc:  # noqa: BLE001 — a report line never fails a delivery
+        logger.warning("GB-26 missing-terms note skipped (%s)", type(_exc).__name__)
+        return outcome
+    kept = tuple(n for n in outcome.notes if not (isinstance(n, TerminalNote) and n.key == key))
+    if not terms:
+        return replace(outcome, notes=kept) if len(kept) != len(outcome.notes) else outcome
+    doc = "letter" if key.startswith("letter.") else "CV"
+    note = TerminalNote(
+        kind="note",
+        key=key,
+        text=(
+            f"Optional: job-posting terms the profile backs that the delivered {doc} does "
+            "not use word for word (never a finding): " + ", ".join(terms) + "."
+        ),
+        subjects=tuple(terms),
+    )
+    return replace(outcome, notes=kept + (note,))
+
+
 @dataclass(frozen=True)
 class TerminalNote:
     """R2-5 (founder ruling 2026-10-24, Hazelnut build 4) — a structured note on
@@ -498,6 +539,10 @@ class TerminalReviewOutcome:
     #: delivered document does not contain, also after one re-ask: its note carries
     #: ``anchor_found: False`` and it holds nothing (``point_rules.is_advice``).
     anchor_facts: tuple[tuple[str, str, bool], ...] = ()
+    #: GB-26: the final verdict's blocking issues anchored as "a posting term the profile
+    #: backs is absent" (``ReviewSettle.coverage_points``) — tagged ``coverage`` on the
+    #: card, never a point, never sent to the class call.
+    coverage_points: tuple[str, ...] = ()
 
     @property
     def findings_stand_against_delivered(self) -> bool:
@@ -663,6 +708,7 @@ class TerminalReviewOutcome:
                     check_issues=_fold_check_issues(winner.check_issues, loser.check_issues),
                     reviewed_subject=winner.reviewed_subject,
                     anchor_facts=winner.anchor_facts,
+                    coverage_points=winner.coverage_points,
                 )
         order = {"fail": 2, "not_applicable": 1, "pass": 0}
 
@@ -697,6 +743,7 @@ class TerminalReviewOutcome:
             reviewed_subject=keep.reviewed_subject,
             # the facts belong to the verdict whose findings are kept
             anchor_facts=keep.anchor_facts,
+            coverage_points=keep.coverage_points,
         )
 
 
@@ -825,6 +872,7 @@ def settle_to_outcome(
         check_issues=tuple(getattr(settle, "check_keys", ()) or ()),
         reviewed_subject=reviewed_subject,
         anchor_facts=tuple(getattr(settle, "anchor_facts", ()) or ()),
+        coverage_points=tuple(getattr(settle, "coverage_points", ()) or ()),
     )
 
 
@@ -1427,6 +1475,12 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
             cls = point_rules.advisory_class_restated(x["text"], pipeline, x.get("anchor") or "")
             if cls:
                 x["tag"] = cls
+    # GB-26 (ADR-048 am. 2026-11-30, decision 3(b)): a finding the anchor check read as
+    # "a posting term the profile backs is absent" is coverage — never a point (DH-1).
+    coverage = {t[:_NOTE_TEXT_MAX] for t in (outcome.coverage_points or ()) if t}
+    for x in findings:
+        if x["kind"] == "finding" and x.get("text") in coverage:
+            x["tag"] = "coverage"
 
     if _is_unnamed_open(outcome):
         pipeline.insert(0, {

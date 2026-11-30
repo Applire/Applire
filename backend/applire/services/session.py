@@ -535,6 +535,29 @@ def _confirmation_entry(state: InterviewState, cluster_id: str) -> dict | None:
     return (state.get("confirmation_clusters") or {}).get(cluster_id)
 
 
+from applire.services.profile.reconcile import denial_check as _denial_check  # noqa: E402
+
+
+def _is_denial_check(entry: dict) -> bool:
+    """GB-22 family 9, built by code (MD-4: the option keys prove it)."""
+    return (
+        ((entry or {}).get("context") or {}).get("kind") == _denial_check.KIND
+        and _denial_check.is_code_built(entry or {})
+    )
+
+
+def _denial_check_spends_reask(entry: dict) -> bool:
+    """True once a denial check was re-asked already (the second non-button
+    answer leaves it open); marks the entry re-asked otherwise. Only family 9
+    has the one-re-ask bound; every other family keeps #730's re-ask."""
+    if not _is_denial_check(entry):
+        return False
+    if entry.get("reasked"):
+        return True
+    entry["reasked"] = True
+    return False
+
+
 async def _resolve_confirmation_safely(
     db: AsyncSession,
     confirmation_id: str,
@@ -611,6 +634,21 @@ async def _handle_confirmation_answer(
     # (`_open_confirmations` / `build_confirmation_clusters`, fixed alongside
     # this), so the same deterministic turn V-5 built can run here too.
     context = confirmation_entry.get("context") or {}
+    if _is_denial_check(confirmation_entry) and (
+        resolve_option_key(confirmation_entry, chosen) not in _denial_check.OPTION_KEYS
+    ):
+        # GB-22 (closed-forms rule) — neither button: re-asked once; a second
+        # such answer leaves the question open (the resolve writes nothing for
+        # it) and the review moves on.
+        if not _denial_check_spends_reask(confirmation_entry):
+            review_lang = await get_conversation_language(
+                db, job_id=state.get("job_id"), user_id=record.user_id
+            )
+            review_q, review_options = render_confirmation(confirmation_entry, review_lang)
+            return await _re_ask_unmatched_confirmation(
+                record, state, db, current_idx, confirmation_entry,
+                review_q, review_options, review_lang,
+            )
     if context.get("section") in _ENGAGEMENT_OPS:
         profile_record = await _load_profile(state["profile_id"], db)
         await _apply_engagement_confirmation(
@@ -927,6 +965,12 @@ async def _apply_interview_confirmation(
     was before the routing. **Flush, not commit** — the caller owns the
     transaction, exactly as it did when this function returned a dict.
     """
+    if _is_denial_check(pending_conf or {"context": context}):
+        # GB-22 (family 9): the write is the resolve's (`apply._apply_resolve_
+        # confirmation`); here only "is the answer one of the two buttons?".
+        if option_key in _denial_check.OPTION_KEYS:
+            return True
+        raise ConfirmationAnswerUnmatched()
     incoming = context.get("incoming_skill")
     if not incoming:
         # Founder ruling V-5 (2026-09-09) — the ENGAGEMENT arm.
@@ -1252,9 +1296,17 @@ async def _handle_interview_confirmation_answer(
         # open, `questions_asked` does not advance (a re-ask is not a new
         # question, exactly as on the empty-answer path above) and the same
         # question comes back with its options.
-        return await _re_ask_unmatched_confirmation(
-            record, state, db, current_idx, pending_conf, question, options, lang
-        )
+        # GB-22 (closed-forms rule) — a denial check is re-asked ONCE; a second
+        # answer that is neither button leaves it open (it stays on the profile
+        # card) and the interview moves on.
+        if not _denial_check_spends_reask(pending_conf):
+            return await _re_ask_unmatched_confirmation(
+                record, state, db, current_idx, pending_conf, question, options, lang
+            )
+        applied = False
+        left_open = True
+    else:
+        left_open = False
 
     # #480 PR 5 — the turn's ask is parked DURABLY on
     # `metadata.pending_confirmations` now, so answering it in session state is
@@ -1276,7 +1328,7 @@ async def _handle_interview_confirmation_answer(
     # confirmations resolve nothing in the vault, but the candidate still
     # ANSWERED, so the ask is spent either way.
     confirmation_id = pending_conf.get("confirmation_id")
-    if confirmation_id:
+    if confirmation_id and not left_open:
         await _resolve_confirmation_safely(db, confirmation_id, chosen, user_id=record.user_id)
 
     # Consume the pending confirmation AND the one-shot flag — the loop is closed.

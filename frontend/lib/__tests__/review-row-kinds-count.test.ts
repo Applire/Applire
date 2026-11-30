@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 import type { ATSReport } from "../ats-report";
 import type { ReviewState } from "../api/document-review";
 import type { TruthfulnessReport } from "../truthfulness-display";
-import { buildDeliveryView, countedOpenRows, openPointsHold, type DeliveryInputs } from "../review-groups";
+import { buildDeliveryView, countedOpenRows, headlineSplit, openPointsHold, type DeliveryInputs } from "../review-groups";
 import served from "./fixtures/served-row-kinds.json";
 
 type Served = {
@@ -195,5 +195,19 @@ describe("every row kind the card shows: hold and headline, one table", () => {
         "truth-points-agent+language", "unverified",
       ].sort(),
     );
+  });
+});
+
+describe("GB-20 — the headline's two lines, per row kind", () => {
+  it.each(Object.entries(TABLE))("%s", (_kind, row) => {
+    const { view, s } = surfaces(row);
+    const reviewState = (s.ats.review_state ?? null) as ReviewState | null;
+    const split = headlineSplit(view.count, openPointsHold(s.ats.report as ATSReport, reviewState));
+    // the two lines add up to the headline's count (ADR-099, unchanged)
+    expect(split.hold + split.look).toBe(row.headline);
+    // "holds the download" exactly when a server door holds it
+    expect(split.hold > 0).toBe(row.server !== null);
+    // and it names the hint's number, capped at the headline's count
+    expect(split.hold).toBe(Math.min(row.web ?? 0, row.headline));
   });
 });

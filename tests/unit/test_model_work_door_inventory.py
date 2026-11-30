@@ -210,6 +210,7 @@ NO_MODEL_WORK = frozenset({
     "POST /api/profile/confirmations/resolve",
     "POST /api/profile/conflicts/{conflict_id}/resolve",
     "POST /api/profile/denials/withdraw",
+    "POST /api/profile/denial-checks/{record_id}/restore",  # GB-22: deterministic restore of a confirmed no
     "POST /api/profile/no-figure/withdraw",  # #856 M-5c
     "GET /api/profile/enrichment-history",
     "POST /api/profile/entries/keep-separate",
@@ -256,7 +257,7 @@ NO_MODEL_WORK = frozenset({
 MODEL_WORK_TOOLS = frozenset({
     "analyze_gaps", "analyze_jd", "audit_document", "generate_cover_letter", "generate_cv",
     "import_cv", "propose_figure_out", "resolve_gap", "run_interview", "send_message", "submit_claims",
-    "submit_testimony",
+    "submit_testimony", "take_out_point",
 })
 #: MCP tools that layer a model step (see LAYERED); no admits, the tool
 #: body asks allowance itself or the factory decides.
