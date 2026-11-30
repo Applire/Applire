@@ -38,6 +38,7 @@ from typing import Any
 
 from pydantic import TypeAdapter, ValidationError
 
+from applire.providers.llm.json_reply import later_answer_wins
 from applire.constants import RECONCILE_MAX_TOKENS
 from applire.exceptions import LLMTimeoutError, LLMTruncatedError, ReconcileFailedError
 from applire.prompts.reconcile import (
@@ -141,7 +142,9 @@ async def reconcile(
     data: Any = None
     for attempt in range(1, _RECONCILE_ATTEMPTS + 1):
         try:
-            with llm_log_stage("reconcile"):
+            # GB-28 step 1 — the merge keeps the model's later, corrected answer
+            # when a reply holds several (``json_reply.later_answer_wins``).
+            with llm_log_stage("reconcile"), later_answer_wins():
                 data = await llm.aparse_json(
                     prompt,
                     system=RECONCILE_SYSTEM_PROMPT,
