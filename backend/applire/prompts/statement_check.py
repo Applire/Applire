@@ -79,6 +79,10 @@ def _q(text: Any, limit: int = 240) -> str:
 _PROFILE_MAX_CHARS = 16_000
 
 
+#: SG-15 (2): one stated limit is cut here, at a character (the profile cap still applies).
+_SAID_MAX_CHARS = 800
+
+
 def render_statement_check_profile(profile: Mapping[str, Any] | None) -> str:
     """What the profile RECORDS, one item per line, as data: roles (employer, title,
     dates, team size, budget, every responsibility and achievement, the technologies
@@ -166,6 +170,19 @@ def render_statement_check_profile(profile: Mapping[str, Any] | None) -> str:
     ))
     if denied:
         lines.append("The candidate stated they do NOT have: " + "; ".join(denied))
+    # SG-15 (2): what the person SAID with a limit is evidence too ("filed, Defizitbescheid
+    # in May, enrolled for the course"; "the head of accounting signs off"). One line per
+    # distinct statement, naming the concept(s) it was given for.
+    said: dict[str, list[str]] = {}
+    for d in meta.get("denied_concepts") or []:
+        if not isinstance(d, Mapping) or d.get("withdrawn_at"):
+            continue
+        text = _txt(d.get("statement"))
+        if text and len(text) > 3:
+            said.setdefault(text[:_SAID_MAX_CHARS], []).append(_txt(d.get("concept")))
+    for text, concepts in said.items():
+        about = "; ".join(dict.fromkeys(c for c in concepts if c))
+        lines.append(f"The candidate said (about {about}): «{text}»" if about else f"The candidate said: «{text}»")
     out, used = [], 0
     for line in lines:
         if used + len(line) + 1 > _PROFILE_MAX_CHARS:

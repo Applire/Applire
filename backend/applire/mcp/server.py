@@ -2197,6 +2197,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 document_language=document_language,
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
+                statement_check=True,  # ADR-103: the self-audit's setting
                 placement=True,  # ADR-101: the delivered report's comparison
             )
         else:
@@ -2212,6 +2213,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 form_inputs=getattr(record, "pre_gen_inputs", None) or None,
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
+                statement_check=True,  # ADR-103: the self-audit's setting
             )
     except ownership.OwnedNotFound:
         raise  # foreign = missing: the wrapper answers not_found (S-10)
@@ -2252,6 +2254,7 @@ async def audit_document(
                     # the whole tool — it graded TRUE claims "inflated", caught
                     # nothing true and flipped on identical input.
                     entailment=False,
+                    statement_check=True,  # ADR-103: the call decides here too
                 )
             except ownership.OwnedNotFound:
                 raise  # foreign = missing: the wrapper answers not_found (S-10)

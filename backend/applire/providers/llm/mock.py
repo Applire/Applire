@@ -922,6 +922,12 @@ class MockLLMProvider(LLMProvider):
         if "which piece of work is the figure presented" in system_lower:
             return _mock_figure_placement(prompt)
 
+        # ADR-103 (SG-13) — the statement check (services/oracle/statement_check.py).
+        # Same #264 lesson: unrecognised, every mock-stack delivered audit would be
+        # incomplete. A mock stack has no reader: every statement is backed.
+        if "checks every statement in those documents against the profile" in system_lower:
+            return {"analysis": "Mock reader: backed.", "verdict": "backed", "profile_entry": ""}
+
         # ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam
         # (services/oracle/audit.py's ``_run_sentence_triage``). Same #264
         # lesson: unrecognised here, every mock-stack letter audit would run

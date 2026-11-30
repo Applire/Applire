@@ -1,0 +1,398 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""ADR-103 "the call decides": one small call per statement reads the whole profile.
+
+Runs inside :func:`applire.services.oracle.audit.audit_document` after every
+deterministic arm, on the graded results. For each statement that is not
+``not_applicable`` and not held by a rule that stays:
+
+* the call (prompt ``prompts/statement_check.py``, general question) answers
+  ``backed`` / ``not_backed`` / ``cannot_tell``;
+* SG-15 (1): a first reply that is not ``backed`` (or not readable) is asked 4
+  more times, in parallel; the statement HOLDS at 3 of 5 ``not_backed``, shows
+  "Nicht prüfbar" at 3 of 5 ``cannot_tell``, is backed otherwise. Fewer than 3
+  readable replies in all → the statement is not checked: it keeps its verdict
+  and the audit is incomplete (fail-closed, ADR-103 cl. 7);
+* the five comparisons (cl. 5: figure placement on other work / another result,
+  skill name, certificate and level, attribution across employers) no longer
+  decide: their flag is released when the call backs the statement and kept,
+  as the fact that names the card's resolver, when the call holds it;
+* every other deterministic flag (figure trace, tenure, identifiers, dates,
+  employer and title at a position, …) and the two fixed rules that stay
+  (``figureOnUnquantifiedWork``; :func:`apply_denied_term_rule`) hold whatever
+  the call says, and are not asked.
+
+``provider`` None (unit tests and the deterministic-only self-audit) → no call:
+the comparisons keep deciding, exactly as before ADR-103.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import hashlib
+import logging
+import re
+from collections import OrderedDict
+from typing import Any, Iterable, Mapping
+
+from applire.content_log import content_logger
+from applire.prompts import statement_check as sc
+from applire.schemas.oracle import ClaimResult, ClaimVerdict, EvidenceRef
+
+logger = logging.getLogger(__name__)
+clog = content_logger(__name__)
+
+#: ADR-103 cl. 7 / SG-15: calls per audit (first replies and re-asks together).
+STATEMENT_CHECK_MAX_CALLS = 120
+#: Calls in flight at once.
+STATEMENT_CHECK_PARALLEL = 8
+#: Seconds per call (COUNT-82: p99 7.8 s, 0.53 % over 20 s); one retry after a failure.
+STATEMENT_CHECK_TIMEOUT_S = 20.0
+#: SG-15 (1): replies per statement once the first is not "backed", and the hold bar.
+REPLIES_ON_DOUBT = 5
+HOLD_AT = 3
+
+#: The comparisons' flags the call decides (ADR-103 cl. 5). A flag verdict with
+#: one of these detail keys (or a ``misattributed`` flag of the attribution
+#: checker) is released by a "backed" answer and kept by a held one.
+RELEASED_KEYS: frozenset[str] = frozenset({
+    "figureOnOtherWork", "figureOnOtherResult",          # 5a figure placement
+    "skillNoEvidence", "postingSkillNotHeld",             # 5b skill name, 5e posting term
+    "levelNotRecorded", "languageNotRecorded", "credentialUnbacked",  # 5c
+    "misattributed",                                      # 5d attribution
+})
+_FLAGS = frozenset({"unbacked", "inflated", "misattributed"})
+
+#: Verdict reuse (ADR-103 cl. 7): the 5-reply OUTCOME, keyed on everything the
+#: call reads (system prompt, user prompt) and the model.
+_CACHE_MAX = 4096
+_CACHE: "OrderedDict[str, tuple[str, list[str], str, str]]" = OrderedDict()
+
+
+def is_released_flag(verdict: ClaimVerdict) -> bool:
+    """True for a flag the call decides (cl. 5)."""
+    if verdict.verdict not in _FLAGS:
+        return False
+    if verdict.detail_key in RELEASED_KEYS:
+        return True
+    return verdict.verdict == "misattributed" and verdict.checker == "attribution"
+
+
+def _asked(verdict: ClaimVerdict) -> bool:
+    """A statement the call is asked about: not n.a., not held by a rule that stays."""
+    if verdict.verdict == "not_applicable":
+        return False
+    if verdict.verdict in _FLAGS and not is_released_flag(verdict):
+        return False
+    return True
+
+
+# ── where a statement stands ────────────────────────────────────────────────
+
+_WH = re.compile(r"^work_history\[(\d+)\](?:\.projects\[(\d+)\])?")
+_PARA = re.compile(r"^body\.paragraphs\[(\d+)\]")
+
+
+def _paragraph_text(paragraph: Any) -> str:
+    if isinstance(paragraph, str):
+        return paragraph
+    if isinstance(paragraph, list):
+        return " ".join(p for p in paragraph if isinstance(p, str))
+    return ""
+
+
+def statement_place(
+    location: str, *, tailored_data: Mapping[str, Any] | None, letter_data: Mapping[str, Any] | None,
+) -> tuple[str, str | None]:
+    """``(where, paragraph)`` for a claim location: the role, employer and dates a
+    CV line is printed under (and its project), the section, or the letter
+    paragraph with its whole text."""
+    loc = location or ""
+    if letter_data is not None:
+        m = _PARA.match(loc)
+        if m:
+            body = letter_data.get("body") if isinstance(letter_data.get("body"), Mapping) else {}
+            paras = body.get("paragraphs") if isinstance(body, Mapping) else None
+            i = int(m.group(1))
+            text = _paragraph_text(paras[i]) if isinstance(paras, list) and i < len(paras) else ""
+            return f"Cover letter, paragraph {i + 1}", (text or None)
+        return "Cover letter", None
+    t = tailored_data or {}
+    m = _WH.match(loc)
+    if m:
+        wh = t.get("work_history") or []
+        i = int(m.group(1))
+        w = wh[i] if i < len(wh) and isinstance(wh[i], Mapping) else {}
+        head = f"{w.get('role') or ''}, {w.get('company') or ''} ({w.get('start_date') or ''} to {w.get('end_date') or 'present'})"
+        if m.group(2) is not None:
+            projects = w.get("projects") or []
+            k = int(m.group(2))
+            p = projects[k] if k < len(projects) and isinstance(projects[k], Mapping) else {}
+            head += f" - project: {p.get('name') or ''}"
+        if "bullets" not in loc:
+            head = f"Entry of the role {head}"
+        return head, None
+    for prefix, where in (
+        ("summary", "Profile summary at the top of the CV"),
+        ("skills", "Skills list of the CV"),
+        ("languages", "Languages section of the CV"),
+        ("certifications", "Certifications section of the CV"),
+        ("education", "Education section of the CV"),
+        ("headline", "Headline of the CV"),
+    ):
+        if loc.startswith(prefix):
+            return where, None
+    return "CV", None
+
+
+# ── the 5-reply rule ────────────────────────────────────────────────────────
+
+
+def decide_replies(replies: Iterable[str | None]) -> str | None:
+    """SG-15 (1): the outcome of one statement's replies (``None`` = no readable
+    reply). One reply: "backed" stands. Otherwise "not_backed" at 3 or more,
+    "cannot_tell" at 3 or more, else "backed" — but fewer than 3 readable replies
+    in all is no outcome (``None``): the statement was not checked."""
+    rs = list(replies)
+    readable = [r for r in rs if r in sc.VERDICTS]
+    if len(rs) == 1:
+        return "backed" if readable == ["backed"] else None
+    if len(readable) < HOLD_AT:
+        return None
+    if readable.count("not_backed") >= HOLD_AT:
+        return "not_backed"
+    if readable.count("cannot_tell") >= HOLD_AT:
+        return "cannot_tell"
+    return "backed"
+
+
+class _Bound:
+    def __init__(self, limit: int) -> None:
+        self.left = limit
+
+    def take(self, n: int) -> bool:
+        if self.left < n:
+            return False
+        self.left -= n
+        return True
+
+
+async def _one_call(provider: Any, prompt: str, sem: asyncio.Semaphore) -> tuple[str, str, str] | None:
+    """One reply: ``read_verdict``'s triple, or None (timeout twice, error, shape)."""
+    for _attempt in range(2):
+        async with sem:
+            try:
+                resp = await asyncio.wait_for(
+                    provider.aparse_json(
+                        prompt, system=sc.STATEMENT_CHECK_SYSTEM_PROMPT, temperature=0.0,
+                        max_tokens=sc.statement_check_max_tokens(), disable_thinking=True,
+                    ),
+                    timeout=STATEMENT_CHECK_TIMEOUT_S,
+                )
+            except Exception as exc:  # noqa: BLE001 — every failure is "no reply"
+                logger.warning("statement check call failed (%s)", type(exc).__name__)
+                continue
+        got = sc.read_verdict(resp)
+        if got is not None:
+            return got
+    return None
+
+
+async def _check_one(provider: Any, prompt: str, model: str, sem: asyncio.Semaphore, bound: _Bound):
+    """``(outcome, replies, analysis, profile_entry)``; outcome None = not checked."""
+    key = hashlib.sha256(f"{model}\x00{sc.STATEMENT_CHECK_SYSTEM_PROMPT}\x00{prompt}".encode()).hexdigest()
+    hit = _CACHE.get(key)
+    if hit is not None:
+        _CACHE.move_to_end(key)
+        return hit
+    if not bound.take(1):
+        return None, [], "", ""
+    first = await _one_call(provider, prompt, sem)
+    replies = [first]
+    if first is None or first[0] != "backed":
+        if bound.take(REPLIES_ON_DOUBT - 1):
+            replies += await asyncio.gather(*(_one_call(provider, prompt, sem) for _ in range(REPLIES_ON_DOUBT - 1)))
+    verdicts = [r[0] if r else None for r in replies]
+    outcome = decide_replies(verdicts)
+    shown = next((r for r in replies if r and r[0] == outcome), None) or next((r for r in replies if r), None)
+    entry, analysis = (shown[1], shown[2]) if shown else ("", "")
+    result = (outcome, [v or "none" for v in verdicts], analysis, entry)
+    if outcome is not None:
+        _CACHE[key] = result
+        if len(_CACHE) > _CACHE_MAX:
+            _CACHE.popitem(last=False)
+    return result
+
+
+def _quote_found(entry: str, view: str) -> bool:
+    """ADR-103 cl. 4: the reply's profile entry occurs in the view (recorded, never gating)."""
+    norm = lambda s: " ".join((s or "").casefold().split())  # noqa: E731
+    v = norm(view)
+    parts = [p for p in re.split(r"…|\.\.\.", entry or "") if norm(p)]
+    return bool(parts) and all(norm(p).strip(" -") in v for p in parts)
+
+
+def _final_verdict(old: ClaimVerdict, outcome: str, replies: list[str], analysis: str, entry: str, view: str) -> ClaimVerdict:
+    params = dict(old.detail_params or {})
+    params.update({
+        "statement_check": outcome,
+        "statement_check_replies": ",".join(replies),
+        "quote_found": "true" if _quote_found(entry, view) else "false",
+    })
+    fact_key = old.detail_key if (old.verdict != "grounded" or old.detail_key) else None
+    if fact_key:
+        params["comparison"] = fact_key
+    evidence = list(old.evidence)
+    if entry:
+        evidence = [EvidenceRef(kind="profile_path", ref="statement_check.profile_entry", excerpt=entry[:300]), *evidence]
+    if outcome == "not_backed":
+        # Held. A released comparison flag keeps its key: the card's resolver follows that fact (cl. 3).
+        key = old.detail_key if is_released_flag(old) and old.detail_key else "statementNotBacked"
+        verdict = old.verdict if is_released_flag(old) else "unbacked"
+        return ClaimVerdict(verdict=verdict, checker="statement_check", evidence=evidence, detail=analysis or old.detail,
+                            figures=list(old.figures), detail_key=key, detail_params=params)
+    if outcome == "cannot_tell":
+        return ClaimVerdict(verdict="unverifiable", checker="statement_check", evidence=evidence, detail=analysis or old.detail,
+                            figures=list(old.figures), detail_key="statementCannotTell", detail_params=params)
+    if old.verdict == "grounded":
+        # Backed and already grounded: the deterministic receipt stays, the call is recorded beside it.
+        return old.model_copy(update={"detail_params": params})
+    return ClaimVerdict(verdict="grounded", checker="statement_check", evidence=evidence, detail=analysis or None,
+                        figures=list(old.figures), detail_key="statementBacked", detail_params=params)
+
+
+def _comparison_fact(v: ClaimVerdict) -> dict[str, Any]:
+    return {
+        "verdict": v.verdict, "detail_key": v.detail_key, "detail_params": dict(v.detail_params or {}),
+        "figures": list(v.figures), "evidence": [e.model_dump() for e in v.evidence],
+    }
+
+
+async def apply_statement_check(
+    results: list[ClaimResult],
+    *,
+    document_kind: str,
+    document_language: str | None,
+    profile: Any,
+    provider: Any,
+    tailored_data: Mapping[str, Any] | None = None,
+    letter_data: Mapping[str, Any] | None = None,
+    keyword_ledger: list[dict[str, Any]] | None = None,
+) -> tuple[list[ClaimResult], int]:
+    """The graded results with the call's verdicts, and the number of statements
+    that could not be checked (the audit is then incomplete). Never raises."""
+    if provider is None or not results:
+        return results, 0
+    from applire.services.profile.reconcile.stance import exclude_unconfirmed
+
+    raw = profile.model_dump(mode="json") if hasattr(profile, "model_dump") else profile
+    view_profile = exclude_unconfirmed(copy.deepcopy(raw if isinstance(raw, dict) else {}))
+    view = sc.render_statement_check_profile(view_profile)
+    denied = sc.denied_posting_terms(keyword_ledger)
+    kind = "letter" if document_kind == "cover_letter" else ("cv" if document_kind == "cv" else "document")
+    model = str(getattr(provider, "model", "") or getattr(provider, "model_name", "") or type(provider).__name__)
+    sem = asyncio.Semaphore(STATEMENT_CHECK_PARALLEL)
+    bound = _Bound(STATEMENT_CHECK_MAX_CALLS)
+
+    jobs: list[tuple[int, str]] = []
+    for i, r in enumerate(results):
+        if not _asked(r.verdict):
+            continue
+        where, paragraph = statement_place(r.claim.location, tailored_data=tailored_data, letter_data=letter_data)
+        prompt = sc.build_statement_check_prompt(
+            statement=r.claim.text, where=where, document_kind=kind, language=document_language or "",
+            profile=view_profile, question=sc.GENERAL_QUESTION, paragraph=paragraph, denied_terms=denied,
+            facts=[_comparison_fact(r.verdict)],
+        )
+        jobs.append((i, prompt))
+
+    async def run(i: int, prompt: str):
+        try:
+            return i, await _check_one(provider, prompt, model, sem, bound)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("statement check failed for one statement (%s)", type(exc).__name__)
+            return i, (None, [], "", "")
+
+    outcomes = await asyncio.gather(*(run(i, p) for i, p in jobs))
+    out = list(results)
+    unchecked = 0
+    for i, (outcome, replies, analysis, entry) in outcomes:
+        if outcome is None:
+            unchecked += 1
+            continue
+        old = out[i].verdict
+        out[i] = ClaimResult(claim=out[i].claim, verdict=_final_verdict(old, outcome, replies, analysis, entry, view))
+    if unchecked:
+        logger.warning("statement check: %d of %d statements not checked", unchecked, len(jobs))
+    return out, unchecked
+
+
+# ── the fixed rule that stays: a posting term the person denied (ADR-103 cl. 6b) ──
+
+
+def _denied_forms(keyword_ledger: list[dict[str, Any]] | None) -> list[tuple[str, str]]:
+    """``(form, concept)`` for every ledger entry with status ``denied``: its concept
+    and surface forms, whitespace-folded, at least 2 characters."""
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for e in keyword_ledger or []:
+        if not isinstance(e, Mapping) or e.get("status") != "denied":
+            continue
+        concept = " ".join(str(e.get("concept") or "").split())
+        for f in [e.get("concept"), *(e.get("surface_forms") or [])]:
+            form = " ".join(str(f or "").split())
+            if len(form) >= 2 and form.casefold() not in seen:
+                seen.add(form.casefold())
+                out.append((form, concept or form))
+    return out
+
+
+def apply_denied_term_rule(
+    results: list[ClaimResult], keyword_ledger: list[dict[str, Any]] | None,
+) -> list[ClaimResult]:
+    """Per Oracle claim (SG-15 (3)): a denied posting term named, as a whole token
+    and case-folded, in a claim that is not ``not_applicable`` and outside the
+    claim's own denial segment → ``unbacked`` ``deniedTermNamed``. A claim the
+    Oracle marked not applicable (an honest denial, a stated limit, letter form, an
+    employer fact) is never read. Never raises."""
+    forms = _denied_forms(keyword_ledger)
+    if not forms:
+        return results
+    from applire.services.oracle.extract import named_in_denial_segment
+
+    out = list(results)
+    for i, r in enumerate(out):
+        if r.verdict.verdict == "not_applicable" or r.verdict.detail_key == "deniedTermNamed":
+            continue
+        text = r.claim.text or ""
+        folded = text.casefold()
+        for form, concept in forms:
+            m = re.search(r"(?<!\w)" + re.escape(form.casefold()) + r"(?!\w)", folded)
+            if m is None:
+                continue
+            try:
+                if named_in_denial_segment(text, text[m.start():m.end()]):
+                    continue
+            except Exception:  # noqa: BLE001 — a failed exemption check holds (fail-closed)
+                pass
+            params = {**(r.verdict.detail_params or {}), "term": text[m.start():m.end()], "concept": concept}
+            out[i] = ClaimResult(claim=r.claim, verdict=ClaimVerdict(
+                verdict="unbacked", checker="grounding", evidence=list(r.verdict.evidence),
+                detail=f"Names «{text[m.start():m.end()]}», a posting term the person said they do not have.",
+                figures=list(r.verdict.figures), detail_key="deniedTermNamed", detail_params=params,
+            ))
+            break
+    return out

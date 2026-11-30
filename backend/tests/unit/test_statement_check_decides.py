@@ -1,0 +1,266 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""ADR-103 "the call decides" (SG-13, SG-15): the call in the Oracle, the 3-of-5 rule,
+the comparisons as facts, the two rules that stay, the view, the splitter."""
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from applire.prompts import statement_check as sc
+from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict, TruthfulnessReport
+from applire.services.oracle import incomplete_reason
+from applire.services.oracle import statement_check as stc
+from applire.services.oracle.audit import audit_document
+from applire.services.oracle.extract import split_sentences
+
+
+class ScriptedProvider:
+    """A faithful double of the provider's ``aparse_json``: replies per statement text,
+    in order; ``"timeout"`` raises; every call is recorded."""
+
+    model = "double"
+
+    def __init__(self, script: dict[str, list[str]], default: str = "backed") -> None:
+        self.script = {k: list(v) for k, v in script.items()}
+        self.default = default
+        self.calls: list[str] = []
+
+    async def aparse_json(self, prompt, *, system=None, temperature=0.1, max_tokens=4096, disable_thinking=None, json_schema=None):
+        assert system == sc.STATEMENT_CHECK_SYSTEM_PROMPT and temperature == 0.0 and disable_thinking is True
+        statement = prompt.split("STATEMENT:", 1)[-1].split("\n", 2)[1] if "STATEMENT:" in prompt else prompt
+        key = next((k for k in self.script if k in prompt), None)
+        self.calls.append(key or statement[:40])
+        reply = self.script[key].pop(0) if key and self.script[key] else self.default
+        if reply == "timeout":
+            raise asyncio.TimeoutError()
+        if reply == "garbage":
+            return {"mock": True}
+        return {"analysis": f"double says {reply}", "verdict": reply, "profile_entry": "Python"}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_cache():
+    stc._CACHE.clear()
+    yield
+    stc._CACHE.clear()
+
+
+def _result(text: str, verdict: str = "unverifiable", key: str | None = "noCloseEvidence", checker: str = "grounding",
+            location: str = "summary[0]") -> ClaimResult:
+    return ClaimResult(claim=Claim(text=text, location=location, kind="sentence"),
+                       verdict=ClaimVerdict(verdict=verdict, checker=checker, detail_key=key))
+
+
+PROFILE = {
+    "work_experience": [{"id": "w1", "role": "Backend Engineer", "company": "Cargonaut", "start_date": "2021-03",
+                         "responsibilities": ["Built Python services."], "technologies": ["Python"]}],
+    "skills": [{"name": "Python"}],
+    "metadata": {"denied_concepts": [
+        {"concept": "full German documentation", "date": "2026-11-30", "source": "interview",
+         "statement": "My recognition application is filed; I received the Defizitbescheid in May."},
+        {"concept": "Kubernetes", "date": "2026-11-30", "source": "interview", "statement": "No."},
+    ]},
+}
+
+
+# ── the 3-of-5 rule ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("replies,outcome", [
+    (["backed"], "backed"),
+    (["not_backed"], None),                       # a single "not backed" never holds
+    (["not_backed", "backed", "backed", "backed", "backed"], "backed"),
+    (["not_backed", "not_backed", "backed", "not_backed", "backed"], "not_backed"),
+    (["not_backed", "not_backed", "backed", "backed", "backed"], "backed"),
+    (["cannot_tell", "cannot_tell", "cannot_tell", "backed", "backed"], "cannot_tell"),
+    (["not_backed", None, None, None, "not_backed"], None),   # fewer than 3 readable replies
+    (["not_backed", None, "not_backed", None, "not_backed"], "not_backed"),
+])
+def test_three_of_five_decides(replies, outcome):
+    assert stc.decide_replies(replies) == outcome
+
+
+def test_a_first_backed_reply_is_one_call_and_a_doubt_is_asked_four_more_times():
+    prov = ScriptedProvider({"Built services": ["backed"], "Led the team": ["not_backed", "backed", "backed", "not_backed", "backed"]})
+    results = [_result("Built services in Python."), _result("Led the team of twelve.")]
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        results, document_kind="cv", document_language="en", profile=PROFILE, provider=prov, tailored_data={}))
+    assert unchecked == 0
+    assert prov.calls.count("Built services") == 1
+    assert prov.calls.count("Led the team") == 5
+    assert out[0].verdict.verdict == "grounded" and out[0].verdict.detail_key == "statementBacked"
+    assert out[1].verdict.verdict == "grounded"      # 2 of 5 not backed: released
+    assert out[1].verdict.detail_params["statement_check_replies"] == "not_backed,backed,backed,not_backed,backed"
+
+
+def test_three_not_backed_replies_hold_with_the_calls_analysis():
+    prov = ScriptedProvider({"Led the team": ["not_backed", "not_backed", "backed", "not_backed", "backed"]})
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        [_result("Led the team of twelve.")], document_kind="cv", document_language="en", profile=PROFILE, provider=prov,
+        tailored_data={}))
+    v = out[0].verdict
+    assert unchecked == 0
+    assert (v.verdict, v.detail_key, v.checker) == ("unbacked", "statementNotBacked", "statement_check")
+    assert v.detail == "double says not_backed"
+    assert v.evidence[0].excerpt == "Python"
+
+
+def test_fewer_than_three_readable_replies_leave_the_statement_unchecked_and_the_audit_incomplete():
+    prov = ScriptedProvider({"Led the team": ["not_backed"] + ["timeout"] * 8})
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        [_result("Led the team of twelve.")], document_kind="cv", document_language="en", profile=PROFILE, provider=prov,
+        tailored_data={}))
+    assert unchecked == 1
+    assert out[0].verdict.detail_key == "noCloseEvidence"      # its verdict is kept, never "backed"
+
+
+def test_a_reply_in_the_wrong_shape_is_no_reply():
+    prov = ScriptedProvider({"Led the team": ["garbage"] * 10})
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        [_result("Led the team of twelve.")], document_kind="cv", document_language="en", profile=PROFILE, provider=prov,
+        tailored_data={}))
+    assert unchecked == 1
+
+
+def test_the_bound_counts_first_replies_and_reasks_and_past_it_a_statement_is_unchecked(monkeypatch):
+    monkeypatch.setattr(stc, "STATEMENT_CHECK_MAX_CALLS", 6)
+    prov = ScriptedProvider({}, default="not_backed")
+    results = [_result(f"Statement number {i} here.") for i in range(3)]
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        results, document_kind="cv", document_language="en", profile=PROFILE, provider=prov, tailored_data={}))
+    assert len(prov.calls) <= 6
+    assert unchecked >= 1
+
+
+def test_without_a_provider_nothing_is_asked_and_nothing_changes():
+    results = [_result("Led the team of twelve.")]
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        results, document_kind="cv", document_language="en", profile=PROFILE, provider=None, tailored_data={}))
+    assert out == results and unchecked == 0
+
+
+def test_a_verdict_is_reused_while_nothing_it_reads_changed():
+    prov = ScriptedProvider({"Led the team": ["not_backed"] * 5})
+    for _ in range(2):
+        asyncio.run(stc.apply_statement_check(
+            [_result("Led the team of twelve.")], document_kind="cv", document_language="en", profile=PROFILE,
+            provider=prov, tailored_data={}))
+    assert prov.calls.count("Led the team") == 5
+
+
+# ── the five comparisons are facts; the rules that stay hold ────────────────
+
+def test_a_comparison_flag_is_released_by_a_backed_answer_and_kept_as_the_cards_key_when_held():
+    chip = _result("Python", verdict="unbacked", key="skillNoEvidence", location="skills[0]")
+    prov = ScriptedProvider({"Python": ["backed"]})
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [chip], document_kind="cv", document_language="en", profile=PROFILE, provider=prov, tailored_data={}))
+    assert (out[0].verdict.verdict, out[0].verdict.detail_key) == ("grounded", "statementBacked")
+    assert out[0].verdict.detail_params["comparison"] == "skillNoEvidence"
+    stc._CACHE.clear()
+    prov = ScriptedProvider({"Python": ["not_backed"] * 5})
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [chip], document_kind="cv", document_language="en", profile=PROFILE, provider=prov, tailored_data={}))
+    assert (out[0].verdict.verdict, out[0].verdict.detail_key, out[0].verdict.checker) == (
+        "unbacked", "skillNoEvidence", "statement_check")
+
+
+@pytest.mark.parametrize("key", ["figureOnUnquantifiedWork", "figuresNoEvidence", "deniedTermNamed", "datesNotRecorded"])
+def test_a_rule_that_stays_holds_and_is_not_asked(key):
+    held = _result("Cut turnaround by 30%.", verdict="unbacked" if key != "figureOnUnquantifiedWork" else "misattributed",
+                   key=key, checker="numbers")
+    prov = ScriptedProvider({}, default="backed")
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [held], document_kind="cv", document_language="en", profile=PROFILE, provider=prov, tailored_data={}))
+    assert prov.calls == []
+    assert out[0].verdict == held.verdict
+
+
+def test_a_not_applicable_statement_is_not_asked():
+    na = _result("Dear Hiring Manager,", verdict="not_applicable", key="triageLetterForm")
+    prov = ScriptedProvider({}, default="not_backed")
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [na], document_kind="cover_letter", document_language="en", profile=PROFILE, provider=prov, letter_data={}))
+    assert prov.calls == [] and out == [na]
+
+
+LEDGER = [{"status": "denied", "concept": "Kubernetes", "surface_forms": ["K8s"]},
+          {"status": "gap", "concept": "Helm"}]
+
+
+def test_a_denied_posting_term_named_as_the_persons_holds():
+    out = stc.apply_denied_term_rule([_result("Operated kubernetes clusters in production.", verdict="grounded", key=None)], LEDGER)
+    assert (out[0].verdict.verdict, out[0].verdict.detail_key) == ("unbacked", "deniedTermNamed")
+    out = stc.apply_denied_term_rule([_result("Ran workloads on K8s.", verdict="grounded", key=None)], LEDGER)
+    assert out[0].verdict.detail_key == "deniedTermNamed"
+
+
+@pytest.mark.parametrize("text,verdict,key", [
+    ("I have not worked with Kubernetes, but I ran Docker.", "grounded", None),       # its own denial segment
+    ("Kubernetes is new to me; I will learn it.", "not_applicable", "triageCandidateLimit"),  # a stated limit, not read
+    ("Dear Kubernetes team,", "not_applicable", "triageLetterForm"),
+    ("Built Kubernetesque tooling.", "grounded", None),                                 # not a whole token
+    ("Used Helm charts.", "grounded", None),                                            # not denied
+])
+def test_the_denied_term_rule_leaves_these(text, verdict, key):
+    r = _result(text, verdict=verdict, key=key)
+    assert stc.apply_denied_term_rule([r], LEDGER) == [r]
+
+
+# ── the audit: incomplete when unchecked; the new keys cross the schema ─────
+
+CV = {"summary": "Backend engineer building Python services.", "work_history": [
+    {"id": "w1", "role": "Backend Engineer", "company": "Cargonaut", "start_date": "2021-03",
+     "bullets": ["Led the team of twelve engineers."]}], "skills": ["Python"]}
+
+
+def test_the_audit_holds_a_not_backed_statement_class_a_and_the_report_round_trips():
+    prov = ScriptedProvider({"Led the team": ["not_backed"] * 5})
+    rep = asyncio.run(audit_document("cv", PROFILE, tailored_data=CV, provider=prov, document_language=None,
+                                     statement_check=True))
+    held = [c for c in rep.claims if c.verdict.detail_key == "statementNotBacked"]
+    assert [c.claim.text for c in held] == ["Led the team of twelve engineers."]
+    assert held[0].verdict.delivery_class in ("A", "F")
+    assert incomplete_reason(rep) is None
+    again = TruthfulnessReport.model_validate(rep.model_dump(mode="json"))
+    assert again.claims[0].verdict.checker in ("statement_check", "grounding", "numbers")
+    assert [c.verdict.detail_key for c in again.claims if c.verdict.checker == "statement_check"]
+
+
+def test_the_audit_is_incomplete_when_a_statement_could_not_be_checked():
+    prov = ScriptedProvider({"Led the team": ["timeout"] * 10})
+    rep = asyncio.run(audit_document("cv", PROFILE, tailored_data=CV, provider=prov, document_language=None,
+                                     statement_check=True))
+    assert rep.statement_check_unavailable == 1
+    assert incomplete_reason(rep) == "placement_unavailable"
+
+
+def test_the_audit_without_the_switch_asks_nothing():
+    prov = ScriptedProvider({}, default="not_backed")
+    asyncio.run(audit_document("cv", PROFILE, tailored_data=CV, provider=prov, document_language="en"))
+    assert prov.calls == []
+
+
+# ── the view (SG-15 (2)) and the splitter (SG-15 (4)) ───────────────────────
+
+def test_the_view_carries_what_the_person_said_with_a_limit():
+    view = sc.render_statement_check_profile(PROFILE)
+    assert "The candidate stated they do NOT have: full German documentation; Kubernetes" in view
+    assert "The candidate said (about full German documentation): «My recognition application is filed; " \
+           "I received the Defizitbescheid in May.»" in view
+    assert "«No.»" not in view
+
+
+def test_the_view_leaves_out_a_withdrawn_limit_statement():
+    p = {"metadata": {"denied_concepts": [{"concept": "X", "statement": "I never did X at all.", "withdrawn_at": "2026-11-01"}]}}
+    assert "I never did X" not in sc.render_statement_check_profile(p)
+
+
+@pytest.mark.parametrize("text,n", [
+    ("Bei St. Aldate's NHS Trust betreue ich zwei Patienten. Danach mehr.", 2),
+    ("Erfahrung z. B. mit SAP und u. a. Excel. Weiter.", 2),
+    ("Budget ca. 6 Mio. € verantwortet. Weiter.", 2),
+])
+def test_the_splitter_does_not_split_after_an_abbreviation(text, n):
+    assert len(split_sentences(text)) == n

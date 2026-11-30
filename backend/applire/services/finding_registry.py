@@ -149,7 +149,10 @@ _DOC: dict[str, Entry] = {
     "ats:page-length@not_applicable": _e("S"),            # .docx: no pagination by kind
     "ats:page-length~page-length-not-applicable": _e("S"),
     # ── coverage (cl. 8): the coverage loop; residue S ───────────────────────────
-    "ats:narrative-evidence": _e(_F, None, "S"),
+    # SG-15 (Lead L's observation, routed to O): after GB-26 no loop demands the
+    # narrative evidence any more, so its delivered "fail" is information, never
+    # "the loop fixes it".
+    "ats:narrative-evidence": _e("S"),
     # ADV-6: n.a. = no Keyword Ledger for the job (no gap analysis ran — e.g. an
     # agent-door CV). Neither the recheck nor a regeneration builds one (both read
     # the latest GapAnalysis) → no one action clears it → S.
@@ -200,6 +203,13 @@ _DOC: dict[str, Entry] = {
         "datesNotRecorded", "institutionNotRecorded",
     )},
     "oracle@unbacked": _e(_F, "ask_true", "A"),          # unsupported term / bare unbacked
+    # ADR-103 (SG-13/SG-15): the call decides a statement. Held at 3 of 5 replies:
+    # the writer's truth round first (F), then the person (A, "Stimmt das?"). A held
+    # statement that a comparison had flagged keeps that comparison's key and card.
+    "oracle:statementNotBacked": _e(_F, "ask_true", "A"),
+    # ADR-103 cl. 6b: a posting term the person said they do not have, named as theirs.
+    # The writer removes it; what stays goes to the person with "Entfernen" only.
+    "oracle:deniedTermNamed": _e(_F, "remove_only", "A"),
     "oracle:inflatedAspirational": _e("A", "ask_achieved"),
     "oracle@inflated": _e("A", "ask_achieved"),
     # an Oracle verdict that is not a finding (grounded / n.a.) — report only
@@ -228,6 +238,7 @@ _DOC: dict[str, Entry] = {
         "fromLetterForm", "groundedUnion", "honestDenial", "noCheckableContent",
         "noCloseEvidence", "qualificationNamed", "triageEmployerFact",
         "postingTermNotHeld", "postingTermOtherLanguage",  # Sorbet WP-Q7 (MD-Q15)
+        "statementBacked", "statementCannotTell",  # ADR-103: the call's own non-flag answers
     )},
 
     # ── keyword buckets ──────────────────────────────────────────────────────────
