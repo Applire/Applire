@@ -1533,7 +1533,7 @@ async def _floor_ledgers_after_denial_check(db: AsyncSession, record: "MasterPro
     denials and the release corpus), upgrade off: it only records ``denied``.
     Nothing happens when the answer did not record a no (``worked_with``)."""
     from applire.models.gap import GapAnalysis
-    from applire.services.keyword_ledger import upgrade_ledger_for_concepts
+    from applire.services.keyword_ledger import assert_claimable_backed, upgrade_ledger_for_concepts
     from applire.services.profile.reconcile.denial_check import _fold
     from applire.services.profile.reconcile.stance import denial_release_corpus
 
@@ -1556,7 +1556,10 @@ async def _floor_ledgers_after_denial_check(db: AsyncSession, record: "MasterPro
         new_ledger, changed = upgrade_ledger_for_concepts(
             row.keyword_ledger, [concept], "", denied_concepts=denied, upgrade=False, vault_corpus=corpus,
         )
-        if changed:
+        # #318 / ADR-061: the affirmative invariant at this seam too (door parity);
+        # the confirmed no just removed X from technology lists.
+        new_ledger, violations = assert_claimable_backed(new_ledger, pj, seam="denial check answer")
+        if changed or violations:
             row.keyword_ledger = new_ledger
             moved += 1
     if moved:
