@@ -297,3 +297,21 @@ async def test_forgot_is_throttled_to_three_per_hour_per_account(async_db, sent,
                                                session_factory=lambda: same_session_factory(async_db))
     assert len(sent) == 3
     assert "t@example.org" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_reset_by_link_ends_the_persons_api_and_agent_tokens(env):
+    from applire.auth import tokens
+
+    db, client, _ = env
+    user = await add_user(db)
+    _, api = await tokens.create_token(db, user_id=user.id, scope="api", name="script")
+    _, agent = await tokens.create_token(db, user_id=user.id, scope="agent", name="kaile")
+    await db.commit()
+    assert await tokens.resolve_bearer(db, api, "api") is not None
+    _, raw = await _link(db, user, "reset")
+    r = await client.post("/api/auth/links/redeem", json={"token": raw, "password": GOOD_PW}, headers=H)
+    assert r.status_code == 204
+    assert await tokens.resolve_bearer(db, api, "api") is None
+    with pytest.raises(tokens.InvalidToken):
+        await tokens.resolve_agent_token(db, agent)

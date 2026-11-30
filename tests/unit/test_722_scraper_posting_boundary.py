@@ -330,8 +330,13 @@ def _mock_httpx_client(html: str):
     response.raise_for_status = MagicMock()
     client = AsyncMock()
     client.get = AsyncMock(return_value=response)
-    # Strawberry RD-7: tier 1 goes through safe_fetch.safe_get (client.send).
-    client.send = client.get
+    # Strawberry RD-7: tier 1 goes through safe_fetch.safe_get (client.send,
+    # streamed and read by safe_get itself): send answers with a real response.
+    import httpx
+
+    client.send = AsyncMock(
+        return_value=httpx.Response(200, text=html, headers={"content-type": "text/html; charset=utf-8"})
+    )
     response.status_code = 200
     response.headers = {}
     client.__aenter__ = AsyncMock(return_value=client)

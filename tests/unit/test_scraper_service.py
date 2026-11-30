@@ -7,6 +7,7 @@ All network I/O is mocked via unittest.mock.
 Run:
     pytest tests/unit/test_iter8_scraper.py -v
 """
+import httpx
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -70,8 +71,11 @@ def _mock_httpx_client(html: str):
     mock_client = AsyncMock()
     mock_client.get = AsyncMock(return_value=mock_response)
     # Strawberry RD-7: tier 1 goes through services.safe_fetch.safe_get, which
-    # builds a pinned request and calls client.send.
-    mock_client.send = mock_client.get
+    # builds a pinned request, calls client.send(..., stream=True) and reads
+    # the body itself (bounded): send answers with a real httpx response.
+    mock_client.send = AsyncMock(
+        return_value=httpx.Response(200, text=html, headers={"content-type": "text/html; charset=utf-8"})
+    )
     mock_response.status_code = 200
     mock_response.headers = {}
     mock_client.__aenter__ = AsyncMock(return_value=mock_client)
@@ -84,8 +88,11 @@ def _mock_playwright_cm(html: str):
     mock_page = AsyncMock()
     mock_page.content = AsyncMock(return_value=html)
 
+    mock_context = AsyncMock()
+    mock_context.new_page = AsyncMock(return_value=mock_page)
+
     mock_browser = AsyncMock()
-    mock_browser.new_page = AsyncMock(return_value=mock_page)
+    mock_browser.new_context = AsyncMock(return_value=mock_context)
 
     mock_pw = MagicMock()
     mock_pw.chromium.launch = AsyncMock(return_value=mock_browser)

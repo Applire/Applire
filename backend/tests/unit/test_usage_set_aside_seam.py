@@ -11,6 +11,7 @@ model. Provider: an in-test double; zero network, zero provider calls.
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -219,3 +220,39 @@ async def test_mark_as_read_is_refused_to_a_non_admin(two_admins):
     assert (await _read(client, "2999-01-01T00:00:00+00:00")).status_code == 403
     acting.user_id = admin_a.id
     assert await _shown(client) == (["first"], True, True)
+
+
+@pytest.mark.parametrize("figure", [float("inf"), float("-inf"), float("nan"), "12x", None])
+def test_a_figure_that_is_no_whole_number_sets_the_row_aside_without_raising(figure):
+    row = usage._set_aside({"prompt_tokens": figure, "completion_tokens": 10, "stage": "cv.write"})
+    if figure is None:  # an absent figure is a zero, not an implausible one
+        assert "_set_aside" not in row
+        return
+    assert row["_set_aside"]["field"] == "prompt_tokens"
+    assert (row["prompt_tokens"], row["completion_tokens"], row["total_tokens"]) == (0, 0, 0)
+
+
+class _EarlierClock(datetime):
+    """``datetime`` whose ``now`` lies ten minutes back: a call that ran before
+    the read mark and reaches the writer only after it (queued meanwhile)."""
+
+    @classmethod
+    def now(cls, tz=None):  # noqa: ANN001, ANN206
+        return datetime.now(tz) - timedelta(minutes=10)
+
+
+@pytest.mark.asyncio
+async def test_a_call_written_after_the_read_shows_even_when_it_ran_before_the_mark(
+    two_admins, monkeypatch
+):
+    db, client, _acting, _admin_a = two_admins
+    user = await add_user(db, email="someone@example.org")
+    await _call(user, 2**30, 0, stage="first")
+    [newest] = (await client.get("/api/admin/dashboard")).json()["usage_set_aside"]
+    assert (await _read(client, newest["at"])).status_code == 200
+    assert await _shown(client) == ([], False, False)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(usage, "datetime", _EarlierClock)
+        await _call(user, 2**31, 0, stage="queued")
+    assert await _shown(client) == (["queued"], True, True)
