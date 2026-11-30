@@ -39,6 +39,8 @@ from io import BytesIO
 
 from pypdf import PdfReader
 
+from applire.services.upload_limits import check_zip
+
 
 def parse_linkedin_zip(zip_bytes: bytes) -> str:
     """
@@ -51,6 +53,7 @@ def parse_linkedin_zip(zip_bytes: bytes) -> str:
         zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     except zipfile.BadZipFile as exc:
         raise ValueError(f"Uploaded file is not a valid ZIP archive: {exc}") from exc
+    check_zip(zf)  # MD-SG6: bounded in what it may unpack to
 
     names_lower = {n.lower(): n for n in zf.namelist()}
     sections: list[str] = []
