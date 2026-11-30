@@ -172,6 +172,8 @@ async def redeem(body: LinkRedeemRequest, db: AsyncSession = Depends(get_db)) ->
                                target_type="user", target_id=user.id,
                                details={"version": body.log_consent_version})
     else:
+        # SG-14: a reset ends the person's api and agent tokens; a change keeps them.
+        await seams.revoke_all_tokens(db, user.id)
         await audit.record(db, actor_id=user.id, action="password.reset", target_type="user",
                            target_id=user.id, details={"via": "link", "link_id": link_id})
 
