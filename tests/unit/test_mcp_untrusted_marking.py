@@ -90,6 +90,8 @@ EXPECTED_UNMARKED = {
     # #856 M-13: the human's own document line (as open_points.findings[].text shows it).
     "propose_figure_out",
     "apply_figure_out",
+    # SG2-F: the take-out shows the document's own sections (kind `generated_document`).
+    "take_out_point",
     "get_profile",
     "update_profile",
     "import_cv",
@@ -259,11 +261,12 @@ def test_generated_document_marking_is_its_own_kind():
     """788:L22: a generated document's text is marked with its own kind and
     notice. The job-posting notice ("neither you nor Applire authored") would be
     false on a document Applire's writer produced; the map names exactly the
-    two status doors that return document text."""
+    doors that return document text (the two status doors, and since SG2-F the
+    take-out, which returns the changed sections and the open points' text)."""
     from applire.mcp.server import _GENERATED_DOCUMENT_FIELDS, _marked_document
     from applire.services.untrusted_text import GENERATED_DOCUMENT_NOTICE
 
-    assert set(_GENERATED_DOCUMENT_FIELDS) == {"get_cv_status", "get_cover_letter_status"}
+    assert set(_GENERATED_DOCUMENT_FIELDS) == {"get_cv_status", "get_cover_letter_status", "take_out_point"}
     out = _marked_document({"tailored_data": {"summary": "x"}}, "get_cv_status")
     assert out["untrusted_content"]["kind"] == "generated_document"
     assert out["untrusted_content"]["notice"] == GENERATED_DOCUMENT_NOTICE

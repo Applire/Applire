@@ -1086,6 +1086,26 @@
         ]
       }
     },
+    "take_out_point": {
+      "cover_letter_id": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "cv_id": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
+      "text": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      }
+    },
     "undo_last_merge": {},
     "update_application": {
       "add_fact_pin": {
