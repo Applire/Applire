@@ -135,8 +135,13 @@ test.describe("F-8 — a re-check still running, on a phone", () => {
   test("download off with the checking line, the sheet loads, then the held card without a reload", async ({ page }) => {
     await stubDocuments(page, "en");
     const wire = await stubCvRecheck(page, { afterSave: false, pendingReads: 2 });
-    let navigations = 0;
-    page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations += 1; });
+    // "No reload" = one main-frame document load. `framenavigated` also counts the
+    // same-document history entries (the unsaved-draft guard pushes one); a
+    // `location.reload()` issues a second navigation request of type document.
+    let documentLoads = 0;
+    page.on("request", (r) => {
+      if (r.isNavigationRequest() && r.resourceType() === "document" && r.frame() === page.mainFrame()) documentLoads += 1;
+    });
     await page.goto(`/flow/${EDIT_FLOW_ID}/cv`);
     await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 30_000 });
     const download = page.getByTestId("command-download");
@@ -152,7 +157,7 @@ test.describe("F-8 — a re-check still running, on a phone", () => {
     await expect(download).toBeDisabled();
     await expect(download).toHaveAttribute("title", /^You can download once you have decided on/);
     expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
-    expect(navigations).toBe(1);
+    expect(documentLoads).toBe(1);
     await noOverflow(page);
     await shot(page, "f8-recheck-settled-held-en-mobile");
   });

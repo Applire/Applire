@@ -216,8 +216,13 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
   test("save → still checking, buttons off, review loading → the held card, no reload", async ({ page }) => {
     await stubDocuments(page, "de");
     const wire = await stubCvRecheck(page, { afterSave: true, pendingReads: 2 });
-    let navigations = 0;
-    page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations += 1; });
+    // "No reload" = one main-frame document load. `framenavigated` also counts the
+    // same-document history entries (the unsaved-draft guard pushes one); a
+    // `location.reload()` issues a second navigation request of type document.
+    let documentLoads = 0;
+    page.on("request", (r) => {
+      if (r.isNavigationRequest() && r.resourceType() === "document" && r.frame() === page.mainFrame()) documentLoads += 1;
+    });
     await page.goto(`/flow/${EDIT_FLOW_ID}/cv`);
     await expect(page.getByTestId("review-verdict")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("document-download-btn")).toBeEnabled();
@@ -238,7 +243,7 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
     expect(wire.patches).toBe(1);
     expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
     expect(wire.reads).toContain("held");
-    expect(navigations).toBe(1);
+    expect(documentLoads).toBe(1);
     await shot(page, "f8-recheck-settled-held-de-desktop");
   });
 
