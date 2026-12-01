@@ -24,6 +24,8 @@ renders. Applire never competes with you; you never bypass its checks.
   exactly like an id that does not exist. The token is re-checked on every call:
   if the person revokes it (or an admin disables the account), the next call is
   refused — tell the human; a new token and a restart are the fix, not a retry.
+  A password reset ends every token of the account; after a reset, create a new
+  token in your profile settings.
 - **No token yet, fresh install?** No tool mints one — a token is the person's
   own grant, so ask the human. On a brand-new install nobody can sign in until
   the instance is claimed: the operator opens `/setup` with the one-time code

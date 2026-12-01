@@ -126,3 +126,26 @@ describe("describeConflict (#604)", () => {
     expect(screen.getByTestId("existing").textContent).not.toMatch(/null|undefined/);
   });
 });
+
+describe("describeConflict — SG-16 import fields", () => {
+  it.each([
+    ["certifications", "date_obtained", "de", "Erworben"],
+    ["certifications", "expiry_date", "de", "Gültig bis"],
+    ["publications", "venue", "de", "Veröffentlicht in"],
+    ["publications", "published_date", "en", "Publication date"],
+    ["publications", "doi", "en", "DOI"],
+  ] as const)("%s.%s names the field in words (%s)", (section, field, locale, label) => {
+    const facts: ConflictFacts = {
+      entity_label: "Cloud Architect @ Example Cert Body",
+      section,
+      field,
+      existing_value_display: "2021-05",
+      incoming_value_display: "2022-01",
+      incoming_source: "cv_upload",
+    };
+    render(withIntl(<Probe facts={facts} />, locale));
+    const heading = screen.getByTestId("heading").textContent ?? "";
+    expect(heading).toContain(label);
+    expect(heading).not.toContain(field.replace("_", " "));
+  });
+});

@@ -1365,7 +1365,12 @@
       "credential_id": "Zertifikats-ID",
       "credential_url": "Zertifikats-URL",
       "summaryDe": "deine Selbstbeschreibung (Deutsch)",
-      "summaryEn": "deine Selbstbeschreibung (Englisch)"
+      "summaryEn": "deine Selbstbeschreibung (Englisch)",
+      "date_obtained": "Erworben",
+      "expiry_date": "Gültig bis",
+      "venue": "Veröffentlicht in",
+      "published_date": "Veröffentlichungsdatum",
+      "doi": "DOI"
     },
     "conflictSourceUnknown": "einer späteren Änderung",
     "threadNotApplied": "Etwas aus deiner Eingabe kam nicht an — und warum",
@@ -3187,7 +3192,11 @@
     "figuresFromStatedLimit": "Die Zahl stammt aus einer Grenze, die Du selbst angegeben hast — eine ehrliche Wiedergabe, keine neue Behauptung.",
     "groundedUnion": "Belegt durch mehrere Einträge Deines Profils zusammen.",
     "ledgerBackingQuote": "„{skill}“ hat die Job-Analyse mit einem wörtlichen, geprüften Zitat aus Deinem Profil belegt.",
-    "backingEquivalent": "Von der KI als treue Wiedergabe des Profil-Belegs beurteilt, den die Job-Analyse für eine hier genannte Anforderung festgehalten hat."
+    "backingEquivalent": "Von der KI als treue Wiedergabe des Profil-Belegs beurteilt, den die Job-Analyse für eine hier genannte Anforderung festgehalten hat.",
+    "statementNotBacked": "Dein Profil belegt diese Aussage so nicht.{reason_known, select, yes { {reason}} other {}}",
+    "statementCannotTell": "Aus Deinem Profil lässt sich das nicht sicher beurteilen.",
+    "deniedTermNamed": "Nennt „{term}“ – Du hast angegeben, dass Du das nicht hast.",
+    "statementBacked": "Dein Profil belegt diese Aussage."
   },
   "deniedConcepts": {
     "title": "Was laut deinen Antworten nicht auf dich zutrifft",

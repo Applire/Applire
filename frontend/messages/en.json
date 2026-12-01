@@ -1365,7 +1365,12 @@
       "credential_id": "Credential ID",
       "credential_url": "Credential URL",
       "summaryDe": "your self-description (German)",
-      "summaryEn": "your self-description (English)"
+      "summaryEn": "your self-description (English)",
+      "date_obtained": "Obtained",
+      "expiry_date": "Valid until",
+      "venue": "Published in",
+      "published_date": "Publication date",
+      "doi": "DOI"
     },
     "conflictSourceUnknown": "a later change",
     "threadNotApplied": "Something you said did not land — and why",
@@ -3187,7 +3192,11 @@
     "figuresFromStatedLimit": "The figure comes from a limit you stated yourself — an honest restatement, not a new claim.",
     "groundedUnion": "Backed by several entries of your profile together.",
     "ledgerBackingQuote": "The job analysis backed “{skill}” with a verified word-for-word quote from your profile.",
-    "backingEquivalent": "Judged by the AI a faithful restatement of the profile evidence the job analysis recorded for a requirement named here."
+    "backingEquivalent": "Judged by the AI a faithful restatement of the profile evidence the job analysis recorded for a requirement named here.",
+    "statementNotBacked": "Your profile does not back this statement as written.{reason_known, select, yes { {reason}} other {}}",
+    "statementCannotTell": "Your profile is not enough to judge this reliably.",
+    "deniedTermNamed": "Names “{term}”, which you said you do not have.",
+    "statementBacked": "Your profile backs this statement."
   },
   "deniedConcepts": {
     "title": "What doesn't apply to you, by your own answers",
