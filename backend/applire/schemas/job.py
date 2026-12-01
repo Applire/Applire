@@ -141,6 +141,10 @@ class JobAnalysisResponse(BaseModel):
     # #271 — the posting's leadership-vs-hands-on weighting. None for legacy rows
     # (nullable column) and for postings that name no leadership responsibility.
     leadership_emphasis: Optional[LeadershipEmphasis] = None
+    # SG-20 / migration 0096: what the posting states about the employer, the unit
+    # and the setting. None for an analysis made before this build; [] when the
+    # posting states nothing. Additive: an older analysis without it is valid.
+    job_context: Optional[list[str]] = None
     # E039/US220 (journey Branch F): set when this JD matches one of the user's
     # existing applications — a repost recognition hint, never a block. Enriched
     # by the caller (router / MCP tool), not by analyze_jd itself: the service

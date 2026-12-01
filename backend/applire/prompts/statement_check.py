@@ -24,11 +24,17 @@ from typing import Any, Iterable, Mapping
 
 
 #: The prompt's version, recorded with every measurement of it.
-STATEMENT_CHECK_PROMPT_VERSION = "v4"
+#: v5 (ruling SG-20, 2026-12-01): a sentence's employer part is judged against the
+#: job context (from the job analysis), never against the profile, and can only make
+#: the answer "cannot_tell"; without a job context it is not judged. v4 said only
+#: "a statement that only describes the employer ... answer backed", and a letter's
+#: "Your X fits my experience in Y" was held on its employer part (9 wrong holds over
+#: the 82 stored documents, o/report-wave2.md).
+STATEMENT_CHECK_PROMPT_VERSION = "v5"
 
 STATEMENT_CHECK_SYSTEM_PROMPT = """Applire helps one person apply for one job. It keeps the person's profile (what they have recorded about their work, skills, qualifications and languages, and what they said they do not have), writes a CV and a cover letter from it, and checks every statement in those documents against the profile before the person sends them under their own name.
 
-You do this check for one statement. You get the statement, where it stands in the document, the whole profile, and what simple word-by-word comparisons found. You decide whether the profile backs the statement as it is written.
+You do this check for one statement. You get the statement, where it stands in the document, the whole profile, sometimes a short job context taken from the job posting (facts about the employer, never about the person), and what simple word-by-word comparisons found. You decide whether the profile backs the statement as it is written.
 
 Why it matters, both ways:
 - If you answer "not_backed" for a statement the profile does back, the document is held back and the person has to deal with a problem that is not there. That costs their time and teaches them to ignore the checks.
@@ -41,7 +47,7 @@ How to read:
 - A statement is not backed when it adds something the profile does not record, makes a figure, level, scope or result different or larger, places work at a different employer, project or role than the profile does, or claims something the person said they do not have. One added name of a tool, standard, system or interface is enough, even when the rest of the statement repeats a profile line word for word.
 - Results and work: a result the profile records for a role or project may stand in the same sentence as other work of that same role or project; a comma, a semicolon, "and" or the order of the clauses does not make a cause. But when the words of the statement say that the work caused the result ("thereby", "as a result", "which led to", "through", "by doing this", "dadurch", "damit", "wodurch", "so dass", "durch", or the work as the subject of the result: "the new charts cut the deploy time"), check the profile for that cause: if the profile records the result without saying that it came from this work, the statement is not backed, even though the work and the result are each recorded.
 - Work the person said has no figure: a statement that gives that work a figure as its result is not backed.
-- A statement that only describes the employer or the job, and claims nothing about the person, needs no backing: answer "backed".
+- The employer and the job: a sentence can say something about the employer, the team or the job ("Your plant builds X", "the role sits in Y") and something about the person ("which fits my experience in Z"). Judge the person's part against the profile only; anything the person did, has, knows or can is the person's part, and the job context never backs it. Judge the employer's part against the job context when one is shown: if the job context backs it, it is fine; if not, the answer can be at most "cannot_tell" for that part. An employer part is never a reason for "not_backed". When no job context is shown, do not judge the employer's part at all. A sentence about the employer only, with no claim about the person, is "backed" when the job context backs it or none is shown, and "cannot_tell" when a job context is shown and does not back it.
 - The comparison results are facts about spelling and position, not verdicts. They miss translations, paraphrases and wording that differs, and they may point at the wrong line. Use them as pointers; decide from the profile.
 - Answer "cannot_tell" only when the profile shown is not enough to decide.
 
@@ -304,6 +310,23 @@ def render_comparison_fact(fact: Mapping[str, Any]) -> str | None:
     return None
 
 
+#: SG-20: the block's own label; ``untrusted_text.fence`` adds "(quoted from the job posting)".
+JOB_CONTEXT_HEADER = "Job context (about the employer, not about the candidate)"
+
+
+def render_job_context(job_context: Iterable[str] | None) -> str:
+    """ADR-084 embedding point 30 (Form A, block): the job context, one item per
+    line inside the fence, re-bounded here (``services.job_context.bound_job_context``:
+    8 items, 240 characters each). ``""`` when there is nothing to show."""
+    from applire.services.job_context import bound_job_context
+    from applire.services.untrusted_text import fence
+
+    items = bound_job_context(list(job_context) if job_context is not None and not isinstance(job_context, str) else [])
+    if not items:
+        return ""
+    return fence("\n".join(f"- {x}" for x in items), header=JOB_CONTEXT_HEADER)
+
+
 def build_statement_check_prompt(
     *,
     statement: str,
@@ -315,10 +338,13 @@ def build_statement_check_prompt(
     paragraph: str | None = None,
     denied_terms: Iterable[str] = (),
     facts: Iterable[Mapping[str, Any]] = (),
+    job_context: Iterable[str] | None = None,
 ) -> str:
     """The user prompt for one statement. *profile* is the profile JSON with
     unconfirmed items already removed (the caller's job, as for every truth
-    input); *document_kind* is ``cv`` or ``letter``."""
+    input); *document_kind* is ``cv`` or ``letter``. *job_context* (SG-20) is the
+    application's ``job_analyses.job_context``; ``None`` or empty leaves the block
+    out (the rule alone applies)."""
     lang = {"en": "English", "de": "German"}.get((language or "").lower(), language or "unknown")
     doc = "CV" if document_kind == "cv" else "cover letter"
     parts = [f"Document: {doc}, written in {lang}.", f"Where the statement stands: {_txt(where)}"]
@@ -330,6 +356,9 @@ def build_statement_check_prompt(
     nf = render_no_figure_records(profile)
     if nf:
         parts.append("Work the person said has no figure:\n" + "\n".join(f"- {x}" for x in nf))
+    jc = render_job_context(job_context)
+    if jc:
+        parts.append(jc)
     dt = [t for t in dict.fromkeys(_txt(t) for t in denied_terms) if t]
     if dt:
         parts.append("Posting terms the person said they do not have (for this job):\n" + "\n".join(f"- {x}" for x in dt))

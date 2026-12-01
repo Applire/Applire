@@ -60,6 +60,7 @@ async def build_self_audit_report(
     posting_titles: tuple[str, ...] = (),
     placement: bool = False,
     statement_check: bool = True,
+    job_context: list[str] | None = None,
 ) -> dict[str, Any] | None:
     """Truthfulness report as a JSONB-safe dict, or None on any failure.
 
@@ -88,6 +89,9 @@ async def build_self_audit_report(
     ``statement_check`` (ADR-103): the call that decides each statement — on for
     every production caller (the loop's truth round and the delivered report read
     the same instrument, ADR-099 cl. 4(b)); inert without a ``provider``.
+
+    ``job_context`` (SG-20): the application's ``job_analyses.job_context``, read by
+    the statement check only; ``None`` = the rule alone.
     """
     try:
         if tailored_data is not None:
@@ -101,6 +105,7 @@ async def build_self_audit_report(
                 posting_titles=posting_titles,
                 placement=placement,
                 statement_check=statement_check,
+                job_context=job_context,
                 # ADR-068 clause 7 scoping (flagged deviation, see
                 # audit_document's own docstring): keep the OLDER, broader
                 # entailment mechanism off during generation — ``provider``
@@ -118,6 +123,7 @@ async def build_self_audit_report(
                 form_inputs=form_inputs,
                 entailment=False,
                 statement_check=statement_check,
+                job_context=job_context,
             )
         else:
             return None

@@ -98,6 +98,8 @@ _DRAFT: dict = {
     # exactly JD_SCHEMA_KEYS on this draft, and the reviewer's check 2e grounds
     # this field's wording against the posting.
     "education_requirement": "Master's degree in computer science or a related field",
+    # SG-20 / migration 0096: a schema key since prompt v15 (check 1d grounds it).
+    "job_context": ["Berlin-based analytics company"],
     "berufsbild_code": None,
     "berufsbild_label": None,
     "scope_requirements": [

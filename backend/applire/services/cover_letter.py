@@ -2552,6 +2552,8 @@ async def _render_cover_letter_body(
                             form_inputs=pre_gen or None,
                             document_language=detected_language,
                             keyword_ledger=keyword_ledger,
+                            # SG-20: the job context (None before migration 0096)
+                            job_context=getattr(job, "job_context", None),
                         ),
                         profile_json=profile.profile_json if profile else {},
                         source_material=grounding_source,
@@ -5210,6 +5212,7 @@ async def _letter_truth_audit(
     form_inputs: dict | None,
     document_language: str | None,
     keyword_ledger: list[dict] | None = None,
+    job_context: list[str] | None = None,
 ) -> dict | None:
     """ADR-099 cl. 4(b) — the ONE truthfulness instrument of a letter: the truth
     round in generation and the delivered report call this with the same provider,
@@ -5224,6 +5227,8 @@ async def _letter_truth_audit(
         form_inputs=form_inputs,
         document_language=document_language,
         keyword_ledger=keyword_ledger,
+        # SG-20: the job context of this letter's posting (None before migration 0096)
+        job_context=job_context,
     )
 
 
@@ -5621,6 +5626,8 @@ async def _update_ats_report_letter(
                 or (resolve_jd_language(judgement_job) if judgement_job else None)
             ),
             keyword_ledger=ledger,
+            # SG-20: the job context of this letter's posting (None before migration 0096)
+            job_context=getattr(judgement_job, "job_context", None),
         )
         # None = the self-audit could not run (it never raises).
         cl.truthfulness_report = _new_truth if _new_truth is not None else _previous_truth

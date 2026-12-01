@@ -326,9 +326,12 @@ async def apply_statement_check(
     tailored_data: Mapping[str, Any] | None = None,
     letter_data: Mapping[str, Any] | None = None,
     keyword_ledger: list[dict[str, Any]] | None = None,
+    job_context: list[str] | None = None,
 ) -> tuple[list[ClaimResult], int]:
     """The graded results with the call's verdicts, and the number of statements
-    that could not be checked (the audit is then incomplete). Never raises."""
+    that could not be checked (the audit is then incomplete). Never raises.
+    ``job_context`` (SG-20) is the application's ``job_analyses.job_context``;
+    ``None`` (an analysis made before it, or no job) leaves the block out."""
     if provider is None or not (results or (tailored_data or {}).get("languages")):
         return results, 0
     from applire.services.profile.reconcile.stance import exclude_unconfirmed
@@ -352,7 +355,7 @@ async def apply_statement_check(
         prompt = sc.build_statement_check_prompt(
             statement=r.claim.text, where=where, document_kind=kind, language=document_language or "",
             profile=view_profile, question=sc.GENERAL_QUESTION, paragraph=paragraph, denied_terms=denied,
-            facts=[_comparison_fact(r.verdict)],
+            facts=[_comparison_fact(r.verdict)], job_context=job_context,
         )
         jobs.append((i, prompt))
 

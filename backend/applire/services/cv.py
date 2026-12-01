@@ -5316,6 +5316,7 @@ async def _render_cv_background(
                         document_language=document_language,
                         keyword_ledger=keyword_ledger,
                         posting_titles=_audit_posting_titles(job, writer_role_title),
+                        job_context=getattr(job, "job_context", None),
                     )
                     # Inside the try deliberately. ``run_truth_round`` is
                     # written never to raise, but "never raises" asserted only by
@@ -7524,6 +7525,7 @@ async def _truth_audit(
     keyword_ledger: list[dict] | None,
     posting_titles: tuple[str, ...] = (),
     fields: bool = False,
+    job_context: list[str] | None = None,
 ) -> dict | None:
     """ADR-099 cl. 4(b) — the ONE truthfulness instrument of a CV: the generation
     loop's truth round and the delivered report (``_update_ats_report``) both call
@@ -7543,6 +7545,8 @@ async def _truth_audit(
         keyword_ledger=keyword_ledger,
         posting_titles=posting_titles,
         placement=fields,
+        # SG-20: the job context of this CV's posting (None before migration 0096)
+        job_context=job_context,
     )
 
 
@@ -7818,6 +7822,8 @@ async def _update_ats_report(
             # MD-Q17 F3: the same titles the generation loop's truth round read.
             posting_titles=await _posting_titles_for(record, db, owner),
             fields=True,
+            # SG-20: the job context of this CV's posting (None before migration 0096)
+            job_context=getattr(judgement_job, "job_context", None),
         )
         # None = the self-audit could not run (it never raises).
         record.truthfulness_report = _new_truth if _new_truth is not None else _previous_truth

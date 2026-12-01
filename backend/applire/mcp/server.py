@@ -642,6 +642,9 @@ _JD_DERIVED_FIELDS: dict[str, list[str]] = {
         # sentence exactly as easily as in a requirement.
         "education_requirement",
         "scope_requirements[].quote", "leadership_emphasis.quote",
+        # SG-20 / migration 0096: the facts the posting states about the employer
+        # are the extraction's reading of posting text, like every field here.
+        "job_context",
         # 788:L2 (the MCP injection canary lane): the model's free-text reading
         # of the posting's seniority is stored unconstrained (models/job.py
         # `Text`, no closed set) — an obedient extraction put the canary there
@@ -2209,9 +2212,14 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
     # 788:106: the self-audit's own derivation (record's pinned language, else
     # the JD's; job-less -> None keeps the seam off, fail-open).
     document_language = getattr(record, "document_language", None)
+    # SG-20: the posting's job context for the statement check (None = the rule alone).
+    try:
+        job = await db.get(JobAnalysis, record.job_analysis_id)
+    except Exception:
+        job = None
+    job_context = getattr(job, "job_context", None) if job else None
     if not document_language:
         try:
-            job = await db.get(JobAnalysis, record.job_analysis_id)
             document_language = resolve_jd_language(job) if job else None
         except Exception:
             document_language = None
@@ -2225,6 +2233,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
                 statement_check=True,  # ADR-103: the self-audit's setting
                 placement=True,  # ADR-101: the delivered report's comparison
+                job_context=job_context,  # SG-20
             )
         else:
             report = await oracle_svc.audit_document(
@@ -2240,6 +2249,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
                 statement_check=True,  # ADR-103: the self-audit's setting
+                job_context=job_context,  # SG-20
             )
     except ownership.OwnedNotFound:
         raise  # foreign = missing: the wrapper answers not_found (S-10)

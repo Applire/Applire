@@ -15,6 +15,17 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
+# Prompt version: v15 (Sorbet security-and-gate-2, ruling SG-20, 2026-12-01): JOB CONTEXT — a new
+#   output, "job_context": up to 8 short statements of what the posting says about the employer,
+#   the unit or team and the setting (what the employer makes or does, the unit, the setting,
+#   the place, the size), in the posting's language. Its one consumer is the statement check
+#   (prompts/statement_check.py, ADR-103 v5), which judges a letter's sentence about the employer
+#   against it instead of against the person's profile. Never a requirement, an offer or a
+#   culture label (those have their fields). Step 2 of applire-prompt-first: no field carried
+#   this before (v12 removed an employer-facts bullet from the concept lists; the facts had no
+#   home). Measured before/after on the 18 gate-set postings, n = 3 each, for the fields that
+#   must not move (Runs/Sorbet/security-and-gate-2/o/report-wave2.md, wave 2b).
+#
 # Prompt version: v14 (Hazelnut build 7 / WP-G, 2026-11-07, line 787:213): ONE THING, TWO
 #   NAMES — a requirement followed by the bracketed name of that same thing ("Structured
 #   handovers (SBAR)", "Kontinuierlicher Verbesserungsprozess (KVP)") is ONE requirement: the
@@ -192,7 +203,8 @@ Schema:
   "leadership_emphasis": {
     "emphasis": "leadership_led|balanced|hands_on_led — how the posting weighs PEOPLE-leadership against hands-on/individual-contributor work",
     "quote": "the posting's own sentence that establishes it, verbatim — this is the facet's identity"
-  }
+  },
+  "job_context": ["short facts the posting states about the employer, the unit and the setting — see JOB CONTEXT below"]
 }
 
 FIELD SHAPE — required_skills / nice_to_have_skills / keywords:
@@ -330,8 +342,19 @@ Wege" is not implied by a flat org chart, "Startup-Kultur" is not implied by a y
 company. An empty
 array is the correct answer for a posting that describes no culture.
 
-OUTPUT LANGUAGE: emit "required_skills", "nice_to_have_skills", "keywords" and
-"company_culture_signals" in the posting's own language, in the posting's own words —
+JOB CONTEXT (what the posting says about the employer, not about the candidate):
+"job_context" lists the facts the posting itself states about the EMPLOYER and where the job
+sits: what the employer makes or does, the unit or team the role belongs to, the setting the
+work happens in, the place, the size. At most 8 entries; each is ONE short plain statement
+(at most 20 words) close to the posting's own words — "Herstellung von Getrieben für
+Landmaschinen", "Finance team of six reporting to the CFO", "Standort Ulm, rund 300
+Beschäftigte". Never put here what the employer wants from the candidate (that is the
+requirements), what it offers (salary, benefits, working model, employment terms), or a
+culture value (that is company_culture_signals), and never a fact the posting does not state.
+An empty array is the correct answer for a posting that says nothing about the employer.
+
+OUTPUT LANGUAGE: emit "required_skills", "nice_to_have_skills", "keywords",
+"company_culture_signals" and "job_context" in the posting's own language, in the posting's own words —
 never translated, never two languages in one analysis. The user prompt states which
 language that is. These terms are matched LITERALLY against the candidate's documents,
 which follow the posting's language, so a translated term
@@ -368,7 +391,7 @@ def build_user_prompt(jd_text: str) -> str:
     return (
         "Analyse the following job description and return the structured JSON.\n\n"
         f"POSTING LANGUAGE: {lang}. Emit required_skills, nice_to_have_skills, "
-        f"keywords and company_culture_signals in {lang}, using the posting's own "
+        f"keywords, company_culture_signals and job_context in {lang}, using the posting's own "
         "words. The controlled vocabularies (seniority_level, scope_requirements "
         "kinds/comparators/levels, leadership_emphasis) stay English regardless.\n\n"
         + fence(jd_text, header="JOB DESCRIPTION")

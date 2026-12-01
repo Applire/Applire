@@ -93,6 +93,9 @@ JD_SCHEMA_KEYS: frozenset[str] = frozenset(
         "keywords",
         "seniority_level",
         "company_culture_signals",
+        # SG-20 (2026-12-01): the facts the posting states about the employer —
+        # in the reviewer's view because check 1d grounds them.
+        "job_context",
         "language_requirement",
         # Founder ruling B-2 / migration 0068 (#675 line 78) — the posting's own
         # education bar. In the reviewer's view because the reviewer grounds its
