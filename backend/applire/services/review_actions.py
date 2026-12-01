@@ -189,21 +189,28 @@ async def load_document(kind: Kind, doc_id: uuid.UUID, db: AsyncSession, *, user
 async def reaudit(
     kind: Kind, record, db: AsyncSession, *, user_id: uuid.UUID | None = None,
     keep_reports_on_failure: bool = False,
-) -> None:
+) -> bool:
     """The document re-audit, AWAITED (ADR-090 cl. 3/4) — the exact function the
     section editor's background task runs. It commits. ``keep_reports_on_failure``
     (the re-check of unchanged content) keeps the stored truthfulness and critic
-    reports when their model work fails."""
+    reports when their model work fails.
+
+    Sorbet F-9: returns False when a newer save replaced the pending marker the
+    re-audit started under — its result was not written, and the document is
+    NOT noted as audited (the newer save's own re-check is still to come)."""
     if kind == "cv":
         from applire.services.cv import _update_ats_report
 
-        await _update_ats_report(record, db, keep_reports_on_failure=keep_reports_on_failure)
+        settled = await _update_ats_report(record, db, keep_reports_on_failure=keep_reports_on_failure)
     else:
         from applire.services.cover_letter import _update_ats_report_letter
 
-        await _update_ats_report_letter(record, db, keep_reports_on_failure=keep_reports_on_failure)
+        settled = await _update_ats_report_letter(record, db, keep_reports_on_failure=keep_reports_on_failure)
     await db.refresh(record)
+    if settled is False:
+        return False
     note_audited(kind, record)
+    return True
 
 
 def findings_of(record, *, user_id: uuid.UUID | None = None) -> list[rs.GroupOneFinding]:

@@ -187,3 +187,58 @@ def test_a_conflict_entry_that_is_not_an_object_is_skipped():
 
     assert _conflicts_waiting(["x", 3, None, {"section": "skills"}]) == [{"kind": "other", "section": "skills"}]
     assert _conflicts_waiting(None) == []
+
+
+# ── the review action's awaited re-audit (review_actions.reaudit) ──
+
+
+async def _recheck_with(db, ready_cv, second_save):  # noqa: F811
+    from applire.services import cv as cv_mod
+    from applire.services import review_actions
+
+    with ExitStack() as stack:
+        for p in _cv_patches(truth=GREEN):
+            stack.enter_context(p)
+        if second_save is not None:
+            stack.enter_context(patch.object(cv_mod, "_truth_audit", new=AsyncMock(side_effect=second_save)))
+        return await review_actions.recheck("cv", ready_cv.id, db)
+
+
+@pytest.mark.asyncio
+async def test_an_outdated_reaudit_of_a_review_action_does_not_mark_the_document_audited(db, ready_cv):  # noqa: F811
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from applire.models.cv import GeneratedCV
+    from applire.services import review_actions
+
+    await _reaudit_cv(db, ready_cv, truth=GREEN)
+    ready_cv.section_overrides = {"summary": "first edit"}
+    audit_state.mark_pending(ready_cv)
+    await db.commit()
+    factory = async_sessionmaker(db.bind, expire_on_commit=False)
+
+    async def second_save(*a, **k):
+        async with factory() as other:
+            rec = await other.get(GeneratedCV, ready_cv.id)
+            rec.section_overrides = {"summary": "second edit"}
+            audit_state.mark_pending(rec)
+            await other.commit()
+        return GREEN
+
+    out = await _recheck_with(db, ready_cv, second_save)
+    assert out.record.section_overrides == {"summary": "second edit"}
+    assert audit_state.pending(out.record) is True
+    assert review_actions.audited_current("cv", out.record) is False
+
+
+@pytest.mark.asyncio
+async def test_a_reaudit_under_its_own_marker_marks_the_document_audited(db, ready_cv):  # noqa: F811
+    from applire.services import review_actions
+
+    await _reaudit_cv(db, ready_cv, truth=GREEN)
+    ready_cv.section_overrides = {"summary": "first edit"}
+    audit_state.mark_pending(ready_cv)
+    await db.commit()
+    out = await _recheck_with(db, ready_cv, None)
+    assert audit_state.pending(out.record) is False
+    assert review_actions.audited_current("cv", out.record) is True
