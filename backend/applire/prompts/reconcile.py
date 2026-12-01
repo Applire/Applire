@@ -600,6 +600,18 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   it). Planted denials: held "no" 4/4, off-topic "nicht" 0/4. Records:
   ``Documents/Runs/Sorbet/security-and-gate-2/v/report-wave3.md``.
 
+* **36,132 (Sorbet security-and-gate-2 MD-SG25, 2026-12-01: a limit on the person's own part stays in the bullet).**
+  One sentence after the #860 owner sentence in add_bullets, nothing else
+  touched. Re-probe V-9: „… erstelle ich darin die konsolidierten Quartalszahlen
+  mit. Verantwortlich zeichnet unsere Leiterin Rechnungswesen …" was stored
+  without its limit (shipped LOST 14/30, old 5/30; neither text had a rule for
+  it). gpt-6-luna@eu, reasoning off, persisted calls byte for byte: the two
+  calls LOST 0/10 each, owner or "number two" kept 10/10 each; eight constructed
+  limits (signs off, deputy, assisted, a share of a whole; under someone's lead,
+  co-wrote, signed off, stood in) kept 9-10/10 each; plain own work 0/40 with an
+  invented limit; a lead with a named helper 0/20 turned into a share; the #860,
+  placement, #861, label-skill and per-op-kind controls in report-md-sg25.md.
+
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
 data 1.84:1 to 4.17:1, and the failure rates run the same way) and the
@@ -686,6 +698,11 @@ Operations:
   um ein Drittel verkürzt"); a result the answer only places in the person's time
   keeps that ("In dieser Zeit stieg die Liefertreue auf 97 %"). Such a result is
   never written as the person's own achievement.
+  The same holds for the person's own PART in a task: what the answer says
+  limits it (someone else is responsible or signs off; they deputise, assist,
+  work under someone's lead or do it with others; their share of a larger
+  whole) stays in the bullet with the fact ("Bereitet den Monatsabschluss mit
+  vor; Freigabe durch den Leiter Controlling").
   NOT A SECOND TIME (783:L43): compare each bullet with the bullets the target
   ALREADY holds. One that states the same fact in other words — no new figure,
   scope, tool or outcome — is already there: leave it out, even when the
