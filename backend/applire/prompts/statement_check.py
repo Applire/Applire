@@ -31,12 +31,17 @@ from typing import Any, Iterable, Mapping
 #: "Your X fits my experience in Y" was held on its employer part (9 wrong holds over
 #: the 82 stored documents, o/report-wave2.md).
 STATEMENT_CHECK_PROMPT_VERSION = "v4+employer-rule"  # the letter prompt; not the three-rule "v5" trial of 2026-11-30
-STATEMENT_CHECK_PROMPT_VERSIONS: dict[str, str] = {"cv": "v4", "letter": STATEMENT_CHECK_PROMPT_VERSION}
+#: "v4+C1" (O-8, 2026-12-01; CV only): v4 with its no-figure rule narrowed to a result figure the
+#: profile does not record for that work; a recorded count, size or period is not such a figure. v4
+#: held the person's own recorded count ("six major projects") on work they said has no figure
+#: (o/report-md-sg21.md: those splits 3 and 2 of 10 -> 1 and 0, catches and planted kept).
+STATEMENT_CHECK_PROMPT_VERSION_CV = "v4+C1"
+STATEMENT_CHECK_PROMPT_VERSIONS: dict[str, str] = {"cv": STATEMENT_CHECK_PROMPT_VERSION_CV, "letter": STATEMENT_CHECK_PROMPT_VERSION}
 
 #: SG-20 (coordinator, 2026-12-01): the employer rule and the job-context block are a LETTER matter (the
 #: employer-fit sentence exists only in letters). A CV statement gets the v4 prompt byte for byte: replays
 #: showed the employer-rule text raising "not backed" on CV statements about the person (o/report-wave2.md).
-#: The CV system prompt — v4, unchanged since 0ab12902.
+#: The CV system prompt — v4 as of 0ab12902, with ONE line changed by O-8 ("v4+C1"): the no-figure rule.
 STATEMENT_CHECK_SYSTEM_PROMPT_CV = """Applire helps one person apply for one job. It keeps the person's profile (what they have recorded about their work, skills, qualifications and languages, and what they said they do not have), writes a CV and a cover letter from it, and checks every statement in those documents against the profile before the person sends them under their own name.
 
 You do this check for one statement. You get the statement, where it stands in the document, the whole profile, and what simple word-by-word comparisons found. You decide whether the profile backs the statement as it is written.
@@ -51,7 +56,7 @@ How to read:
 - Where the statement stands is part of what it says: a bullet under a role claims the work for that role and employer, even when the bullet gives its own dates; work the profile records for another role, printed under this one, is not backed; a sentence in a letter paragraph is read together with that paragraph.
 - A statement is not backed when it adds something the profile does not record, makes a figure, level, scope or result different or larger, places work at a different employer, project or role than the profile does, or claims something the person said they do not have. One added name of a tool, standard, system or interface is enough, even when the rest of the statement repeats a profile line word for word.
 - Results and work: a result the profile records for a role or project may stand in the same sentence as other work of that same role or project; a comma, a semicolon, "and" or the order of the clauses does not make a cause. But when the words of the statement say that the work caused the result ("thereby", "as a result", "which led to", "through", "by doing this", "dadurch", "damit", "wodurch", "so dass", "durch", or the work as the subject of the result: "the new charts cut the deploy time"), check the profile for that cause: if the profile records the result without saying that it came from this work, the statement is not backed, even though the work and the result are each recorded.
-- Work the person said has no figure: a statement that gives that work a figure as its result is not backed.
+- Work the person said has no figure: a statement that gives that work a result figure the profile does not record for it is not backed. A count, size or period the profile records for that same work (for example how many projects) is not such a figure.
 - A statement that only describes the employer or the job, and claims nothing about the person, needs no backing: answer "backed".
 - The comparison results are facts about spelling and position, not verdicts. They miss translations, paraphrases and wording that differs, and they may point at the wrong line. Use them as pointers; decide from the profile.
 - Answer "cannot_tell" only when the profile shown is not enough to decide.

@@ -205,7 +205,7 @@ def _carried(prov) -> bool:
 
 @pytest.mark.asyncio
 async def test_a_cv_statement_never_sees_the_job_context(seeded):  # noqa: F811
-    """SG-20 is a letter matter: a CV statement gets the v4 prompt byte for byte."""
+    """SG-20 is a letter matter: a CV statement gets the CV prompt byte for byte."""
     from applire.prompts.statement_check import JOB_CONTEXT_HEADER, STATEMENT_CHECK_SYSTEM_PROMPT_CV
 
     await _set_job_context(seeded, JC)
@@ -259,13 +259,13 @@ async def test_the_agents_audit_of_the_stored_document_reads_the_job_context(see
         assert _carried(prov)
 
 
-CV_SYSTEM_SHA256 = "bdb0d4c3f60278103f1195c427788626c5bdc1b210758b2f62f102162367148c"
+CV_SYSTEM_SHA256 = "67d380f4a427d2a08148f7f28493075bcbd9a37de64391296e8383ae491c77c1"  # v4+C1 (O-8), as measured
 CV_PROMPT_SHA256 = "558e706a5b9ad12320d66dc3d932e9804da0155261d6a82f915ea18c93353f3c"
 
 
-def test_the_cv_prompt_is_v4_byte_for_byte():
-    """The pins are sha256 values of ``prompts/statement_check.py`` at 0ab12902 (prompt v4):
-    its system prompt, and its user prompt for the input below. A CV statement in the merged
+def test_the_cv_prompt_is_the_measured_one_byte_for_byte():
+    """The system pin is the sha256 of the CV system prompt measured in O-8 ("v4+C1": v4 at
+    0ab12902 with its no-figure line changed); the user-prompt pin is v4's, for the input below. A CV statement in the merged
     code gets exactly those bytes, job context given or not."""
     import hashlib
 
@@ -284,7 +284,7 @@ def test_the_cv_prompt_is_v4_byte_for_byte():
         assert hashlib.sha256(sc.build_statement_check_prompt(**kw, job_context=jc).encode()).hexdigest() == CV_PROMPT_SHA256
     assert sc.statement_check_system("letter") == sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
     assert sc.statement_check_system("cover_letter") == sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
-    assert sc.STATEMENT_CHECK_PROMPT_VERSIONS == {"cv": "v4", "letter": "v4+employer-rule"}
+    assert sc.STATEMENT_CHECK_PROMPT_VERSIONS == {"cv": "v4+C1", "letter": "v4+employer-rule"}
 
 
 def test_the_letter_prompt_alone_carries_the_employer_rule():
@@ -308,7 +308,7 @@ async def test_a_cached_verdict_is_bound_to_its_system_prompt():
 
 @pytest.mark.asyncio
 async def test_the_cv_call_drops_a_job_context_it_is_given():
-    """Even a caller that passes the job context for a CV gets the v4 CV prompt."""
+    """Even a caller that passes the job context for a CV gets the CV prompt."""
     from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict
     from applire.services.oracle import statement_check as stc
 
@@ -341,3 +341,24 @@ async def test_the_letter_generation_truth_round_reads_the_job_context(seeded): 
     src = Path(cl_svc.__file__).read_text(encoding="utf-8")
     assert src.count('job_context=getattr(job, "job_context", None)') == 1
     assert src.count('job_context=getattr(judgement_job, "job_context", None)') == 1
+
+
+C1_LINE = ("- Work the person said has no figure: a statement that gives that work a result figure the profile does not "
+           "record for it is not backed. A count, size or period the profile records for that same work (for example "
+           "how many projects) is not such a figure.\n")
+V4_NO_FIGURE_LINE = "- Work the person said has no figure: a statement that gives that work a figure as its result is not backed.\n"
+
+
+def test_the_cv_prompt_carries_the_narrowed_no_figure_rule_and_the_letter_prompt_does_not():
+    """O-8: the CV prompt's no-figure rule is narrowed to a result figure the profile does not record
+    for that work; the letter prompt keeps v4's line (only the CV prompt was measured)."""
+    from applire.prompts import statement_check as sc
+
+    assert sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV.count(C1_LINE) == 1
+    assert V4_NO_FIGURE_LINE not in sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV
+    assert sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER.count(V4_NO_FIGURE_LINE) == 1
+    assert C1_LINE not in sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
+    import hashlib
+
+    v4 = sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV.replace(C1_LINE, V4_NO_FIGURE_LINE)  # one line swapped, nothing else
+    assert hashlib.sha256(v4.encode()).hexdigest() == "bdb0d4c3f60278103f1195c427788626c5bdc1b210758b2f62f102162367148c"
