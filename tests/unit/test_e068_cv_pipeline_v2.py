@@ -500,9 +500,9 @@ def test_skill_untied_finding_flags_a_jd_phrase_with_no_vault_tie():
 
     findings = _by_check(_checks(prose, job_dict={"keywords": [echo]}))
 
-    f = findings["cv.skill_untied"]
-    assert f.blocking is True and echo in f.text
-    assert "SPS" not in f.text
+    # ADR-103 (SG-15): an untied skills entry is a fact for the statement call, never a
+    # demand on the writer — v2_checks no longer raises it.
+    assert "cv.skill_untied" not in findings
 
 
 def test_skill_untied_finding_is_silent_without_the_jd_phrase():

@@ -234,6 +234,19 @@ async def _run_pipeline(db, ids, *, script=None, captured=None, extra_patches=()
     # legitimately re-emit the prose through the provider, and a diverging
     # default would silently overwrite a test's tailored draft.
     provider.aparse_json.return_value = payload if payload is not None else _writer_payload()
+    # ADR-103: the delivered audit's statement call is answered by the mock reader
+    # (it agrees with the comparisons), never with the writer payload — an unreadable
+    # reply would hold every document as not re-checked.
+    _same = provider.aparse_json.return_value
+
+    async def _answer(*args, **kw):
+        if "checks every statement in those documents against the profile" in (kw.get("system") or "").lower():
+            from applire.providers.llm.mock import MockLLMProvider
+
+            return await MockLLMProvider().aparse_json(*args, **kw)
+        return _same
+
+    provider.aparse_json.side_effect = _answer
     extract = MagicMock(side_effect=lambda pdf: ("text", 2))
 
     patches = [

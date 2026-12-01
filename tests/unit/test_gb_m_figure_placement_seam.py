@@ -41,6 +41,11 @@ class Judge:
         self.broken = broken
 
     async def aparse_json(self, prompt, **kw):
+        if "checks every statement in those documents against the profile" in (kw.get("system") or "").lower():
+            # ADR-103: the statement call — the mock reader agrees with the comparisons
+            from applire.providers.llm.mock import MockLLMProvider
+
+            return await MockLLMProvider().aparse_json(prompt, **kw)
         if "which piece of work is the FIGURE" not in (kw.get("system") or ""):
             return {"items": []}  # every other seam: no usable answer, as a provider outage
         if self.broken:
@@ -68,7 +73,10 @@ async def test_cv_hold_reaches_the_delivered_report():
     assert [c["claim"]["location"] for c in held] == ["work_history[0].bullets[0]"]
     model = TruthfulnessReport.model_validate(rep)  # the stored dict's schema seam
     v = next(c.verdict for c in model.claims if c.claim.location == "work_history[0].bullets[0]")
-    assert v.verdict == "misattributed" and v.checker == "figure_placement_judgement"
+    # ADR-103: the statement call held it — the placement's key and verdict stay, the
+    # checker names the call that decided (attribution_round / review_state read it)
+    assert v.verdict == "misattributed" and v.checker == "statement_check"
+    assert v.detail_key == "figureOnOtherWork"
     assert rep.get("placement_unavailable", 0) == 0
 
 

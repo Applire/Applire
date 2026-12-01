@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 from applire.services.cv_v2 import (
-    ComposeNotes, V2CheckContext, compose_v2, unique_skill_entries, v2_checks,
+    ComposeNotes, V2CheckContext, _module_chip_findings, compose_v2, unique_skill_entries, v2_checks,
 )
 
 
@@ -73,7 +73,10 @@ def _module_findings(vault_skills, chips, bullets=("Arbeit in der Fertigung.",))
     notes = ComposeNotes()
     composed = compose_v2(prose, vault, notes=notes)
     ctx = V2CheckContext(profile_json=vault, keyword_ledger=[], job_dict={}, language="en")
-    return {f.check: f for f in v2_checks(prose, composed, notes, ctx)}
+    # ADR-103 (SG-15): the module comparison is a fact for the statement call; v2_checks
+    # no longer hands it to the writer, so the producer is read directly.
+    assert "cv.skill_module_unbacked" not in {f.check for f in v2_checks(prose, composed, notes, ctx)}
+    return {f.check: f for f in _module_chip_findings(composed, ctx)}
 
 
 def test_a_merged_chip_with_an_invented_module_is_a_blocking_finding_md_q7_f3():

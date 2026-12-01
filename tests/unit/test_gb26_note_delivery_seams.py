@@ -82,8 +82,11 @@ async def test_seam_cv_final_review_serves_the_note_and_holds_nothing(pipeline):
         count = (row.get("details_params") or {}).get("count") or 0
         assert count == sum(1 for n in others if point_rules.is_point(n)), row
         if pipeline == "v1":
-            assert row["status"] == "pass", row
-            assert review_signals.open_points_pending(record) is None
+            # ADR-103: the statement call decides the "Python" chip the seeded profile
+            # does not record (the ledger row alone no longer releases it), so the CV
+            # may hold on that chip — never on the note's term.
+            pending = review_signals.open_points_pending(record)
+            assert pending is None or _ABSENT not in str(pending.get("notes")), pending
     finally:
         await session.close()
         await engine.dispose()

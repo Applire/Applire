@@ -164,7 +164,8 @@ async def test_a_removal_that_hits_a_pinned_fact_is_marked_pinned():
 
 def test_agent_door_and_degraded_loop_never_hide_a_class_f_kind():
     report = {"checks": [{"id": "duplicate-bullets", "status": "fail", "details_key": "duplicate-bullets"},
-                         {"id": "narrative-evidence", "status": "fail", "details_key": "narrative-evidence-tag-only"}]}
+                         # ADR-103 (SG-15): narrative-evidence is information (class S) now
+                         {"id": "duplicate-project", "status": "fail", "details_key": "duplicate-project"}]}
     clean = fr.apply_delivery(report, review_degradation=[])
     assert [c["delivery_class"] for c in clean["checks"]] == ["S", "S"]
     for degradation in (None, [{"chain": "cv_tailoring", "stage": "review"}]):
