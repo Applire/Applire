@@ -60,6 +60,7 @@ _EXPECTED_LABEL_ORDER = [
     "33,088 (Sorbet gate-blockers WP-M, 2026-11-28",
     "33,664 (Sorbet gate-blockers WP-I2, 2026-11-28",
     "34,360 (Sorbet gate-blockers WP-M, 2026-11-28, #856 delivery",
+    "35,779 (Sorbet security-and-gate-2 wave 3 WP-V, 2026-12-01: the measured sentences only",
 ]
 
 
@@ -86,7 +87,7 @@ def test_the_final_shipped_entry_matches_the_actual_prompt_length():
     measured arm and the shipped text have drifted apart (evidence no longer
     describes the code it was measured against)."""
     prompt_len = len(reconcile_module.RECONCILE_SYSTEM_PROMPT)
-    assert prompt_len == 34360, (
+    assert prompt_len == 35779, (
         f"RECONCILE_SYSTEM_PROMPT is {prompt_len} chars; the version header's "
-        "last shipped entry claims 34,360 -- update whichever one drifted"
+        "last shipped entry claims 35,779 -- update whichever one drifted"
     )

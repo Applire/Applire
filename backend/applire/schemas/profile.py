@@ -1735,6 +1735,21 @@ class RemovedTechnology(BaseModel):
     value: str
 
 
+class PlacementAnswer(BaseModel):
+    """Sorbet security-and-gate-2 wave 3 (MD-SG15) — the person's reply to the
+    merge's "which employer was that?" question about one clause.
+
+    Written only by the resolution of that ask (``reconcile.apply``); read by
+    every later merge as ``earlier_placements`` (``reconcile.placement``), never
+    through the dumped profile. Whether the reply named an employer or declined
+    is the merge's reading, not this record's."""
+
+    statement: str
+    answer: str
+    question: str | None = None
+    answered_at: str | None = None
+
+
 class DenialCheckRecord(BaseModel):
     """GB-22 (founder ruling 2026-11-30; ADR-046 amended, family 9) — the history
     of one answered "Bist Du sicher? Dein Profil nennt X …" question.
@@ -1885,6 +1900,9 @@ class ProfileMetadata(BaseModel):
     # (:class:`DenialCheckRecord`), which the restore reads.
     denial_check_answered: list[str] = Field(default_factory=list)
     denial_checks: list[DenialCheckRecord] = Field(default_factory=list)
+    # MD-SG15 — the person's replies to "which employer was that?"
+    # (:class:`PlacementAnswer`); typed so a load and a dump keep them.
+    placement_answers: list[PlacementAnswer] = Field(default_factory=list)
     # ADR-099 cl. 11 / ADR-046 am. (Hazelnut build 5, WP-A1, U-9) — two entries
     # the candidate keeps as SEPARATE entries: answered "Nein, getrennt" on the
     # duplicate-entry question, or "Beide behalten" on an entry dispute

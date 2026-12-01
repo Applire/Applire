@@ -1134,6 +1134,40 @@ async def review_and_refine(
     # initial draft plus every generator retry), so a repeated draft can be
     # recognised the moment it recurs. A set lookup, not a rescan of draft_history.
     seen_canonicals: set[str] = {_canonical(draft)}
+    #: Gate run 1 (A4, A17): the last verdict, so a loop that settles on the very draft
+    #: it read without reaching the last attempt (a cycle) can still anchor it (GB-16).
+    last_verdict: dict[str, Any] = {}
+
+    async def _anchor_settling_verdict(settling: dict[str, Any]) -> None:
+        """GB-16 for a loop that ends on a CYCLE: the corrector reproduced the draft the
+        last verdict read, so that verdict is the one the person decides about, yet the
+        anchor step (run at the last attempt only) never asked which words its points
+        are about. Ask now, on that draft, exactly as at the last attempt: a point whose
+        words are not in the document goes back to the reviewer once and, still not
+        found, is shown without holding. Only when the settling draft IS the verdict's
+        draft (a cycle back to an earlier draft leaves the verdict stale; the caller
+        reviews again) and only once per verdict."""
+        if (
+            anchor_text is None
+            or not verdict_cell["blocking"]
+            or last_verdict.get("anchored", True)
+            or verdict_cell["draft"] is None
+            or _canonical(verdict_cell["draft"]) != _canonical(settling)
+        ):
+            return
+        last_verdict["anchored"] = True
+        review, facts, coverage = await _check_anchors(
+            last_verdict["review"], last_verdict["prompt"], last_verdict["attempt"], verdict_cell["draft"]
+        )
+        approved, issues, blocking = _read_verdict(review)
+        verdict_cell.update(
+            blocking=tuple(i.text for i in blocking),
+            minor=tuple(i.text for i in issues if not i.is_blocking),
+            approved=approved,
+            plain=tuple((i.text, i.note) for i in issues if i.note),
+            anchor_facts=facts,
+            coverage_points=coverage,
+        )
 
     try:
         for attempt in range(review_rounds):
@@ -1246,6 +1280,10 @@ async def review_and_refine(
                 draft=current_draft,
                 anchor_facts=anchor_facts,
                 coverage_points=coverage_points,
+            )
+            last_verdict.update(
+                review=review, prompt=reviewer_prompt, attempt=attempt,
+                anchored=bool(final_review and anchor_text is not None and attempt >= max_retries and blocking),
             )
             # #264: structured, always-on verdict line — every attempt, approved or
             # not, so retry-round distributions are countable without heuristic
@@ -1543,6 +1581,7 @@ async def review_and_refine(
                     attempt + 1,
                     max_retries,
                 )
+                await _anchor_settling_verdict(current_draft)
                 return _settle(current_draft, path="cycle_detected")
             seen_canonicals.add(current_canonical)
 

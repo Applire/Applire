@@ -107,6 +107,10 @@ PROMPT_EXCLUDED_METADATA_KEYS: frozenset[str] = frozenset(
         # item); read by the profile card's restore only, never by a prompt.
         "denial_check_answered",
         "denial_checks",
+        # MD-SG15 — the person's replies to the merge's "which employer?" ask;
+        # the merge reads them as its own ``earlier_placements`` input key
+        # (``reconcile.placement``), never through the dumped profile.
+        "placement_answers",
     }
 )
 

@@ -51,6 +51,11 @@ from applire.services.profile.commit import (
 )
 from applire.services.profile.entity_label import label_for
 from applire.services.profile.reconcile.engine import reconcile
+from applire.services.profile.reconcile.placement import (
+    PLACEMENT_KEY,
+    stamp_turn,
+    with_earlier_placements,
+)
 from applire.services.profile.reconcile.restatement import hold_back_restatements
 from applire.services.profile.replace_loop import propose_replacements, still_held
 from applire.services.profile.reconcile.stance import OFFERED_CHOICES_KEY
@@ -183,6 +188,7 @@ async def reconcile_interview_turn(
     document_id: str | None = None,
     propose_replace: bool = False,
     answer_about: str | None = None,
+    placement: dict[str, str] | None = None,
 ) -> InterviewTurnResult:
     """Reconcile one interview answer into the vault. ONE write path.
 
@@ -216,6 +222,10 @@ async def reconcile_interview_turn(
     differs (``record_source="testimony"``, ``intake="cv_assist"``), and it
     names the CV it was given from (``document_kind``/``document_id``, A-5):
     that CV already carries the suggestion, so its cue does not fire on it.
+
+    ``placement`` (MD-SG15): this call re-reads a turn because the person
+    answered the merge's "which employer was that?" card —
+    ``{"statement": <the clause>, "answer": <their reply>}``.
     """
     before = MasterProfileData.model_validate(profile_record.profile_json)
     new_info = {"gap": gap, "question": question, "answer": answer}
@@ -257,7 +267,14 @@ async def reconcile_interview_turn(
     # opening's concept (rule 9's ``answer_about``).
     if answer_about and answer_about.strip():
         new_info["answer_about"] = answer_about.strip()
+    # MD-SG15 — the reply on the card, and every reply recorded before it.
+    if placement:
+        new_info[PLACEMENT_KEY] = dict(placement)
+    with_earlier_placements(new_info, before)
     result = await reconcile(before, new_info, _SOURCE, provider, lang)
+    # MD-SG15 — a "which employer?" ask carries the turn it came from, so the
+    # card answer can re-read the person's own words.
+    stamp_turn(result.ambiguities, question=question, answer=answer)
     # D-17 (Hazelnut build 5, ADR-046 + ADR-063 amended) — the import's
     # restatement check on this door too: an answer that retells a held fact
     # comes back as new bullets onto the entry that holds it, and the reconcile

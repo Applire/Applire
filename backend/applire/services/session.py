@@ -581,6 +581,51 @@ async def _resolve_confirmation_safely(
         pass
 
 
+async def _merge_placement_answer(
+    db: AsyncSession,
+    record: InterviewSession,
+    state: InterviewState,
+    provider: LLMProvider,
+    confirmation: dict,
+    chosen: str,
+    lang: str,
+) -> bool | None:
+    """MD-SG15 — the person answered the merge's "which employer was that?" card.
+
+    The merge re-reads the turn the ask came from (the person's own words,
+    ``context.placement_turn``) with the reply attached as ``placement``, so a
+    named employer gets the clause's facts and a reply naming none writes no
+    bullet for it (prompt rule 3). Which of the two the reply is, is the
+    merge's reading (ADR-062 cl. 1). The reply itself is recorded by the
+    resolve that follows (``apply._apply_resolve_confirmation``) and every later
+    merge reads it as ``earlier_placements``.
+
+    Returns None when ``confirmation`` is no placement ask with its turn (the
+    caller's other branches apply), else whether the merge wrote anything. A
+    merge that could not be read raises ``ReconcileFailedError`` BEFORE the
+    resolve: nothing was saved and the question stays open (R2-13).
+    """
+    from applire.services.profile.reconcile import placement as _placement
+
+    statement = _placement.statement_of(confirmation)
+    turn = _placement.turn_of(confirmation) if statement else None
+    if turn is None:
+        return None
+    profile_record = await _load_profile(state["profile_id"], db)
+    merged = await reconcile_interview_turn(
+        db,
+        profile_record=profile_record,
+        gap="",
+        question=str(turn.get("question") or ""),
+        answer=turn["answer"],
+        provider=provider,
+        session_id=str(record.id),
+        lang=lang,
+        placement=_placement.placement_of(statement, chosen),
+    )
+    return bool(merged.changes)
+
+
 async def _handle_confirmation_answer(
     record: InterviewSession,
     state: InterviewState,
@@ -649,7 +694,14 @@ async def _handle_confirmation_answer(
                 record, state, db, current_idx, confirmation_entry,
                 review_q, review_options, review_lang,
             )
-    if context.get("section") in _ENGAGEMENT_OPS:
+    review_merge_lang = await get_conversation_language(
+        db, job_id=state.get("job_id"), user_id=record.user_id
+    )
+    if await _merge_placement_answer(
+        db, record, state, provider, confirmation_entry, chosen, review_merge_lang
+    ) is not None:
+        pass  # MD-SG15 — the placement ask's reply was merged; the resolve records it.
+    elif context.get("section") in _ENGAGEMENT_OPS:
         profile_record = await _load_profile(state["profile_id"], db)
         await _apply_engagement_confirmation(
             db, profile_record, context, chosen,
@@ -1307,6 +1359,12 @@ async def _handle_interview_confirmation_answer(
         left_open = True
     else:
         left_open = False
+    if not left_open and not applied:
+        merged = await _merge_placement_answer(
+            db, record, state, provider, pending_conf, chosen, lang
+        )
+        if merged is not None:
+            applied = merged
 
     # #480 PR 5 — the turn's ask is parked DURABLY on
     # `metadata.pending_confirmations` now, so answering it in session state is

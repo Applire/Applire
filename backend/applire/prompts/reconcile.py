@@ -574,6 +574,32 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   A 2 (Feinplanung) B 2 (KB2), Sonnet A 2 (EKS) B 2 (KB2); a team or plant
   figure without its subject Luna 2/6, Sonnet 4/6 (today 4/6, 5/6).
 
+* **35,779 (Sorbet security-and-gate-2 wave 3 WP-V, 2026-12-01: the measured sentences only).**
+  Four additions to the 34,360 text, nothing else touched: (1) add_bullets: "A
+  bullet keeps WHOSE the fact is" with the team / plant / company /
+  predecessor / "in my time" owner sentence (#860); (2) set_summary: emitted for
+  every language of an imported document, also on a filled slot, the system
+  asking when the texts differ (#861; the import bridge hands over a language
+  the batch left out); (3) rule 6: the "which employer" ask puts the clause in
+  context as "statement", and "placement" / "earlier_placements" keep a placed
+  or declined statement where the person put it (MD-SG15); (4) the output
+  preamble's empty example no longer hard-codes the lists (an empty "ops" keeps
+  its denials). The gap label leaves the input (``UNRENDERED_NEW_INFO_KEYS``).
+  A full rewrite (23,096 chars, ten rules) was built and measured in the same
+  wave and did not ship: a blind reader preferred the old batches 18 to 11 on
+  46 differing gate-set calls (facts dropped as already known, a simulated
+  result filed as an achievement, a no-employer clause placed under one), and
+  its last version failed the placement cases; it stays on branch
+  ``feat/sg2-v-merge-rewrite`` with its records.
+  *Measured* (``gpt-6-luna@eu``, reasoning off, T 0.1, persisted gate-set
+  inputs): all 158 gate-set merge calls once, old vs this text: parse failures
+  2 -> 0 (3 timeouts), second JSON objects 13 -> 13, asks 0 -> 1, median
+  latency 2.5 s -> 2.1 s; per op kind no kind falls to zero. #860 owner lost
+  24/100 -> 1/20 (n = 1). Placement: named on the card 3/3, declined 2/3 and
+  4/5; an earlier answer naming the employer 2/5 (the key alone does not carry
+  it). Planted denials: held "no" 4/4, off-topic "nicht" 0/4. Records:
+  ``Documents/Runs/Sorbet/security-and-gate-2/v/report-wave3.md``.
+
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
 data 1.84:1 to 4.17:1, and the failure rates run the same way) and the
@@ -605,8 +631,8 @@ the new information explicitly DENIES or disclaims experience with (see rule 9).
 of, neither saying they have it nor that they lack it (see rule 9); usually [].
 "no_figure" lists each piece of work the new information says has no figure
 (see rule 14); usually [].
-If nothing in the new information should change the profile, output
-{"ops": [], "ambiguities": [], "denials": [...]}.
+When no op is due, "ops" is [] and the other lists still carry what they hold
+(a pure denial is an empty "ops" with its item in "denials").
 
 When "ops" is empty, add one field saying why:
 "empty_reason": "already_known" (the profile already carries it) |
@@ -654,6 +680,12 @@ Operations:
   technologies (list of str). REQUIRED: target. A bullet carries ONLY the clause about ITS OWN
   entity — never the opening span of an answer that spans several jobs
   ("15+ years in X, at A, at B, and now C" is not a fact of A).
+  A bullet keeps WHOSE the fact is. A result the answer gives to a team, the
+  department, the plant, the company, a predecessor or "we" keeps that subject
+  ("Die Abteilung senkte die Ausschussquote um 2 Punkte", "Im Team die Rüstzeiten
+  um ein Drittel verkürzt"); a result the answer only places in the person's time
+  keeps that ("In dieser Zeit stieg die Liefertreue auf 97 %"). Such a result is
+  never written as the person's own achievement.
   NOT A SECOND TIME (783:L43): compare each bullet with the bullets the target
   ALREADY holds. One that states the same fact in other words — no new figure,
   scope, tool or outcome — is already there: leave it out, even when the
@@ -764,7 +796,9 @@ Operations:
 
 - set_summary — set the professional summary. Fields: lang ("de" or "en"), text.
   REQUIRED: lang, text.
-  Use ONLY when the slot for that language is EMPTY; NEVER to overwrite. The
+  For a document the person imported, emit it for every language the document
+  has a summary in, also when the profile's slot is already filled: the system
+  fills an empty slot and asks the person when the two texts differ. The
   summary is how the candidate describes THEMSELVES, not a place to put an
   answer. A statement about their setting, industry, years or through-line
   belongs on the entry it is about (set_field -> industry_context,
@@ -870,7 +904,18 @@ Operations:
 
 6. When you cannot confidently decide whether a fact belongs to an existing
    entity vs is new, or which parent a project belongs to, emit
-   request_confirmation (a targeted question) instead of guessing.
+   request_confirmation (a targeted question) instead of guessing. For "which
+   employer", give the employers as options and put the clause word for word in
+   context as "statement".
+   "placement" in the NEW INFORMATION is the person's reply to such a question:
+   {"statement": the clause, "answer": their reply}; the answer then repeats the
+   words the statement came from. "earlier_placements" lists statements the person
+   was asked to place before, with their reply. Each such statement stays where its
+   reply put it, also when this answer repeats it beside another employer's
+   clauses, because the person has already said where it belongs: under the
+   employer the reply names, or, when the reply names none (they cannot or will not
+   place it), under no employer: no bullet for it; a skill it names may still be
+   recorded, without evidence.
 
 7. A DIFFERENT TITLE for an entity you already have is itself information — do
    NOT drop it. When the new information names an existing employer / role /
@@ -1135,6 +1180,19 @@ def _identity_first(view: Any) -> Any:
     return out
 
 
+#: Keys of a dict ``new_info`` the merge never reads (Sorbet security-and-gate-2,
+#: wave 3 item 5). ``gap`` is Applire's label for the topic it asked about
+#: ("Produktionsdigitalisierung", "Occupational Health And Safety"): no rule
+#: gives it meaning, and rendered first it was taken as a skill the person
+#: named. Replayed on the 2026-11-30 gate set (8 captured turns whose
+#: question is not about the label, n=5, first draft of the rewrite; counted
+#: by ``w3/i5.py``): a skill named after the label and absent from the answer
+#: in 15 of 40 replies on the old prompt, 16 with the label rendered on the
+#: draft, 4 without it. The key stays in the dict: the stance guards give the
+#: adjudicator the turn with its topic.
+UNRENDERED_NEW_INFO_KEYS: frozenset[str] = frozenset({"gap"})
+
+
 def build_reconcile_prompt(
     profile: MasterProfileData,
     new_info: Any,
@@ -1184,7 +1242,13 @@ def build_reconcile_prompt(
             ensure_ascii=False,
             indent=2,
         )
-    elif isinstance(new_info, (dict, list)):
+    elif isinstance(new_info, dict):
+        new_info_text = json.dumps(
+            {k: v for k, v in new_info.items() if k not in UNRENDERED_NEW_INFO_KEYS},
+            ensure_ascii=False,
+            indent=2,
+        )
+    elif isinstance(new_info, list):
         new_info_text = json.dumps(new_info, ensure_ascii=False, indent=2)
     else:
         new_info_text = str(new_info)
