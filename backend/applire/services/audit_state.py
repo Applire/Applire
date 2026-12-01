@@ -153,12 +153,81 @@ def _age_seconds(st: dict[str, Any]) -> float | None:
 
 
 def pending(record) -> bool:
-    """A re-audit of exactly this content is queued or running (and not stale)."""
+    """A re-audit of exactly this content is queued or running (and not stale).
+
+    Stale = the marker is ``PENDING_STALE_SECONDS`` old or older (300 s exactly is
+    stale), or dated in the future (Sorbet F-9, adversarial F5: a skewed clock or a
+    corrupt row must not keep a document pending until that date). A stale marker
+    holds as "not re-checked" (:func:`unchecked`)."""
     st = load(record)
     if st is None or st.get("state") != PENDING or st.get("basis") != fingerprint(record):
         return False
     age = _age_seconds(st)
-    return age is not None and age < PENDING_STALE_SECONDS
+    return age is not None and 0 <= age < PENDING_STALE_SECONDS
+
+
+# ---------------------------------------------------------------------------
+# Sorbet F-9 (adversarial F2): a re-check settles only the marker it started under
+# ---------------------------------------------------------------------------
+#
+# The section save takes no document lock: save 2 can commit its content and its
+# pending marker while the re-check of save 1 still runs. That re-check computed its
+# reports from save 1's text; written over save 2's marker it would say "done" for a
+# text that is no longer the document's, and ``audit_pending`` would read false while
+# save 2's re-check is still queued. The marker a re-check started under is named by
+# what ``mark_pending`` already writes: its ``basis`` (the saved content's
+# fingerprint) and its ``at`` (the save's time, microseconds) — no new token. The
+# settle step claims the row with ONE conditional UPDATE on that marker before it
+# writes anything of its own: under Postgres's READ COMMITTED the UPDATE waits for a
+# concurrent save's row lock and re-evaluates its WHERE on the committed row, so
+# there is no read-then-write window; the claim's row lock then keeps every later
+# save waiting until the re-check committed (and that save's marker comes after).
+
+
+def started_marker(record) -> dict[str, Any] | None:
+    """The pending marker a re-check starts under, or None when it starts under
+    none (generation, a review action on unchanged content, a row without a
+    recorded state) — those settle as before. A record whose content columns carry
+    unsaved changes is the caller's own write, committed with the reports: None."""
+    st = load(record)
+    if st is None or st.get("state") != PENDING:
+        return None
+    try:
+        from sqlalchemy import inspect as _inspect
+
+        attrs = _inspect(record).attrs
+        if any(attrs[c].history.has_changes() for c in _CONTENT_COLUMNS[_kind(record)]):
+            return None
+    except Exception:
+        return None
+    return {"basis": st.get("basis"), "at": st.get("at")}
+
+
+async def claim_settle(db, record, started: dict[str, Any] | None) -> bool:
+    """True when this re-check may write its result as the document's current state:
+    it started under no pending marker, or the stored marker is still that one. The
+    claim is a conditional UPDATE (``SET audit_state = audit_state``) that takes the
+    row lock; 0 rows = a newer save replaced the marker, and the caller writes
+    nothing (it rolls its session back)."""
+    if started is None:
+        return True
+    from sqlalchemy import update
+
+    tbl = type(record).__table__
+    col = tbl.c.audit_state
+    stmt = (
+        update(tbl)
+        .where(
+            tbl.c.id == record.id,
+            col["state"].as_string() == PENDING,
+            col["basis"].as_string() == started.get("basis"),
+            col["at"].as_string() == started.get("at"),
+        )
+        .values(audit_state=col)
+    )
+    with db.no_autoflush:
+        result = await db.execute(stmt)
+    return result.rowcount == 1
 
 
 #: The reason of the "not re-checked" state for a stored truthfulness report that is

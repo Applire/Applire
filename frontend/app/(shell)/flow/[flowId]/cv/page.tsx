@@ -558,20 +558,22 @@ export default function CVPage({
   useEffect(() => {
     if (!cvId || phase !== "preview") return;
     async function fetchAtsReport() {
+      // Sorbet F-9: the answer counts only for the save it was requested under.
+      const reading = recheck.readToken();
       try {
         const res = await fetch(`${API_BASE}/api/cv/${cvId}/ats-report`);
         if (!res.ok) {
-          recheck.noteReadFailed();
+          recheck.noteReadFailed(reading);
           return;
         }
         const data: { report: ATSReport; review_state?: ReviewState | null; audit_pending?: boolean } =
           await res.json();
         setAtsReport(data.report ?? null);
         setReviewState(refreshedState({ review_state: data.review_state ?? null }));
-        recheck.noteRead(data);
+        recheck.noteRead(data, reading);
       } catch {
         // Non-fatal — panel shows unavailable state
-        recheck.noteReadFailed();
+        recheck.noteReadFailed(reading);
       }
     }
     async function fetchTruthReport() {

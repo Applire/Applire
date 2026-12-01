@@ -7597,7 +7597,7 @@ async def _update_ats_report(
     terminal_review: "TerminalReviewOutcome | None" = None,
     critic: bool = True,
     keep_reports_on_failure: bool = False,
-) -> None:
+) -> bool:
     """ADR-039: render (unless already measured) → audit → persist. Audit-only —
     the measure-and-condense loop lives in ``_measure_and_condense`` since #538
     (ADR-076 clause 3: no content write after the terminal verdict), so this
@@ -7658,6 +7658,9 @@ async def _update_ats_report(
     # kept beside a NULL report (carried forward like a persisted one).
     from applire.services import audit_state as _audit_state
     from applire.services.review_signals import open_points_check as _open_points_check
+    # Sorbet F-9: the pending marker this re-check starts under (None on the
+    # generation path, which commits elsewhere).
+    _started_marker = _audit_state.started_marker(record) if commit else None
 
     _carried = _open_points_check(record)
     if previous_report is None and _audit_state.terminal_row(record) is not None:
@@ -7845,6 +7848,15 @@ async def _update_ats_report(
         or (keep_reports_on_failure and _audit_reason not in ("render_failed", "placement_unavailable")
             and record.truthfulness_report is not None)
     )
+    # Sorbet F-9: a newer save replaced the marker this re-check started under — its
+    # result describes text that is no longer the document's; write nothing (the
+    # newer save's re-check is queued). The claim holds the row until the commit.
+    if not await _audit_state.claim_settle(db, record, _started_marker):
+        _doc_id = record.id
+        await db.rollback()
+        await db.refresh(record)  # the caller holds the stored state (the newer save's)
+        logger.info("CV %s: re-check outdated by a newer save, result not written", _doc_id)
+        return False
     _audit_state.record_audit(
         record, ran=_audit_ran, reason=_audit_reason, carried=_carried, terminal=_terminal_kept,
     )
@@ -8028,6 +8040,7 @@ async def _update_ats_report(
     )
     if commit:
         await db.commit()
+    return True
 
 
 async def _update_ats_report_by_id(cv_id: uuid.UUID, *, user_id: uuid.UUID | None = None) -> None:
@@ -8045,8 +8058,7 @@ async def _update_ats_report_by_id(cv_id: uuid.UUID, *, user_id: uuid.UUID | Non
                 record = await owned_cv(db, cv_id, owner, include_deleted=True)
             except LookupError:
                 record = None
-            if record is not None:
-                await _update_ats_report(record, db)
+            if record is not None and await _update_ats_report(record, db) is not False:
                 from applire.services.review_actions import note_audited
 
                 note_audited("cv", record)  # 786:232 — `edited` need not audit it again
