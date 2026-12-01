@@ -33,6 +33,18 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from tests.support.profile_factory import make_master_profile
 
+
+@pytest.fixture(autouse=True)
+def _statement_check_answers_backed():
+    """ADR-103: the delivered audit asks the statement call through ``get_provider()``;
+    this file has no provider (an unanswered call holds the document as not re-checked,
+    ``test_statement_check_decides``). Every statement answers "backed" here."""
+    async def _backed(results, **_kw):
+        return results, 0
+
+    with patch("applire.services.oracle.statement_check.apply_statement_check", new=_backed):
+        yield
+
 _backend = Path(__file__).parent.parent.parent
 if str(_backend) not in sys.path:
     sys.path.insert(0, str(_backend))

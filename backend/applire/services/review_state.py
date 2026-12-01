@@ -194,10 +194,24 @@ def _verdict_figures(claim_result: dict) -> list[str]:
     return [f for f in figs if isinstance(f, str) and f.strip()]
 
 
+def call_decided(truth_report: dict | None) -> bool:
+    """ADR-103: did the statement call judge this report's statements (a report
+    written since wave 2, by a caller with a provider)? Read from the verdicts."""
+    for c in (truth_report or {}).get("claims") or []:
+        v = (c or {}).get("verdict") or {}
+        if v.get("checker") == "statement_check" or "statement_check" in (v.get("detail_params") or {}):
+            return True
+    return False
+
+
 def group_one_findings(ats_report: dict | None, truth_report: dict | None) -> list[GroupOneFinding]:
     """Group 1 exactly as the review surface renders it (see module docstring)."""
     kw = _keywords(ats_report)
     terms: list[str] = list(kw.get("present_unsupported") or [])
+    if call_decided(truth_report):
+        # ADR-103 cl. 5e (SG-13): the posting-term list is a fact the statement call
+        # read; the call's verdict on the sentence is the point, never the bare term.
+        terms = []
     matches_map = kw.get("present_unsupported_matches")
     denials_map = kw.get("present_unsupported_denials")
     if not isinstance(denials_map, dict):

@@ -77,27 +77,21 @@ def _record_and_v2():
 
 
 def test_the_drop_reaches_the_delivered_data_the_prose_and_the_raw_compose():
+    """ADR-103 cl. 5b (SG-13, SG-15) retired the delivery drop: the late chip stays in
+    the delivered data and the prose, and no removal row is written — the statement
+    call decides it, a denied term holds by the denied-term rule."""
     from applire.services.cv import _drop_late_unbacked_chips
 
     record, prose, composed, v2 = _record_and_v2()
+    before = json.loads(json.dumps(record.tailored_data))
     new_prose, new_raw, late = _drop_late_unbacked_chips(
         record, prose, composed, v2,
         audited_skills=FIX["audited"]["skills"],
         profile_json=FIX["profile"], keyword_ledger=FIX["keyword_ledger"],
     )
-    assert "Gruppenebene" not in record.tailored_data["skills"]
-    assert "Gruppenebene" not in new_prose["skills"] and "Gruppenebene" not in new_raw.skills
-    assert "Erste Führungserfahrung" in record.tailored_data["skills"]
-    # the summary sentence the delivered Oracle grounds stays as written
-    assert "auf Gruppenebene" in record.tailored_data["summary"]
-    # run 1's profile recorded the denial "eigene Projektcontrolling-Projekte" (A4):
-    # an aspect (no further OWN projects), not the skill. At its stored scope it does
-    # not cover the chip (WP-Q5 (c), ADR-064 am. 2026-11-15) — the widened arm took it
-    # under the containment reading; the run-1 delivered Oracle had grounded it.
-    assert [(f.kind, f.text, f.family) for f in late] == [
-        ("oracle:skillNoEvidence", "Gruppenebene", "unbacked"),
-    ]
-    assert "Projektcontrolling" in record.tailored_data["skills"]
+    assert late == []
+    assert record.tailored_data == before and new_prose is prose and new_raw is composed
+    assert "Gruppenebene" in record.tailored_data["skills"]
 
 
 def test_the_removal_row_is_the_receipt_even_when_the_word_lives_on_in_a_sentence():
@@ -210,6 +204,8 @@ def test_a_chip_the_person_recorded_is_never_taken_even_under_a_denial():
 
 
 def test_the_delivery_drop_takes_a_declared_chip_although_it_was_audited():
+    """ADR-103 cl. 5b: retired — the declared chip is no longer dropped at delivery;
+    the denied-term rule holds the statement that names it (statement_check tests)."""
     from applire.services.cv import _drop_late_unbacked_chips
 
     shipped = list(RERUN["shipped_skills"]) + ["US-GAAP"]
@@ -225,14 +221,11 @@ def test_the_delivery_drop_takes_a_declared_chip_although_it_was_audited():
 
     _p, _raw, late = _drop_late_unbacked_chips(
         record, prose, None, _NoUntied(),
-        audited_skills=shipped,  # audited: the late arm takes nothing
+        audited_skills=shipped,
         profile_json=RERUN["profile"], keyword_ledger=None,
     )
-    assert [f.text for f in late] == ["US-GAAP"]
-    assert "US-GAAP" not in record.tailored_data["skills"]
-    # the aspect denial's chip and an undenied deterministic-unbacked chip stay
-    assert "Projektcontrolling" in record.tailored_data["skills"]
-    assert "Kostenrechnung" in record.tailored_data["skills"]
+    assert late == []
+    assert "US-GAAP" in record.tailored_data["skills"]
 
 
 def test_a_chip_the_ledger_holds_claimable_is_not_covered():

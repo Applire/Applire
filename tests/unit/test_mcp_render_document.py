@@ -20,6 +20,24 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from tests.support.mcp_door import mcp_signing_secret  # noqa: F401 — autouse: the MCP door signs its document links (ADR-091 cl. 18)
 
 
+@pytest.fixture(autouse=True)
+def _statement_call_on_the_mock_reader():
+    """ADR-103: the delivered audit's statement call runs for real, answered by the
+    mock reader (it agrees with the comparisons) — this file has no provider key, and
+    an unanswered call holds the document as not re-checked."""
+    from applire.providers.llm.mock import MockLLMProvider
+    from applire.services.oracle import statement_check as _sc
+
+    real = _sc.apply_statement_check
+
+    async def _on_mock(results, **kw):
+        kw["provider"] = MockLLMProvider()
+        return await real(results, **kw)
+
+    with patch("applire.services.oracle.statement_check.apply_statement_check", new=_on_mock):
+        yield
+
+
 _backend = Path(__file__).parent.parent.parent / "backend"
 if str(_backend) not in sys.path:
     sys.path.insert(0, str(_backend))

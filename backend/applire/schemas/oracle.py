@@ -95,6 +95,8 @@ CheckerId = Literal[
     # work a statement credits with a figure; code found it is not the work the
     # figure's own profile statement names. Hold-only: it never grounds.
     "figure_placement_judgement",
+    # ADR-103 (SG-13): the call that decides a statement against the whole profile.
+    "statement_check",
 ]
 
 Stance = Literal["aspirational", "achieved"]
@@ -268,6 +270,9 @@ class TruthfulnessReport(BaseModel):
     # re-checked" (see ``services.oracle.incomplete_reason``). An "uncertain" or
     # "no position" answer IS an answer and is not counted.
     placement_unavailable: int = 0
+    #: ADR-103 cl. 7: statements the call could not check (also counted in
+    #: ``placement_unavailable``, which makes the audit incomplete, MD-G13).
+    statement_check_unavailable: int = 0
     # ADR-052 §5 — never omitted, never blocks delivery in v1 (ADR-040
     # attestation remains the delivery gate).
     stated_limit: str = ORACLE_STATED_LIMIT

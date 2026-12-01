@@ -4198,6 +4198,7 @@ async def audit_document(
     form_inputs: dict[str, Any] | None = None,
     posting_titles: tuple[str, ...] = (),
     placement: bool = False,
+    statement_check: bool = False,
 ) -> TruthfulnessReport:
     """Full-document audit → :class:`TruthfulnessReport` (ADR-052 §1).
 
@@ -4251,6 +4252,11 @@ async def audit_document(
     caller now passes ``False`` explicitly; the default makes a new caller
     grade like the self-audit unless it opts in. The arm itself is kept
     (tests still exercise it with ``entailment=True``) — unused in production.
+
+    ``statement_check`` (ADR-103, SG-13/SG-15): after every arm, the denied
+    posting-term rule per claim and one call per statement that decides it
+    (:mod:`applire.services.oracle.statement_check`). Production callers pass
+    True; a statement the call could not check makes the audit incomplete.
 
     ``keyword_ledger`` (blind Kaile probe, 2026-09-19) is the job's latest
     Keyword Ledger. Only its CLAIMABLE surface-form groups are read, and only
@@ -4483,10 +4489,33 @@ async def audit_document(
             taken=frozenset(r.claim.location for r in results),
         )]
 
+    # ADR-103 "the call decides" (SG-13, SG-15): the denied-term rule per claim, then
+    # one call per remaining statement, held at 3 of 5. Off unless the caller asks
+    # (``statement_check``); without a provider the comparisons keep deciding.
+    statement_check_unavailable = 0
+    if statement_check:
+        from applire.services.oracle.statement_check import apply_denied_term_rule, apply_statement_check
+
+        results = apply_denied_term_rule(results, keyword_ledger)
+        try:
+            results, statement_check_unavailable = await apply_statement_check(
+                results, document_kind=document_kind, document_language=document_language,
+                profile=profile, provider=provider, tailored_data=tailored_data,
+                letter_data=letter_data, keyword_ledger=keyword_ledger,
+            )
+        except Exception as _exc:
+            # Fail-closed (ADR-103 cl. 7): the check did not run, the audit is incomplete.
+            statement_check_unavailable = max(1, len(results))
+            logger.error("Oracle statement check failed — the audit is incomplete (%s)", type(_exc).__name__)
+
     from applire.services.finding_registry import stamp_truthfulness_model
 
     # ADR-099 cl. 2 (WP-B): every verdict row carries its delivery class + resolver.
-    return stamp_truthfulness_model(TruthfulnessReport.from_results(
+    # A statement the call could not check makes the audit incomplete exactly as an
+    # unanswered placement item does (MD-G13 "not re-checked"): same count, same hold.
+    report = TruthfulnessReport.from_results(
         document_kind, results, judgement_unavailable=judgement_unavailable,
-        placement_unavailable=placement_unavailable + cross_language_text_unavailable,
-    ))
+        placement_unavailable=placement_unavailable + cross_language_text_unavailable + statement_check_unavailable,
+    )
+    report.statement_check_unavailable = statement_check_unavailable
+    return stamp_truthfulness_model(report)

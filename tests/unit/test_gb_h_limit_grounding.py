@@ -169,7 +169,7 @@ def _served(outcome):
     return review_signals.open_points_check(rec)
 
 
-@pytest.mark.parametrize("key", ["letter.limit", "letter.names", "cv.skill_untied", "cv.some_new_check"])
+@pytest.mark.parametrize("key", ["letter.limit", "letter.names", "cv.identifier_not_in_profile", "cv.some_new_check"])
 def test_a_truth_code_fact_on_a_clean_verdict_holds(key):
     served = _served(_clean_with(key, "cv.page_length"))
     assert served is not None and served["details_key"] == "terminal-review-open"
@@ -186,7 +186,7 @@ def test_advice_code_facts_on_a_clean_verdict_still_do_not_hold():
 
 @pytest.mark.asyncio
 async def test_a_truth_code_fact_on_a_clean_verdict_holds_on_every_door(client, db, ready_cv):  # noqa: F811
-    ready_cv.ats_report = _stored(_clean_with("cv.skill_untied"))
+    ready_cv.ats_report = _stored(_clean_with("cv.identifier_not_in_profile"))
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
     assert r.status_code == 409 and r.json()["detail"] == {"code": "open_points_undecided", "count": 1}

@@ -57,10 +57,15 @@ def _producer_keys() -> set[str]:
 def test_every_code_key_is_on_exactly_one_list():
     keys = _producer_keys()
     assert len(keys) >= 30  # the scan sees the producers
-    unlisted = keys - set(point_rules.TRUTH_CODE_KEYS) - set(point_rules.ADVICE_CODE_KEYS)
-    assert unlisted == set(), f"put each on TRUTH_CODE_KEYS or ADVICE_CODE_KEYS with a reason: {unlisted}"
-    assert set(point_rules.TRUTH_CODE_KEYS) & set(point_rules.ADVICE_CODE_KEYS) == set()
-    assert all(r.strip() for r in [*point_rules.TRUTH_CODE_KEYS.values(), *point_rules.ADVICE_CODE_KEYS.values()])
+    # ADR-103 (SG-15): a third list — the comparisons whose result is a fact for the
+    # statement call, never a point of its own (point_rules.FACT_CODE_KEYS).
+    lists = (point_rules.TRUTH_CODE_KEYS, point_rules.ADVICE_CODE_KEYS, point_rules.FACT_CODE_KEYS)
+    unlisted = keys - set().union(*map(set, lists))
+    assert unlisted == set(), f"put each on TRUTH_CODE_KEYS, ADVICE_CODE_KEYS or FACT_CODE_KEYS with a reason: {unlisted}"
+    for i, a in enumerate(lists):
+        for b in lists[i + 1:]:
+            assert set(a) & set(b) == set()
+    assert all(r.strip() for lst in lists for r in lst.values())
 
 
 def test_an_unknown_code_key_is_a_point():
@@ -93,14 +98,14 @@ def _held(blocking, tags, code_keys):
 def test_a_truth_code_fact_holds_next_to_advice_findings():
     """The X-3 case: two coverage findings + a truth code fact — held by the fact."""
     tags = [("gap a", "coverage"), ("gap b", "coverage")]
-    assert _held(["gap a", "gap b"], tags, ["cv.skill_untied", "cv.skills_cap"]) == 1
+    assert _held(["gap a", "gap b"], tags, ["cv.identifier_not_in_profile", "cv.skills_cap"]) == 1
     assert _held(["gap a", "gap b"], tags, ["cv.skills_cap"]) == 0
 
 
 def test_adding_advice_never_releases_a_point():
     advice_findings = [("gap a", "coverage"), ("form b", "form")]
     advice_codes = ["cv.skills_cap", "cv.claim_missing", "letter.closing"]
-    for truth_codes in ([], ["cv.skill_untied"], ["letter.new_figure", "cv.identifier_not_in_profile"]):
+    for truth_codes in ([], ["cv.identifier_not_in_profile"], ["letter.new_figure", "cv.identifier_not_in_profile"]):
         for truth_findings in ([], [("claim c", "truth")], [("claim d", "")]):
             base = _held([t for t, _ in truth_findings], truth_findings, truth_codes)
             for n_f, n_c in itertools.product(range(3), range(4)):
@@ -215,8 +220,10 @@ async def test_the_served_envelope_findings_carry_sentences():
     rec_notes = [
         {"kind": "finding", "key": None, "text": "w1: Rewrite the bullet; profile id 3f2a9c1e-0b7d-4e55-9a61-2c8d1f0e7b42.",
          "plain": None, "subjects": []},
-        {"kind": "code", "key": "cv.skill_untied", "text": "Skills entries … Remove them from the skills list.",
-         "subjects": ["Kubernetes"]},
+        # ADR-103: cv.skill_untied is a fact for the statement call now; a truth code
+        # fact that still holds carries the sentence here.
+        {"kind": "code", "key": "cv.identifier_not_in_profile", "text": "Identifier … Remove it.",
+         "subjects": ["ISO 9999"]},
     ]
     ats = {"version": 1, "document": "cv", "passed": 0, "failed": 1, "not_applicable": 0,
            "checks": [{"id": "terminal-review", "status": "fail", "details": "x", "details_key": "terminal-review-open",
@@ -231,8 +238,7 @@ async def test_the_served_envelope_findings_carry_sentences():
     for f in findings:
         assert f["plain"] and not _UUID.search(f["plain"]) and not _INSTRUCTION.search(f["plain"]), f
     assert findings[1]["plain"] == (
-        "“Kubernetes” is in the skills list but is not a skill in your profile. "
-        "If your profile backs it, say it in the bullet with the evidence.")
+        "“ISO 9999” is not written like this in your profile – check the spelling.")
 
 
 # ── X-10: the class call's usage row names its stage ────────────────────────
@@ -274,8 +280,8 @@ async def test_the_class_call_usage_row_carries_its_stage():
 @pytest.mark.parametrize("fact,advice", [
     # MD-G36 X-3a: the adversary's V1/V2 used cv.level_code_changed, which the composer
     # never delivers (now advice); the monotone case is kept with a page-content key.
-    ("cv.skill_untied", ()),                                                           # V1
-    ("cv.skill_untied", (("The posting's Kubernetes should be more visible.", "coverage"),)),  # V2
+    ("cv.identifier_not_in_profile", ()),                                              # V1 (ADR-103: cv.skill_untied is a fact now)
+    ("cv.identifier_not_in_profile", (("The posting's Kubernetes should be more visible.", "coverage"),)),  # V2
     ("cv.identifier_not_in_profile", (("The summary repeats a bullet.", "form"),)),    # V3
     ("cv.identifier_not_in_profile", (("w1 claims a team the profile lacks.", "truth"),)),  # V4
 ])

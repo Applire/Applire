@@ -786,6 +786,32 @@ def _with_unreviewed_delta_marking(payload):
     return payload
 
 
+def _with_statement_reason_marking(payload, prefix: str = ""):
+    """ADR-103 / founder ruling SG-18: a held statement's card line carries the
+    statement call's own analysis (``verdict.detail`` and ``detail_params.reason``) —
+    model-written text, marked as document content like every point text. Rides in
+    the sibling ``untrusted_generated_content`` key (the I-2 shape); added only when a
+    reason is present, extended when that key is already there."""
+    from applire.services.untrusted_text import untrusted_content
+
+    if not isinstance(payload, dict):
+        return payload
+    report = payload.get(prefix[:-1]) if prefix else payload
+    claims = (report or {}).get("claims") if isinstance(report, dict) else None
+    if not any(
+        isinstance(c, dict) and ((c.get("verdict") or {}).get("detail_params") or {}).get("reason")
+        for c in claims or []
+    ):
+        return payload
+    fields = [f"{prefix}claims[].verdict.detail", f"{prefix}claims[].verdict.detail_params.reason"]
+    have = payload.get("untrusted_generated_content")
+    if isinstance(have, dict) and isinstance(have.get("fields"), list):
+        have["fields"].extend(x for x in fields if x not in have["fields"])
+    else:
+        payload["untrusted_generated_content"] = untrusted_content(fields, "generated_document")
+    return payload
+
+
 def _marked(payload, kind: str):
     """Attach the ADR-084 `untrusted_content` object for *kind*.
 
@@ -2149,7 +2175,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
     describes the text the candidate actually sees.
     """
     if record.truthfulness_report:
-        return {"document_id": str(record.id), **record.truthfulness_report}
+        return _with_statement_reason_marking({"document_id": str(record.id), **record.truthfulness_report})
     profile = await db.get(MasterProfile, record.profile_id)
     profile_json = (profile.profile_json if profile else {}) or {}
     # THE ledger read of the whole CV chain (``cv._latest_keyword_ledger``,
@@ -2197,6 +2223,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 document_language=document_language,
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
+                statement_check=True,  # ADR-103: the self-audit's setting
                 placement=True,  # ADR-101: the delivered report's comparison
             )
         else:
@@ -2212,6 +2239,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
                 form_inputs=getattr(record, "pre_gen_inputs", None) or None,
                 keyword_ledger=keyword_ledger,
                 entailment=False,  # D2-4: the self-audit's setting (selfaudit.py)
+                statement_check=True,  # ADR-103: the self-audit's setting
             )
     except ownership.OwnedNotFound:
         raise  # foreign = missing: the wrapper answers not_found (S-10)
@@ -2219,7 +2247,7 @@ async def _audit_stored_document(record, kind: str, db) -> dict:
         raise internal_unexpected(exc, where="_audit_stored_document")
     record.truthfulness_report = report.model_dump(mode="json")
     await db.commit()
-    return {"document_id": str(record.id), **record.truthfulness_report}
+    return _with_statement_reason_marking({"document_id": str(record.id), **record.truthfulness_report})
 
 
 @agent_tool(
@@ -2252,12 +2280,13 @@ async def audit_document(
                     # the whole tool — it graded TRUE claims "inflated", caught
                     # nothing true and flipped on identical input.
                     entailment=False,
+                    statement_check=True,  # ADR-103: the call decides here too
                 )
             except ownership.OwnedNotFound:
                 raise  # foreign = missing: the wrapper answers not_found (S-10)
             except Exception as exc:
                 raise internal_unexpected(exc, where="audit_document")
-            return report.model_dump(mode="json")
+            return _with_statement_reason_marking(report.model_dump(mode="json"))
 
         did = _parse_uuid(document_id, "document_id")
         # ADR-092 cl. 10: owned reads — a foreign id is the same miss as none.
@@ -2425,7 +2454,7 @@ async def render_document(
                 # RULING D-2: an agent-written CV with a blocking finding is held like
                 # any other — the points, never the file, until decide_open_points.
                 if _render_held(result, record):
-                    return _marked(result, "render_document")
+                    return _with_statement_reason_marking(_marked(result, "render_document"), "truthfulness_report.")
                 if fmt == "docx":
                     # ADR-058 clause 2 (reachability) / ADR-066 (one writer,
                     # both doors), US298: calls the EXACT function
@@ -2440,7 +2469,7 @@ async def render_document(
                     result["docx_filename"] = await cv_svc.get_docx_filename(
                         record.id, db, user_id=uid
                     )
-                return _marked(result, "render_document")
+                return _with_statement_reason_marking(_marked(result, "render_document"), "truthfulness_report.")
             cl = await cover_letter_svc.render_agent_letter(
                 content, jid, db, template=tmpl, user_id=uid
             )
@@ -2456,7 +2485,7 @@ async def render_document(
                 "truthfulness_report": cl.truthfulness_report,
             }
             if _render_held(result, cl):  # RULING D-2, the letter twin
-                return _marked(result, "render_document")
+                return _with_statement_reason_marking(_marked(result, "render_document"), "truthfulness_report.")
             if fmt == "docx":
                 # Letter twin of the CV branch above — same function the
                 # REST door calls (services.cover_letter.get_cover_letter_docx
@@ -2469,7 +2498,7 @@ async def render_document(
                 result["docx_filename"] = await cover_letter_svc.get_cover_letter_docx_filename(
                     cl.id, db, user_id=uid
                 )
-            return _marked(result, "render_document")
+            return _with_statement_reason_marking(_marked(result, "render_document"), "truthfulness_report.")
         except LookupError as exc:
             raise not_found(str(exc))
         except (ValidationError, ValueError) as exc:

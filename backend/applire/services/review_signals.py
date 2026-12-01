@@ -312,6 +312,7 @@ def truth_points(record) -> list[dict]:
         return []
     verdicts: dict[str, str] = {}
     recorded: dict[str, str] = {}
+    call_line: dict[str, str] = {}
     for c in (truth or {}).get("claims") or []:
         claim = (c or {}).get("claim") or {}
         v = ((c or {}).get("verdict") or {}).get("verdict")
@@ -322,6 +323,11 @@ def truth_points(record) -> list[dict]:
         value = params.get("recorded") if isinstance(params, dict) and claim.get("kind") == "entry" else None
         if isinstance(value, str) and value.strip() not in ("", "\u2013", "-"):
             recorded.setdefault(rs.norm_quote(claim.get("text")), value.strip())
+        # ADR-103 (SG-18): a held statement's line is the fixed sentence and the call's
+        # reason (or the denied-term line), the words of the web's ``oracleDetail``.
+        vd = (c or {}).get("verdict") or {}
+        if vd.get("detail_key") in ("statementNotBacked", "deniedTermNamed") and isinstance(vd.get("detail"), str):
+            call_line.setdefault(rs.norm_quote(claim.get("text")), vd["detail"])
     points: list[dict] = []
     for f in rs.group_one_findings(ats if isinstance(ats, dict) else None, truth):
         if f.employer_sentence:  # listed, never counted (#803) — never held either
@@ -338,8 +344,13 @@ def truth_points(record) -> list[dict]:
         # Delivery run 3 (SF-MCP.14): a held FIELD (dates, title, institution, level)
         # names the value the profile records for it — the person can correct it.
         held_value = recorded.get(rs.norm_quote(f.claim_text)) if f.claim_text else None
-        plain = (_TRUTH_POINT_RECORDED.format(term=subject[:400], recorded=held_value[:200]) if held_value
-                 else _TRUTH_POINT_SENTENCES[key].format(term=subject[:400]))
+        line = call_line.get(rs.norm_quote(f.claim_text)) if f.claim_text else None
+        if held_value:
+            plain = _TRUTH_POINT_RECORDED.format(term=subject[:400], recorded=held_value[:200])
+        elif line:
+            plain = f"\u201c{subject[:400]}\u201d \u2014 {line}"
+        else:
+            plain = _TRUTH_POINT_SENTENCES[key].format(term=subject[:400])
         points.append({
             "kind": "code", "key": key, "subjects": [subject[:400]],
             "text": subject[:400], "plain": plain,

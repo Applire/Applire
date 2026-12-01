@@ -58,4 +58,6 @@ def test_v2_checks_raises_the_summary_finding_on_the_composed_draft():
     })
     ctx = V2CheckContext(profile_json={}, keyword_ledger=_LEDGER, job_dict={}, language="de")
     found = [f for f in v2_checks({}, composed, ComposeNotes(), ctx) if f.check == "cv.summary_posting_term"]
-    assert [f.subjects for f in found] == [("Arbeitssicherheitsmanagement",)]
+    # ADR-103 (SG-15): the summary's posting words are a fact for the statement call,
+    # never a demand on the writer — v2_checks no longer raises the finding.
+    assert found == []
