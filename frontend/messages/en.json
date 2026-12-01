@@ -3196,7 +3196,8 @@
     "statementNotBacked": "Your profile does not back this statement as written.{reason_known, select, yes { {reason}} other {}}",
     "statementCannotTell": "Your profile is not enough to judge this reliably.",
     "deniedTermNamed": "Names “{term}”, which you said you do not have.",
-    "statementBacked": "Your profile backs this statement."
+    "statementBacked": "Your profile backs this statement.",
+    "levelNotCompared": "States “{stated}” for {language}; your profile records “{recorded}” in other words."
   },
   "deniedConcepts": {
     "title": "What doesn't apply to you, by your own answers",
