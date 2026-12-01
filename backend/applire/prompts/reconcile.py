@@ -988,10 +988,12 @@ def _identity_first(view: Any) -> Any:
 #: wave 3 item 5). ``gap`` is Applire's label for the topic it asked about
 #: ("Produktionsdigitalisierung", "Occupational Health And Safety"): no rule
 #: gives it meaning, and rendered first it was taken as a skill the person
-#: named. Replayed on the 2026-11-30 gate set (10 captured turns, n=5, new
-#: prompt): a skill named after the label in 17 replies with the label
-#: rendered, 4 without it; the answer's own skills 64 vs 67. The key stays in
-#: the dict: the stance guards give the adjudicator the turn with its topic.
+#: named. Replayed on the 2026-11-30 gate set (8 captured turns whose
+#: question is not about the label, n=5, first draft of the rewrite; counted
+#: by ``w3/i5.py``): a skill named after the label and absent from the answer
+#: in 15 of 40 replies on the old prompt, 16 with the label rendered on the
+#: draft, 4 without it. The key stays in the dict: the stance guards give the
+#: adjudicator the turn with its topic.
 UNRENDERED_NEW_INFO_KEYS: frozenset[str] = frozenset({"gap"})
 
 
