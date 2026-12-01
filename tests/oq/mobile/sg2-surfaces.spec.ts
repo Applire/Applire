@@ -5,15 +5,17 @@
  * Sorbet SG2-F OQ (mobile, 390x844): the scenes of tests/oq/sg2-surfaces.spec.ts on a
  * phone — the review card's headline in the ATS sheet (GB-20, SG-4) with the optional
  * note (GB-26, SG-8), the denial check on the card of stored no answers and in the
- * interview (GB-22, SG-2 / SG-6), and an import tried twice (SG-9). No horizontal
- * overflow. page.route() mocks only.
+ * interview (GB-22, SG-2 / SG-6), an import tried twice (SG-9), and a document whose
+ * saved edit is still being re-checked (F-8). No horizontal overflow. page.route()
+ * mocks only.
  */
 import { ADMIN_USER, expect, test } from "../../support/auth-fixture";
 import type { Page } from "@playwright/test";
 import { answerOnce, stubInterview } from "../interview-receipt-fixtures";
 import {
-  FLOW_ID, denialCheckTurn, shot, stubCvReview, stubDenialProfile, stubImportRetried,
+  FLOW_ID, denialCheckTurn, shot, stubCvRecheck, stubCvReview, stubDenialProfile, stubImportRetried,
 } from "../sg2-surfaces-fixtures";
+import { FLOW_ID as EDIT_FLOW_ID, stubDocuments } from "../edit-tab-stub";
 
 async function openSheet(page: Page) {
   await page.goto(`/flow/${FLOW_ID}/cv`);
@@ -126,5 +128,32 @@ test.describe("SG-9 — an import tried twice, on a phone", () => {
     ).toBeVisible({ timeout: 15_000 });
     await noOverflow(page);
     await shot(page, "sg2-import-retried-de-mobile");
+  });
+});
+
+test.describe("F-8 — a re-check still running, on a phone", () => {
+  test("download off with the checking line, the sheet loads, then the held card without a reload", async ({ page }) => {
+    await stubDocuments(page, "en");
+    const wire = await stubCvRecheck(page, { afterSave: false, pendingReads: 2 });
+    let navigations = 0;
+    page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations += 1; });
+    await page.goto(`/flow/${EDIT_FLOW_ID}/cv`);
+    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 30_000 });
+    const download = page.getByTestId("command-download");
+    await expect(download).toBeDisabled();
+    await expect(download).toHaveAttribute("title", "Applire is still checking your change – try again in a few seconds.");
+    await page.getByTestId("command-ats").tap();
+    const sheet = page.getByTestId("command-sheet");
+    await expect(sheet.getByTestId("review-loading")).toHaveText("Loading the review …");
+    await noOverflow(page);
+    await shot(page, "f8-recheck-running-en-mobile");
+
+    await expect(sheet.getByTestId("review-verdict")).toHaveText(/^Download waits on \d+ point/, { timeout: 20_000 });
+    await expect(download).toBeDisabled();
+    await expect(download).toHaveAttribute("title", /^You can download once you have decided on/);
+    expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
+    expect(navigations).toBe(1);
+    await noOverflow(page);
+    await shot(page, "f8-recheck-settled-held-en-mobile");
   });
 });

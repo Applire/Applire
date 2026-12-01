@@ -1,6 +1,7 @@
 {
  "advice-only": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -225,6 +226,7 @@
  },
  "agent-clean": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -398,6 +400,7 @@
  },
  "ats-not-run": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": null,
    "review_state": {
@@ -467,6 +470,7 @@
  },
  "clean": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -640,6 +644,7 @@
  },
  "employer-sentence": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -817,6 +822,7 @@
  },
  "incomplete": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1023,6 +1029,7 @@
  },
  "language": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1213,6 +1220,7 @@
  },
  "language-agent": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1403,6 +1411,7 @@
  },
  "legacy-failed-check": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1551,6 +1560,7 @@
  },
  "letter-page-length": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1742,6 +1752,7 @@
  },
  "letter-review-only-coverage": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1932,6 +1943,7 @@
  },
  "letter-review-only-minor": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2122,6 +2134,7 @@
  },
  "letter-review-only-one-anchored": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2328,6 +2341,7 @@
  },
  "letter-review-only-truth": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2518,6 +2532,7 @@
  },
  "letter-review-only-unanchored": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2724,6 +2739,7 @@
  },
  "not-run": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2897,6 +2913,7 @@
  },
  "open-card": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3139,6 +3156,7 @@
  },
  "open-card+truth-points": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3443,6 +3461,7 @@
  },
  "open-card-kept": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3694,6 +3713,7 @@
  },
  "oracle-not-run": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3823,6 +3843,7 @@
  },
  "oracle-partial": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3997,6 +4018,7 @@
  },
  "posting-term": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4191,6 +4213,7 @@
  },
  "posting-term+employer-sentence": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4388,6 +4411,7 @@
  },
  "residue-regenerate": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4579,6 +4603,7 @@
  },
  "residue-regenerate-agent": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4770,6 +4795,7 @@
  },
  "truth-points-agent": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5006,6 +5032,7 @@
  },
  "truth-points-agent+language": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5259,6 +5286,7 @@
  },
  "unverified": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5492,6 +5520,7 @@
  },
  "unverified+truth-points": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5792,6 +5821,7 @@
  },
  "unverified-clean": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [

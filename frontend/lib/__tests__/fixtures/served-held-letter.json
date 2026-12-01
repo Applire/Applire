@@ -1,5 +1,6 @@
 {
  "ats": {
+  "audit_pending": false,
   "document_id": "00000000-0000-4000-8000-0000000000c2",
   "report": {
    "checks": [

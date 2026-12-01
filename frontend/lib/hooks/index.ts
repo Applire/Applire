@@ -16,4 +16,4 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 export { useFileUpload, type UploadedFile, type UseFileUploadReturn } from "./use-file-upload";
-export { useFlow, useFlowPolling, type FlowState } from "./use-flow";
+export { useFlow, useFlowPolling, type FlowState } from "./use-flow";export { useAuditRecheck, RECHECK_POLL_MS, RECHECK_POLL_MAX_MS, type AuditRecheck, type RecheckReadBody } from "./use-audit-recheck";

@@ -58,6 +58,7 @@ import { MarkAppliedPrompt } from "@/components/applications/MarkAppliedPrompt";
 import { getSettings, setHidePredownloadNotice } from "@/lib/api/settings";
 import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsHold } from "@/lib/review-groups";
 import { openRequirementConcepts } from "@/lib/match-utils";
+import { useAuditRecheck } from "@/lib/hooks/use-audit-recheck";
 import type { DegradedReviewStep } from "@/lib/review-degradation";
 import {
   markEdited,
@@ -209,7 +210,6 @@ export default function CVPage({
   // A 409 `open_points_undecided` from the download; cleared once the report says decided.
   const [serverHoldCount, setServerHoldCount] = useState<number | null>(null);
   const reportHold = openPointsHold(atsReport, reviewState);
-  const holdCount: number | null = reportHold.held ? reportHold.count : serverHoldCount;
   // A fresh report / decision supersedes what an earlier 409 said.
   useEffect(() => {
     setServerHoldCount(null);
@@ -243,6 +243,20 @@ export default function CVPage({
   // settled. Until then a `null` report means "not loaded yet", not "did not
   // run" — the surface shows a loading line, no verdict and no badge count.
   const [reviewLoadedFor, setReviewLoadedFor] = useState<string | null>(null);
+  // Sorbet F-8 (MD-G9 D-4): a saved edit is re-checked in the background (minutes);
+  // until the read door says it settled, nothing here may look "ready".
+  const recheck = useAuditRecheck(
+    cvId && phase === "preview" ? `${API_BASE}/api/cv/${cvId}/ats-report` : null,
+    (data) => {
+      setAtsReport((data.report as ATSReport) ?? null);
+      setReviewState(refreshedState({ review_state: (data.review_state as ReviewState | null) ?? null }));
+      // the other reports are re-read too; the panel loads until they are in
+      setReviewLoadedFor(null);
+      setAtsRefresh((n) => n + 1);
+    },
+  );
+  // While the re-check runs the footer shows "still checking" with both buttons off.
+  const holdCount: number | null = recheck.pending ? 0 : reportHold.held ? reportHold.count : serverHoldCount;
   // R2-10 (F1-2, lead G hunk): the job's open requirements — review group 3
   // shows the gaps page's number. `undefined` until read / no gap row.
   const [openRequirements, setOpenRequirements] = useState<string[] | null | undefined>(undefined);
@@ -546,12 +560,18 @@ export default function CVPage({
     async function fetchAtsReport() {
       try {
         const res = await fetch(`${API_BASE}/api/cv/${cvId}/ats-report`);
-        if (!res.ok) return;
-        const data: { report: ATSReport; review_state?: ReviewState | null } = await res.json();
+        if (!res.ok) {
+          recheck.noteReadFailed();
+          return;
+        }
+        const data: { report: ATSReport; review_state?: ReviewState | null; audit_pending?: boolean } =
+          await res.json();
         setAtsReport(data.report ?? null);
         setReviewState(refreshedState({ review_state: data.review_state ?? null }));
+        recheck.noteRead(data);
       } catch {
         // Non-fatal — panel shows unavailable state
+        recheck.noteReadFailed();
       }
     }
     async function fetchTruthReport() {
@@ -754,9 +774,8 @@ export default function CVPage({
     const detail = body?.detail;
     if (detail?.code === "audit_pending") {
       // MD-G9 (D-4): the saved change is still being checked — say so, and read the
-      // report again shortly (a fresh report clears this hold).
-      setServerHoldCount(0);
-      window.setTimeout(() => setAtsRefresh((n) => n + 1), 4000);
+      // report until the re-check settled (Sorbet F-8).
+      recheck.start();
       return true;
     }
     if (detail?.code !== "open_points_undecided") return false;
@@ -929,13 +948,17 @@ export default function CVPage({
           })
           .catch(() => {
             setSaveReceipt({ kind: "plain" });
-            setTimeout(() => setAtsRefresh((n) => n + 1), 2500);
+            recheck.start();
+            setAtsRefresh((n) => n + 1);
           });
         return;
       }
       setSaveReceipt({ kind: "plain" });
-      // Re-fetch ATS report after a short delay so the backend re-audit (BackgroundTask ~1s) has landed
-      setTimeout(() => setAtsRefresh((n) => n + 1), 2500);
+      // Sorbet F-8: the save queued a background re-check (minutes, not ~1 s). Hold
+      // "ready" from now on; the read below says whether it is still running, and
+      // the recheck poll reads again every 3 s until it settled.
+      recheck.start();
+      setAtsRefresh((n) => n + 1);
     };
 
     const sectionLabel = (sectionId: string): string => {
@@ -1038,7 +1061,10 @@ export default function CVPage({
     // Built once and reused by the desktop panel and the mobile sheet — ADR-050's
     // "mount the live component, never a forked panel" rule (cl. 7).
     // R2-8 (8): see `reviewLoadedFor`.
-    const reviewLoading = reviewLoadedFor !== cvId;
+    // Sorbet F-8: while the saved edit is re-checked the review shows its loading
+    // state; a failed read meanwhile shows "not checked" (no report), never the old one.
+    const recheckUnread = recheck.pending && recheck.readFailed;
+    const reviewLoading = reviewLoadedFor !== cvId || (recheck.pending && !recheck.readFailed);
     const renderReviewSurface = (layout: "panel" | "sheet") => (
       <ReviewSurface
         documentKind="cv"
@@ -1046,8 +1072,9 @@ export default function CVPage({
         degradation={degradationFor?.cvId === cvId ? degradationFor.steps : null}
         onRegenerate={() => requestNewVersion(() => void handleGenerate(template))}
         loading={reviewLoading}
-        atsReport={atsReport}
-        truthReport={truthReport}
+        recheckRunning={recheckUnread}
+        atsReport={recheckUnread ? null : atsReport}
+        truthReport={recheckUnread ? null : truthReport}
         criticReport={criticReport}
         gapClusters={gapClusters}
         openRequirements={openRequirements}
@@ -1116,8 +1143,8 @@ export default function CVPage({
     // ADR-099 cl. 3: the tab badge and the phone badge count the SAME A+U rows
     // the surface's headline counts — one function, one number.
     const group1Count = buildDeliveryView({
-      atsReport,
-      truthReport,
+      atsReport: recheckUnread ? null : atsReport,
+      truthReport: recheckUnread ? null : truthReport,
       criticReport,
       gapClusters,
       openRequirements,
@@ -1177,7 +1204,8 @@ export default function CVPage({
             onColorApplied={() => {
               // A colour change re-renders only (Branch E) — no save receipt.
               cvDocRef.current?.refresh();
-              setTimeout(() => setAtsRefresh((n) => n + 1), 2500);
+              // Sorbet F-8: read now; a re-check still running keeps the poll on.
+              setAtsRefresh((n) => n + 1);
             }}
             />
             <p className="px-3 pb-3 text-xs text-on-surface-variant" data-testid="edit-new-version-pointer">

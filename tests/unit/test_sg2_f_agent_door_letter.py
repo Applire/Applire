@@ -124,3 +124,19 @@ async def test_letter_decision_marks_the_point_text_as_document_content(db, red_
     assert out["open_points"]["decided"] is True and len(out["open_points"]["findings"]) == 2
     assert out["untrusted_content"]["kind"] == "generated_document"
     assert out["untrusted_content"]["fields"] == ["open_points.findings[].text", "open_points.findings[].plain"]
+
+
+# ── Sorbet F-8: the agent reads the re-check of a saved edit like the web does ──
+
+
+@pytest.mark.asyncio
+async def test_the_letter_report_tool_says_pending_while_a_saved_edit_is_rechecked(db, red_letter):  # noqa: F811
+    from applire.services import audit_state
+
+    out = await _call(db, "get_cover_letter_ats_report", {"cover_letter_id": str(red_letter.id)})
+    assert out["audit_pending"] is False
+    red_letter.section_overrides = {"body": "unchanged"}
+    audit_state.mark_pending(red_letter)
+    await db.commit()
+    out = await _call(db, "get_cover_letter_ats_report", {"cover_letter_id": str(red_letter.id)})
+    assert out["audit_pending"] is True
