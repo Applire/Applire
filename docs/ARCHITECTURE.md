@@ -1711,6 +1711,8 @@ The word-matching comparisons (skills and posting terms, a figure's place, langu
 
 The figure trace, dates, titles, employers and identifiers keep holding as before. A held statement's card gives a fixed sentence followed by the call's reason as plain text; at the agent door that reason is marked as generated-document content.
 
+**No second mechanism overrules the call.** The "related" display state (an unbacked skills entry whose term the Keyword Ledger lists as claimable is shown, not held) applies to word-comparison verdicts only; a *not backed* verdict of the call on such an entry is a point and holds the document, on the web card and at the agent door.
+
 **One computed exception.** A CV skills entry equal to a skill the person confirmed is accepted without a call, unless the person's own limit statement names it (ADR-062: a fact the code can compute).
 
 **Employer facts in cover letters.** The job analysis records short facts the posting states about the employer (bounded, reviewed against the posting, stored with the analysis; migration 0096). Only a cover-letter statement's check reads them, fenced as third-party posting content, with one rule: the person's part of a sentence is judged against the profile only, the employer's part against those facts, and an employer part is never a reason to hold. A CV statement is checked with the unchanged prompt and never sees them. An application analysed before this version has no employer facts; the rule alone applies.
