@@ -386,9 +386,72 @@ async def apply_statement_check(
             continue
         old = out[i].verdict
         out[i] = ClaimResult(claim=out[i].claim, verdict=_final_verdict(old, outcome, replies, analysis, entry, view))
+    if kind == "letter":
+        # SG-20 / MD-SG12: an employer statement never holds. A letter statement the call
+        # holds gets the separate employer-part call; only "employer" makes it the chip.
+        asked = {i for i, _ in outcomes}
+        held = [i for i in sorted(asked) if out[i].verdict.detail_key == "statementNotBacked"
+                and out[i].verdict.checker == "statement_check"]
+        parts = await asyncio.gather(*(
+            _employer_part(provider, model, out[i].claim.text, str((out[i].verdict.detail_params or {}).get("reason") or ""),
+                           sem, bound)
+            for i in held
+        ))
+        for i, part in zip(held, parts):
+            out[i] = ClaimResult(claim=out[i].claim, verdict=_with_part(out[i].verdict, part))
     if unchecked:
         logger.warning("statement check: %d of %d statements not checked", unchecked, len(jobs))
     return out, unchecked
+
+
+# ── SG-20 / MD-SG12: the employer-part call on a held letter statement ─────────
+
+_PART_CACHE: "OrderedDict[str, str]" = OrderedDict()
+
+
+async def _employer_part(provider: Any, model: str, sentence: str, reason: str, sem: asyncio.Semaphore,
+                         bound: _Bound) -> str | None:
+    """``candidate`` | ``employer`` | ``both``, or None (no call left, a failure, a
+    timeout, an unreadable reply). Never raises."""
+    from applire.prompts import statement_part as sp
+    from applire.providers.llm.debug_log import llm_log_stage
+
+    prompt = sp.build_statement_part_prompt(sentence=sentence, reason=reason)
+    key = hashlib.sha256(f"{model}\x00{sp.STATEMENT_PART_SYSTEM_PROMPT}\x00{prompt}".encode()).hexdigest()
+    hit = _PART_CACHE.get(key)
+    if hit is not None:
+        _PART_CACHE.move_to_end(key)
+        return hit
+    if not bound.take(1):
+        return None
+    try:
+        async with sem:
+            with llm_log_stage("statement_part"):
+                reply = await asyncio.wait_for(
+                    provider.aparse_json(prompt, system=sp.STATEMENT_PART_SYSTEM_PROMPT, temperature=0.0,
+                                         max_tokens=sp.STATEMENT_PART_MAX_TOKENS, disable_thinking=True),
+                    timeout=STATEMENT_CHECK_TIMEOUT_S,
+                )
+    except Exception as exc:  # noqa: BLE001 — fail closed: the hold stays
+        logger.warning("employer-part call failed (%s); the hold stays", type(exc).__name__)
+        return None
+    part = sp.read_part(reply)
+    if part is not None:
+        _PART_CACHE[key] = part
+        if len(_PART_CACHE) > _CACHE_MAX:
+            _PART_CACHE.popitem(last=False)
+    return part
+
+
+def _with_part(held: ClaimVerdict, part: str | None) -> ClaimVerdict:
+    """Only ``employer`` turns the hold into the chip; anything else keeps it."""
+    params = dict(held.detail_params or {})
+    params["statement_part"] = part or "unavailable"
+    if part != "employer":
+        return held.model_copy(update={"detail_params": params})
+    return ClaimVerdict(verdict="unverifiable", checker="statement_check", evidence=list(held.evidence),
+                        detail=CANNOT_TELL_LINE, figures=list(held.figures), detail_key="statementCannotTell",
+                        detail_params=params)
 
 
 def _fold(s: Any) -> str:

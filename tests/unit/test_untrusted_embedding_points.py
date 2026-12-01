@@ -353,6 +353,15 @@ def _p30_statement_check_job_context() -> str:
     )
 
 
+def _p31_statement_part() -> str:
+    # SG-20 / MD-SG12 (ADR-084 point 31): the employer-part call reads a held letter
+    # sentence (generated text that may repeat posting words) and the judge's reason
+    # (model text that may quote the job context); both are fenced.
+    from applire.prompts.statement_part import build_statement_part_prompt
+
+    return build_statement_part_prompt(sentence=f"Your plant {CANARY} fits my work.", reason=f"The job context says {CANARY}.")
+
+
 #: The registry. Keys are stable ids used in failure messages; ADR-084 clause 8
 #: and arc42 §5.3.30's matrix carry the same list in prose.
 #:
@@ -402,6 +411,7 @@ EMBEDDING_POINTS: dict[str, Callable[[], str]] = {
     "28_cv_assist_role_title": _p28_cv_assist_role_title,
     "29_review_take_out_forms": _p29_review_take_out_forms,
     "30_statement_check_job_context": _p30_statement_check_job_context,
+    "31_statement_part": _p31_statement_part,
 }
 
 
@@ -573,6 +583,10 @@ def test_point_30_statement_check_embeds_the_job_context():
     _assert_covered("30_statement_check_job_context")
 
 
+def test_point_31_the_employer_part_call_fences_sentence_and_reason():
+    _assert_covered("31_statement_part")
+
+
 # ---------------------------------------------------------------------------
 # 2. The registry-driven structural test (ADR-084 clause 5)
 # ---------------------------------------------------------------------------
@@ -615,9 +629,10 @@ def test_the_registry_covers_every_point_the_adr_lists():
     ruling M-1c's point 25f (the no-change retry's open members), 33 since point 17
     (the VERIFIED COVERAGE CHECK block) was deleted with the coverage demand (GB-26,
     ADR-048 amended 2026-11-30), 34 from SG-20's point 30 (the statement check's job
-    context, ADR-084 amended 2026-12-01); this assertion must move with the registry
+    context, ADR-084 amended 2026-12-01), 35 from MD-SG12's point 31 (the employer-part
+    call's sentence and reason); this assertion must move with the registry
     or it stops proving anything."""
-    assert len(EMBEDDING_POINTS) == 34
+    assert len(EMBEDDING_POINTS) == 35
     named = {
         name.split("test_point_")[1].split("_")[0]
         for name in globals()
