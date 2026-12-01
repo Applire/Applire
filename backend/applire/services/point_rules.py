@@ -25,10 +25,6 @@ POINT_KEY_PREFIXES = ("oracle.", "audit.", "review.")
 #: written. Always a point.
 TRUTH_CODE_KEYS: dict[str, str] = {
     "cv.identifier_not_in_profile": "a standard or certificate identifier the profile never states",
-    "cv.skill_module_unbacked": "a skills entry joins a module the profile does not record",
-    "cv.summary_posting_term": "the summary claims posting words the candidate never used or confirmed",
-    "cv.skill_posting_term": "a skills entry in posting words the candidate never used or confirmed",
-    "cv.skill_untied": "a skills entry with no tie to any competence the profile records",
     "letter.names": "an employer or institution named in the body that is not a recorded name",
     "letter.identifier": "a standard or certificate identifier the profile never states",
     "letter.duration": "a duration the candidate never stated",
@@ -38,6 +34,16 @@ TRUTH_CODE_KEYS: dict[str, str] = {
     "letter.availability": "an availability or start date the candidate did not give",
     "letter.limit": "a limit (a denial) the candidate never stated",
     "letter.limit_held": "a lack of an item the profile holds as the candidate's own",
+}
+
+#: ADR-103 cl. 5b/5e (SG-13): the comparisons' own findings about a skills entry or the
+#: summary. They are FACTS the statement call reads; the call decides the statement. Never
+#: a point, never advice to the writer (``cv_v2.v2_checks`` does not send them).
+FACT_CODE_KEYS: dict[str, str] = {
+    "cv.skill_module_unbacked": "fact — a skills entry joins a module the profile does not record by name",
+    "cv.summary_posting_term": "fact — the summary uses posting words the candidate never used or confirmed",
+    "cv.skill_posting_term": "fact — a skills entry in posting words the candidate never used or confirmed",
+    "cv.skill_untied": "fact — a skills entry with no deterministic tie to a competence the profile records",
 }
 
 #: Code facts about COVERAGE or FORM: what the document shows of the posting, or its
@@ -163,7 +169,7 @@ def is_advice(note: dict) -> bool:
             return True
         return str(note.get("tag") or "").strip().lower() in ADVICE_CLASSES
     if kind == "code":
-        return key in ADVICE_CODE_KEYS
+        return key in ADVICE_CODE_KEYS or key in FACT_CODE_KEYS
     return False
 
 

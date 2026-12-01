@@ -50,7 +50,7 @@ from typing import Any, Iterable, Mapping
 
 from applire.content_log import content_logger
 from applire.prompts import statement_check as sc
-from applire.schemas.oracle import ClaimResult, ClaimVerdict, EvidenceRef
+from applire.schemas.oracle import ClaimResult, ClaimVerdict
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -245,6 +245,31 @@ def _quote_found(entry: str, view: str) -> bool:
     return bool(parts) and all(norm(p).strip(" -") in v for p in parts)
 
 
+#: The card's lines. O-2 (founder ruling SG-18): the fixed sentence, then the call's own
+#: analysis as the reason. O-3 (with the founder): option B, built behind its key.
+#: ``detail`` is the English line the UI shows for a key its catalog does not know and
+#: the line the agent relays; ``o/CONTRACT-CARD-LINES.md`` holds the catalog contract.
+NOT_BACKED_LINE = "Your profile does not back this statement as written."
+CANNOT_TELL_LINE = "Your profile is not enough to judge this reliably."
+BACKED_LINE = "Your profile backs this statement."
+#: SG-18 condition: the reason is plain text and length-bounded.
+REASON_MAX_CHARS = 400
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]")
+
+
+def plain_reason(text: str | None) -> str:
+    """The call's analysis as the card's reason: control and direction characters out,
+    whitespace collapsed, at most :data:`REASON_MAX_CHARS` characters (cut at a word,
+    with an ellipsis). Shown as text, never as markup (the web escapes it; the agent
+    door marks it as document content)."""
+    s = " ".join(_CONTROL.sub(" ", text or "").split())
+    if len(s) <= REASON_MAX_CHARS:
+        return s
+    cut = s[:REASON_MAX_CHARS - 1]
+    cut = cut.rsplit(" ", 1)[0] if " " in cut[REASON_MAX_CHARS // 2:] else cut
+    return cut.rstrip(" ,;:") + "\u2026"
+
+
 def _final_verdict(old: ClaimVerdict, outcome: str, replies: list[str], analysis: str, entry: str, view: str) -> ClaimVerdict:
     params = dict(old.detail_params or {})
     params.update({
@@ -255,22 +280,32 @@ def _final_verdict(old: ClaimVerdict, outcome: str, replies: list[str], analysis
     fact_key = old.detail_key if (old.verdict != "grounded" or old.detail_key) else None
     if fact_key:
         params["comparison"] = fact_key
+    # The reply's profile line is kept as a parameter, never as an evidence ref: an
+    # evidence ref addresses the profile by path, and the truth round reads the first
+    # one as the owner of a misattributed fact.
     evidence = list(old.evidence)
     if entry:
-        evidence = [EvidenceRef(kind="profile_path", ref="statement_check.profile_entry", excerpt=entry[:300]), *evidence]
+        params["profile_entry"] = entry[:300]
     if outcome == "not_backed":
-        # Held. A released comparison flag keeps its key: the card's resolver follows that fact (cl. 3).
-        key = old.detail_key if is_released_flag(old) and old.detail_key else "statementNotBacked"
-        verdict = old.verdict if is_released_flag(old) else "unbacked"
-        return ClaimVerdict(verdict=verdict, checker="statement_check", evidence=evidence, detail=analysis or old.detail,
-                            figures=list(old.figures), detail_key=key, detail_params=params)
+        # Held. A released comparison flag keeps its key and its ruled line: the card's
+        # resolver follows that fact (cl. 3; SG-18 condition).
+        if is_released_flag(old) and old.detail_key:
+            return ClaimVerdict(verdict=old.verdict, checker="statement_check", evidence=evidence, detail=old.detail,
+                                figures=list(old.figures), detail_key=old.detail_key, detail_params=params)
+        # SG-18: the reason is the analysis of the first "not backed" reply of the set
+        reason = plain_reason(analysis)
+        params["reason"] = reason
+        params["reason_known"] = "yes" if reason else "no"
+        line = f"{NOT_BACKED_LINE} {reason}" if reason else NOT_BACKED_LINE
+        return ClaimVerdict(verdict="unbacked", checker="statement_check", evidence=evidence, detail=line,
+                            figures=list(old.figures), detail_key="statementNotBacked", detail_params=params)
     if outcome == "cannot_tell":
-        return ClaimVerdict(verdict="unverifiable", checker="statement_check", evidence=evidence, detail=analysis or old.detail,
+        return ClaimVerdict(verdict="unverifiable", checker="statement_check", evidence=evidence, detail=CANNOT_TELL_LINE,
                             figures=list(old.figures), detail_key="statementCannotTell", detail_params=params)
     if old.verdict == "grounded":
         # Backed and already grounded: the deterministic receipt stays, the call is recorded beside it.
         return old.model_copy(update={"detail_params": params})
-    return ClaimVerdict(verdict="grounded", checker="statement_check", evidence=evidence, detail=analysis or None,
+    return ClaimVerdict(verdict="grounded", checker="statement_check", evidence=evidence, detail=BACKED_LINE,
                         figures=list(old.figures), detail_key="statementBacked", detail_params=params)
 
 

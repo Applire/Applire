@@ -102,8 +102,10 @@ def test_three_not_backed_replies_hold_with_the_calls_analysis():
     v = out[0].verdict
     assert unchecked == 0
     assert (v.verdict, v.detail_key, v.checker) == ("unbacked", "statementNotBacked", "statement_check")
-    assert v.detail == "double says not_backed"
-    assert v.evidence[0].excerpt == "Python"
+    # SG-18: the fixed sentence, then the analysis of the first "not backed" reply
+    assert v.detail == "Your profile does not back this statement as written. double says not_backed"
+    assert (v.detail_params["reason"], v.detail_params["reason_known"]) == ("double says not_backed", "yes")
+    assert v.detail_params["profile_entry"] == "Python" and v.evidence == []
 
 
 def test_fewer_than_three_readable_replies_leave_the_statement_unchecked_and_the_audit_incomplete():
@@ -264,3 +266,65 @@ def test_the_view_leaves_out_a_withdrawn_limit_statement():
 ])
 def test_the_splitter_does_not_split_after_an_abbreviation(text, n):
     assert len(split_sentences(text)) == n
+
+
+# ── the card's reason (SG-18) and the cannot-tell line (O-3 option B) ────────
+
+class _Replies(ScriptedProvider):
+    """Replies with a given analysis per call, in order."""
+
+    def __init__(self, replies: list[tuple[str, str]]) -> None:
+        super().__init__({})
+        self.replies = list(replies)
+
+    async def aparse_json(self, prompt, **kw):
+        self.calls.append("x")
+        verdict, analysis = self.replies.pop(0)
+        return {"analysis": analysis, "verdict": verdict, "profile_entry": ""}
+
+
+def _held(replies):
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [_result("Led the team of twelve.")], document_kind="cv", document_language="en", profile=PROFILE,
+        provider=_Replies(replies), tailored_data={}))
+    return out[0].verdict
+
+
+def test_the_reason_is_the_first_not_backed_replys_analysis():
+    v = _held([("backed", "first"), ("not_backed", "second"), ("not_backed", "third"), ("backed", "x"),
+               ("not_backed", "fifth")])
+    # the first reply was backed: no re-ask at all, so this set is released
+    assert v.verdict == "grounded"
+    stc._CACHE.clear()
+    v = _held([("not_backed", "one"), ("backed", "b"), ("not_backed", "three"), ("not_backed", "four"), ("backed", "c")])
+    assert v.detail_params["reason"] == "one"
+
+
+def test_no_analysis_shows_the_fixed_sentence_alone():
+    v = _held([("not_backed", "")] * 5)
+    assert v.detail == stc.NOT_BACKED_LINE
+    assert (v.detail_params["reason"], v.detail_params["reason_known"]) == ("", "no")
+
+
+def test_the_reason_is_plain_and_bounded():
+    long = "word " * 200
+    v = _held([("not_backed", "line\none\x00 <b>bold</b>\u202e " + long)] * 5)
+    r = v.detail_params["reason"]
+    assert len(r) <= stc.REASON_MAX_CHARS and r.endswith("\u2026")
+    assert "\n" not in r and "\x00" not in r and "\u202e" not in r
+    assert r.startswith("line one <b>bold</b>")   # kept as text; the surfaces never render it as markup
+
+
+def test_cannot_tell_has_its_own_line_and_no_reason():
+    v = _held([("cannot_tell", "unsure")] * 5)
+    assert (v.verdict, v.detail_key, v.detail) == ("unverifiable", "statementCannotTell", stc.CANNOT_TELL_LINE)
+    assert "reason" not in v.detail_params
+
+
+def test_a_held_comparison_keeps_its_own_line_and_carries_no_reason():
+    chip = _result("Python", verdict="unbacked", key="skillNoEvidence", location="skills[0]")
+    chip.verdict.detail = "comparison line"
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [chip], document_kind="cv", document_language="en", profile=PROFILE,
+        provider=_Replies([("not_backed", "model text")] * 5), tailored_data={}))
+    assert out[0].verdict.detail == "comparison line" and "reason" not in out[0].verdict.detail_params

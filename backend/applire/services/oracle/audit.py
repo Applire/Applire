@@ -4507,7 +4507,6 @@ async def audit_document(
             # Fail-closed (ADR-103 cl. 7): the check did not run, the audit is incomplete.
             statement_check_unavailable = max(1, len(results))
             logger.error("Oracle statement check failed — the audit is incomplete (%s)", type(_exc).__name__)
-        judgement_unavailable += statement_check_unavailable
 
     from applire.services.finding_registry import stamp_truthfulness_model
 

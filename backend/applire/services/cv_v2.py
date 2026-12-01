@@ -849,6 +849,11 @@ def v2_checks(
             text=f"Projects without a single bullet: {_fmt(empty)}. Give each one bullet or leave it out.",
         ))
 
+    # ADR-103 cl. 5b/5e (SG-13): the comparisons' skill and summary findings are facts
+    # the statement call reads, never a demand on the writer (``point_rules.FACT_CODE_KEYS``).
+    from applire.services.point_rules import FACT_CODE_KEYS
+
+    findings = [f for f in findings if f.check not in FACT_CODE_KEYS]
     blocking = [f for f in findings if f.blocking]
     advisory = [f for f in findings if not f.blocking]
     return (blocking + advisory)[:MAX_FINDINGS_PER_ROUND]

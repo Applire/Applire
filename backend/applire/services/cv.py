@@ -5797,9 +5797,10 @@ def _compose_document(
     # the page, only for this pass to then delete the very entries the cap
     # protected. A dropped tag cannot be re-added below: the #192 guarantee
     # pool is vault skills only, and dropped ⇒ no vault tie.
-    tailored = _drop_ungrounded_jd_echo_skills(
-        tailored, profile_json, job_dict, keyword_ledger, pins=pins
-    )
+    # ADR-103 cl. 5b (SG-13): a chip with no deterministic tie is no longer dropped
+    # here. It reaches the delivered audit, where the call decides it against the
+    # whole profile; ``_drop_ungrounded_jd_echo_skills`` still runs, on a copy, as the
+    # ``cv.skill_untied`` fact (``cv_v2._skill_findings``).
 
     # #192: present a prioritised, JD-relevant SUBSET of the candidate's skills
     # instead of the whole master profile. Deterministic, downstream of the LLM +
@@ -7491,59 +7492,13 @@ def _drop_late_unbacked_chips(
     profile_json: dict,
     keyword_ledger: list[dict] | None,
 ) -> tuple[dict, "TailoredCVData | None", list]:
-    """MD-Q8 (ruling Q3-5 A): the shipped skills chips that
-    ``attribution_round.late_unbacked_chips`` or ``denied_unbacked_chips`` name
-    are taken out of the prose
-    draft, the delivered data and the raw compose alike; the removal records go
-    back to the caller (the truth round's ``late_removed``). Runs before the
-    subject hash is taken, so the delivered subject is the reported one. No model
-    call; never raises — a failure keeps the draft as it is."""
-    from applire.services.attribution_round import (
-        denied_unbacked_chips,
-        late_chip_findings,
-        late_unbacked_chips,
-    )
-    from applire.services.cv_section_editor import build_content_snapshot
-    from applire.services.cv_v2 import canonical
+    """MD-Q8 (ruling Q3-5 A), retired by ADR-103 cl. 5b (SG-13, SG-15): the shipped
+    skills chips are no longer taken out at delivery. An untied chip is a fact the
+    call reads; a chip that names a posting term the person denied is held by the
+    denied-term rule (``oracle.statement_check.apply_denied_term_rule``), never
+    silently dropped. Kept as a no-op so the loop's call site reads unchanged."""
+    return prose_draft, final_raw, []
 
-    try:
-        shipped = [s for s in (record.tailored_data or {}).get("skills") or [] if isinstance(s, str)]
-        untied = [
-            s for f in v2.delivered_findings(prose_draft, record.tailored_data)
-            if f.check == "cv.skill_untied" for s in f.subjects
-        ]
-        late = set(late_unbacked_chips(
-            shipped, audited_skills=audited_skills, untied=untied,
-            profile_json=profile_json, keyword_ledger=keyword_ledger,
-        ))
-        # widened (delivery-1b re-run): a chip a recorded denial covers and nothing backs
-        late |= set(denied_unbacked_chips(
-            shipped, profile_json=profile_json, keyword_ledger=keyword_ledger,
-        ))
-        chips = [s for s in shipped if s in late]
-        if not chips:
-            return prose_draft, final_raw, []
-        drop = {c.casefold() for c in chips}
-
-        def keep(items):
-            return [s for s in items or [] if not (isinstance(s, str) and s.casefold() in drop)]
-
-        new_prose = {**prose_draft, "skills": keep(prose_draft.get("skills"))}
-        notes = v2.notes_by_draft.get(canonical(prose_draft))
-        if notes is not None:
-            v2.notes_by_draft[canonical(new_prose)] = notes
-        tailored = TailoredCVData.model_validate({**record.tailored_data, "skills": keep(shipped)})
-        record.tailored_data = tailored.model_dump()
-        record.content_snapshot = build_content_snapshot(tailored)
-        if final_raw is not None:
-            final_raw = final_raw.model_copy(update={"skills": keep(final_raw.skills)})
-        logger.info("MD-Q8: CV %s — %d late unbacked skills chip(s) dropped at delivery", record.id, len(chips))
-        clog.debug("MD-Q8: CV %s — late unbacked skills chips dropped at delivery: %s", record.id, chips)
-        return new_prose, final_raw, late_chip_findings(chips, shipped)
-    except Exception as _exc:  # noqa: BLE001
-        logger.error("MD-Q8 late-chip drop failed for CV %s — draft kept (%s)", record.id, type(_exc).__name__)
-        clog.debug("MD-Q8 late-chip drop failed for CV %s — draft kept", record.id, exc_info=True)
-        return prose_draft, final_raw, []
 
 
 def _cv_delivery_report(record: GeneratedCV, truth_round, pins) -> dict | None:
