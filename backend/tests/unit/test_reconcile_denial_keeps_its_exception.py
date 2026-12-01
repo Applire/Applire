@@ -15,14 +15,12 @@ from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
 
 
 def _rule() -> str:
-    i = RECONCILE_SYSTEM_PROMPT.index("A denial keeps its exception")
-    return " ".join(RECONCILE_SYSTEM_PROMPT[i:RECONCILE_SYSTEM_PROMPT.index("Not a denial", i)].split())
+    i = RECONCILE_SYSTEM_PROMPT.index("A DENIAL WITH AN EXCEPTION KEEPS THE EXCEPTION")
+    return RECONCILE_SYSTEM_PROMPT[i:RECONCILE_SYSTEM_PROMPT.index("10. CERTIFICATIONS", i)]
 
 
 def test_rule_9_names_a_denial_with_its_exception():
-    rule = _rule()
-    assert '["Fluidtechnik außer Hydraulikwartung"], never the bare item' in rule
-    assert "the exception is recorded as the fact it is" in rule
+    assert "never bare Y" in _rule()
 
 
 def test_the_example_is_held_out_of_the_captured_cases():

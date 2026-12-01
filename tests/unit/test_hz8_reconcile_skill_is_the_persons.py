@@ -9,27 +9,22 @@ from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
 
 
 def _skill_op() -> str:
-    # Wave-3 rewrite (Sorbet security-and-gate-2): the op line points at
-    # rule 6 (WHAT A SKILL IS); both are read together.
-    start = RECONCILE_SYSTEM_PROMPT.index("- upsert_skill:")
-    op = RECONCILE_SYSTEM_PROMPT[start:RECONCILE_SYSTEM_PROMPT.index("- upsert_certification", start)]
-    i = RECONCILE_SYSTEM_PROMPT.index("6. WHAT A SKILL IS.")
-    rule = RECONCILE_SYSTEM_PROMPT[i:RECONCILE_SYSTEM_PROMPT.index("7. TITLES AND POSITIONS.", i)]
-    return " ".join((op + " " + rule).split())
+    start = RECONCILE_SYSTEM_PROMPT.index("- upsert_skill — a skill.")
+    return RECONCILE_SYSTEM_PROMPT[start:RECONCILE_SYSTEM_PROMPT.index("- upsert_certification", start)]
 
 
 def test_a_tool_others_used_is_not_the_persons_skill():
     op = _skill_op()
-    assert "A capability the person THEMSELVES has" in op
-    assert "a tool the new information says others used (it goes to that work's technologies)" in op
+    assert "they THEMSELVES work with" in op
+    assert "never to the person's skills" in op
     assert "a duty the answer describes" in op
 
 
 def test_the_name_is_the_answers_own_word():
     op = _skill_op()
-    assert "never an expansion, translation or wider category" in op
+    assert "never its expansion, translation or wider category" in op
+    assert "does not make the gap label" in op
     assert "When the answer names no capability of its own, record none." in op
-    # the earlier limits stay (the gap label is no longer rendered at all:
-    # prompts/reconcile.UNRENDERED_NEW_INFO_KEYS)
-    assert "never a term only the question uses" in op
-    assert "never counted from dates" in op
+    # the earlier limits stay
+    assert "only the question or the gap label uses" in op
+    assert "Never count it from the entries' dates" in op

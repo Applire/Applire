@@ -366,9 +366,8 @@ def test_prompt_and_schema_ask_for_the_echo():
     from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
     from applire.services.profile.reconcile.schema_out import reconcile_json_schema_param
 
-    flat = " ".join(RECONCILE_SYSTEM_PROMPT.split())
-    assert "REQUIRED: target, existing, incoming." in flat
-    assert "with target, also give existing: that skill's name" in flat
+    assert "REQUIRED: target, existing, incoming." in RECONCILE_SYSTEM_PROMPT
+    assert "With target, also give\n  existing: that skill's name" in RECONCILE_SYSTEM_PROMPT
     defs = json.dumps(reconcile_json_schema_param())
     schema = reconcile_json_schema_param()
     found = []

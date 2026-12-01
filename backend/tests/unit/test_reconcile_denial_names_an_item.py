@@ -40,30 +40,30 @@ from applire.services.profile.reconcile.interview_bridge import reconcile_interv
 
 
 def _rule9() -> str:
-    start = RECONCILE_SYSTEM_PROMPT.index("8. WHAT THE PERSON DENIES OR LEAVES OPEN.")
-    end = RECONCILE_SYSTEM_PROMPT.index("9. ONLY WHAT IS STATED.")
+    start = RECONCILE_SYSTEM_PROMPT.index("9. STANCE (ADR-040).")
+    end = RECONCILE_SYSTEM_PROMPT.index("10. CERTIFICATIONS.")
     return " ".join(RECONCILE_SYSTEM_PROMPT[start:end].split())
 
 
 def test_rule9_says_a_denial_names_an_item_not_missing_evidence():
     rule = _rule9()
-    assert '"denials" names each item the person says they have not done' in rule
+    assert "A DENIAL NAMES AN ITEM, NEVER MISSING EVIDENCE." in rule
     # The item kinds the measured controls rely on (IFS/BRC standards, a domain,
     # a scope of responsibility) stay named as denials.
     for kind in ("skill", "tool", "standard", "certification", "language",
-                 "industry, domain or scope of responsibility"):
+                 "industry or domain", "scope of responsibility"):
         assert kind in rule, kind
     # Withheld evidence kinds that denied nothing in the delivery run.
-    held_back = rule.split('Not a denial, so nothing in "denials" for it:')[1]
-    for kind in ("more detail", "another example", "a figure or a sum"):
-        assert kind in held_back, kind
-    assert "record every other fact the answer states" in rule
+    for kind in ("example", "project", "figure", "sum", "detail"):
+        assert kind in rule, kind
+    assert "denies nothing" in rule
+    assert "still record every fact the rest of the answer states" in rule
 
 
 def test_rule9_contrast_pair_is_present_and_points_both_ways():
     rule = _rule9()
-    assert '"mit SAP MM habe ich nicht gearbeitet" -> "denials": ["SAP MM"]' in rule
-    assert '"konkrete Zahlen zum Projekt kann ich nicht nennen" -> no denial.' in rule
+    assert '"mit SAP MM habe ich nicht gearbeitet" → "denials": ["SAP MM"]' in rule
+    assert '"konkrete Zahlen zum Projekt kann ich nicht nennen" → no denial.' in rule
 
 
 def test_rule9_examples_are_held_out_from_the_replay_inputs():
@@ -136,7 +136,7 @@ async def test_seam_withheld_detail_writes_facts_and_no_denied_concept(db_sessio
     await db_session.commit()
 
     assert provider.system == RECONCILE_SYSTEM_PROMPT
-    assert 'Not a denial, so nothing in "denials" for it' in " ".join(provider.system.split())
+    assert "A DENIAL NAMES AN ITEM, NEVER MISSING EVIDENCE." in provider.system
     assert out.denial_recorded is False
     assert out.denied_concepts == []
     assert out.profile_dict.get("metadata", {}).get("denied_concepts", []) == []

@@ -15,13 +15,10 @@ from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
 
 
 def test_the_add_bullets_op_says_an_existing_bullet_is_not_added_again():
-    # Wave-3 rewrite: one statement in rule 2 (ALREADY THERE) replaces the
-    # four "a restatement is not new" exits, without the incident tag.
-    i = RECONCILE_SYSTEM_PROMPT.index("2. ALREADY THERE.")
-    j = RECONCILE_SYSTEM_PROMPT.index("3. ASK WHEN YOU CANNOT TELL.", i)
-    block = " ".join(RECONCILE_SYSTEM_PROMPT[i:j].split())
-    assert "look for it in the WHOLE profile" in block
-    assert "write nothing for it, even when the answer repeats it" in block
+    i = RECONCILE_SYSTEM_PROMPT.index("- add_bullets")
+    j = RECONCILE_SYSTEM_PROMPT.index("- upsert_skill", i)
+    block = RECONCILE_SYSTEM_PROMPT[i:j]
+    assert "NOT A SECOND TIME (783:L43)" in block
     assert '"empty_reason": "already_known"' in block
     # the worked example must stay out of the replay set (delivery-2/-3 Weberit data)
     assert "Termintreue" not in block

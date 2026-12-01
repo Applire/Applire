@@ -39,8 +39,7 @@ def test_reconcile_asks_about_a_partly_covering_differently_titled_position():
     silently (V-3 as first built — three entries for one employer): ask, with the
     existing merge / add-separate choices the V-5 engagement applier resolves."""
     i = RECONCILE_SYSTEM_PROMPT.index("A PROMOTION IS NOT A DIFFERENT TITLE")
-    rule = " ".join(RECONCILE_SYSTEM_PROMPT[i:RECONCILE_SYSTEM_PROMPT.index("8. WHAT THE PERSON DENIES", i)].split())
-    assert "its own dates cover only PART of the entry's span" in rule
-    assert "never target the entry and never record the title as an alternate: ask" in rule
-    assert 'options ["merge", "add_separate"]' in rule
+    rule = RECONCILE_SYSTEM_PROMPT[i:RECONCILE_SYSTEM_PROMPT.index("8. CURRENT POSITION", i)]
+    assert "covers only PART of the existing entry's span" in rule
+    assert "request_confirmation" in rule and '["merge", "add_separate"]' in rule
     assert '"existing_ids"' in rule and '"incoming"' in rule

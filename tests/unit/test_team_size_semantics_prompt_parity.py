@@ -158,8 +158,4 @@ def test_all_three_emitters_exclude_the_three_negative_examples():
         flat = _flatten(prompt)
         assert "480 Mitarbeitenden" in flat  # controlling_emma_de — employer headcount
         assert "28-bed ward" in flat  # nursing_priya_relocator — facility capacity
-    for prompt in (GENERIC_CV_EXTRACTION_PROMPT, EXTRACTION_OUTLINE_SYSTEM_PROMPT):
-        assert "Mentor two mid-level engineers" in _flatten(prompt)  # it_backend_daniel — mentees
-    # Wave-3 rewrite (Sorbet security-and-gate-2): the merge prompt names the
-    # mentee exclusion as a statement, not with the extraction prompts' example.
-    assert "people coached without line responsibility" in _flatten(RECONCILE_SYSTEM_PROMPT)
+        assert "Mentor two mid-level engineers" in flat  # it_backend_daniel — mentees

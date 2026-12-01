@@ -109,12 +109,11 @@ def test_system_prompt_asks_for_bullet_level_contradictions() -> None:
     """
     lowered = RECONCILE_SYSTEM_PROMPT.lower()
     assert "profile reconciler" in lowered  # mock fingerprint (mock.py keys on it)
-    flat = " ".join(lowered.split())
-    assert "two bullets conflict when they are about the same piece of work" in flat
+    assert "contradicting bullets" in lowered
     assert '"responsibilities" | "achievements"' in RECONCILE_SYSTEM_PROMPT
     # …and the prohibition the defect turned on: the model settled the
     # contradiction itself by keeping one wording and dropping the other.
-    assert "never settle a real contradiction yourself" in flat
+    assert "never settle such a contradiction yourself" in lowered
 
 
 @pytest.mark.asyncio

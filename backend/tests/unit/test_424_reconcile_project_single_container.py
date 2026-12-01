@@ -76,12 +76,9 @@ def _schwarzwald_profile() -> MasterProfileData:
 
 
 def test_one_container_rule_is_in_the_prompt():
-    # Wave-3 rewrite (Sorbet security-and-gate-2): the rule keeps its content
-    # without the incident tag; the model never reads ids.
-    flat = " ".join(RECONCILE_SYSTEM_PROMPT.split())
-    assert "A project goes in exactly ONE upsert_project op" in flat
-    assert "nested under its job or standalone, never both" in flat
-    assert "that is more facts for the same op" in flat
+    assert "ONE CONTAINER (#424)" in RECONCILE_SYSTEM_PROMPT
+    assert "never both" in RECONCILE_SYSTEM_PROMPT
+    assert "not a second project" in RECONCILE_SYSTEM_PROMPT
 
 
 # ── 2. Residual exposure: the applier alone does not close this ────────────────

@@ -62,7 +62,7 @@ def test_without_answer_about_an_opening_yes_does_not_name_the_item():
 
 def test_rule_9_names_the_follow_up_reply_as_a_claim():
     prompt = " ".join(RECONCILE_SYSTEM_PROMPT.split())
-    assert 'the reply comes back with the item as "answer_about"' in prompt
-    assert '"ja, aber ohne Beispiel"' in prompt and "CLAIMS it" in prompt
+    assert 'Their reply comes back with that item as "answer_about"' in prompt
+    assert '"ja, aber ohne Beispiel"' in prompt and "CLAIMS the item" in prompt
     assert 'never list it in "no_example" or "denials" again' in prompt
     assert "Have you worked with it, even without a specific example?" in prompt

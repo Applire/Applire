@@ -16,15 +16,17 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
-"""Sorbet security-and-gate-2, wave 3: the rewritten merge prompt and the merge
-input without the gap label reach the model at every call site.
+"""Sorbet security-and-gate-2, wave 3: the merge prompt as shipped (the old text
+plus the wave-3 sentences) and the merge input without the gap label reach the
+model at every call site.
 
 One seam test per call site of the merge (``reconcile``): the interview turn,
 the testimony door, the agent's claims door, and the document import. Each runs
 the real bridge against SQLite with a provider double that records what the
 model would have been sent, and asserts:
 
-* the system prompt is ``RECONCILE_SYSTEM_PROMPT`` (the rewritten text);
+* the system prompt is ``RECONCILE_SYSTEM_PROMPT``, carrying the wave-3
+  sentences (#860 owner, #861 summary, placement);
 * the rendered NEW INFORMATION carries no ``"gap"`` key and not the label's
   text (item 5: the label named skills the answer never named, old 15 vs 4 in
   the replay of 10 captured turns), while the answer itself is there;
@@ -109,8 +111,10 @@ def _the_one_merge_call(provider) -> dict | str:
     assert len(provider.merge) == 1, provider.merge
     prompt, system = provider.merge[0]
     assert system is RECONCILE_SYSTEM_PROMPT or system == RECONCILE_SYSTEM_PROMPT
-    # the rewritten text: no incident tags or ruling ids the model would read
-    assert "(#" not in system and "ADR-" not in system
+    flat = " ".join(system.split())
+    assert "A bullet keeps WHOSE the fact is." in flat  # #860
+    assert "also when the profile's slot is already filled" in flat  # #861
+    assert '"earlier_placements" lists statements the person was asked to place before' in flat
     body = prompt.split(MARK, 1)[1].rsplit("\n\nEmit the JSON op batch now", 1)[0]
     return json.loads(body)
 

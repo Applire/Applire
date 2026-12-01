@@ -122,15 +122,11 @@ def _rheinau_profile() -> MasterProfileData:
 
 
 def test_one_write_rule_is_in_the_prompt():
-    # Wave-3 rewrite: rule 1 states it once, without the incident tag.
-    flat = _flatten(RECONCILE_SYSTEM_PROMPT)
-    rule = flat.split("Decide this once per entry")[1][:600]
-    assert "never also emit an upsert without target" in rule
-    assert "the target IS the decision" in rule
-    # Named explicitly because these are exactly the sections with no `target`
-    # at all — the ones a batch-consistency violation for #618 actually reaches.
-    assert "Education, certifications, languages and publications have no target" in rule
-    assert "use set_field with its id" in rule
+    assert "ONE WRITE (#618)" in RECONCILE_SYSTEM_PROMPT
+    assert "never ALSO emit a target-less" in RECONCILE_SYSTEM_PROMPT
+    # Named explicitly because these are exactly the ops with no `target` at all
+    # — the ones a batch-consistency violation for #618 actually reaches.
+    assert "upsert_education" in RECONCILE_SYSTEM_PROMPT.split("ONE WRITE")[1][:400]
 
 
 def _flatten(text: str) -> str:
@@ -151,11 +147,10 @@ def test_set_field_vocabulary_entry_states_its_real_scope():
     landed: a prompt telling the model to avoid the one op that now works would
     steer it into the stray-upsert shape #618 is about. It now states the real
     scope: any existing entity, named by id."""
-    bullet = _flatten(RECONCILE_SYSTEM_PROMPT).split("- set_field:")[1].split(" - ")[0]
-    assert "an existing entry of any section, named by its id" in bullet
+    bullet = _flatten(RECONCILE_SYSTEM_PROMPT).split("- set_field —")[1].split(" - ")[0]
+    assert "ANY existing entity" in bullet
+    assert "education" in bullet and "certifications" in bullet
     assert "no target at all" not in bullet  # the retired, now-false restriction
-    # The sections without a target are named in rule 1, which points at set_field.
-    assert "Education, certifications, languages and publications have no target: to add a field to one, use set_field with its id" in _flatten(RECONCILE_SYSTEM_PROMPT)
 
 
 # ── 2. Ground truth: the hypothesis, refined ────────────────────────────────────

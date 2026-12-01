@@ -16,14 +16,14 @@ from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
 
 
 def _rule() -> str:
-    # Wave-3 rewrite: rule 8's "Not a denial" list.
-    i = RECONCILE_SYSTEM_PROMPT.index('Not a denial, so nothing in "denials" for it')
-    return RECONCILE_SYSTEM_PROMPT[i:RECONCILE_SYSTEM_PROMPT.index('"no_example":', i)]
+    i = RECONCILE_SYSTEM_PROMPT.index("A DENIAL NAMES AN ITEM, NEVER MISSING EVIDENCE")
+    return RECONCILE_SYSTEM_PROMPT[i:RECONCILE_SYSTEM_PROMPT.index("A DENIAL WITH AN EXCEPTION", i)]
 
 
 def test_rule_9_says_a_postponed_item_denies_nothing():
     rule = " ".join(_rule().split())
-    assert "putting an item off to a later answer" in rule
+    assert "or that only postpones an item to a later answer" in rule
+    assert "denies nothing" in rule.split("postpones", 1)[1]
 
 
 def test_the_deferral_examples_are_held_out_of_the_captured_case():

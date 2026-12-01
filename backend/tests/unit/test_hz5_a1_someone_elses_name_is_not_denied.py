@@ -25,14 +25,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from applire.models.profile import MasterProfile, authorized_profile_write
 from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
 
-# Wave-3 rewrite (Sorbet security-and-gate-2): the paragraph is one entry of
-# rule 8's "Not a denial" list; the rule numbers moved (stance is rule 8).
-_LEAD = 'Not a denial, so nothing in "denials" for it:'
+_LEAD = "A WORD THAT IS SOMEONE ELSE'S NAME IS NOT DENIED."
 
 
 def _rule9() -> str:
-    start = RECONCILE_SYSTEM_PROMPT.index("8. WHAT THE PERSON DENIES OR LEAVES OPEN.")
-    end = RECONCILE_SYSTEM_PROMPT.index("9. ONLY WHAT IS STATED.")
+    start = RECONCILE_SYSTEM_PROMPT.index("9. STANCE (ADR-040).")
+    end = RECONCILE_SYSTEM_PROMPT.index("10. CERTIFICATIONS.")
     return " ".join(RECONCILE_SYSTEM_PROMPT[start:end].split())
 
 
@@ -43,16 +41,17 @@ def _paragraph() -> str:
 
 def test_rule9_says_a_word_naming_someone_elses_thing_denies_nothing():
     para = _paragraph()
-    for owner in ("someone else's name", "employer's team", "department", "product",
-                  "a phrase of the job posting"):
+    for owner in ("employer's team", "department", "product or programme",
+                  "a phrase from the job posting"):
         assert owner in para, owner
-    assert "that they do not claim about themselves" in para
+    assert "do not claim it about themselves" in para
+    assert 'put nothing in "denials" for it' in para
 
 
 def test_the_paragraph_keeps_a_real_denial_a_denial():
-    rule = _rule9()
-    assert "names each item the person says they have not done, used, known or held" in rule
-    assert 'Contrast: "mit SAP MM habe ich nicht gearbeitet" -> "denials": ["SAP MM"]' in rule
+    para = _paragraph()
+    assert "Only a statement that they have not done, used or known X" in para
+    assert "denies X." in para
 
 
 def test_the_examples_are_held_out_of_the_measured_replies():

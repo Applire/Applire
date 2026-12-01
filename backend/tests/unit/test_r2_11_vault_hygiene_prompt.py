@@ -16,18 +16,14 @@ def _block(start: str, end: str) -> str:
 
 
 def test_a_bullet_is_a_cv_line_in_the_past_tense_for_a_closed_entry():
-    # Wave-3 rewrite: the op line points at rule 5, which holds the sentence.
-    assert "How a bullet is written: rule 5." in _block("- add_bullets", "- upsert_skill")
-    block = " ".join(_block("5. HOW A BULLET IS WRITTEN", "6. WHAT A SKILL IS").split())
+    block = _block("- add_bullets", "- upsert_skill")
     assert "A bullet is a CV line, not a quote" in block
     assert "end_date takes the past tense" in block
 
 
 def test_a_skill_name_is_never_only_the_questions_word():
-    # Wave-3 rewrite: the gap label is no longer rendered into the merge input
-    # (prompts/reconcile.UNRENDERED_NEW_INFO_KEYS), so the rule names the question only.
-    block = " ".join(_block("6. WHAT A SKILL IS", "7. TITLES AND POSITIONS").split())
-    assert "never a term only the question uses" in block
+    block = _block("- upsert_skill", "- set_field")
+    assert "never a term" in block and "only the question or the gap label uses" in block
 
 
 def test_no_replay_case_phrase_reaches_the_prompt():

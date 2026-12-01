@@ -102,10 +102,9 @@ async def test_find_duplicate_pairs_verifies_each_proposal_and_drops_bad_indices
 def test_reconcile_rule_13_carries_the_conflict_test():
     """U-1 (SF-PROFILE.21): the measured wording is in the prompt the model
     gets (the measurement itself is in the version header, not here)."""
-    flat = " ".join(RECONCILE_SYSTEM_PROMPT.split())
-    assert "THE TEST BEFORE EVERY BULLET CONFLICT" in flat
-    assert "two DIFFERENT pieces of work that share words" in flat
-    assert "a target and a result" in flat
+    assert "THE TEST BEFORE EVERY BULLET CONFLICT" in RECONCILE_SYSTEM_PROMPT
+    assert "two DIFFERENT pieces of work that share words" in RECONCILE_SYSTEM_PROMPT
+    assert "a target and a result" in RECONCILE_SYSTEM_PROMPT
 
 
 def test_synthetic_u1_fixture_has_the_shape():
