@@ -13,7 +13,8 @@ the size it declares, so declared sizes bound what a reader can unpack.
 * A LinkedIn export: only four CSV files are read, so each of those is bounded
   (5 MB, same ratio) and its row count (5,000);
   the members the reader never opens are never unpacked.
-* Both: at most 5,000 members.
+* Both: at most 5,000 members, no two of one name (also differing only in
+  case), since a reader asking for a name gets the last of them.
 * A scanned PDF: the number of pages sent to OCR and the pixels of each
   rendered page (a page larger than the bound is rendered at a lower dpi; one
   that would need less than 50 dpi is refused).
@@ -31,6 +32,7 @@ door answers with its existing ``invalid_document`` code and copy.
 from __future__ import annotations
 
 import io
+import posixpath
 import zipfile
 
 #: The most members a ZIP-based upload may hold.
@@ -65,6 +67,10 @@ def _check_members(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     infos = archive.infolist()
     if len(infos) > MAX_MEMBERS:
         raise UploadTooLarge(f"the archive holds more than {MAX_MEMBERS} files")
+    # Two members of one name (also differing only in case): a reader asks for a
+    # name and gets the last of them, so every name must mean one member.
+    if len({info.filename.lower() for info in infos}) != len(infos):
+        raise UploadTooLarge("the archive holds two files of one name")
     return infos
 
 
@@ -74,6 +80,7 @@ def _check_ratio(info: zipfile.ZipInfo) -> None:
 
 
 _CONTENT_TYPES = "[Content_Types].xml"
+_CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 
 
 def _is_xml(content_type: str) -> bool:
@@ -81,15 +88,30 @@ def _is_xml(content_type: str) -> bool:
     return content_type.endswith("+xml") or content_type in ("application/xml", "text/xml")
 
 
+def _extension(name: str) -> str:
+    """The extension as the Word reader takes it (``PackURI.ext``)."""
+    raw = posixpath.splitext("/" + name)[1]
+    return raw[1:].lower() if raw.startswith(".") else raw.lower()
+
+
 def _xml_parts(archive: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> list[zipfile.ZipInfo]:
-    """The members the Word reader parses as XML. The reader picks a part's
-    parser by the content type the package declares for it (an Override for
-    the part's name, else a Default for its extension), not by its name; the
-    content-type list and the relationship parts it parses by name."""
-    by_name = [i for i in infos if i.filename == _CONTENT_TYPES or i.filename.lower().endswith(".rels")]
-    listing = next((i for i in by_name if i.filename == _CONTENT_TYPES), None)
-    if listing is None:
-        return by_name  # no package: python-docx refuses it before parsing a part
+    """The members the Word reader may parse as XML.
+
+    The reader picks a part's parser by the content type the package declares
+    for it: an ``Override`` for the part's name, else a ``Default`` for its
+    extension, each read only from the content-types namespace, the last entry
+    for a key winning. This check is stricter on purpose: a part is counted
+    when ANY entry for its name or its extension says XML. The content-type
+    list, the relationship parts and every ``.xml`` name are counted by name.
+    """
+    by_name = [
+        i for i in infos
+        if i.filename == _CONTENT_TYPES or i.filename.lower().endswith((".rels", ".xml"))
+    ]
+    try:
+        listing = archive.getinfo(_CONTENT_TYPES)  # the same call the reader makes
+    except KeyError:
+        return by_name  # no package: the reader refuses it before parsing a part
     if listing.file_size > WORD_MAX_XML_PART_BYTES:
         raise UploadTooLarge("a part of the document is larger than the bound")
     from lxml import etree
@@ -99,19 +121,18 @@ def _xml_parts(archive: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> list[z
         root = etree.fromstring(archive.read(listing), parser)
     except etree.XMLSyntaxError:
         return by_name  # unreadable list: the reader refuses the package
-    defaults: dict[str, str] = {}
-    overrides: dict[str, str] = {}
-    for entry in root:
-        tag = etree.QName(entry).localname if isinstance(entry.tag, str) else ""
-        if tag == "Default":
-            defaults[entry.get("Extension", "").lower()] = entry.get("ContentType", "")
-        elif tag == "Override":
-            overrides[entry.get("PartName", "").lstrip("/").lower()] = entry.get("ContentType", "")
+    xml_defaults: set[str] = set()
+    xml_overrides: set[str] = set()
+    for entry in root.findall(f"{{{_CT_NS}}}Default"):
+        if _is_xml(entry.get("ContentType", "")):
+            xml_defaults.add(entry.get("Extension", "").lower())
+    for entry in root.findall(f"{{{_CT_NS}}}Override"):
+        if _is_xml(entry.get("ContentType", "")):
+            xml_overrides.add(entry.get("PartName", "").lstrip("/").lower())
     parsed = list(by_name)
     for info in infos:
         name = info.filename.lower()
-        content_type = overrides.get(name) or defaults.get(name.rsplit(".", 1)[-1] if "." in name else "", "")
-        if _is_xml(content_type) and info not in parsed:
+        if (name in xml_overrides or _extension(name) in xml_defaults) and info not in parsed:
             parsed.append(info)
     return parsed
 
