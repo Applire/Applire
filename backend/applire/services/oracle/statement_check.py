@@ -355,11 +355,17 @@ async def apply_statement_check(
     raw_profile = raw if isinstance(raw, dict) else {}
     confirmed = _confirmed_skills(raw_profile) if kind == "cv" else set()
     limits = _limit_texts(raw_profile) if confirmed else []
+    own = own_summary_sentences(raw_profile, document_language) if kind == "cv" else set()
+    named = (_limit_concepts(raw_profile) + [f for f, _ in _denied_forms(keyword_ledger)]) if own else []
+    own_exempt: list[int] = []
     for i, r in enumerate(results):
         if not _asked(r.verdict):
             continue
         if confirmed and backed_by_confirmed_skill(r, confirmed, limits):
             exempt.append(i)  # SG-21: backed by the computed fact, no call
+            continue
+        if own and backed_by_own_summary(r, own, named):
+            own_exempt.append(i)  # MD-SG21: the person's own summary sentence, no call
             continue
         where, paragraph = statement_place(r.claim.location, tailored_data=tailored_data, letter_data=letter_data)
         prompt = sc.build_statement_check_prompt(
@@ -380,6 +386,8 @@ async def apply_statement_check(
     out = list(results)
     for i in exempt:
         out[i] = ClaimResult(claim=out[i].claim, verdict=_confirmed_skill_verdict(out[i].verdict))
+    for i in own_exempt:
+        out[i] = ClaimResult(claim=out[i].claim, verdict=_computed_backed_verdict(out[i].verdict, OWN_SUMMARY))
     unchecked = 0
     for i, (outcome, replies, analysis, entry) in outcomes:
         if outcome is None:
@@ -610,8 +618,60 @@ def backed_by_confirmed_skill(result: ClaimResult, confirmed: set[str], limits: 
 
 
 def _confirmed_skill_verdict(old: ClaimVerdict) -> ClaimVerdict:
+    return _computed_backed_verdict(old, "confirmed_skill")
+
+
+# ── MD-SG21: the person's own summary sentence (precedent SG-21, ADR-062 cl. 1) ──
+
+OWN_SUMMARY = "own_summary"
+_SUMMARY_LINE = re.compile(r"^summary\[\d+\]$")
+_NON_WORD = re.compile(r"\W+")
+
+
+def _sentence_key(text: str | None) -> str:
+    """The equality key: case-folded, every run of non-word characters one space."""
+    return _NON_WORD.sub(" ", str(text or "").casefold()).strip()
+
+
+def own_summary_sentences(profile: Mapping[str, Any], document_language: str | None) -> set[str]:
+    """The equality keys of the sentences of the person's own ``professional_summary``
+    in the document's language (a per-language summary is read in that language only;
+    no translation). A plain-string summary is read as it is."""
+    from applire.services.oracle.extract import split_sentences
+
+    summary = profile.get("professional_summary")
+    if isinstance(summary, Mapping):
+        lang = (document_language or "").strip().lower()[:2]
+        texts = [summary.get(lang)] if lang else list(summary.values())
+    else:
+        texts = [summary]
+    return {k for t in texts if isinstance(t, str) for s in split_sentences(t) if (k := _sentence_key(s))}
+
+
+def _limit_concepts(profile: Mapping[str, Any]) -> list[str]:
+    """The concepts of every limit statement the person made and did not withdraw."""
+    meta = profile.get("metadata") if isinstance(profile.get("metadata"), Mapping) else {}
+    return [c for d in meta.get("denied_concepts") or []
+            if isinstance(d, Mapping) and not d.get("withdrawn_at") and (c := _fold(d.get("concept")))]
+
+
+def backed_by_own_summary(result: ClaimResult, own: set[str], named: list[str]) -> bool:
+    """MD-SG21: a CV summary statement EQUAL to a sentence of the person's own summary
+    is backed by this computed fact, unless a fixed check flagged it or a limit, denial
+    or denied posting term of the person is named in it (then the call or the rule
+    decides it as before)."""
+    if not _SUMMARY_LINE.match(result.claim.location or "") or result.verdict.verdict in _FLAGS:
+        return False
+    key = _sentence_key(result.claim.text)
+    if not key or key not in own:
+        return False
+    text = _fold(result.claim.text)
+    return not any(_names(text, _fold(n)) for n in named if _fold(n))
+
+
+def _computed_backed_verdict(old: ClaimVerdict, fact: str) -> ClaimVerdict:
     params = dict(old.detail_params or {})
-    params["statement_check"] = "confirmed_skill"
+    params["statement_check"] = fact
     if old.verdict == "grounded":
         return old.model_copy(update={"detail_params": params})
     if old.detail_key:
