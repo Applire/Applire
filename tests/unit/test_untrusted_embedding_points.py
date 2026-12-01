@@ -362,6 +362,14 @@ def _p31_statement_part() -> str:
     return build_statement_part_prompt(sentence=f"Your plant {CANARY} fits my work.", reason=f"The job context says {CANARY}.")
 
 
+def _p32_statement_reason() -> str:
+    # MD-SG20 (ADR-084 point 32): the reason-language call reads the judge's reason on
+    # a held statement (model text that may quote the posting or the job context); fenced.
+    from applire.prompts.statement_reason import build_statement_reason_prompt
+
+    return build_statement_reason_prompt(reason=f"The job context says {CANARY}.", language="German")
+
+
 #: The registry. Keys are stable ids used in failure messages; ADR-084 clause 8
 #: and arc42 §5.3.30's matrix carry the same list in prose.
 #:
@@ -412,6 +420,7 @@ EMBEDDING_POINTS: dict[str, Callable[[], str]] = {
     "29_review_take_out_forms": _p29_review_take_out_forms,
     "30_statement_check_job_context": _p30_statement_check_job_context,
     "31_statement_part": _p31_statement_part,
+    "32_statement_reason": _p32_statement_reason,
 }
 
 
@@ -587,6 +596,10 @@ def test_point_31_the_employer_part_call_fences_sentence_and_reason():
     _assert_covered("31_statement_part")
 
 
+def test_point_32_the_reason_language_call_fences_the_reason():
+    _assert_covered("32_statement_reason")
+
+
 # ---------------------------------------------------------------------------
 # 2. The registry-driven structural test (ADR-084 clause 5)
 # ---------------------------------------------------------------------------
@@ -630,9 +643,9 @@ def test_the_registry_covers_every_point_the_adr_lists():
     (the VERIFIED COVERAGE CHECK block) was deleted with the coverage demand (GB-26,
     ADR-048 amended 2026-11-30), 34 from SG-20's point 30 (the statement check's job
     context, ADR-084 amended 2026-12-01), 35 from MD-SG12's point 31 (the employer-part
-    call's sentence and reason); this assertion must move with the registry
-    or it stops proving anything."""
-    assert len(EMBEDDING_POINTS) == 35
+    call's sentence and reason), 36 from MD-SG20's point 32 (the reason-language call's
+    reason); this assertion must move with the registry or it stops proving anything."""
+    assert len(EMBEDDING_POINTS) == 36
     named = {
         name.split("test_point_")[1].split("_")[0]
         for name in globals()
