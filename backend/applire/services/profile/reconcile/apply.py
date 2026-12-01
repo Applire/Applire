@@ -2043,6 +2043,27 @@ def _apply_resolve_confirmation(
             rationale_key="confirmation_resolved",
         )
     )
+    # MD-SG15 — the reply to the merge's "which employer was that?" ask is a
+    # fact every later merge reads (``earlier_placements``): a declined
+    # placement stays unplaced, a named one keeps its employer. Recorded here
+    # because both resolution routes reach this one function.
+    from applire.services.profile.reconcile import placement as _placement
+
+    statement = _placement.statement_of(entry)
+    if statement is not None and op.chosen_option and op.chosen_option.strip():
+        from datetime import datetime as _dt, timezone as _tz
+
+        from applire.schemas.profile import PlacementAnswer
+
+        metadata.placement_answers = [
+            *metadata.placement_answers,
+            PlacementAnswer(
+                statement=statement,
+                answer=op.chosen_option.strip(),
+                question=entry.question,
+                answered_at=_dt.now(_tz.utc).isoformat(),
+            ),
+        ][-_placement.KEPT:]
 
     # ── G-5 — the denial-vs-CV item: its answer IS the un-denial act ─────────
     # (ADR-059 amended 2026-10-24.) `cv_holds` — "the CV is right, take my
