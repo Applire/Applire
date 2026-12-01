@@ -301,7 +301,8 @@ async def test_seam_v2_a_sourced_figure_is_no_finding(db, monkeypatch):
 @pytest.mark.asyncio
 async def test_seam_v2_post_condense_review_only_round_fails_on_a_new_figure(db, monkeypatch):
     """784:82: the condense mints a figure; RULING W3-3a reviews the condensed letter
-    without a corrector, and W3-3c lets only code facts fail the row — this is one."""
+    without a corrector (MD-SG14: the one review-only round), and the code fact fails
+    the row."""
     monkeypatch.setenv("LETTER_PIPELINE", "v2")
     condensed = _draft(_BODY)
     condensed["body"]["paragraphs"][2] += _MINTED
@@ -314,9 +315,11 @@ async def test_seam_v2_post_condense_review_only_round_fails_on_a_new_figure(db,
 
     ids = await _seed(db)
     rec = await _run(db, ids, condense_payload=condensed, pages_fn=pages)
+    post = _terminal(rec)[-1]  # the review-only round over the condensed letter
+    assert post["max_retries"] == 0 and post["final_review"] is True
+    assert [f.check for f in post["checks"] if f.blocking] == ["letter.new_figure"]
     outcome = rec["audit"]["terminal_review"]
-    assert outcome.path == "review_only" and outcome.status == "fail"
-    assert any(t.startswith("[letter.new_figure]") for t in outcome.blocking_issues)
+    assert any(n.key == "letter.new_figure" for n in outcome.notes)
     assert (await _delivered(db, ids))[2].endswith(_MINTED)  # never rewritten
 
 

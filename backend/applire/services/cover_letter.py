@@ -3995,77 +3995,6 @@ async def _terminal_review_letter(
     )
     _v2_checks = None
 
-    post_condense_notes: list = []
-
-    async def _v2_review_only(d: dict) -> None:
-        """RULING W3-3a: ONE reviewer call over ``d``, no corrector. Its verdict is
-        recorded as a settle (``path="review_only"`` when anything blocking is open),
-        so the delivered letter's terminal-review row reports it against the very
-        draft that ships. Fail-open: a failed call records ``reviewer_call_failed``."""
-        from applire.constants import REVIEW_VERDICT_MAX_TOKENS
-        from applire.providers.llm.debug_log import set_stage as _set_stage
-        from applire.services.review_issues import ReviewSettle, approved_flag, normalize_issues
-        from applire.services.reviewer import render_checks_block
-
-        findings = list(_v2_checks(d)) if _v2_checks is not None else []
-        prompt = _reviewer_prompt(grounding_source, d)
-        block = render_checks_block(findings)
-        if block:
-            prompt = f"{prompt}\n\n{block}"
-        _set_stage("letter_post_condense_review")
-        try:
-            review = await provider.aparse_json(
-                prompt,
-                system=letter_loop_prompts(is_v2)[1],
-                temperature=0.1,
-                max_tokens=REVIEW_VERDICT_MAX_TOKENS,
-            )
-        except Exception as review_err:
-            logger.warning("LETTER_V2_LENGTH review-only call failed for CL %s: %s", cl.id, type(review_err).__name__)
-            clog.debug("LETTER_V2_LENGTH review-only call failed for CL %s: %s", cl.id, review_err)
-            _record_settle(ReviewSettle(
-                path="reviewer_call_failed", approved=False, blocking_issues=(),
-                minor_issues=(), rounds=1, settled=d,
-            ))
-            return
-        issues = normalize_issues((review or {}).get("issues", []) if isinstance(review, dict) else [])
-        approved = approved_flag(review.get("approved")) if isinstance(review, dict) else False  # N-4
-        # RULING W3-3c (= A): only CODE facts can fail the row (page, language,
-        # names, format). The reviewer's findings on the condensed letter are
-        # ADVISORY notes — measured 55 true / 67 false on 20 condensed letters —
-        # and the missing coverage terms come from the deterministic ledger scan
-        # (``verified_missing_claimable``, one implementation), not the reviewer —
-        # GB-26: as the optional `letter.missing_terms` note on every delivered letter.
-        code_keys = tuple((f"[{f.check}] {f.text}", f.check) for f in findings if f.blocking)
-        code_blocking = tuple(t for t, _ in code_keys)
-        reviewer_texts = tuple(i.text for i in issues)
-        if reviewer_texts:
-            # R2-5 (build 4, WP-T hunk): one structured reviewer note per text; the
-            # EN ``details`` keeps the header (``_note_texts``).
-            from applire.services.terminal_review_outcome import TerminalNote
-
-            post_condense_notes.extend(
-                TerminalNote(kind="finding", key="letter.post_condense", text=i.text, plain=i.note or None)
-                for i in issues
-            )
-        # GB-26: the missing posting terms are no longer a shortened-letter note only —
-        # every letter's final review carries `letter.missing_terms` (set at delivery).
-        # The delivered letter is THIS draft, and this verdict read it: the earlier
-        # terminal rounds' verdicts read drafts that no longer ship, and folding them
-        # in made the row say "revised and not re-reviewed" about a letter that was
-        # reviewed (W3-3c re-measure, luna controlling_emma_de.same_de run 1).
-        outcome_cell["raw"].clear()
-        if code_blocking:
-            path = "review_only"
-        elif approved and not reviewer_texts:
-            path = "approved"
-        else:
-            path = "minor_only"
-        _record_settle(ReviewSettle(
-            path=path, approved=approved and not code_blocking, blocking_issues=code_blocking,
-            minor_issues=(), rounds=1, settled=d, check_keys=code_keys,
-        ))
-
     def _v2_retained_terms(d: dict) -> str | None:
         """The coverage terms the letter already carries, as the v2 condense's SOFT
         list (F1: never the corrector's must-keep block)."""
@@ -4127,20 +4056,54 @@ async def _terminal_review_letter(
         _v2_checks = combine_signal_fns(v2_signal_fn, _page_check, _new_figure_check)
         _limit_signal_fn = None
 
-    async def _review_only_round(d: dict) -> None:
+    async def _review_only_round(d: dict, *, code_facts: bool = False) -> None:
         """RULING G-2 (founder, 2026-11-28; GB-16): ONE review-only call on the delivered
         letter, the CV's shape (``cv._terminal_review._review_only_round``): the existing
         terminal reviewer reads the draft that ships and gives its verdict; no corrector
         runs after it (ADR-021 / ADR-068 bound), so its open findings go to the person on
         the card. A verdict that arrived is the statement about the delivered letter:
         the earlier rounds' verdicts read drafts that no longer ship and are not folded
-        in (the W3-3a precedent, ``_v2_review_only``). A call that fails or returns no
-        verdict records nothing that supersedes them: the letter stays held."""
+        in (the W3-3a precedent; MD-SG14 makes the post-condense round this round). A call that fails or returns no
+        verdict records nothing that supersedes them: the letter stays held.
+
+        ``code_facts`` (MD-SG14, the round after the shortening pass): the BLOCKING code
+        facts still open on the settled draft (page length, language, names, the truth
+        families of ``_letter_v2_findings``, a new figure: every blocking
+        ``CheckFinding`` of ``_v2_checks``) are folded into this round's settle as
+        ``check_keys``, as W3-3c's round stored them: no corrector runs after it, so
+        they are the delivered letter's open facts. Advisory findings stay out. A round
+        without a verdict folds nothing in (unknown stays unknown, as before)."""
+        recorded: list[int] = []
 
         def _on_settle(settle) -> None:
             if getattr(settle, "verdict_draft", None) is not None:
                 outcome_cell["raw"].clear()
             _record_settle(settle)
+            recorded.append(len(outcome_cell["raw"]) - 1)
+
+        def _on_checks_settle(report) -> None:
+            keys = tuple(
+                (f"[{f.check}] {f.text}", f.check)
+                for f in report.open_findings if getattr(f, "blocking", True)
+            )
+            if not keys or not recorded:
+                return
+            i = recorded[-1]
+            settle, reviewed_draft, reviewed_subject = outcome_cell["raw"][i]
+            if settle.path in ("reviewer_call_failed",) or getattr(settle, "verdict_draft", None) is None:
+                return
+            outcome_cell["raw"][i] = (
+                # The path stays the loop's: a blocking check opens the round, so a
+                # settle with one open is never ``approved`` / ``minor_only``.
+                dataclasses.replace(
+                    settle,
+                    approved=False,
+                    blocking_issues=tuple(settle.blocking_issues) + tuple(t for t, _ in keys),
+                    check_keys=tuple(settle.check_keys) + keys,
+                ),
+                reviewed_draft,
+                reviewed_subject,
+            )
 
         await review_and_refine(
             source=grounding_source,
@@ -4158,6 +4121,7 @@ async def _terminal_review_letter(
             signal_issues_fn=_limit_signal_fn,
             checks_fn=_v2_checks,
             on_settle=_on_settle,
+            on_checks_settle=_on_checks_settle if code_facts else None,
             # GB-16 (Lead T): the final verdict's anchors are looked up in the letter
             # the reviewer read; a point whose words are not there holds nothing.
             **anchor_kwargs,
@@ -4237,7 +4201,7 @@ async def _terminal_review_letter(
                     kind="code", key="letter.new_figure", text=new_figure_finding_text(new_figs),
                     subjects=tuple(f["raw"] for f in new_figs),
                 ),)
-            extra = tuple(post_condense_notes) + delivery_notes
+            extra = delivery_notes
             if extra:
                 from applire.services.terminal_review_outcome import TerminalReviewOutcome
 
@@ -4709,12 +4673,18 @@ async def _terminal_review_letter(
             else:
                 rounds += 1
                 # RULING W3-3a (= A): the post-condense round is REVIEW-ONLY. The
-                # condensed letter the reviewer reads is the letter that ships; its
-                # blocking findings go on the delivery's terminal-review row. No
+                # condensed letter the reviewer reads is the letter that ships. No
                 # corrector runs after the condense (gate 3a451106: the corrector
                 # grew 33 of 33 over-budget letters after a fitting condense, and its
                 # patch shipped unreviewed). Supersedes W2-6b's word cap here.
-                await _v2_review_only(current)
+                # MD-SG14 (2026-12-01; ADR-102 GARH step 3, G-2, ADR-099): the round
+                # is the one review-only round every delivered letter gets — named
+                # findings are classed as everywhere, a rejection that names nothing
+                # is asked once for its reason and, still unnamed, is one open point.
+                from applire.providers.llm.debug_log import set_stage as _set_stage
+
+                _set_stage("letter_post_condense_review")
+                await _review_only_round(current, code_facts=True)
                 final_floor_selection = "v2_condensed_then_reviewed"
             logger.info(
                 "LETTER_V2_LENGTH cl_id=%s pages_before=%s pages_after=%s target_words=%s "
