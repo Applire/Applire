@@ -383,12 +383,10 @@ def _fold(s: Any) -> str:
 
 def _level_lines(results: list[ClaimResult], tailored_data: Mapping[str, Any] | None,
                  profile: Mapping[str, Any]) -> list[ClaimResult]:
-    """C-8 (ADR-101 residual forms): a CV language line whose printed level is not
-    the stored level in other words ("fließend" for a stored "Grundkenntnisse",
-    "ILR 5" or "Expert / near-native" for a stored "C1") and that the level
-    comparison did not flag becomes a statement the call decides. Without it no
-    check reads the line at all. A line the comparison already flagged, or one that
-    prints the stored level, is not added."""
+    """C-8: a CV language line whose printed level differs from the stored level
+    and that the level comparison did not flag becomes a statement the call
+    decides, so every printed level is read. A line the comparison already flagged,
+    or one that prints the stored level, is not added."""
     from applire.services.claim_placement import place_language
 
     seen = {r.claim.location for r in results}
@@ -436,32 +434,49 @@ def _denied_forms(keyword_ledger: list[dict[str, Any]] | None) -> list[tuple[str
     return out
 
 
-#: A clause that says the person WILL learn a term names it as a limit, not as theirs
-#: ("will get up to speed on roadmap planning", "werde mich in die Validierung nach
-#: DIN EN ISO 15189 einarbeiten"). Closed lists; anything else holds (fail-closed).
-_LEARN_EN = re.compile(r"\b(will|to learn|get up to speed|getting up to speed|familiari[sz]e|become familiar|"
-                       r"build up|learning)\b")
-_LEARN_DE_OPEN = re.compile(r"\b(werde|möchte mich|will mich|um mich|bereit,? mich)\b")
-_LEARN_DE_CLOSE = re.compile(r"\b(einarbeiten|einzuarbeiten|aneignen|anzueignen|erlernen|zu erlernen|lernen|"
-                             r"vertraut machen|vertraut zu machen)\b")
-_NEW_CLAIM = re.compile(r"\b(and i|and i've|and i have|und ich|und habe)\b")
+#: A term the person says they WILL learn is named as a limit, not as theirs — but only
+#: when a learning verb governs it directly. EN: "learn / get up to speed on / familiarise
+#: myself with / become familiar with" followed by the term, with nothing between but
+#: articles and a coordinated list ("on roadmap and delivery planning"). DE: "mich in /
+#: mit <object> einarbeiten / vertraut machen" and "mir <object> aneignen", the term inside
+#: the object. Closed lists; anything else — a bare "will", "build up", an unclear clause —
+#: holds (fail-closed: the rule rests on what the person said).
+_LEARN_EN = re.compile(
+    r"\b(?:learn|learning|get up to speed (?:on|with)|getting up to speed (?:on|with)|"
+    r"familiari[sz]e myself with|familiari[sz]ing myself with|become familiar with|get familiar with)\s+$")
+_LIST_WORDS = frozenset({"the", "a", "an", "and", "or", "&"})
+_COORD = frozenset({"and", "or", "&"})
+_LEARN_DE = re.compile(
+    r"\bmich\s+(?:in|mit)\s+(?P<obj>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?"
+    r"(?:einarbeiten|einzuarbeiten|vertraut\s+machen|vertraut\s+zu\s+machen)\b"
+    r"|\bmir\s+(?P<obj2>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich)\s+)?(?:aneignen|anzueignen)\b")
+_NEW_CLAIM = re.compile(r"\b(?:ich|habe|hat|bin|war|wurde|i|i've|i'm)\b")
 
 
 def _in_learning_clause(text: str, start: int, end: int) -> bool:
-    """Is ``text[start:end]`` inside a clause that says the person will learn it?
-    The clause runs from the last , ; : before the term to the next , ; : . after it."""
+    """Does a learning verb govern the term at ``text[start:end]`` directly?"""
     folded = text.casefold()
-    left = max(folded.rfind(c, 0, start) for c in ",;:") + 1
-    rights = [i for i in (folded.find(c, end) for c in ",;:.") if i >= 0]
-    right = min(rights) if rights else len(folded)
-    before, after = folded[left:start], folded[end:right]
-    for m in _LEARN_EN.finditer(before):
-        if not _NEW_CLAIM.search(before[m.end():]):
+    # EN: the verb, then only articles and a coordinated list, then the term
+    left = max(folded.rfind(c, 0, start) for c in ",;:.") + 1
+    words = folded[left:start].split()
+    for k in range(len(words) - 1, -1, -1):
+        between = words[k + 1:]
+        if len(between) > 4 or any(w not in _LIST_WORDS and not w.isalpha() for w in between):
+            break
+        content = [w for w in between if w not in _LIST_WORDS]
+        if content and not any(w in _COORD for w in between):
+            continue
+        if len(content) > 2:
+            break
+        if _LEARN_EN.search(" ".join(words[:k + 1]) + " "):
             return True
-    opener = None
-    for opener in _LEARN_DE_OPEN.finditer(before):
-        pass
-    return bool(opener and not _NEW_CLAIM.search(before[opener.end():]) and _LEARN_DE_CLOSE.search(after))
+    # DE: the term inside the object of "mich in … einarbeiten" / "mir … aneignen"
+    for m in _LEARN_DE.finditer(folded):
+        name = "obj" if m.group("obj") is not None else "obj2"
+        s, e = m.span(name)
+        if s <= start and end <= e and not _NEW_CLAIM.search(folded[s:e]):
+            return True
+    return False
 
 
 def apply_denied_term_rule(
@@ -485,15 +500,23 @@ def apply_denied_term_rule(
         text = r.claim.text or ""
         folded = text.casefold()
         for form, concept in forms:
-            m = re.search(r"(?<!\w)" + re.escape(form.casefold()) + r"(?!\w)", folded)
+            m = None
+            # every occurrence: one outside both exemptions holds the claim
+            occs = list(re.finditer(r"(?<!\w)" + re.escape(form.casefold()) + r"(?!\w)", folded))
+            for occ in occs:
+                # the denial check sees this occurrence alone (the others masked)
+                only = text
+                for other in occs:
+                    if other is not occ:
+                        only = only[:other.start()] + "#" * (other.end() - other.start()) + only[other.end():]
+                try:
+                    exempt = named_in_denial_segment(only, text[occ.start():occ.end()])
+                except Exception:  # noqa: BLE001 — a failed exemption check holds (fail-closed)
+                    exempt = False
+                if not exempt and not _in_learning_clause(text, occ.start(), occ.end()):
+                    m = occ
+                    break
             if m is None:
-                continue
-            try:
-                if named_in_denial_segment(text, text[m.start():m.end()]):
-                    continue
-            except Exception:  # noqa: BLE001 — a failed exemption check holds (fail-closed)
-                pass
-            if _in_learning_clause(text, m.start(), m.end()):
                 continue
             params = {**(r.verdict.detail_params or {}), "term": text[m.start():m.end()], "concept": concept}
             out[i] = ClaimResult(claim=r.claim, verdict=ClaimVerdict(

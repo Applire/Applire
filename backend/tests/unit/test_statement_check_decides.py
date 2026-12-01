@@ -205,7 +205,10 @@ def test_a_denied_posting_term_named_as_the_persons_holds():
     ("Built Kubernetesque tooling.", "grounded", None),                                 # not a whole token
     ("Used Helm charts.", "grounded", None),                                            # not denied
     ("I bring Docker experience and will get up to speed on Kubernetes quickly.", "grounded", None),  # will learn it
+    ("I will get up to speed on Helm and Kubernetes.", "grounded", None),               # a coordinated object
+    ("I would like to become familiar with Kubernetes.", "grounded", None),
     ("Ich habe Docker betrieben und werde mich in Kubernetes schnell einarbeiten.", "grounded", None),
+    ("Ich werde mich in den Betrieb mit Kubernetes einarbeiten.", "grounded", None),       # inside the object
 ])
 def test_the_denied_term_rule_leaves_these(text, verdict, key):
     r = _result(text, verdict=verdict, key=key)
@@ -364,6 +367,13 @@ def test_a_language_line_with_the_stored_level_or_already_flagged_is_not_added()
     "I ran Kubernetes clusters and will learn Helm.",                   # the claim comes before the promise
     "Ich werde Teams führen und habe Kubernetes betrieben.",             # a new claim after the opener
     "Built Kubernetes operators, which I will keep doing.",              # the promise is another clause
+    "I will bring my Kubernetes experience to your team.",               # a bare "will" is no learning verb
+    "Building up on my Kubernetes work, I will lead the platform.",      # nor is "build up"
+    "I am learning how my Kubernetes clusters scale.",                   # the verb does not govern the term
+    "I will learn Helm and have run Kubernetes clusters for years.",     # the list ends at a new claim
+    "I will get up to speed on Kubernetes; I ran Kubernetes clusters before.",  # a second occurrence claims it
+    "I have no Kubernetes experience, but I operated Kubernetes clusters.",     # the second occurrence claims it
+    "Ich werde mich in die Plattform einarbeiten, die ich mit Kubernetes betrieben habe.",  # outside the object
 ])
 def test_a_denied_term_named_as_the_persons_own_beside_a_promise_still_holds(text):
     out = stc.apply_denied_term_rule([_result(text, verdict="grounded", key=None)], LEDGER)
