@@ -612,6 +612,19 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   invented limit; a lead with a named helper 0/20 turned into a share; the #860,
   placement, #861, label-skill and per-op-kind controls in report-md-sg25.md.
 
+* **36,315 (Sorbet security-and-gate-2 MD-SG25 round 2, 2026-12-01: a bullet in the language of its answer).**
+  One sentence after the 36,132 one, nothing else touched. Live line 3688 (a
+  German answer) was stored as English bullets, and a final review misread
+  one; English bullets from that answer: old 0/10, 35,779 2/20, 36,132 9/40,
+  this text 0/20. Same calls: the two V-9 calls LOST 0/10 each, limit kept
+  10/10; four German and four English own-work answers kept their language
+  20/20 each; a quoted "Lean" / "Stakeholder Management" kept as said 5/5
+  each (36,132 4/5 and 5/5); six second imports: no bullet off the document's
+  language (36,132: 4 bullets on one case), the summary end state (applier +
+  import bridge) right in every reply (29 of 29, one transport timeout).
+  Record for 36,132's #860 line, three calls per case on 20 team answers:
+  owner lost 5/60 (35,779 4/60; the 34,360 text 24/100).
+
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
 data 1.84:1 to 4.17:1, and the failure rates run the same way) and the
@@ -703,6 +716,9 @@ Operations:
   work under someone's lead or do it with others; their share of a larger
   whole) stays in the bullet with the fact ("Bereitet den Monatsabschluss mit
   vor; Freigabe durch den Leiter Controlling").
+  A bullet is written in the language of the answer it comes from (from an
+  imported document, the document's language), a term the answer quotes in
+  another language kept as said.
   NOT A SECOND TIME (783:L43): compare each bullet with the bullets the target
   ALREADY holds. One that states the same fact in other words — no new figure,
   scope, tool or outcome — is already there: leave it out, even when the

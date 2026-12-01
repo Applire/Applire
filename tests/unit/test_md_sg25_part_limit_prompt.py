@@ -50,3 +50,21 @@ def test_it_follows_the_owner_sentence_inside_add_bullets():
     assert owner < part < owner + len(_OWNER) + 5
     # still inside the add_bullets op description (before the next op's heading)
     assert flat.rfind("add_bullets", 0, part) > flat.rfind("set_summary", 0, part)
+
+
+_LANG = "A bullet is written in the language of the answer it comes from"
+
+
+def test_a_bullet_is_written_in_the_language_of_its_answer():
+    """MD-SG25 round 2: live line 3688 (a German answer) was stored as English
+    bullets; with this sentence 0/20 (the text before it 9/40). An import keeps
+    the document's language; a term quoted in another language stays as said."""
+    flat = _flat(RECONCILE_SYSTEM_PROMPT)
+    assert flat.count(_LANG) == 1
+    for words in ("from an imported document, the document's language",
+                  "a term the answer quotes in another language kept as said"):
+        assert words in flat, words
+    # it follows the part-limit sentence, still inside add_bullets
+    part = flat.index(_PART)
+    lang = flat.index(_LANG)
+    assert part < lang < flat.index("NOT A SECOND TIME", part)
