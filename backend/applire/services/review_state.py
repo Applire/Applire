@@ -168,10 +168,15 @@ def _flagged_claims(truth_report: dict | None, claimable_concepts: list[str]) ->
         claim = (c or {}).get("claim") or {}
         if verdict not in FLAG_VERDICTS:
             continue
+        # #249 / ADR-052 §3 "related": a claimable ledger concept softens a WORD
+        # comparison's miss on a skill chip. ADR-103 (GB-27, SG-13): the statement
+        # check read the whole profile and the person's limits, and decides; its
+        # "not backed" is a point whatever the ledger calls claimable.
         related = (
             verdict == "unbacked"
             and claim.get("kind") == "skill"
             and str(claim.get("text") or "").strip().lower() in claimable
+            and ((c or {}).get("verdict") or {}).get("checker") != "statement_check"
         )
         if not related:
             out.append(c)

@@ -311,3 +311,29 @@ async def test_advice_text_on_the_status_door_is_marked_as_document_content(seed
     # the note's sentence (point_rules.NOTE_SENTENCES, Lead L's row) names the posting
     # terms: its words are marked like the document's
     assert {"open_points.advice[].text", "open_points.advice[].plain"} <= set(out["untrusted_content"]["fields"])
+
+
+# ── ADR-103: the statement check's "not backed" on a claimable chip ───────────
+
+
+def _chip(text, checker, key):
+    return {"claim": {"text": text, "location": "skills[0]", "kind": "skill"},
+            "verdict": {"verdict": "unbacked", "checker": checker, "evidence": [], "detail": "",
+                        "detail_key": key, "detail_params": {}, "delivery_class": "A", "resolver": "ask_true"}}
+
+
+@pytest.mark.asyncio
+async def test_status_tool_names_the_chip_the_statement_check_holds_never_a_related_one(seeded):
+    cv_id, record = await _held(seeded)
+    ats = dict(record.ats_report or {})
+    ats["keywords"] = {**(ats.get("keywords") or {}), "claimable_concepts": ["Articulate Storyline", "Moodle"]}
+    truth = dict(record.truthfulness_report or {})
+    truth["claims"] = [*(truth.get("claims") or []),
+                       _chip("Articulate Storyline", "statement_check", "statementNotBacked"),
+                       _chip("Moodle", "grounding", "skillNoEvidence")]
+    record.ats_report, record.truthfulness_report = ats, truth
+    await seeded["db"].commit()
+    op = (await _call(seeded, "get_cv_status", {"cv_id": cv_id}))["open_points"]
+    texts = [f["text"] for f in op["findings"]]
+    assert "Articulate Storyline" in texts and "Moodle" not in texts
+    assert op["count"] == len(op["findings"])
