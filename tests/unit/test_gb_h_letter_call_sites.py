@@ -24,8 +24,8 @@ if str(_backend) not in sys.path:
     sys.path.insert(0, str(_backend))
 sys.path.insert(0, str(Path(__file__).parent))
 
-import test_letter_v2 as lv2  # noqa: E402
 from test_letter_v2 import _site_prompt_without_the_shared_context, db, v2  # noqa: E402,F401
+
 
 def _spy():
     import applire.services.point_class as pc
@@ -41,13 +41,16 @@ def _spy():
 
 
 async def _letter_after_condense(db):
-    condensed = lv2._draft(lv2._ENGLISH_BODY)
+    """Still over the page norm after the shortening pass; the reviewer names one point.
+    The REAL ``review_and_refine`` runs the terminal chain (MD-SG14: the round after the
+    shortening is the shared review-only round, so a faked loop would test nothing)."""
+    import test_md_sg14_post_condense_review as md
+
     verdict = {"approved": False, "issues": [
         {"severity": "blocking", "issue": "The condense dropped the HGB closing claim."}]}
-    ids = await lv2._seed(db)
     spy, calls = _spy()
     with spy:
-        rec = await lv2._run(db, ids, payload=condensed, pages=2, review_verdict=verdict)
+        rec = await md._run(db, post_verdicts=[verdict], classes=["truth"], post_pages=2)
     return rec, calls
 
 

@@ -757,40 +757,26 @@ async def test_seam_v2_delivers_unrepaired_text_with_a_report_note(db, v2):
 async def test_seam_v2_has_no_final_length_floor(db, v2):
     """W2-1 B3 deleted the v1 floor (selection / revert / unreviewed re-condense);
     W2-4: at most ONE post-loop condense, language-named; RULING W3-3a: the round
-    after it is REVIEW-ONLY — one reviewer call over the condensed letter, no
-    corrector, and the reviewed letter is the one that ships."""
+    after it is REVIEW-ONLY, and MD-SG14 makes it the one review-only round every
+    delivered letter gets (G-2): the terminal reviewer with no corrector round after
+    it, the code facts shown, and the reviewed letter is the one that ships."""
     from applire.models.cover_letter import GeneratedCoverLetter
-    # v2 run: the post-condense review uses the v2 terminal reviewer (784:L31 variant)
-    from applire.prompts.review_cover_letter import V2_TERMINAL_REVIEW_SYSTEM_PROMPT as TERMINAL_REVIEW_SYSTEM_PROMPT
 
     condensed = _draft(_ENGLISH_BODY)
-    verdict = {"approved": False, "issues": [
-        {"severity": "blocking", "issue": "The condense dropped the HGB closing claim."}]}
     ids = await _seed(db)
-    rec = await _run(db, ids, payload=condensed, pages=2, review_verdict=verdict)
+    rec = await _run(db, ids, payload=condensed, pages=2)
     condenses = [i for i, (p, _s) in enumerate(rec["systems"]) if "=== CURRENT LETTER (JSON) ===" in p]
     assert len(condenses) == 2  # pre-verdict (B4) + the one post-loop condense
     for i in condenses:
         p, s_ = rec["systems"][i]
         assert "Write every sentence in ENGLISH." in p
         assert "document language is ENGLISH" in s_.splitlines()[0]
-    from applire.prompts.point_class import POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT
-
-    after = rec["systems"][condenses[-1] + 1:]
-    # exactly ONE review call after the post-loop condense, and it is the reviewer's;
-    # DH-1b: then the open finding's class (a label, never a review or a rewrite)
-    assert [s_ for _p, s_ in after] == [TERMINAL_REVIEW_SYSTEM_PROMPT, POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT]
-    assert "CODE CHECKS" in after[0][0]  # the page fact is shown to the reviewer
     terminal = [l for l in rec["loops"] if l["chain_id"] == "letter_terminal_review"]
-    assert len(terminal) == 1  # no corrector loop after the condense
-    outcome = rec["audit"]["terminal_review"]
-    # W3-3c: the CODE fact (still over the page) fails the row; the reviewer's
-    # finding is an advisory note, never a blocking issue
-    assert outcome.path == "review_only" and outcome.status == "fail"
-    assert all(t.startswith("[letter.") for t in outcome.blocking_issues)
-    assert any(t.startswith("[letter.page_length]") for t in outcome.blocking_issues)
-    assert any("reviewer's notes on the shortened letter" in n and "dropped the HGB closing claim" in n
-               for n in _note_texts(outcome.notes))
+    assert len(terminal) == 2  # the terminal loop, then the post-condense review-only round
+    post = terminal[-1]
+    assert post["max_retries"] == 0 and post["final_review"] is True
+    assert post["checks_fn"] is not None and any(f.check == "letter.page_length" for f in post["checks"])
+    assert post["draft"]["body"]["paragraphs"] == condensed["body"]["paragraphs"]
     cl = await db.get(GeneratedCoverLetter, ids[2].id)
     assert cl.letter_data["body"]["paragraphs"] == condensed["body"]["paragraphs"]
 
@@ -1059,32 +1045,6 @@ def test_v2_writer_rule_keeps_a_target_a_target_and_v1_is_unchanged():
     v2 = build_system_prompt("de", pipeline="v2")
     assert "stays a target" in v2 and "never write it as achieved" in v2
     assert build_system_prompt("de") is SYSTEM_PROMPT and "stays a target" not in SYSTEM_PROMPT
-
-
-@pytest.mark.asyncio
-async def test_seam_v2_w3_3c_reviewer_findings_alone_never_fail_the_row(db, v2):
-    """RULING W3-3c: the condensed letter fits (code facts clean) and the reviewer
-    still rejects it — the row is an advisory PASS with the reviewer's notes, and
-    the missing coverage terms come from the ledger scan — since GB-26 as the optional
-    `letter.missing_terms` note (`backed_terms_not_shown`), on every letter."""
-    verdict = {"approved": False, "issues": [
-        {"severity": "blocking", "issue": "Figure '2019' is unanchored."}]}
-    entry = {"concept": "SAP S/4HANA", "surface_forms": ["S/4HANA"], "status": "claimable"}
-    # 2 pages through the terminal loop, 1 page once condensed
-    with patch("applire.services.keyword_ledger.backed_terms_not_shown", return_value=[entry["concept"]]):
-        rec = await _run(db, await _seed(db), payload=_draft(_ENGLISH_BODY),
-                         pages_seq="fits_after_final_condense", review_verdict=verdict,
-                         settle_exhausted=True)
-    outcome = rec["audit"]["terminal_review"]
-    post = [n for n in _note_texts(outcome.notes) if "reviewer's notes on the shortened letter" in n]
-    assert post, outcome.notes
-    assert outcome.status == "pass" and outcome.blocking_issues == ()  # an advisory PASS row
-    assert "Figure '2019' is unanchored." in post[0]
-    assert any("does not use word for word (never a finding): SAP S/4HANA." in n
-               for n in _note_texts(outcome.notes))
-    # the earlier terminal round's verdict read a draft that no longer ships
-    assert "an earlier round's finding" not in " ".join(outcome.blocking_issues)
-    assert outcome.path == "minor_only"
 
 
 # ── W3-7 flip follow-up: a vault without a contact name ─────────────────────
