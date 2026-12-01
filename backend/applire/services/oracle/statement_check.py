@@ -45,6 +45,7 @@ import copy
 import hashlib
 import logging
 import re
+import unicodedata
 from collections import OrderedDict
 from typing import Any, Iterable, Mapping
 
@@ -625,24 +626,41 @@ def _confirmed_skill_verdict(old: ClaimVerdict) -> ClaimVerdict:
 
 OWN_SUMMARY = "own_summary"
 _SUMMARY_LINE = re.compile(r"^summary\[\d+\]$")
-_NON_WORD = re.compile(r"\W+")
+#: O-10: typographic variants of the SAME character, mapped to one form. Nothing else is
+#: folded: "+", "#", "%", ",", ".", hyphens, slashes and brackets inside a sentence are
+#: part of what it says ("10+ years", "C#", "1,5", "non-smoker", "(deputy)").
+_SAME_CHARACTER = str.maketrans({
+    **dict.fromkeys("\u2018\u2019\u201a\u201b\u2032\u2039\u203a", "'"),
+    **dict.fromkeys("\u201c\u201d\u201e\u201f\u2033\u00ab\u00bb", '"'),
+    **dict.fromkeys("\u2010\u2011\u2012\u2013\u2014\u2015\u2212", "-"),
+})  # non-breaking spaces need no entry: str.split() already reads them as whitespace
+_TERMINATORS = ".!?"
 
 
 def _sentence_key(text: str | None) -> str:
-    """The equality key: case-folded, every run of non-word characters one space."""
-    return _NON_WORD.sub(" ", str(text or "").casefold()).strip()
+    """The equality key (O-10): Unicode NFC, typographic variants of one character
+    unified (quotes, apostrophes, the dash family, non-breaking spaces), case-folded,
+    whitespace runs collapsed and trimmed, and at most ONE trailing sentence terminator
+    dropped. Every other character counts, digit for digit and sign for sign."""
+    t = " ".join(unicodedata.normalize("NFC", str(text or "")).translate(_SAME_CHARACTER).casefold().split())
+    if t and t[-1] in _TERMINATORS:
+        t = t[:-1].rstrip()
+    return t
 
 
 def own_summary_sentences(profile: Mapping[str, Any], document_language: str | None) -> set[str]:
     """The equality keys of the sentences of the person's own ``professional_summary``
     in the document's language (a per-language summary is read in that language only;
-    no translation). A plain-string summary is read as it is."""
+    no translation; without a document language it compares nothing). A plain-string
+    summary is read as it is."""
     from applire.services.oracle.extract import split_sentences
 
     summary = profile.get("professional_summary")
     if isinstance(summary, Mapping):
         lang = (document_language or "").strip().lower()[:2]
-        texts = [summary.get(lang)] if lang else list(summary.values())
+        if not lang:
+            return set()  # O-10 (F6): no document language, no per-language summary to compare with
+        texts = [summary.get(lang)]
     else:
         texts = [summary]
     return {k for t in texts if isinstance(t, str) for s in split_sentences(t) if (k := _sentence_key(s))}
