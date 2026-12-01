@@ -40,8 +40,8 @@ def _reject(*issues):
             "issues": [{"severity": "blocking", "issue": t} for t in issues]}
 
 
-async def _run(db, *, post_verdicts, classes=None):  # noqa: F811
-    """Two pages until the post-loop shortening pass has run, one page after it. The
+async def _run(db, *, post_verdicts, classes=None, post_pages=1):  # noqa: F811
+    """Two pages until the post-loop shortening pass has run, ``post_pages`` after it. The
     terminal loop's reviewer approves (the page fact keeps it going to its bound); the
     post-shortening reviewer answers ``post_verdicts`` in order."""
     from applire.prompts.point_class import POINT_CLASS_SYSTEM_PROMPT, POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT
@@ -66,7 +66,10 @@ async def _run(db, *, post_verdicts, classes=None):  # noqa: F811
             rec["calls"].append((phase, "review", prompt))
             if phase == "loop":
                 return copy.deepcopy(_APPROVE)
-            return copy.deepcopy(script.pop(0) if script else _APPROVE)
+            answer = script.pop(0) if script else _APPROVE
+            if isinstance(answer, Exception):
+                raise answer
+            return copy.deepcopy(answer)
         if system == ANCHOR_SYSTEM_PROMPT:
             rec["calls"].append((phase, "anchor", prompt))
             return _anchor_answer(prompt, "found")
@@ -97,7 +100,7 @@ async def _run(db, *, post_verdicts, classes=None):  # noqa: F811
         rec["letter"] = copy.deepcopy(cl_.letter_data)
 
     def _pages(_pdf):
-        return ("text", 1 if _post() else 2)
+        return ("text", post_pages if _post() else 2)
 
     provider = AsyncMock()
     provider.aparse_json = AsyncMock(side_effect=_aparse)

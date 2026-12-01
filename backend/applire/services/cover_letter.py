@@ -4056,7 +4056,7 @@ async def _terminal_review_letter(
         _v2_checks = combine_signal_fns(v2_signal_fn, _page_check, _new_figure_check)
         _limit_signal_fn = None
 
-    async def _review_only_round(d: dict) -> None:
+    async def _review_only_round(d: dict, *, code_facts: bool = False) -> None:
         """RULING G-2 (founder, 2026-11-28; GB-16): ONE review-only call on the delivered
         letter, the CV's shape (``cv._terminal_review._review_only_round``): the existing
         terminal reviewer reads the draft that ships and gives its verdict; no corrector
@@ -4064,12 +4064,46 @@ async def _terminal_review_letter(
         the card. A verdict that arrived is the statement about the delivered letter:
         the earlier rounds' verdicts read drafts that no longer ship and are not folded
         in (the W3-3a precedent; MD-SG14 makes the post-condense round this round). A call that fails or returns no
-        verdict records nothing that supersedes them: the letter stays held."""
+        verdict records nothing that supersedes them: the letter stays held.
+
+        ``code_facts`` (MD-SG14, the round after the shortening pass): the BLOCKING code
+        facts still open on the settled draft (page length, language, names, the truth
+        families of ``_letter_v2_findings``, a new figure: every blocking
+        ``CheckFinding`` of ``_v2_checks``) are folded into this round's settle as
+        ``check_keys``, as W3-3c's round stored them: no corrector runs after it, so
+        they are the delivered letter's open facts. Advisory findings stay out. A round
+        without a verdict folds nothing in (unknown stays unknown, as before)."""
+        recorded: list[int] = []
 
         def _on_settle(settle) -> None:
             if getattr(settle, "verdict_draft", None) is not None:
                 outcome_cell["raw"].clear()
             _record_settle(settle)
+            recorded.append(len(outcome_cell["raw"]) - 1)
+
+        def _on_checks_settle(report) -> None:
+            keys = tuple(
+                (f"[{f.check}] {f.text}", f.check)
+                for f in report.open_findings if getattr(f, "blocking", True)
+            )
+            if not keys or not recorded:
+                return
+            i = recorded[-1]
+            settle, reviewed_draft, reviewed_subject = outcome_cell["raw"][i]
+            if settle.path in ("reviewer_call_failed",) or getattr(settle, "verdict_draft", None) is None:
+                return
+            outcome_cell["raw"][i] = (
+                # The path stays the loop's: a blocking check opens the round, so a
+                # settle with one open is never ``approved`` / ``minor_only``.
+                dataclasses.replace(
+                    settle,
+                    approved=False,
+                    blocking_issues=tuple(settle.blocking_issues) + tuple(t for t, _ in keys),
+                    check_keys=tuple(settle.check_keys) + keys,
+                ),
+                reviewed_draft,
+                reviewed_subject,
+            )
 
         await review_and_refine(
             source=grounding_source,
@@ -4087,6 +4121,7 @@ async def _terminal_review_letter(
             signal_issues_fn=_limit_signal_fn,
             checks_fn=_v2_checks,
             on_settle=_on_settle,
+            on_checks_settle=_on_checks_settle if code_facts else None,
             # GB-16 (Lead T): the final verdict's anchors are looked up in the letter
             # the reviewer read; a point whose words are not there holds nothing.
             **anchor_kwargs,
@@ -4649,7 +4684,7 @@ async def _terminal_review_letter(
                 from applire.providers.llm.debug_log import set_stage as _set_stage
 
                 _set_stage("letter_post_condense_review")
-                await _review_only_round(current)
+                await _review_only_round(current, code_facts=True)
                 final_floor_selection = "v2_condensed_then_reviewed"
             logger.info(
                 "LETTER_V2_LENGTH cl_id=%s pages_before=%s pages_after=%s target_words=%s "
