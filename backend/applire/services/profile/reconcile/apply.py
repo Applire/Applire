@@ -725,13 +725,13 @@ def apply_ops(
         elif isinstance(op, DemoteSkill):
             _apply_demote_skill(op, new_profile, demotions)
         elif isinstance(op, UpsertCertification):
-            _apply_upsert_certification(op, new_profile, changes, pending)
+            _apply_upsert_certification(op, new_profile, changes, pending, source, conflicts)
         elif isinstance(op, UpsertLanguage):
-            _apply_upsert_language(op, new_profile, changes, pending, matched)
+            _apply_upsert_language(op, new_profile, changes, pending, matched, source, conflicts)
         elif isinstance(op, UpsertEducation):
-            _apply_upsert_education(op, new_profile, changes, pending, matched)
+            _apply_upsert_education(op, new_profile, changes, pending, matched, source, conflicts)
         elif isinstance(op, UpsertPublication):
-            _apply_upsert_publication(op, new_profile, changes, pending)
+            _apply_upsert_publication(op, new_profile, changes, pending, source, conflicts)
         elif isinstance(op, UpsertStory):
             _apply_upsert_story(op, new_profile, resolve, source, changes)
         elif isinstance(op, SetField):
@@ -3156,6 +3156,104 @@ def _record_merge_divergence(op, entity, section, fields, conflicts) -> None:
         )
 
 
+#: RULING SG-16 (answers V-4) — the document intakes whose differing value for
+#: an already filled field becomes a question (the same four sources the merge
+#: core retries, ``engine._IMPORT_SOURCES``). A statement intake (interview,
+#: testimony, claims) keeps the fill-only rule until the merge prompt is
+#: rewritten (GB-28 step 2).
+_FILLED_FIELD_DISPUTE_SOURCES = frozenset({"cv_upload", "cv_paste", "linkedin_import", "xing_import"})
+
+#: The fields SG-16 names, per section. Every other field of these entries
+#: (a credential id or URL, a publication's patent number) stays fill-only.
+FILLED_FIELD_DISPUTES: dict[str, tuple[str, ...]] = {
+    "languages": ("level",),
+    "certifications": ("issuing_organization", "date_obtained", "expiry_date"),
+    "education": ("field", "start_date", "end_date", "grade"),
+    "publications": ("venue", "published_date", "doi", "url"),
+}
+
+_DATE_FIELDS = frozenset({"date_obtained", "expiry_date", "start_date", "end_date", "published_date"})
+
+
+def _same_filled_fact(field: str, existing: Any, incoming: Any) -> bool:
+    """Are two non-empty values the SAME fact in another form? A FACT test
+    (ADR-062 clause 1), never a judgement about which is right:
+
+    * the same text up to case and spacing;
+    * a date that only adds or drops precision ("2021" / "2021-05");
+    * a language level in the other language ("Muttersprache" / "Native",
+      the level table of ``language_names``);
+    * a grade with the other decimal mark ("1,7" / "1.7");
+    * one value whose words are all in the other ("Verhandlungssicher, C1" /
+      "verhandlungssicher"; "B2 (gut)" / "Gut"): one side only says less.
+
+    The last three keep the stored value without a question, as before SG-16,
+    also when the document's side is the more detailed one.
+    """
+    if _norm(existing) == _norm(incoming):
+        return True
+    a_words, b_words = _words(existing), _words(incoming)
+    if a_words and b_words and (a_words <= b_words or b_words <= a_words):
+        return True
+    if field in _DATE_FIELDS:
+        a = normalise_partial_date(existing) or str(existing)
+        b = normalise_partial_date(incoming) or str(incoming)
+        a, b = str(a).strip(), str(b).strip()
+        return bool(a and b) and (a.startswith(b) or b.startswith(a))
+    if field == "level":
+        from applire.services.profile.language_names import localized_language_level
+
+        return _norm(localized_language_level(existing, "en")) == _norm(localized_language_level(incoming, "en"))
+    if field == "grade":
+        return _norm(str(existing).replace(",", ".")) == _norm(str(incoming).replace(",", "."))
+    return False
+
+
+def _words(value: Any) -> frozenset[str]:
+    """The folded words of a short value (letters and digits; "1,7" stays one word)."""
+    return frozenset(re.findall(r"[\w][\w.,/-]*[\w]|[\w]", _norm(value)))
+
+
+def _record_filled_field_divergence(entity, section, fields, source, conflicts) -> None:
+    """RULING SG-16 — on a document import, a field SG-16 names whose stored
+    value is non-empty and differs from the document's becomes a dispute on the
+    existing channel (``pending_conflicts`` → the profile review →
+    ``ResolveField``): keep mine / take the new one. The stored value is kept
+    (``_fill_empties`` runs after and fills only empty fields), exactly the act
+    V-5's ``_record_merge_divergence`` and the summary's import dispute use.
+
+    Called before ``_fill_empties`` on every MATCH branch of the four appliers
+    and by the certificate union (``import_bridge._union_certifications``). One
+    import never parks the same dispute twice (same entity, field and incoming
+    value); the committer's key dedupes across imports."""
+    if conflicts is None or source not in _FILLED_FIELD_DISPUTE_SOURCES:
+        return
+    named = FILLED_FIELD_DISPUTES.get(section, ())
+    entity_id = getattr(entity, "id", None)
+    for name, incoming in fields.items():
+        if name not in named or _is_empty(incoming):
+            continue
+        existing = getattr(entity, name, None)
+        if _is_empty(existing) or _same_filled_fact(name, existing, incoming):
+            continue
+        if any(
+            c.section == section and c.field == name and c.entity_id == entity_id
+            and _norm(c.incoming_value) == _norm(incoming)
+            for c in conflicts
+        ):
+            continue
+        conflicts.append(
+            Conflict(
+                section=section,
+                field=name,
+                entity_id=entity_id,
+                existing_value=existing,
+                incoming_value=incoming,
+                source=source,
+            )
+        )
+
+
 def _apply_upsert_work(
     op, profile, ref_map, changes, pending, source="",
     conflicts=None, confirmed=None, matched=None, *, dated_aliases=None,
@@ -3988,7 +4086,7 @@ def _apply_demote_skill(op, profile, demotions):
         return
 
 
-def _apply_upsert_certification(op, profile, changes, pending):
+def _apply_upsert_certification(op, profile, changes, pending, source="", conflicts=None):
     verdict = classify_certification_dupe(
         name=op.name,
         issuing_organization=op.issuing_organization,
@@ -4003,13 +4101,15 @@ def _apply_upsert_certification(op, profile, changes, pending):
         # fill-only setattr — setattr bypasses Pydantic validation, so an
         # unparseable string would otherwise survive until _ensure_loadable's
         # round-trip silently drops it to None.
-        changed = _fill_empties(verdict.match, {
+        fields = {
             "issuing_organization": op.issuing_organization,
             "date_obtained": normalise_partial_date(op.date_obtained),
             "expiry_date": normalise_partial_date(op.expiry_date),
             "credential_id": op.credential_id,
             "credential_url": op.credential_url,
-        })
+        }
+        _record_filled_field_divergence(verdict.match, "certifications", fields, source, conflicts)  # SG-16
+        changed = _fill_empties(verdict.match, fields)
         # ADR-061 clause 3: a merge only ever PROMOTES to confirmed, never
         # demotes an already-confirmed entry — mirrors the near-dupe skill
         # merge's own one-directional trust rule (see _promote_to_confirmed).
@@ -4062,7 +4162,7 @@ def _language_identity(language: str, entries: list) -> tuple[Any | None, str]:
     return None, ""
 
 
-def _apply_upsert_language(op, profile, changes, pending, matched=None):
+def _apply_upsert_language(op, profile, changes, pending, matched=None, source="", conflicts=None):
     # Languages are a closed domain — 'German' ⊂ 'German (Native)' IS the same
     # language, so containment auto-merges instead of asking (#177).
     verdict = classify_dupe(
@@ -4076,6 +4176,7 @@ def _apply_upsert_language(op, profile, changes, pending, matched=None):
             if matched is not None and _norm(entry.language) != _norm(op.language):
                 matched.append(_match_receipt("languages", entry, op.language, basis))
     if verdict.match is not None:
+        _record_filled_field_divergence(verdict.match, "languages", {"level": op.level}, source, conflicts)  # SG-16
         changed = _fill_empties(verdict.match, {"level": op.level})
         # ADR-061 clause 3: promote-only, same rule as certifications.
         if _promote_to_confirmed(verdict.match, op.status):
@@ -4087,7 +4188,7 @@ def _apply_upsert_language(op, profile, changes, pending, matched=None):
     changes.append(_added("languages", "language", op.language))
 
 
-def _apply_upsert_education(op, profile, changes, pending, matched=None):
+def _apply_upsert_education(op, profile, changes, pending, matched=None, source="", conflicts=None):
     # #618 (education half) — was plain classify_dupe on (institution, degree)
     # alone: no institution-alias fold, no date-range signal. A two-source
     # import naming the SAME qualification via a long-legal-form institution
@@ -4126,12 +4227,14 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None):
                     "education", alias_entry, f"{op.institution} / {op.degree}", "alias",
                 ))
     if verdict.match is not None:
-        changed = _fill_empties(verdict.match, {
+        fields = {
             "field": op.field,
             "start_date": op.start_date,
             "end_date": op.end_date,
             "grade": op.grade,
-        })
+        }
+        _record_filled_field_divergence(verdict.match, "education", fields, source, conflicts)  # SG-16
+        changed = _fill_empties(verdict.match, fields)
         if changed:
             changes.append(_merged("education", "institution", None, verdict.match.institution))
         return
@@ -4156,17 +4259,19 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None):
     changes.append(_added("education", "institution", op.institution))
 
 
-def _apply_upsert_publication(op, profile, changes, pending):
+def _apply_upsert_publication(op, profile, changes, pending, source="", conflicts=None):
     # #177: publications had NO reconciler op at all — they rode the import slice
     # group but were silently un-mergeable. Same three-band policy as education.
     verdict = classify_dupe(
         {"title": op.title}, profile.publications, {"title": lambda p: p.title}
     )
     if verdict.match is not None:
-        changed = _fill_empties(verdict.match, {
+        fields = {
             "venue": op.venue, "published_date": normalise_partial_date(op.published_date),
             "doi": op.doi, "url": op.url, "patent_number": op.patent_number,
-        })
+        }
+        _record_filled_field_divergence(verdict.match, "publications", fields, source, conflicts)  # SG-16
+        changed = _fill_empties(verdict.match, fields)
         if changed:
             changes.append(_merged("publications", "title", None, verdict.match.title))
         return
