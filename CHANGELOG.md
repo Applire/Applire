@@ -34,6 +34,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - An unreadable model reply during an interview turn answers "your answer was not saved" instead of an unnamed conflict error.
 
 ### Open points: the headline says what holds (Sorbet)
+- **After a cover letter is shortened to fit its page, its last review is treated like every final review.** A statement your profile does not back holds the download, a style point is shown as a suggestion, and a rejection without a reason is one point for you to decide. Nothing is rewritten after that review.
 - The review card's headline now separates what holds the download from what is only to look at: „Download wartet auf 2 Punkte" · „1 weiterer Punkt zum Ansehen", or „Download bereit" · „1 Punkt zum Ansehen". The number of points is the same as before.
 
 ### Security (Sorbet)
