@@ -154,7 +154,6 @@ SOURCE: interview
 
 NEW INFORMATION to reconcile into the profile:
 {
-  "gap": "release-testing cycle time for individualized therapies",
   "question": "By how much did you improve the batch-release turnaround for the individualized therapies at Halvard?",
   "answer": "We cut the batch-release turnaround for the individualized therapies by 65% — that was the big one for us."
 }

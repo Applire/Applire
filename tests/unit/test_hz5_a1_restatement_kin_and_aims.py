@@ -100,9 +100,11 @@ async def test_a_receipt_names_the_kin_bullet_it_restates():
 
 def test_the_prompts_carry_the_rules():
     flat = " ".join(RECONCILE_SYSTEM_PROMPT.split())
-    assert "A TARGET IS NOT AN ACHIEVEMENT: a goal, target or plan the answer says is not reached yet never goes in achievements." in flat
-    assert "in any list including not_yet_reached, it is already there" in flat
+    # Wave-3 rewrite (Sorbet security-and-gate-2): the same two rules, stated
+    # once each in rules 5 and 2.
+    assert "A goal or target the answer says is not reached yet is never an achievement" in flat
+    assert "(an entry's not_yet_reached aims count)" in flat
     r = " ".join(RESTATEMENT_SYSTEM_PROMPT.split())
     assert "the bullets of the position a project belongs to or of a position's projects" in r
     assert "That a held target or goal is not reached yet is not a fact" in r
-    assert "70" not in RECONCILE_SYSTEM_PROMPT[RECONCILE_SYSTEM_PROMPT.index("A TARGET IS NOT"):][:400]
+    assert "70" not in flat[flat.index("A goal or target the answer says"):][:400]

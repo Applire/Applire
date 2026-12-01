@@ -362,15 +362,17 @@ def test_the_reconcile_prompt_carries_the_four_summary_positioning_rules():
     paragraph, so an unrelated wording tweak elsewhere in the prompt cannot
     quietly redden this test.
     """
-    assert "role is OPTIONAL" in RECONCILE_SYSTEM_PROMPT  # upsert_work
-    assert "ONLY the clause about ITS OWN" in RECONCILE_SYSTEM_PROMPT  # add_bullets
-    assert "years_experience" in RECONCILE_SYSTEM_PROMPT  # upsert_skill
-    assert (
-        "ONLY a span the new information itself STATES" in RECONCILE_SYSTEM_PROMPT
-    )  # upsert_skill
-    assert (
-        "Use ONLY when the slot for that language is EMPTY" in RECONCILE_SYSTEM_PROMPT
-    )  # set_summary, gap-only wording
+    flat = " ".join(RECONCILE_SYSTEM_PROMPT.split())
+    assert "role is OPTIONAL" in flat  # upsert_work
+    assert "a bullet carries only the clause about its own entry" in flat  # add_bullets
+    assert "years_experience" in flat  # upsert_skill
+    assert "only a span the new information states for this skill" in flat  # upsert_skill
+    # set_summary. Bug #861 (Sorbet security-and-gate-2, wave 3) changed the
+    # "empty slot only" wording: a document's summary is emitted also on a
+    # filled slot, and the applier asks the person when the texts differ. The
+    # statement-intake half of this test's ruling (#684) stands.
+    assert "also when the profile's slot is already filled" in flat
+    assert "An interview answer or statement is never a summary" in flat
 
 
 # ── 6. ADR-028: Mode B drops professional_summary, Mode C keeps it ─────────────

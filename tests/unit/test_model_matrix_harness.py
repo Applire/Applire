@@ -90,6 +90,10 @@ def test_the_vault_fixture_is_synthetic(fixtures):
 
 
 def test_fixtures_reproduce_the_spike_prompts_byte_identically(fixtures):
+    # Regenerated 2026-12-01 (Sorbet security-and-gate-2, wave 3): the merge
+    # input no longer renders the gap label (prompts/reconcile.
+    # UNRENDERED_NEW_INFO_KEYS); the only line that changed in all four
+    # goldens is the removed ``"gap"`` line.
     for shape in (
         "S6_incident_shape_all_present",
         "S7_incident_shape_current_only",

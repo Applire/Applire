@@ -12,8 +12,8 @@ from applire.prompts.reconcile import RECONCILE_SYSTEM_PROMPT
 
 
 def test_the_skill_op_says_a_metric_name_is_not_a_skill():
-    i = RECONCILE_SYSTEM_PROMPT.index("- upsert_skill — a skill.")
-    j = RECONCILE_SYSTEM_PROMPT.index("REQUIRED: name.", i)
-    block = RECONCILE_SYSTEM_PROMPT[i:j]
-    assert "capability the person HAS" in block
-    assert "LTIF" in block and "is not a skill" in block
+    i = RECONCILE_SYSTEM_PROMPT.index("6. WHAT A SKILL IS.")
+    j = RECONCILE_SYSTEM_PROMPT.index("7. TITLES AND POSITIONS.", i)
+    block = " ".join(RECONCILE_SYSTEM_PROMPT[i:j].split())
+    assert "A capability the person THEMSELVES has" in block
+    assert "Not a skill:" in block and "the name of a measured figure (LTIF" in block

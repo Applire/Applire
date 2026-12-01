@@ -152,7 +152,6 @@ SOURCE: interview
 
 NEW INFORMATION to reconcile into the profile:
 {
-  "gap": "ownership of manufacturing-adjacent IT strategy",
   "question": "Who owns the technical strategy and roadmap for manufacturing-adjacent IT in your current role?",
   "answer": "That is me — at Halvard I own the technical strategy and roadmap for manufacturing-adjacent IT."
 }

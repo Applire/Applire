@@ -455,8 +455,9 @@ def test_reconcile_rule_9_names_the_profile_silence_clause_and_the_fact():
 
     assert f'"{OFFERED_CHOICES_KEY}"' in P
     assert '"names_without_claiming"' in P
-    assert "steht in meinem Profil noch nichts" in P
-    assert "my profile does not yet document" in P
+    # Wave-3 rewrite: the profile-silence clause is one entry of rule 8's
+    # "Not a denial" list, stated without the two measured phrasings.
+    assert "a clause saying the profile does not yet show something" in " ".join(P.split())
 
 
 # ---------------------------------------------------------------------------

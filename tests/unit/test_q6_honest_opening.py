@@ -296,7 +296,10 @@ def test_f8_the_reconcile_rule_scopes_a_bare_no_to_that_concept():
     from applire.prompts import reconcile as r
 
     src = " ".join(open(r.__file__, encoding="utf-8").read().split())
-    assert 'When the NEW INFORMATION carries "answer_about", the person clicked an opening' in src
-    assert 'denies exactly that concept — "denials": ["Kanban"] — and nothing else' in src
-    rule9 = src[src.index("A DENIAL NAMES AN ITEM"):src.index("A DENIAL WITH AN EXCEPTION")].lower()
-    assert "oee" not in rule9, "the example concept is held out of the measured case"
+    prompt = " ".join(r.RECONCILE_SYSTEM_PROMPT.split())
+    assert '"answer_about" means the answer is about that one concept' in prompt
+    assert "the person clicked an opening" in prompt
+    assert 'A bare no ("nein", "nein, aber ...") denies exactly that concept' in prompt
+    i = prompt.index("8. WHAT THE PERSON DENIES")
+    rule8 = prompt[i:prompt.index("9. ONLY WHAT IS STATED", i)].lower()
+    assert "oee" not in rule8, "the example concept is held out of the measured case"
