@@ -1135,6 +1135,17 @@ def _identity_first(view: Any) -> Any:
     return out
 
 
+#: Keys of a dict ``new_info`` the merge never reads (Sorbet security-and-gate-2,
+#: wave 3 item 5). ``gap`` is Applire's label for the topic it asked about
+#: ("Produktionsdigitalisierung", "Occupational Health And Safety"): no rule
+#: gives it meaning, and rendered first it was taken as a skill the person
+#: named. Replayed on the 2026-11-30 gate set (10 captured turns, n=5, new
+#: prompt): a skill named after the label in 17 replies with the label
+#: rendered, 4 without it; the answer's own skills 64 vs 67. The key stays in
+#: the dict: the stance guards give the adjudicator the turn with its topic.
+UNRENDERED_NEW_INFO_KEYS: frozenset[str] = frozenset({"gap"})
+
+
 def build_reconcile_prompt(
     profile: MasterProfileData,
     new_info: Any,
@@ -1184,7 +1195,13 @@ def build_reconcile_prompt(
             ensure_ascii=False,
             indent=2,
         )
-    elif isinstance(new_info, (dict, list)):
+    elif isinstance(new_info, dict):
+        new_info_text = json.dumps(
+            {k: v for k, v in new_info.items() if k not in UNRENDERED_NEW_INFO_KEYS},
+            ensure_ascii=False,
+            indent=2,
+        )
+    elif isinstance(new_info, list):
         new_info_text = json.dumps(new_info, ensure_ascii=False, indent=2)
     else:
         new_info_text = str(new_info)
