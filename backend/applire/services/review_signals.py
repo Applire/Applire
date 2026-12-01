@@ -323,10 +323,10 @@ def truth_points(record) -> list[dict]:
         value = params.get("recorded") if isinstance(params, dict) and claim.get("kind") == "entry" else None
         if isinstance(value, str) and value.strip() not in ("", "\u2013", "-"):
             recorded.setdefault(rs.norm_quote(claim.get("text")), value.strip())
-        # ADR-103 (O-2 A): the call's held line is the fixed sentence (+ closest profile
-        # line), the same words as the web's ``oracleDetail.statementNotBacked``.
+        # ADR-103 (SG-18): a held statement's line is the fixed sentence and the call's
+        # reason (or the denied-term line), the words of the web's ``oracleDetail``.
         vd = (c or {}).get("verdict") or {}
-        if vd.get("detail_key") == "statementNotBacked" and isinstance(vd.get("detail"), str):
+        if vd.get("detail_key") in ("statementNotBacked", "deniedTermNamed") and isinstance(vd.get("detail"), str):
             call_line.setdefault(rs.norm_quote(claim.get("text")), vd["detail"])
     points: list[dict] = []
     for f in rs.group_one_findings(ats if isinstance(ats, dict) else None, truth):

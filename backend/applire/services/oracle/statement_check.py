@@ -426,7 +426,7 @@ def apply_denied_term_rule(
             params = {**(r.verdict.detail_params or {}), "term": text[m.start():m.end()], "concept": concept}
             out[i] = ClaimResult(claim=r.claim, verdict=ClaimVerdict(
                 verdict="unbacked", checker="grounding", evidence=list(r.verdict.evidence),
-                detail=f"Names «{text[m.start():m.end()]}», a posting term the person said they do not have.",
+                detail=f"Names \u201c{text[m.start():m.end()]}\u201d, which you said you do not have.",
                 figures=list(r.verdict.figures), detail_key="deniedTermNamed", detail_params=params,
             ))
             break
