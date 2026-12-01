@@ -348,8 +348,15 @@ async def apply_statement_check(
     if kind == "cv":
         results = [*results, *_level_lines(results, tailored_data, raw if isinstance(raw, dict) else {})]
     jobs: list[tuple[int, str]] = []
+    exempt: list[int] = []
+    raw_profile = raw if isinstance(raw, dict) else {}
+    confirmed = _confirmed_skills(raw_profile) if kind == "cv" else set()
+    limits = _limit_texts(raw_profile) if confirmed else []
     for i, r in enumerate(results):
         if not _asked(r.verdict):
+            continue
+        if confirmed and backed_by_confirmed_skill(r, confirmed, limits):
+            exempt.append(i)  # SG-21: backed by the computed fact, no call
             continue
         where, paragraph = statement_place(r.claim.location, tailored_data=tailored_data, letter_data=letter_data)
         prompt = sc.build_statement_check_prompt(
@@ -368,6 +375,8 @@ async def apply_statement_check(
 
     outcomes = await asyncio.gather(*(run(i, p) for i, p in jobs))
     out = list(results)
+    for i in exempt:
+        out[i] = ClaimResult(claim=out[i].claim, verdict=_confirmed_skill_verdict(out[i].verdict))
     unchecked = 0
     for i, (outcome, replies, analysis, entry) in outcomes:
         if outcome is None:
@@ -382,6 +391,55 @@ async def apply_statement_check(
 
 def _fold(s: Any) -> str:
     return " ".join(str(s or "").casefold().split())
+
+
+# ── SG-21: the one computed exception to "every statement is judged by the call" ──
+
+_SKILL_CHIP = re.compile(r"^skills\[\d+\]$")
+
+
+def _confirmed_skills(profile: Mapping[str, Any]) -> set[str]:
+    """The profile's skill names in the confirmed state (``status="confirmed"``),
+    case-folded. Unconfirmed, denied and status-less entries are not confirmed."""
+    return {
+        _fold(e.get("name")) for e in profile.get("skills") or []
+        if isinstance(e, Mapping) and e.get("status") == "confirmed" and _fold(e.get("name"))
+    }
+
+
+def _limit_texts(profile: Mapping[str, Any]) -> list[str]:
+    """Every limit statement the person made and did not withdraw: its concept and
+    its own words, case-folded."""
+    meta = profile.get("metadata") if isinstance(profile.get("metadata"), Mapping) else {}
+    out: list[str] = []
+    for d in meta.get("denied_concepts") or []:
+        if isinstance(d, Mapping) and not d.get("withdrawn_at"):
+            out += [_fold(d.get("concept")), _fold(d.get("statement"))]
+    return [x for x in out if x]
+
+
+def _names(text: str, name: str) -> bool:
+    return re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text) is not None
+
+
+def backed_by_confirmed_skill(result: ClaimResult, confirmed: set[str], limits: list[str]) -> bool:
+    """SG-21: a CV skill chip equal (case-folded) to a confirmed profile skill is backed
+    by this computed fact (ADR-062 clause 1), unless a limit statement names it."""
+    if not _SKILL_CHIP.match(result.claim.location or ""):
+        return False
+    chip = _fold(result.claim.text)
+    return bool(chip) and chip in confirmed and not any(_names(t, chip) for t in limits)
+
+
+def _confirmed_skill_verdict(old: ClaimVerdict) -> ClaimVerdict:
+    params = dict(old.detail_params or {})
+    params["statement_check"] = "confirmed_skill"
+    if old.verdict == "grounded":
+        return old.model_copy(update={"detail_params": params})
+    if old.detail_key:
+        params["comparison"] = old.detail_key
+    return ClaimVerdict(verdict="grounded", checker="statement_check", evidence=list(old.evidence), detail=BACKED_LINE,
+                        figures=list(old.figures), detail_key="statementBacked", detail_params=params)
 
 
 def _level_lines(results: list[ClaimResult], tailored_data: Mapping[str, Any] | None,
