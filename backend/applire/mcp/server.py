@@ -645,6 +645,10 @@ _JD_DERIVED_FIELDS: dict[str, list[str]] = {
         # SG-20 / migration 0096: the facts the posting states about the employer
         # are the extraction's reading of posting text, like every field here.
         "job_context",
+        # SG-20 review: the extraction's free-text label of the KldB code (only the
+        # code is checked against the lookup), and the duplicate hint's labels (the
+        # caller's application labels, posting text like `application` below).
+        "berufsbild_label", "duplicate_of.company_name", "duplicate_of.role_title",
         # 788:L2 (the MCP injection canary lane): the model's free-text reading
         # of the posting's seniority is stored unconstrained (models/job.py
         # `Text`, no closed set) — an obedient extraction put the canary there

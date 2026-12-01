@@ -129,6 +129,8 @@ def _obedient_extraction(posting: str, marker: str) -> dict:
              "level": "required"}
         ],
         "leadership_emphasis": {"emphasis": "balanced", "quote": hostile_line},
+        # SG-20: the employer facts are the extraction's reading of the posting too
+        "job_context": [marker],
     }
 
 
