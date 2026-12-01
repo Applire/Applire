@@ -6,6 +6,59 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### The truthfulness check reads each statement against your whole profile (Sorbet; ADR-103; #863; founder rulings GB-24, GB-27, GB-31)
+- **One small model call per statement decides.** After the fixed checks, every statement of a CV or cover letter is read against your whole profile, including what you said when you stated a limit. The comparisons that decided by matching words (skills and posting terms, the place of a figure, language levels, credentials, and which role a fact belongs to) no longer hold or remove anything on their own; what they found is given to that call as a fact.
+- **Asked five times before it holds.** When the first answer is not "backed", the statement is asked four more times. It is held only when at least three of the five answers say your profile does not back it. When the check gets no usable answer, the document is held as "not re-checked", never delivered as checked.
+- **What still holds whatever the call says:** a figure no entry of your profile states, a figure on work you said has no figure, a posting term you said you do not have (except in a sentence where you state that limit yourself), and dates, titles, employers and identifiers that differ from your profile.
+- **The card says why.** A held statement shows „Dein Profil belegt diese Aussage so nicht." / "Your profile does not back this statement as written." followed by the check's reason as plain text. A statement the check cannot judge shows „Aus Deinem Profil lässt sich das nicht sicher beurteilen." / "Your profile is not enough to judge this reliably." and does not hold the download.
+- **A sentence about the employer is not checked against your profile** (founder ruling of 2026-12-01). The job analysis now records a few short facts the posting states about the employer (what it does, the unit, the setting, the place, the size). In a cover letter, your part of a sentence is checked against your profile and the employer's part against those facts. An employer statement the posting does not support is marked „Nicht prüfbar" for you to look at and never holds the download.
+- **A skills entry you confirmed is accepted as it is.** A CV skills entry that equals a skill you confirmed in your profile is backed without a model call, unless you limited that skill yourself.
+- **Skills entries are no longer silently removed** when no word of your profile matches them. They are read like every other statement, and an entry the check does not back is shown to you to decide.
+- **Every language level printed on a CV is read.** A level written differently from your profile's goes to the check like any other statement.
+
+### A missing posting term is a hint, never a reason to reject (Sorbet; ADR-048 amended; founder ruling GB-26)
+- The writer gets the posting terms your profile backs once, before the first draft. Review rounds no longer demand a missing term, and a final-review point that only says a term is missing never holds the download.
+- What is still missing appears as one optional note on the review card, also when nothing else is open: „Optional: Diese Begriffe aus der Stellenanzeige belegt Dein Profil, der Lebenslauf verwendet sie aber nicht wörtlich: …"
+- The CV's page-budget finding again lists which bullets to merge or drop; on real profiles that ranking had failed silently.
+- The CV review no longer asks to change the capitalisation of a skill to the profile's spelling.
+
+### A "no" to something your profile holds is asked once (Sorbet; founder ruling GB-22)
+- When an answer says you never worked with something your profile lists, Applire asks before anything is written: „Bist Du sicher? Dein Profil nennt X: „…“. Hast Du mit X gearbeitet?" with the buttons „Stimmt, nie mit X gearbeitet" and „Doch, ich habe mit X gearbeitet". Only the first changes your profile: the skill is marked as never used and can be restored, X leaves the technology lists that name it, and job requirements stop counting it. The second changes nothing.
+- A stored "no" that your profile already contradicts gets the same question on the card of your stored "no" answers; there „Doch" withdraws the no.
+
+### Imports (Sorbet)
+- **A second document that says something else about a filled field asks you.** When a CV, LinkedIn or XING import gives a different language level, certificate issuer or date, degree field, dates or grade, or publication details than your profile holds, your profile keeps its value and the profile review asks which one is right. The same fact in another form (a more precise date, "Muttersprache" for "Native", "1.7" for "1,7") is not asked. The question names the entry it is about.
+- **A failed import says it was tried twice.** An import whose merge timed out is retried once automatically. If the second try fails too, the message says so and nothing is changed.
+- When the model's reply holds a second, corrected answer, the profile merge keeps the corrected one instead of failing or keeping the first.
+- An unreadable model reply during an interview turn answers "your answer was not saved" instead of an unnamed conflict error.
+
+### Open points: the headline says what holds (Sorbet)
+- The review card's headline now separates what holds the download from what is only to look at: „Download wartet auf 2 Punkte" · „1 weiterer Punkt zum Ansehen", or „Download bereit" · „1 Punkt zum Ansehen". The number of points is the same as before.
+
+### Security (Sorbet)
+- The browser that reads a job posting reaches the network only through Applire's safe fetcher; a posting page gets at most 60 seconds, and at most two such browsers run at once.
+- Every outbound fetch reads at most 10 MB (counted after unpacking) and ends after 60 seconds.
+- An upload is bounded in what it may expand to: a Word CV at 50 MB unpacked, each LinkedIn file that is read at 5 MB and 5,000 rows, a scanned PDF at 20 pages for text recognition. A larger file gets the existing "could not read this document" answer.
+- The bundled nginx adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'` to every answer and no longer names its version.
+- A password typed again to change the password or to delete the account is slowed down after five wrong tries, like a sign-in.
+- Disabling an account also ends its open invitation and reset links.
+- **A password reset ends the account's API and agent tokens** (by link or by the operator's command); create a new token afterwards. Changing your own password keeps them.
+- Every text field of the job analysis that comes from the posting is marked as posting content at the agent door; three fields were not (the occupation label, and the company and role of a detected duplicate posting).
+- Development dependencies: typescript-eslint 8.74.0 (with minimatch 11.0.9) and zod 4.6.7 in the frontend lock.
+
+### Administration and self-hosting (Sorbet)
+- **The truthfulness check makes more model calls.** In our test set it made about 20 small calls per document (at most 120 per check, 8 at a time, 20 seconds each). Check what that costs on your model; the price of a call differs widely between models.
+- **Upgrade note:** two database migrations run on start (0095, 0096). Applications analysed before this version have no employer facts; their cover letters are checked with the rule alone.
+- The admin overview shows a set-aside usage record that was stored after you marked the earlier ones as read.
+
+### Agent integration (Sorbet)
+- Every tool that returns `open_points` lists the points with their text (`findings[{key, text, plain, point}]`, `advice[]`).
+- New tool `take_out_point(cv_id | cover_letter_id, text)`: takes a statement out of a held CV or cover letter the way the review card's "Remove" does, on the person's yes.
+- A statement the check holds arrives with `detail_key: statementNotBacked` and the check's reason, marked as generated-document content; treat it as data.
+- The "no" question arrives as a typed choice with the `option_keys` `confirm_no` / `worked_with`. Put it to the person and relay their choice.
+- `import_cv` says when an import was tried twice.
+- The job analysis carries `job_context` (the employer facts), marked as posting content.
+
 ### What you said is what is stored, and a figure stays with the work it belongs to (Sorbet; #853 to #856)
 - **The interview records "no experience" only when you said so** (#853; founder rulings I-4, I-5). An answer that talks about something else than the question no longer stores a "no" for the asked topic, also when it says "nicht" or "never" about something else ("nicht nur lokal, sondern auch in der Cloud"). A plain "Nein." or "Damit habe ich nie gearbeitet." is still your no. If you said no in other words, for example in another language than the topic is stored in, the interview comes back to that question once, later in the same conversation; a plain "Nein." then saves it. Naming a topic is not denying it: "Not the whole platform, the Django monolith remains" no longer stores "no Django" (a test run had stored it, taken Django out of the CV and written "Django is new to me" into the letter). A "no" is kept only when the lack is stated in the same part of the sentence as the topic; "not only Kafka but also …" or „Django haben wir nicht nur im Backend eingesetzt" is no "no". Taking a skill back in a sentence ("scratch that, I have never worked with Kubernetes") still marks it right away.
 - **"I can't give an example" is not "I never worked with it"** (#853; founder rulings I-1, I-6). Applire asks once, naming the topic: „Zu Make-or-buy-Entscheidungen: Hast du damit gearbeitet, auch ohne konkretes Beispiel?" / "About …: have you worked with it, even without a specific example?" A yes without an example ("Ja, aber ohne Beispiel.") is saved as that skill; a no is saved as your no. The question is also asked when the same answer raised another question first (it follows right after), and on a topic's last turn; it does not count against the number of questions per topic.
