@@ -175,7 +175,7 @@ MAX_CV_BYTES = 10 * 1024 * 1024  # 10 MB pre-encode cap (ADR-010 amendment)
 # 2026-08-25 while the document it returned said 2026-07-25. An agent that
 # caches by version could not tell it had a stale document. Pinned in both
 # directions by `test_guide_version_matches_the_guides_own_revision_line`.
-GUIDE_VERSION = "2026-11-30"
+GUIDE_VERSION = "2026-12-01"
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -537,6 +537,29 @@ async def _recent_matched(db, user_id: uuid.UUID) -> list[dict]:
     return _match_receipt_summary(history[-1].matched, reveal_existing=True)
 
 
+#: #861 (F-7): what an import's parked disputes are, and the one way an agent answers
+#: them — the profile review walks every open conflict (``run_interview`` without
+#: ``job_id``, each pick relayed with ``send_message``). No new resolution path.
+_CONFLICTS_NEXT_STEP = (
+    "These wait for the person: call run_interview() without job_id to start the "
+    "profile review, put each question and its choices to them, and relay their "
+    "pick verbatim with send_message."
+)
+
+
+def _conflicts_waiting(conflicts) -> list[dict]:
+    """One line per parked dispute: its kind (``summary`` = two texts for the
+    profile summary, ``other`` = two values for one fact) and its section. No
+    values — the black-box rule of this summary holds; the review shows them."""
+    out = []
+    for c in conflicts or []:
+        if not isinstance(c, dict):
+            continue
+        section = c.get("section")
+        out.append({"kind": "summary" if section == "professional_summary" else "other", "section": section})
+    return out
+
+
 def _profile_summary(profile_response) -> dict:
     """Non-sensitive extraction summary for agents — never the raw profile.
 
@@ -556,6 +579,10 @@ def _profile_summary(profile_response) -> dict:
         "skills_count": len(profile.get("skills") or []),
         "completeness": data.get("completeness"),
         "merge_conflicts": len(data.get("merge_conflicts") or []),
+        # #861 (F-7): WHAT waits and HOW to answer it — the count alone left a
+        # second import's differing summary parked with no hand-off to the agent.
+        "merge_conflicts_waiting": _conflicts_waiting(data.get("merge_conflicts")),
+        "merge_conflicts_next_step": _CONFLICTS_NEXT_STEP if data.get("merge_conflicts") else None,
         "merge_status": data.get("merge_status"),
         # Hazelnut build 5 (UAT-3d): `ImportNotApplied` gained the hub's
         # adopt fields (`item_key`, the captured `entry`, `adopted_at`,

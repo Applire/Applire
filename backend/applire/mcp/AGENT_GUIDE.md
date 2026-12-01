@@ -1,6 +1,6 @@
 # Applire Agent Guide
 
-*Revision 2026-11-30 · re-fetch anytime with `get_guide`*
+*Revision 2026-12-01 · re-fetch anytime with `get_guide`*
 
 You are driving Applire — the open-source, agent-ready job application tool —
 on behalf of a real candidate. Division of labor: **you** elicit facts,
@@ -848,11 +848,15 @@ apply it.
     scalar, a still-open question) — name only these to your user. None are
     transport errors; re-sending the same payload will refuse again. Fix the
     input, or surface the refusal.
-  - `merge_conflicts` lists disputes the vault recorded rather than resolved —
-    two spellings of one employer, two dates for one role. They are questions
-    for the candidate, and they stay open until answered; resolve them through
-    the profile review (`run_interview()` without `job_id`) or `update_profile`,
-    never by re-importing. The count includes harmless paraphrase duplicates:
+  - `merge_conflicts` counts disputes the vault recorded rather than resolved —
+    two spellings of one employer, two dates for one role, or a second document
+    whose profile summary differs from the stored one. `merge_conflicts_waiting`
+    names each one's `kind` (`summary` or `other`) and `section`, and
+    `merge_conflicts_next_step` says how to answer them (`null` when none wait).
+    They are questions for the candidate, and they stay open until answered;
+    resolve them through the profile review (`run_interview()` without
+    `job_id`) or `update_profile`, never by re-importing. A differing summary is asked there like any
+    other dispute: keep the current text or take the new one. The count includes harmless paraphrase duplicates:
     read each one's `profile_mismatch_severity` in `get_profile_health` before
     you alarm the human — `info` is safe to leave.
   - `source_truncated` is `null`, or `{read_chars, total_chars}` when the
