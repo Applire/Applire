@@ -28,7 +28,7 @@ class ScriptedProvider:
         self.calls: list[str] = []
 
     async def aparse_json(self, prompt, *, system=None, temperature=0.1, max_tokens=4096, disable_thinking=None, json_schema=None):
-        assert system == sc.STATEMENT_CHECK_SYSTEM_PROMPT and temperature == 0.0 and disable_thinking is True
+        assert sc.is_statement_check_system(system) and temperature == 0.0 and disable_thinking is True
         statement = prompt.split("STATEMENT:", 1)[-1].split("\n", 2)[1] if "STATEMENT:" in prompt else prompt
         key = next((k for k in self.script if k in prompt), None)
         self.calls.append(key or statement[:40])

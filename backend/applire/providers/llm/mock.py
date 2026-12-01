@@ -944,6 +944,12 @@ class MockLLMProvider(LLMProvider):
                 return {"analysis": "Mock reader: a comparison flagged it.", "verdict": "not_backed", "profile_entry": ""}
             return {"analysis": "Mock reader: backed.", "verdict": "backed", "profile_entry": ""}
 
+        # SG-20 / MD-SG12 — the employer-part call on a held letter statement
+        # (services/oracle/statement_check._employer_part). The mock reads every hold as
+        # the candidate's, so a mock-stack hold keeps holding (the comparisons decide).
+        if "whose part of the sentence the reason finds unsupported" in system_lower:
+            return {"part": "candidate"}
+
         # ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam
         # (services/oracle/audit.py's ``_run_sentence_triage``). Same #264
         # lesson: unrecognised here, every mock-stack letter audit would run

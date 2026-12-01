@@ -4199,6 +4199,7 @@ async def audit_document(
     posting_titles: tuple[str, ...] = (),
     placement: bool = False,
     statement_check: bool = False,
+    job_context: list[str] | None = None,
 ) -> TruthfulnessReport:
     """Full-document audit → :class:`TruthfulnessReport` (ADR-052 §1).
 
@@ -4257,6 +4258,8 @@ async def audit_document(
     posting-term rule per claim and one call per statement that decides it
     (:mod:`applire.services.oracle.statement_check`). Production callers pass
     True; a statement the call could not check makes the audit incomplete.
+    ``job_context`` (SG-20): the application's job context, the call's only source
+    for a sentence's employer part; ``None`` = not judged (the rule alone).
 
     ``keyword_ledger`` (blind Kaile probe, 2026-09-19) is the job's latest
     Keyword Ledger. Only its CLAIMABLE surface-form groups are read, and only
@@ -4502,6 +4505,7 @@ async def audit_document(
                 results, document_kind=document_kind, document_language=document_language,
                 profile=profile, provider=provider, tailored_data=tailored_data,
                 letter_data=letter_data, keyword_ledger=keyword_ledger,
+                job_context=job_context,
             )
         except Exception as _exc:
             # Fail-closed (ADR-103 cl. 7): the check did not run, the audit is incomplete.

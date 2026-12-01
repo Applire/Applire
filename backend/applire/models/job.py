@@ -92,6 +92,11 @@ class JobAnalysis(Base):
     # people-leadership responsibility, so the selection trigger is resolved at USE
     # time (services/vault_evidence.py) — the jd_language pattern above.
     leadership_emphasis: Mapped[dict | None] = mapped_column(_JSON, nullable=True)
+    # SG-20 / migration 0096: the facts the posting states about the employer, the
+    # unit and the setting (list of short strings), bounded in services/job.py. NULL =
+    # an analysis made before this build (never back-filled); [] = the posting says
+    # nothing about the employer. Read by the statement check only (ADR-103 v5).
+    job_context: Mapped[list | None] = mapped_column(_JSON, nullable=True)
     # LLM-extracted best-effort; nullable (recruiter-anonymised JDs omit company)
     company_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     # DACH occupation classification — KldB 2020 (BA-Klassifikation der Berufe 2020).

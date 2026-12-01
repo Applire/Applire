@@ -190,14 +190,14 @@ class _Bound:
         return True
 
 
-async def _one_call(provider: Any, prompt: str, sem: asyncio.Semaphore) -> tuple[str, str, str] | None:
+async def _one_call(provider: Any, prompt: str, sem: asyncio.Semaphore, system: str) -> tuple[str, str, str] | None:
     """One reply: ``read_verdict``'s triple, or None (timeout twice, error, shape)."""
     for _attempt in range(2):
         async with sem:
             try:
                 resp = await asyncio.wait_for(
                     provider.aparse_json(
-                        prompt, system=sc.STATEMENT_CHECK_SYSTEM_PROMPT, temperature=0.0,
+                        prompt, system=system, temperature=0.0,
                         max_tokens=sc.statement_check_max_tokens(), disable_thinking=True,
                     ),
                     timeout=STATEMENT_CHECK_TIMEOUT_S,
@@ -211,20 +211,21 @@ async def _one_call(provider: Any, prompt: str, sem: asyncio.Semaphore) -> tuple
     return None
 
 
-async def _check_one(provider: Any, prompt: str, model: str, sem: asyncio.Semaphore, bound: _Bound):
+async def _check_one(provider: Any, prompt: str, model: str, sem: asyncio.Semaphore, bound: _Bound,
+                     system: str):
     """``(outcome, replies, analysis, profile_entry)``; outcome None = not checked."""
-    key = hashlib.sha256(f"{model}\x00{sc.STATEMENT_CHECK_SYSTEM_PROMPT}\x00{prompt}".encode()).hexdigest()
+    key = hashlib.sha256(f"{model}\x00{system}\x00{prompt}".encode()).hexdigest()
     hit = _CACHE.get(key)
     if hit is not None:
         _CACHE.move_to_end(key)
         return hit
     if not bound.take(1):
         return None, [], "", ""
-    first = await _one_call(provider, prompt, sem)
+    first = await _one_call(provider, prompt, sem, system)
     replies = [first]
     if first is None or first[0] != "backed":
         if bound.take(REPLIES_ON_DOUBT - 1):
-            replies += await asyncio.gather(*(_one_call(provider, prompt, sem) for _ in range(REPLIES_ON_DOUBT - 1)))
+            replies += await asyncio.gather(*(_one_call(provider, prompt, sem, system) for _ in range(REPLIES_ON_DOUBT - 1)))
     verdicts = [r[0] if r else None for r in replies]
     outcome = decide_replies(verdicts)
     shown = next((r for r in replies if r and r[0] == outcome), None) or next((r for r in replies if r), None)
@@ -326,9 +327,12 @@ async def apply_statement_check(
     tailored_data: Mapping[str, Any] | None = None,
     letter_data: Mapping[str, Any] | None = None,
     keyword_ledger: list[dict[str, Any]] | None = None,
+    job_context: list[str] | None = None,
 ) -> tuple[list[ClaimResult], int]:
     """The graded results with the call's verdicts, and the number of statements
-    that could not be checked (the audit is then incomplete). Never raises."""
+    that could not be checked (the audit is then incomplete). Never raises.
+    ``job_context`` (SG-20) is the application's ``job_analyses.job_context``;
+    ``None`` (an analysis made before it, or no job) leaves the block out."""
     if provider is None or not (results or (tailored_data or {}).get("languages")):
         return results, 0
     from applire.services.profile.reconcile.stance import exclude_unconfirmed
@@ -341,30 +345,40 @@ async def apply_statement_check(
     model = str(getattr(provider, "model", "") or getattr(provider, "model_name", "") or type(provider).__name__)
     sem = asyncio.Semaphore(STATEMENT_CHECK_PARALLEL)
     bound = _Bound(STATEMENT_CHECK_MAX_CALLS)
+    system = sc.statement_check_system(kind)  # SG-20: v4 + the employer rule for a letter, v4 for a CV (the builder drops a CV's job context)
 
     if kind == "cv":
         results = [*results, *_level_lines(results, tailored_data, raw if isinstance(raw, dict) else {})]
     jobs: list[tuple[int, str]] = []
+    exempt: list[int] = []
+    raw_profile = raw if isinstance(raw, dict) else {}
+    confirmed = _confirmed_skills(raw_profile) if kind == "cv" else set()
+    limits = _limit_texts(raw_profile) if confirmed else []
     for i, r in enumerate(results):
         if not _asked(r.verdict):
+            continue
+        if confirmed and backed_by_confirmed_skill(r, confirmed, limits):
+            exempt.append(i)  # SG-21: backed by the computed fact, no call
             continue
         where, paragraph = statement_place(r.claim.location, tailored_data=tailored_data, letter_data=letter_data)
         prompt = sc.build_statement_check_prompt(
             statement=r.claim.text, where=where, document_kind=kind, language=document_language or "",
             profile=view_profile, question=sc.GENERAL_QUESTION, paragraph=paragraph, denied_terms=denied,
-            facts=[_comparison_fact(r.verdict)],
+            facts=[_comparison_fact(r.verdict)], job_context=job_context,
         )
         jobs.append((i, prompt))
 
     async def run(i: int, prompt: str):
         try:
-            return i, await _check_one(provider, prompt, model, sem, bound)
+            return i, await _check_one(provider, prompt, model, sem, bound, system)
         except Exception as exc:  # noqa: BLE001
             logger.error("statement check failed for one statement (%s)", type(exc).__name__)
             return i, (None, [], "", "")
 
     outcomes = await asyncio.gather(*(run(i, p) for i, p in jobs))
     out = list(results)
+    for i in exempt:
+        out[i] = ClaimResult(claim=out[i].claim, verdict=_confirmed_skill_verdict(out[i].verdict))
     unchecked = 0
     for i, (outcome, replies, analysis, entry) in outcomes:
         if outcome is None:
@@ -372,13 +386,130 @@ async def apply_statement_check(
             continue
         old = out[i].verdict
         out[i] = ClaimResult(claim=out[i].claim, verdict=_final_verdict(old, outcome, replies, analysis, entry, view))
+    if kind == "letter":
+        # SG-20 / MD-SG12: an employer statement never holds. A letter statement the call
+        # holds gets the separate employer-part call; only "employer" makes it the chip.
+        asked = {i for i, _ in outcomes}
+        held = [i for i in sorted(asked) if out[i].verdict.detail_key == "statementNotBacked"
+                and out[i].verdict.checker == "statement_check"]
+        parts = await asyncio.gather(*(
+            _employer_part(provider, model, out[i].claim.text, str((out[i].verdict.detail_params or {}).get("reason") or ""),
+                           sem, bound)
+            for i in held
+        ))
+        for i, part in zip(held, parts):
+            out[i] = ClaimResult(claim=out[i].claim, verdict=_with_part(out[i].verdict, part))
     if unchecked:
         logger.warning("statement check: %d of %d statements not checked", unchecked, len(jobs))
     return out, unchecked
 
 
+# ── SG-20 / MD-SG12: the employer-part call on a held letter statement ─────────
+
+_PART_CACHE: "OrderedDict[str, str]" = OrderedDict()
+PART_STAGE = "statement_part"
+
+
+async def _employer_part(provider: Any, model: str, sentence: str, reason: str, sem: asyncio.Semaphore,
+                         bound: _Bound) -> str | None:
+    """``candidate`` | ``employer`` | ``both``, or None (no call left, a failure, a
+    timeout, an unreadable reply). Never raises."""
+    from applire.prompts import statement_part as sp
+    from applire.providers.llm.debug_log import llm_log_stage
+    from applire.providers.llm.usage import current_attribution, llm_usage_context
+
+    prompt = sp.build_statement_part_prompt(sentence=sentence, reason=reason)
+    key = hashlib.sha256(f"{model}\x00{sp.STATEMENT_PART_SYSTEM_PROMPT}\x00{prompt}".encode()).hexdigest()
+    hit = _PART_CACHE.get(key)
+    if hit is not None:
+        _PART_CACHE.move_to_end(key)
+        return hit
+    if not bound.take(1):
+        return None
+    try:
+        att = current_attribution()  # the MD-G32 pattern: the usage row names this call
+        async with sem:
+            with llm_usage_context(stage=PART_STAGE, document_kind=att.document_kind, document_id=att.document_id,
+                                   application_id=att.application_id, user_id=att.user_id), \
+                    llm_log_stage(PART_STAGE):
+                reply = await asyncio.wait_for(
+                    provider.aparse_json(prompt, system=sp.STATEMENT_PART_SYSTEM_PROMPT, temperature=0.0,
+                                         max_tokens=sp.STATEMENT_PART_MAX_TOKENS, disable_thinking=True),
+                    timeout=STATEMENT_CHECK_TIMEOUT_S,
+                )
+    except Exception as exc:  # noqa: BLE001 — fail closed: the hold stays
+        logger.warning("employer-part call failed (%s); the hold stays", type(exc).__name__)
+        return None
+    part = sp.read_part(reply)
+    if part is not None:
+        _PART_CACHE[key] = part
+        if len(_PART_CACHE) > _CACHE_MAX:
+            _PART_CACHE.popitem(last=False)
+    return part
+
+
+def _with_part(held: ClaimVerdict, part: str | None) -> ClaimVerdict:
+    """Only ``employer`` turns the hold into the chip; anything else keeps it."""
+    params = dict(held.detail_params or {})
+    params["statement_part"] = part or "unavailable"
+    if part != "employer":
+        return held.model_copy(update={"detail_params": params})
+    return ClaimVerdict(verdict="unverifiable", checker="statement_check", evidence=list(held.evidence),
+                        detail=CANNOT_TELL_LINE, figures=list(held.figures), detail_key="statementCannotTell",
+                        detail_params=params)
+
+
 def _fold(s: Any) -> str:
     return " ".join(str(s or "").casefold().split())
+
+
+# ── SG-21: the one computed exception to "every statement is judged by the call" ──
+
+_SKILL_CHIP = re.compile(r"^skills\[\d+\]$")
+
+
+def _confirmed_skills(profile: Mapping[str, Any]) -> set[str]:
+    """The profile's skill names in the confirmed state (``status="confirmed"``),
+    case-folded. Unconfirmed, denied and status-less entries are not confirmed."""
+    return {
+        _fold(e.get("name")) for e in profile.get("skills") or []
+        if isinstance(e, Mapping) and e.get("status") == "confirmed" and _fold(e.get("name"))
+    }
+
+
+def _limit_texts(profile: Mapping[str, Any]) -> list[str]:
+    """Every limit statement the person made and did not withdraw: its concept and
+    its own words, case-folded."""
+    meta = profile.get("metadata") if isinstance(profile.get("metadata"), Mapping) else {}
+    out: list[str] = []
+    for d in meta.get("denied_concepts") or []:
+        if isinstance(d, Mapping) and not d.get("withdrawn_at"):
+            out += [_fold(d.get("concept")), _fold(d.get("statement"))]
+    return [x for x in out if x]
+
+
+def _names(text: str, name: str) -> bool:
+    return re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text) is not None
+
+
+def backed_by_confirmed_skill(result: ClaimResult, confirmed: set[str], limits: list[str]) -> bool:
+    """SG-21: a CV skill chip equal (case-folded) to a confirmed profile skill is backed
+    by this computed fact (ADR-062 clause 1), unless a limit statement names it."""
+    if not _SKILL_CHIP.match(result.claim.location or ""):
+        return False
+    chip = _fold(result.claim.text)
+    return bool(chip) and chip in confirmed and not any(_names(t, chip) for t in limits)
+
+
+def _confirmed_skill_verdict(old: ClaimVerdict) -> ClaimVerdict:
+    params = dict(old.detail_params or {})
+    params["statement_check"] = "confirmed_skill"
+    if old.verdict == "grounded":
+        return old.model_copy(update={"detail_params": params})
+    if old.detail_key:
+        params["comparison"] = old.detail_key
+    return ClaimVerdict(verdict="grounded", checker="statement_check", evidence=list(old.evidence), detail=BACKED_LINE,
+                        figures=list(old.figures), detail_key="statementBacked", detail_params=params)
 
 
 def _level_lines(results: list[ClaimResult], tailored_data: Mapping[str, Any] | None,

@@ -15,6 +15,12 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
+# Prompt version: v9 (Sorbet security-and-gate-2, ruling SG-20, 2026-12-01): check 1d grounds the
+#   new "job_context" output (facts the posting states about the employer, the unit and the
+#   setting) like every other field; the approval bar and the blocking-scope sentence name it;
+#   the corrector keeps, corrects or removes job-context items and adds only what the review
+#   names. An empty job_context is never flagged.
+#
 # Prompt version: v8 (Hazelnut build 8 / WP-I, 2026-11-10, lines 787:59 + 787:121):
 #   - CORRECTOR: carries the extractor's closed NOT-A-CONCEPT-TERM list verbatim (one
 #     constant, prompts/job_analysis.py) and stops licensing "you may add … a concept
@@ -113,9 +119,9 @@ a role "usually" needs.
 
 APPROVAL BAR (read first):
 Set "approved": true unless you find a MATERIAL defect — a requirement, keyword, title,
-company name, culture signal, scope figure, leadership quote, education bar, or
-seniority/language claim with no basis in the source text (checks 1-5 below name the full
-list; nothing outside it is material). Reasonable normalisation (merging
+company name, culture signal, job-context fact, scope figure, leadership quote, education
+bar, or seniority/language claim with no basis in the source text (checks 1-5 below name the
+full list; nothing outside it is material). Reasonable normalisation (merging
 "React.js" and "React" into one skill, shortening a requirement phrase to the concept it
 names, tidying wording) is NOT a defect — do not flag it. Translation is NOT part of that
 normalisation: the extraction keeps these terms in the posting's own language, so never
@@ -192,6 +198,14 @@ Check for these defects:
    than from the posting's own words, is fabricated: a mid-sized company's address does
    not imply "Mittelstand", a flat org chart does not imply "kurze Wege", a young
    company does not imply "Startup-Kultur".
+1d. JOB CONTEXT (job_context entries only): each entry must be a fact the posting itself
+   states about the employer, the unit or team, or the setting (what the employer makes or
+   does, the unit, the setting, the place, the size). The same NORMALISING TRANSFORM latitude
+   applies: a shortened or lightly reworded statement of the posting's own fact is correct.
+   An entry the posting does not state is fabricated; an entry that is a requirement on the
+   candidate, an offer (salary, benefits, working model) or a claim about the candidate is
+   misplaced — instruct its removal. Never flag an EMPTY job_context, and never ask for more
+   entries: omission is never a material defect here.
 2. REQUIRED/NICE-TO-HAVE MISCLASSIFICATION: a skill the posting explicitly marks as
    optional/preferred/"a plus" listed under required_skills, or vice versa. When you ask
    for a level move, name the concept and the target level explicitly — the corrector
@@ -273,8 +287,8 @@ Check for these defects:
    an overreach.
 
 WHAT IS BLOCKING IN THIS PASS: a MATERIAL defect as defined by the approval bar above — a
-requirement, keyword, title, company name, culture signal, scope figure, leadership
-quote, education bar, or seniority/language claim with no basis in the source text.
+requirement, keyword, title, company name, culture signal, job-context fact, scope figure,
+leadership quote, education bar, or seniority/language claim with no basis in the source text.
 Nothing else.
 Reasonable normalisation is not an issue at all; anything else you notice is "minor" BY
 DEFINITION. This analysis is treated as ground truth by every downstream document, so a
@@ -368,6 +382,8 @@ Rules:
   source text, and never merge several concept terms into one prose phrase.
 - The extraction round's own exclusion list applies to every term you keep or add:
 """ + NOT_A_CONCEPT_TERM_RULE + """
+- JOB CONTEXT: keep, correct or remove the job_context entries the review names; never add
+  an entry the review does not name, and never move a requirement or an offer into it.
 - SENIORITY DISPOSITION (demotion, never deletion): when the reviewer says a
   seniority_level overreaches, replace it with the tier the posting actually grounds —
   its title's own rank word ("Leiter"/"Leitung"/"Head of" -> "Lead"; "Senior X" ->
@@ -410,8 +426,8 @@ def build_job_analysis_retry_prompt(
         "A quality review of your previous job-description analysis identified the "
         "following issues. Patch the JSON to address every issue, re-reading the "
         "SOURCE JOB POSTING as the source of truth, and return the corrected object.\n\n"
-        f"POSTING LANGUAGE: {lang}. Keep required_skills, nice_to_have_skills, keywords and "
-        f"company_culture_signals in {lang}, in the posting's own words.\n\n"
+        f"POSTING LANGUAGE: {lang}. Keep required_skills, nice_to_have_skills, keywords, "
+        f"company_culture_signals and job_context in {lang}, in the posting's own words.\n\n"
         f"REVIEW FEEDBACK:\n{feedback}\n\n"
         f"{fence(source, header='SOURCE JOB POSTING (source of truth)')}\n\n"
         f"PREVIOUS EXTRACTION:\n{json.dumps(previous_draft, ensure_ascii=False, indent=2)}\n\n"
