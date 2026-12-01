@@ -285,3 +285,30 @@ async def test_passt_so_on_a_letter_releases_the_candidate_hold_and_leaves_the_c
         out = await decide_open_points(cover_letter_id=result["document_id"], keep=True,
                                        basis=result["open_points"]["basis"])
     assert out["open_points"]["decided"] is True
+
+
+def test_the_mock_provider_reads_every_hold_as_the_candidates():
+    from applire.prompts.statement_part import STATEMENT_PART_SYSTEM_PROMPT, build_statement_part_prompt
+    from applire.providers.llm.mock import MockLLMProvider
+
+    reply = asyncio.run(MockLLMProvider().aparse_json(
+        build_statement_part_prompt(sentence=EMPLOYER, reason=REASON), system=STATEMENT_PART_SYSTEM_PROMPT))
+    assert reply == {"part": "candidate"}
+
+
+def test_the_part_call_is_labelled_as_its_own_stage():
+    from applire.providers.llm.debug_log import current_call_site
+
+    seen = []
+
+    class _Stage(_Provider):
+        async def aparse_json(self, prompt, *, system=None, **kw):
+            from applire.prompts.statement_part import STATEMENT_PART_SYSTEM_PROMPT
+            from applire.providers.llm.usage import current_attribution
+
+            if system == STATEMENT_PART_SYSTEM_PROMPT:
+                seen.append((current_call_site()[0], current_attribution().stage))
+            return await super().aparse_json(prompt, system=system, **kw)
+
+    asyncio.run(_check([_held()], _Stage({EMPLOYER[:20]: "not_backed"})))
+    assert seen == [("statement_part", "statement_part")]

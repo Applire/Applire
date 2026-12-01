@@ -407,6 +407,7 @@ async def apply_statement_check(
 # ── SG-20 / MD-SG12: the employer-part call on a held letter statement ─────────
 
 _PART_CACHE: "OrderedDict[str, str]" = OrderedDict()
+PART_STAGE = "statement_part"
 
 
 async def _employer_part(provider: Any, model: str, sentence: str, reason: str, sem: asyncio.Semaphore,
@@ -415,6 +416,7 @@ async def _employer_part(provider: Any, model: str, sentence: str, reason: str, 
     timeout, an unreadable reply). Never raises."""
     from applire.prompts import statement_part as sp
     from applire.providers.llm.debug_log import llm_log_stage
+    from applire.providers.llm.usage import current_attribution, llm_usage_context
 
     prompt = sp.build_statement_part_prompt(sentence=sentence, reason=reason)
     key = hashlib.sha256(f"{model}\x00{sp.STATEMENT_PART_SYSTEM_PROMPT}\x00{prompt}".encode()).hexdigest()
@@ -425,8 +427,11 @@ async def _employer_part(provider: Any, model: str, sentence: str, reason: str, 
     if not bound.take(1):
         return None
     try:
+        att = current_attribution()  # the MD-G32 pattern: the usage row names this call
         async with sem:
-            with llm_log_stage("statement_part"):
+            with llm_usage_context(stage=PART_STAGE, document_kind=att.document_kind, document_id=att.document_id,
+                                   application_id=att.application_id, user_id=att.user_id), \
+                    llm_log_stage(PART_STAGE):
                 reply = await asyncio.wait_for(
                     provider.aparse_json(prompt, system=sp.STATEMENT_PART_SYSTEM_PROMPT, temperature=0.0,
                                          max_tokens=sp.STATEMENT_PART_MAX_TOKENS, disable_thinking=True),
