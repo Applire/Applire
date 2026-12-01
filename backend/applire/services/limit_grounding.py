@@ -324,14 +324,26 @@ def _concepts_denied_in(segment: str, keyword_ledger: list[dict[str, Any]] | Non
     return list(dict.fromkeys(out))
 
 
+#: MD-SG26: the prepositions that join the two parts of one denied object ("X for Y",
+#: "X für Y"). Closed: a longer link ("or worked with") names two objects, each its own limit.
+COMPOUND_LINKS: tuple[str, ...] = ("for", "of", "in", "on", "für", "von", "zu", "zur", "zum", "im")
+
+
 def _adjacent(forms_a: list[str], forms_b: list[str], segment: str) -> bool:
     """Is a form of A written right next to a form of B in this clause (one space or a
-    hyphen between them, either order)? Then the clause names one compound object."""
+    hyphen between them, or one of :data:`COMPOUND_LINKS`, either order)? Then the clause
+    names one compound object."""
     seg = ats_norm(segment)
     for a in forms_a:
         for b in forms_b:
             na, nb = ats_norm(a), ats_norm(b)
             if na and nb and (f"{na} {nb}" in seg or f"{nb} {na}" in seg):
+                return True
+            # MD-SG26: one closed preposition joining the two parts of ONE object
+            # ("reference designs for integration platforms").
+            if na and nb and any(
+                f"{x} {link} {y}" in seg for x, y in ((na, nb), (nb, na)) for link in COMPOUND_LINKS
+            ):
                 return True
     return False
 

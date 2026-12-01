@@ -544,8 +544,13 @@ def _is_pure_denial_clause(text: str) -> bool:
 #: bounded cues, and the identifier must sit in their scope, because a
 #: substring marker let "I have not only introduced ISO 13485 …" and "I did
 #: not stop at ISO 13485 …" exempt a fabricated standard.
+#: MD-SG26 (re-probe R8): "yet" right after "not", "n't" or "never" is the adverb of a stated
+#: limit ("I have not yet created X, but …"), not a contrast; split there and the negation lands
+#: in the segment before the term. Every other "yet" stays a boundary.
 _ID_SEGMENT_SPLIT_RE = re.compile(
-    r"[;,]\s+|\s(?:but|however|yet|aber|jedoch|sondern|allerdings)\s", re.IGNORECASE
+    r"[;,]\s+|\s(?:but|however|aber|jedoch|sondern|allerdings)\s"
+    r"|(?<!\bnot)(?<!n't)(?<!\bnever)\syet\s",
+    re.IGNORECASE,
 )
 #: Phrases that contain a negation word but negate nothing — removed first.
 _ID_NON_NEGATION_RE = re.compile(
