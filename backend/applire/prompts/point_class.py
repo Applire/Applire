@@ -33,10 +33,15 @@ One entry per finding, by its index."""
 #: (:func:`render_profile_record`). Measured 2026-11-27 (gate-blockers h/class-measurement):
 #: alone it separated coverage-worded truth findings on one model of two; with the record
 #: it did on both, with every justified truth point kept.
+#: Gate run 1 (MD-SG19, 2026-12-01): two-sided. One-sided ("… that the profile does
+#: not record is truth") it pulled a demand to ADD a figure the profile records (CV A12,
+#: the OEE rise) to truth without the lookup. Replayed old vs new on the captured class
+#: calls (gpt-6-luna@eu, n = 10): A12 advice 0 → 8/10; first-set A10 points 2, 2, 1 →
+#: 7, 7, 7/10; truth points kept 109 → 110/110; advice points 95 → 110/110.
 _SURFACE_SENTENCE = (
     " A finding that asks to show, move or surface a claim (a certificate, a figure, a "
-    "team size, a title) that the candidate's profile does not record is truth, however "
-    "it is worded."
+    "result, a team size, a title) is coverage when the candidate's profile below records "
+    "that claim and truth when it does not, however it is worded: look it up."
 )
 _TRUTH_LINE = "- truth: the finding says the document states something the candidate's profile does not back as written — untrue, unbacked, overstated, attributed to the wrong role, or the same claim said twice."
 POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT = POINT_CLASS_SYSTEM_PROMPT.replace(
