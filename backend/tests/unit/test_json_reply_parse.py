@@ -73,7 +73,9 @@ def test_the_first_json_value_is_read_and_a_non_json_tail_is_discarded(reply):
     "reply",
     [
         _SECOND_OBJECT,
-        json.dumps(_OBJ) + json.dumps(_OBJ),
+        # Gate run 1 (2026-12-01): the SAME object twice is one answer
+        # (test_json_reply_repeated_answer.py); two DIFFERENT glued objects raise.
+        json.dumps(_OBJ) + '{"ops": []}',
         "```json\n" + json.dumps(_OBJ) + "\n```\n```json\n{\"ops\": []}\n```",
         json.dumps(_OBJ) + "\n[1, 2]",
         json.dumps(_OBJ) + "\n42",
@@ -330,6 +332,14 @@ async def test_seam_each_provider_refuses_a_second_json_object(monkeypatch, name
     provider = _PROVIDERS[name](monkeypatch, _SECOND_OBJECT)
     with pytest.raises(LLMResponseParseError):
         await provider.aparse_json("reconcile")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", sorted(_PROVIDERS))
+async def test_seam_each_provider_reads_a_repeated_answer_as_one(monkeypatch, name):
+    # Gate run 1 (2026-12-01): the same answer twice reaches every provider's parse.
+    provider = _PROVIDERS[name](monkeypatch, json.dumps(_OBJ) + " \n\n" + json.dumps(_OBJ))
+    assert await provider.aparse_json("extract") == _OBJ
 
 
 @pytest.mark.asyncio

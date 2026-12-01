@@ -36,7 +36,7 @@ import logging
 from typing import Any
 
 from applire.constants import CV_EXTRACTION_MAX_TOKENS, SEGMENT_MAX_TOKENS
-from applire.exceptions import LLMTimeoutError, LLMTruncatedError
+from applire.exceptions import LLMResponseParseError, LLMTimeoutError, LLMTruncatedError
 from applire.prompts.cv_extraction_segmented import (
     EXTRACTION_CORE_SYSTEM_PROMPT,
     EXTRACTION_DETAIL_SYSTEM_PROMPT,
@@ -106,6 +106,13 @@ async def _should_segment_extraction_upfront() -> bool:
     return 0 < cap < CV_EXTRACTION_MAX_TOKENS
 
 
+#: MD-SG18 (gate run 1, 2026-12-01): the single extraction call of a document import
+#: is asked once more when its reply is unreadable (RULING SG-9's reason: the person
+#: should not upload again for a transient failure). A truncation or timeout keeps the
+#: segmented fallback; the segmented calls are not retried.
+_EXTRACTION_ATTEMPTS = 2
+
+
 async def extract_with_fallback(
     raw_text: str,
     provider: LLMProvider,
@@ -126,12 +133,24 @@ async def extract_with_fallback(
     if await _should_segment_extraction_upfront():
         return await extract_profile_segmented(raw_text, provider)
     try:
-        return await provider.aparse_json(
-            user_prompt,
-            system=system,
-            temperature=0.1,
-            max_tokens=CV_EXTRACTION_MAX_TOKENS,
-        )
+        for attempt in range(1, _EXTRACTION_ATTEMPTS + 1):
+            try:
+                return await provider.aparse_json(
+                    user_prompt,
+                    system=system,
+                    temperature=0.1,
+                    max_tokens=CV_EXTRACTION_MAX_TOKENS,
+                )
+            except LLMResponseParseError:
+                # MD-SG18 (SG-9's reason on the extraction call): an unreadable
+                # reply says nothing about the document; ask once more before the
+                # import fails as unreadable. The second failure raises as before.
+                if attempt >= _EXTRACTION_ATTEMPTS:
+                    raise
+                logger.warning(
+                    "single-call extraction: the reply was unreadable; asking once more (SG-9)"
+                )
+        raise AssertionError("unreachable")  # pragma: no cover
     except (LLMTruncatedError, LLMTimeoutError):
         logger.warning(
             "single-call extraction hit the output cap/timeout; switching to segmented "

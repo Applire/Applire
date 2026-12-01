@@ -390,9 +390,11 @@ ADAPTER_ONLY_CONFIRMATION_FIELDS = (
 #: families (denial scope, project parent, position title), and family 7 writes
 #: ``context["items"]`` on a yes. A model-emitted confirmation may carry "any
 #: helpful keys" (prompt rule 6) — never these. Stripped from its context at
-#: both raw paths, with the adapter-only fields above.
+#: both raw paths, with the adapter-only fields above. ``placement_turn``
+#: (MD-SG15) is the turn a "which employer?" ask came from: the card answer
+#: re-reads it as the person's own words, so only code may set it.
 CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title", "no_figure")
-CODE_ONLY_CONTEXT_KEYS = ("items",)
+CODE_ONLY_CONTEXT_KEYS = ("items", "placement_turn")
 
 
 class MatchExisting(BaseModel):

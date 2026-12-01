@@ -48,6 +48,7 @@ from applire.services.profile.commit import (
     commit_ops,
 )
 from applire.services.profile.reconcile.engine import reconcile
+from applire.services.profile.reconcile.placement import stamp_turn, with_earlier_placements
 from applire.services.profile.reconcile.witness import compute_not_applied
 
 _SOURCE = "testimony"
@@ -130,7 +131,9 @@ async def submit_testimony(
         )
 
     try:
-        rc = await reconcile(current, {"answer": text}, _SOURCE, provider, lang)
+        # MD-SG15 — the person's earlier replies to "which employer was that?".
+        new_info = with_earlier_placements({"answer": text}, current)
+        rc = await reconcile(current, new_info, _SOURCE, provider, lang)
     except LLMTruncatedError as exc:
         return TestimonyResult(
             submission_id=submission_id,
@@ -155,6 +158,9 @@ async def submit_testimony(
                 "Nothing was changed; please submit the same text again."
             ),
         )
+
+    # MD-SG15 — a "which employer?" ask carries the statement it came from.
+    stamp_turn(rc.ambiguities, question=None, answer=text)
 
     # #370 — the deterministic witness, computed over exactly what the
     # ENGINE produced (post-parse/stance/attribution, pre-commit): does every

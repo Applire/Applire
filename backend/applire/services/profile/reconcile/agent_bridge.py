@@ -52,6 +52,7 @@ from applire.services.profile.commit import (
     commit_ops,
 )
 from applire.services.profile.reconcile.engine import reconcile
+from applire.services.profile.reconcile.placement import stamp_turn, with_earlier_placements
 from applire.services.profile.reconcile.stance import denial_release_corpus
 
 logger = logging.getLogger(__name__)
@@ -186,11 +187,13 @@ async def submit_agent_claims(
     results: list[ClaimResult] = []
     ledger_upgraded: list[str] = []
     for index, claim in enumerate(submission.claims):
-        new_info: dict[str, str] = {"answer": claim.statement}
+        new_info: dict[str, object] = {"answer": claim.statement}
         if claim.question:
             new_info["question"] = claim.question
         if claim.gap:
             new_info["gap"] = claim.gap
+        # MD-SG15 — the person's earlier replies to "which employer was that?".
+        with_earlier_placements(new_info, current)
 
         try:
             rc = await reconcile(current, new_info, _SOURCE, provider, lang)
@@ -221,6 +224,9 @@ async def submit_agent_claims(
                 )
             )
             continue
+
+        # MD-SG15 — a "which employer?" ask carries the claim it came from.
+        stamp_turn(rc.ambiguities, question=claim.question, answer=claim.statement)
 
         # ADR-063 — the ONE write path. Apply, park confirmations/conflicts,
         # record this claim's denials, receipt and assign are all the
