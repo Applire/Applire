@@ -153,6 +153,175 @@ def test_a_word_xml_part_larger_than_the_bound_is_refused(small_bounds):
     _both_readers_refuse(_docx({"word/extra.xml": _random(1_100_000)}, stored=("word/extra.xml",)))
 
 
+def _renamed_main_part(padding: int, name: str = "word/body.dat") -> bytes:
+    """A Word CV whose main document part has a name without ``.xml``: the reader
+    finds and parses it by the content type the package declares for it."""
+    import random
+
+    src = zipfile.ZipFile(io.BytesIO(_docx()))
+    filler = bytes(97 + b % 10 for b in random.Random(5).randbytes(padding))  # letters, ratio about 2
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "word/document.xml":
+                head, sep, rest = data.partition(b"?>")
+                dst.writestr(name, head + sep + b"<!--" + filler + b"-->" + rest, compress_type=zipfile.ZIP_STORED)
+                continue
+            if info.filename == "[Content_Types].xml":
+                data = data.replace(b'PartName="/word/document.xml"', f'PartName="/{name}"'.encode())
+            if info.filename == "_rels/.rels":
+                data = data.replace(b"word/document.xml", name.encode())
+            dst.writestr(info, data)
+    return out.getvalue()
+
+
+def test_a_main_part_named_without_xml_is_still_read(small_bounds):
+    assert "Anna Beispiel" in extract_docx_text(_renamed_main_part(1_000))
+
+
+def test_a_part_the_package_declares_as_xml_is_bounded_whatever_its_name(small_bounds):
+    _both_readers_refuse(_renamed_main_part(1_100_000))
+    _both_readers_refuse(_renamed_main_part(1_100_000, name="word/media/image1.png"))
+
+
+def test_a_content_type_list_larger_than_the_bound_is_refused_before_it_is_read(small_bounds, monkeypatch):
+    import random
+
+    src = zipfile.ZipFile(io.BytesIO(_docx()))
+    filler = bytes(97 + b % 10 for b in random.Random(6).randbytes(1_100_000))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "[Content_Types].xml":
+                data = data.replace(b"?>", b"?><!--" + filler + b"-->", 1)
+            dst.writestr(info, data)
+    read: list[str] = []
+    real_read = zipfile.ZipFile.read
+    monkeypatch.setattr(zipfile.ZipFile, "read", lambda self, name, pwd=None: read.append(
+        getattr(name, "filename", name)) or real_read(self, name, pwd))
+    with pytest.raises(upload_limits.UploadTooLarge):
+        upload_limits.check_word_bytes(out.getvalue())
+    assert "[Content_Types].xml" not in read
+
+
+CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
+MAIN_XML = "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+
+
+def _package(name: str, padding: int, entries: str = "", *, extra: list[tuple[str, bytes]] = ()) -> bytes:
+    """A Word CV whose main part is stored as ``name`` (padded with ``padding``
+    letters), with ``entries`` appended to the content-type list and ``extra``
+    members written after the package (duplicates allowed)."""
+    import random
+    import warnings
+
+    src = zipfile.ZipFile(io.BytesIO(_docx()))
+    filler = bytes(97 + b % 10 for b in random.Random(9).randbytes(padding))
+    out = io.BytesIO()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # zipfile warns about a duplicate name
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as dst:
+            for info in src.infolist():
+                data = src.read(info)
+                if info.filename == "word/document.xml":
+                    head, sep, rest = data.partition(b"?>")
+                    dst.writestr(name, head + sep + b"<!--" + filler + b"-->" + rest, compress_type=zipfile.ZIP_STORED)
+                    continue
+                if info.filename == "[Content_Types].xml":
+                    data = data.replace(b'<Override PartName="/word/document.xml"', b'<Override PartName="/word/unused.xml"')
+                    data = data.replace(b"</Types>", entries.encode() + b"</Types>")
+                if info.filename == "_rels/.rels":
+                    data = data.replace(b"word/document.xml", name.encode())
+                dst.writestr(info, data)
+            for member, data in extra:
+                dst.writestr(member, data)
+    return out.getvalue()
+
+
+def _override(name: str, content_type: str, ns: str = "") -> str:
+    return f'<Override{ns} PartName="/{name}" ContentType="{content_type}"/>'
+
+
+def test_the_reader_takes_the_last_of_two_entries_and_only_its_own_namespace(small_bounds):
+    xml_then_png = _override("word/body.dat", MAIN_XML) + _override("word/body.dat", "image/png")
+    png_then_xml = _override("word/body.dat", "image/png") + _override("word/body.dat", MAIN_XML)
+    with pytest.raises(ValueError):  # the reader takes the last: an image is no document
+        extract_docx_text(_package("word/body.dat", 1_000, xml_then_png))
+    assert "Anna Beispiel" in extract_docx_text(_package("word/body.dat", 1_000, png_then_xml))
+    foreign = _override("word/body.dat", MAIN_XML) + _override("word/body.dat", "image/png", ' xmlns="urn:other"')
+    assert "Anna Beispiel" in extract_docx_text(_package("word/body.dat", 1_000, foreign))
+
+
+@pytest.mark.parametrize("entries", [
+    _override("word/body.dat", MAIN_XML) + _override("word/body.dat", "image/png"),
+    _override("word/body.dat", "image/png") + _override("word/body.dat", MAIN_XML),
+    _override("word/body.dat", MAIN_XML) + _override("word/body.dat", "image/png", ' xmlns="urn:other"'),
+], ids=["xml-then-image", "image-then-xml", "image-in-another-namespace"])
+def test_a_part_is_bounded_when_any_entry_for_it_says_xml(small_bounds, entries):
+    with pytest.raises(upload_limits.UploadTooLarge):
+        upload_limits.check_word_bytes(_package("word/body.dat", 1_100_000, entries))
+
+
+def test_an_entry_in_another_namespace_does_not_make_a_part_xml(small_bounds):
+    entries = _override("word/media/photo.dat", MAIN_XML, ' xmlns="urn:other"')
+    entries += f'<Default xmlns="urn:other" Extension="dat" ContentType="{MAIN_XML}"/>'
+    upload_limits.check_word_bytes(_package("word/body.xml", 1_000, entries + _override("word/body.xml", MAIN_XML),
+                                            extra=[("word/media/photo.dat", _random(1_100_000))]))
+
+
+def test_an_extension_is_read_as_the_reader_reads_it(small_bounds):
+    name = "word/x.d/body"  # no extension for the reader; a naive split gives "d/body"
+    entries = f'<Default Extension="" ContentType="{MAIN_XML}"/>'
+    assert "Anna Beispiel" in extract_docx_text(_package(name, 1_000, entries))
+    with pytest.raises(upload_limits.UploadTooLarge):
+        upload_limits.check_word_bytes(_package(name, 1_100_000, entries))
+
+
+def test_the_reader_reads_the_last_of_two_members_with_one_name(small_bounds):
+    second_list = zipfile.ZipFile(io.BytesIO(_package("word/body.dat", 0, _override("word/body.dat", MAIN_XML)))).read(
+        "[Content_Types].xml")
+    archive = zipfile.ZipFile(io.BytesIO(_package("word/body.dat", 1_000, extra=[("[Content_Types].xml", second_list)])))
+    assert archive.read("[Content_Types].xml") == second_list
+
+
+@pytest.mark.parametrize("duplicate", ["[Content_Types].xml", "word/body.dat", "WORD/Body.DAT"])
+def test_an_archive_with_two_members_of_one_name_is_refused(small_bounds, duplicate):
+    data = _package("word/body.dat", 1_000, _override("word/body.dat", MAIN_XML), extra=[(duplicate, b"<x/>")])
+    with pytest.raises(upload_limits.UploadTooLarge):
+        upload_limits.check_word_bytes(data)
+    linkedin = _zip({"Profile.csv": PROFILE})
+    with pytest.raises(upload_limits.UploadTooLarge):
+        parse_linkedin_zip(_package_dup(linkedin, "profile.CSV"))
+
+
+def _package_dup(data: bytes, name: str) -> bytes:
+    import warnings
+
+    out = io.BytesIO(data)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with zipfile.ZipFile(out, "a") as zf:
+            zf.writestr(name, PROFILE)
+    return out.getvalue()
+
+
+def test_a_member_is_never_read_past_the_size_its_listing_declares():
+    """Every bound here reads sizes from the archive's listing; zipfile stops a
+    member at that size, so a member that holds more is never unpacked further."""
+    data = bytearray(_zip({"Positions.csv": b"a" * 100_000}))
+    at = data.rindex(b"PK\x01\x02")  # the listing's entry for the member
+    data[at + 24:at + 28] = (1_000).to_bytes(4, "little")  # declare 1,000 bytes unpacked
+    archive = zipfile.ZipFile(io.BytesIO(bytes(data)))
+    assert archive.getinfo("Positions.csv").file_size == 1_000
+    try:
+        got = archive.read("Positions.csv")
+    except zipfile.BadZipFile:
+        return  # refused at the checksum
+    assert len(got) <= 1_000
+
+
 def test_a_word_part_that_unpacks_past_the_ratio_is_refused_unread(small_bounds):
     bomb = _docx({"word/media/filler.bin": b"\0" * 900_000})
     assert len(bomb) < 100_000
