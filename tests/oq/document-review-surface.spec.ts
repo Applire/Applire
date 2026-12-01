@@ -258,7 +258,10 @@ test.describe('E058/ADR-090 cl. 1 — ONE layout, no mode switch', () => {
       (await page.locator('[data-testid^="review-fallback-"][data-counted="true"]').count()) +
       (await page.getByTestId('review-unknown').count());
     expect(rendered).toBe(stated);
-    expect((await page.getByTestId('review-verdict').textContent()) ?? '').toContain(String(stated));
+    // GB-20: the headline's two lines (holds the download / to look at) add up to it.
+    const hold = Number(await page.getByTestId('review-verdict').getAttribute('data-hold'));
+    const look = Number(await page.getByTestId('review-verdict').getAttribute('data-look'));
+    expect(hold + look).toBe(stated);
   });
 });
 
@@ -630,13 +633,13 @@ test.describe('E058/ADR-090 — a stubbed end-to-end review flow', () => {
     await expect(
       page.getByTestId(`review-item-g1-${AI_GOV_KEY}`).getByTestId('review-row-status-taken_out'),
     ).toHaveText('Taken out');
-    await expect(page.getByTestId('review-verdict')).toHaveText('2 points need you before you send.');
+    await expect(page.getByTestId('review-verdict')).toHaveAttribute('data-count', '2');
 
     // (d) — Undo restores the finding to open.
     await page.getByTestId('review-action-undo').click();
     await expect(page.getByTestId('review-card')).toHaveAttribute('data-finding-key', AI_GOV_KEY);
     await expect(page.getByTestId('review-card')).toHaveAttribute('data-status', 'open');
-    await expect(page.getByTestId('review-verdict')).toHaveText('3 points need you before you send.');
+    await expect(page.getByTestId('review-verdict')).toHaveAttribute('data-count', '3');
 
     // (e) — Add to profile.
     await page.getByTestId('review-action-add').click();

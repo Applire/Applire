@@ -39,6 +39,8 @@ from io import BytesIO
 
 from pypdf import PdfReader
 
+from applire.services.upload_limits import check_csv_rows, check_linkedin, read_linkedin_csv
+
 
 def parse_linkedin_zip(zip_bytes: bytes) -> str:
     """
@@ -51,6 +53,7 @@ def parse_linkedin_zip(zip_bytes: bytes) -> str:
         zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     except zipfile.BadZipFile as exc:
         raise ValueError(f"Uploaded file is not a valid ZIP archive: {exc}") from exc
+    check_linkedin(zf)  # MD-SG6: bounded in what it may unpack to
 
     names_lower = {n.lower(): n for n in zf.namelist()}
     sections: list[str] = []
@@ -173,7 +176,9 @@ def _find(names_lower: dict[str, str], target: str) -> str | None:
 
 def _read_csv(zf: zipfile.ZipFile, name: str) -> list[dict[str, str]]:
     """Read a CSV file from the ZIP and return list of row dicts."""
-    with zf.open(name) as f:
-        text = f.read().decode("utf-8-sig")  # strip BOM if present
-    reader = csv.DictReader(io.StringIO(text))
-    return [dict(row) for row in reader]
+    text = read_linkedin_csv(zf, name)  # MD-SG6: bounded bytes
+    rows: list[dict[str, str]] = []
+    for row in csv.DictReader(io.StringIO(text)):
+        rows.append(dict(row))
+        check_csv_rows(len(rows))  # MD-SG6: bounded rows
+    return rows

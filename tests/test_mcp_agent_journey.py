@@ -79,6 +79,10 @@ _ALLOWED_SUMMARY_KEYS = {
     "skills_count",
     "completeness",
     "merge_conflicts",
+    # #861 (F-7): per parked dispute its kind (`summary` / `other`) and section —
+    # never a value — and the one fixed sentence naming the profile review.
+    "merge_conflicts_waiting",
+    "merge_conflicts_next_step",
     # #615 (ADR-063 amended 2026-08-28, second entry; ADR-058 door parity): the
     # merge's own honesty fact — `merge_status: applied | partial` and the
     # `not_applied` list of entries of the document the caller JUST submitted
@@ -377,6 +381,9 @@ def test_kaile_agent_journey(agent):
     ats = agent.call("get_cover_letter_ats_report", cover_letter_id=cl_id)
     assert ats["document_id"] == cl_id
     assert ats["status"] == "ready"
+    # Sorbet F-8: the read door states whether a saved edit's re-check is running;
+    # nothing was edited here, so it is false (always present).
+    assert ats["audit_pending"] is False
     # E057/ADR-079 clause 4 groundwork (#629, story #637): the not_applicable
     # counter must reach the agent over the real stdio channel. This journey
     # runs the REAL audit engine with no producer wired in yet (that is a

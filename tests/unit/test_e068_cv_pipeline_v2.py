@@ -500,9 +500,9 @@ def test_skill_untied_finding_flags_a_jd_phrase_with_no_vault_tie():
 
     findings = _by_check(_checks(prose, job_dict={"keywords": [echo]}))
 
-    f = findings["cv.skill_untied"]
-    assert f.blocking is True and echo in f.text
-    assert "SPS" not in f.text
+    # ADR-103 (SG-15): an untied skills entry is a fact for the statement call, never a
+    # demand on the writer — v2_checks no longer raises it.
+    assert "cv.skill_untied" not in findings
 
 
 def test_skill_untied_finding_is_silent_without_the_jd_phrase():
@@ -1171,31 +1171,16 @@ def _kanban_vault() -> dict:
     return vault
 
 
-def test_claim_missing_finding_names_concept_vault_sentence_and_role_id():
-    """C5 (ruling W1-1 r1, #234): the concept the vault evidences is absent → one
-    blocking finding carrying the vault sentence and the role id; code adds nothing."""
+def test_a_claimable_concept_the_draft_misses_raises_no_v2_finding_gb26():
+    """GB-26 (founder 2026-11-30): a concept the vault evidences and the draft does not
+    show is a hint to the writer and an optional note, never a finding — the former
+    `cv.claim_missing` (C5, #234) is withdrawn; code adds nothing either."""
     prose = _prose()
     found = _by_check(_checks(prose, _kanban_vault(), keyword_ledger=_kanban_ledger()))
-    f = found["cv.claim_missing"]
-    assert f.blocking
-    assert "“Kanban”" in f.text and KANBAN_BULLET in f.text and W2 in f.text
+    assert "cv.claim_missing" not in found
+    assert not any(KANBAN_BULLET in f.text for f in found.values())
     tailored, _ = _compose(prose, _kanban_vault())
-    assert not any("Kanban" in b for w in tailored.work_history for b in w.bullets), \
-        "no verbatim append: the corrector writes it"
-
-
-def test_claim_missing_finding_names_the_vault_phrase_that_carries_a_label_concept_786_241():
-    """786:241: a concept named by a LABEL ("Backend service operations") was pasted
-    capitalised mid-sentence; the finding now names the vault sentence's own surface
-    form that satisfies the check, and never asks to name the concept as a label."""
-    ledger = [{
-        "concept": "Linienbetrieb", "surface_forms": ["Linienbetrieb", "Kanban für die Montagelinie"],
-        "claimable": True, "status": "direct", "sources": ["required"], "fit_weight": 1.0,
-        "evidence": "vault evidence",
-    }]
-    f = _by_check(_checks(_prose(), _kanban_vault(), keyword_ledger=ledger))["cv.claim_missing"]
-    assert "“Kanban für die Montagelinie” carries it" in f.text
-    assert "naming the concept as the posting does" not in f.text
+    assert not any("Kanban" in b for w in tailored.work_history for b in w.bullets)
 
 
 def test_claim_missing_finding_is_silent_when_the_draft_carries_the_concept():
@@ -1205,9 +1190,9 @@ def test_claim_missing_finding_is_silent_when_the_draft_carries_the_concept():
         _checks(prose, _kanban_vault(), keyword_ledger=_kanban_ledger()))
 
 
-def test_claim_missing_finding_names_exactly_what_the_v1_restore_would_append():
-    """ADR-066: one selection. The v1 tail (`_restore_ledger_bullets`) run on the
-    same composed draft appends exactly the vault sentence the v2 finding names."""
+def test_the_v1_restore_still_appends_the_vault_sentence():
+    """ADR-066: the v1 tail (`_restore_ledger_bullets`) on a composed draft appends the
+    vault sentence. Its v2 twin `cv.claim_missing` is withdrawn (GB-26)."""
     from applire.services.cv import _restore_ledger_bullets
 
     tailored, _ = _compose(_prose(), _kanban_vault())
@@ -1215,8 +1200,6 @@ def test_claim_missing_finding_names_exactly_what_the_v1_restore_would_append():
     added = [b for w in restored.work_history for b in w.bullets
              if b not in {x for t in tailored.work_history for x in t.bullets}]
     assert added == [KANBAN_BULLET]
-    assert KANBAN_BULLET in _by_check(
-        _checks(_prose(), _kanban_vault(), keyword_ledger=_kanban_ledger()))["cv.claim_missing"].text
 
 
 def _lang_handed() -> dict:
@@ -1370,14 +1353,15 @@ def _tpm_ledger(status: str = "direct") -> list[dict]:
     }]
 
 
-def test_responsibilities_only_claim_reaches_the_terminal_loop_through_v2terminal():
-    """Finding 4 regression: the claim only in responsibilities, through the SAME
-    object the terminal loop calls (`V2Terminal.checks_fn`), not the bare helper."""
+def test_a_responsibilities_only_claim_raises_nothing_through_v2terminal_gb26():
+    """The SAME object the terminal loop calls (`V2Terminal.checks_fn`): a claim only in
+    responsibilities, absent from the draft, raises no finding (GB-26)."""
     term = cv_v2.V2Terminal(ctx=_ctx(profile_json=_tpm_vault(), keyword_ledger=_tpm_ledger()))
     prose = _prose()
     composed = term.compose(prose, _tpm_vault(), None)
     found = _by_check(term.checks_fn(lambda d: composed)(prose))
-    assert "TPM" in found["cv.claim_missing"].text and W1 in found["cv.claim_missing"].text
+    assert "cv.claim_missing" not in found
+    assert not any("TPM" in f.text for f in found.values())
 
 
 def test_a_ledger_row_with_a_non_claimable_status_raises_no_claim_finding():
@@ -1409,49 +1393,21 @@ def _fastapi_ledger() -> list[dict]:
     }]
 
 
-def test_project_missing_fires_for_a_required_concept_only_a_vault_project_evidences():
-    """Finding 5 (C2, ruling W1-1 r2): probe B delivered no FastAPI project although
-    FastAPI is required and the vault project is its evidence; the skills chip alone
-    is not evidence (the `narrative-evidence` instrument)."""
+def test_a_required_concept_only_a_vault_project_evidences_raises_no_finding_gb26():
+    """GB-26: the former `cv.project_missing` (C2, ruling W1-1 r2) demanded the vault
+    project for a required term — withdrawn; with or without room in the role, and
+    for a standalone project too."""
     prose = _prose()
     prose["skills"] = ["SPS", "MES", "FastAPI"]
-    found = _by_check(_checks(prose, _project_vault(), keyword_ledger=_fastapi_ledger()))
-    f = found["cv.project_missing"]
-    assert f.blocking and "Umstellung auf FastAPI" in f.text and W1 in f.text
-
-
-def test_project_missing_states_the_role_budget_when_the_role_is_full():
-    """D-20 (Hazelnut build 5, round 9): the demand for a project bullet lands on a
-    role at its budget — the finding says so as a count, so complying is a rewrite.
-    Delivery run 7: told only "if the role is at its bullet budget", the corrector
-    added the project and kept every own bullet (over budget 11/15 replays)."""
-    prose = _prose()
-    prose["skills"] = ["SPS", "MES", "FastAPI"]
-    full = _by_check(_checks(prose, _project_vault(), keyword_ledger=_fastapi_ledger(),
-                             budget=_budget(**{W1: 2, W2: 3})))["cv.project_missing"]
-    assert f"{W1} already holds 2 bullets against its budget of 2" in full.text
-    assert "this is a rewrite, not an addition" in full.text
-    room = _by_check(_checks(prose, _project_vault(), keyword_ledger=_fastapi_ledger(),
-                             budget=_budget(**{W1: 5, W2: 3})))["cv.project_missing"]
-    assert "already holds" not in room.text
-    assert "If the role is at its bullet budget, replace its weakest bullet." in room.text
-
-
-def test_project_missing_asks_for_a_standalone_project_as_standalone_wp_q5_b():
-    """Sorbet WP-Q5 (b), SF-ORACLE.35 (delivery 1b run 3, Katrin, rec 189 -> 191): the
-    finding named the project "(p3, as a standalone project)" and then asked to write
-    it "as a project of its role"; the corrector nested it under w1 and the Oracle
-    graded the correct bullet misattributed. The instruction now follows the link."""
-    prose = _prose()
-    prose["skills"] = ["SPS", "MES", "FastAPI"]
-    vault = _project_vault()
-    vault["projects"][0]["associated_experience"] = None
-    f = _by_check(_checks(prose, vault, keyword_ledger=_fastapi_ledger()))["cv.project_missing"]
-    assert "as a standalone project" in f.text and "never under a role" in f.text
-    assert "as a project of its role" not in f.text and "bullet of that role" not in f.text
-    assert "bullet budget" not in f.text
-    tied = _by_check(_checks(prose, _project_vault(), keyword_ledger=_fastapi_ledger()))["cv.project_missing"]
-    assert "as a project of its role" in tied.text and "never under a role" not in tied.text
+    standalone = _project_vault()
+    standalone["projects"][0]["associated_experience"] = None
+    for vault, budget in ((_project_vault(), None), (_project_vault(), _budget(**{W1: 2, W2: 3})),
+                          (standalone, None)):
+        kw = {"budget": budget} if budget else {}
+        found = _by_check(_checks(prose, vault, keyword_ledger=_fastapi_ledger(), **kw))
+        assert "cv.project_missing" not in found
+        # the advisory `cv.project_not_mentioned` fact may name it; nothing blocks for it
+        assert not any("Umstellung auf FastAPI" in f.text for f in found.values() if f.blocking)
 
 
 def test_compose_lifts_a_role_nested_project_the_vault_ties_to_no_position_wp_q5_b():

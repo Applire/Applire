@@ -80,8 +80,9 @@ def _outcome(path, blocking=(), *, notes=(), tags=(), rounds=3, approved=False):
         plain_notes=tuple((b, b) for b in blocking), point_tags=tuple(tags))
 
 
-_TRUTH_CODE = TerminalNote(kind="code", key="cv.skill_untied", text="Skills entries with no tie …",
-                           subjects=("Kubernetes",))
+# ADR-103: cv.skill_untied is a fact for the statement call; an identifier still holds.
+_TRUTH_CODE = TerminalNote(kind="code", key="cv.identifier_not_in_profile", text="An identifier the profile never states …",
+                           subjects=("ISO 9999",))
 _ADVICE_CODE = TerminalNote(kind="code", key="cv.skills_cap", text="The skills list is over …", subjects=("S3",))
 _CHANGES = [{"section_id": "work_experience[0]", "before": "Led the line.", "after": "Led the line team."},
             {"section_id": "summary", "before": "Engineer.", "after": "Maintenance engineer."}]

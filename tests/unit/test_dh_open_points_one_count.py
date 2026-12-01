@@ -78,10 +78,11 @@ def test_coverage_and_form_code_facts_alone_hold_nothing():
 
 
 def test_truth_code_facts_are_the_points_next_to_advice():
-    truth = {"kind": "code", "key": "cv.skill_untied", "text": "Skills entries with no tie …", "subjects": ["Kubernetes"]}
+    truth = {"kind": "code", "key": "cv.identifier_not_in_profile", "text": "An identifier the profile never states …",
+             "subjects": ["ISO 9999"]}  # ADR-103: cv.skill_untied is a fact now
     check = review_signals.open_points_check(_cv(CODE_FACTS + [truth], count=2))
     assert check["details_params"]["count"] == 1 == len(_points(check))
-    assert [n["key"] for n in _points(check)] == ["cv.skill_untied"]
+    assert [n["key"] for n in _points(check)] == ["cv.identifier_not_in_profile"]
 
 
 def test_a_more_line_of_findings_counts_its_number():

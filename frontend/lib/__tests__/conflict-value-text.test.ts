@@ -18,6 +18,11 @@ describe("conflictValueText", () => {
     ["end_date", "2024-02 (ended)", "2024-02"],
     ["end_date", "2020-01", "2020-01"],
     ["start_date", "null", "<conflictValue.noDate>"],
+    ["date_obtained", "2021-05", "2021-05"],
+    ["expiry_date", "2027-05 (three years)", "2027-05"],
+    ["expiry_date", "", "<conflictValue.noDate>"],
+    ["published_date", "none", "<conflictValue.noDate>"],
+    ["doi", "10.1000/xyz123", "10.1000/xyz123"],
     ["company", "true (sic)", "true (sic)"],
     ["is_current", "maybe", "maybe"],
   ])("%s %j → %j", (field, value, expected) => {

@@ -483,3 +483,60 @@ async def test_setup_bucket_is_separate_from_login(async_client, async_db, monke
         headers=ORIGIN,
     )
     assert resp.status_code == 204 and slept == []
+
+
+# ---------------------------------------------------------------------------
+# The password a signed-in person re-enters is throttled like a login
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("door", ["password_change", "account_delete"])
+async def test_a_re_entered_password_is_delayed_after_five_failures_like_a_login(
+    async_client, async_db, monkeypatch, door
+):
+    await _user(async_db, "rita@example.org")
+    assert (await _login(async_client, "rita@example.org")).status_code == 204
+    slept: list[float] = []
+    held: list[bool] = []
+
+    async def fake_sleep(seconds):
+        slept.append(seconds)
+        held.append(async_db.in_transaction())  # a waiting attempt holds no connection
+
+    monkeypatch.setattr(login_throttle, "_sleep", fake_sleep)
+
+    async def attempt(password: str):
+        if door == "password_change":
+            return await async_client.post(
+                "/api/auth/password", json={"current": password, "new": "a new long password"},
+                headers=ORIGIN,
+            )
+        return await async_client.request(
+            "DELETE", "/api/me/account", json={"password": password}, headers=ORIGIN
+        )
+
+    for _ in range(7):
+        assert (await attempt("wrong wrong wrong")).status_code == 403
+    assert slept == [1.0, 2.0]  # attempts 6 and 7 waited; 1-5 were free
+    slept.clear()
+    right = await attempt(PASSWORD)
+    assert right.status_code == 204 and slept == [4.0]  # delayed, never refused
+    assert held == [False, False, False]
+
+
+@pytest.mark.asyncio
+async def test_a_password_change_by_the_signed_in_person_keeps_their_tokens(async_client, async_db):
+    from applire.auth import tokens
+
+    user = await _user(async_db, "tara@example.org")
+    _, api = await tokens.create_token(async_db, user_id=user.id, scope="api", name="script")
+    _, agent = await tokens.create_token(async_db, user_id=user.id, scope="agent", name="kaile")
+    await async_db.commit()
+    assert (await _login(async_client, "tara@example.org")).status_code == 204
+    ok = await async_client.post(
+        "/api/auth/password", json={"current": PASSWORD, "new": "a new long password"}, headers=ORIGIN
+    )
+    assert ok.status_code == 204
+    assert await tokens.resolve_bearer(async_db, api, "api") is not None
+    assert await tokens.resolve_agent_token(async_db, agent) is not None

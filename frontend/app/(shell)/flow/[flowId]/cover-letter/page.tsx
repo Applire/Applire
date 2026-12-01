@@ -56,6 +56,7 @@ import { PreDownloadNotice, predownloadNoticeSeen } from "@/components/review/Pr
 import { getSettings, setHidePredownloadNotice } from "@/lib/api/settings";
 import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsHold } from "@/lib/review-groups";
 import { openRequirementConcepts } from "@/lib/match-utils";
+import { useAuditRecheck } from "@/lib/hooks/use-audit-recheck";
 import type { DegradedReviewStep } from "@/lib/review-degradation";
 import {
   markEdited,
@@ -172,10 +173,25 @@ export default function CoverLetterPage({
   // WP-L (RULING L-1 = the CV's C-1 B): the letter's undecided open points hold its
   // download — the report's joined terminal-review row, or a 409 `open_points_undecided`.
   const [serverHoldCount, setServerHoldCount] = useState<number | null>(null);
-  // MD-G9 (D-4): bumped to read the report again after a 409 `audit_pending`.
+  // MD-G9 (D-4): bumped to read the reports again (a save, a settled re-check).
   const [atsRefresh, setAtsRefresh] = useState(0);
   const reportHold = openPointsHold(atsReport, reviewState);
-  const holdCount: number | null = reportHold.held ? reportHold.count : serverHoldCount;
+  // Sorbet F-8 (MD-G9 D-4): a saved edit is re-checked in the background (minutes);
+  // until the read door says it settled, nothing here may look "ready".
+  const recheck = useAuditRecheck(
+    phase === "ready" && clState?.coverLetterId
+      ? `${API_BASE}/api/cover-letter/${clState.coverLetterId}/ats-report`
+      : null,
+    (data) => {
+      setAtsReport((data.report as ATSReport) ?? null);
+      setReviewState(refreshedState({ review_state: (data.review_state as ReviewState | null) ?? null }));
+      // the other reports are re-read too; the panel loads until they are in
+      setReviewLoadedFor(null);
+      setAtsRefresh((n) => n + 1);
+    },
+  );
+  // While the re-check runs the footer shows "still checking" with both buttons off.
+  const holdCount: number | null = recheck.pending ? 0 : reportHold.held ? reportHold.count : serverHoldCount;
   // A fresh report / decision supersedes what an earlier 409 said.
   useEffect(() => {
     setServerHoldCount(null);
@@ -397,14 +413,22 @@ export default function CoverLetterPage({
   useEffect(() => {
     if (phase !== "ready" || !clState?.coverLetterId) return;
     async function fetchAtsReport() {
+      // Sorbet F-9: the answer counts only for the save it was requested under.
+      const reading = recheck.readToken();
       try {
         const res = await fetch(`${API_BASE}/api/cover-letter/${clState!.coverLetterId}/ats-report`);
-        if (!res.ok) return;
-        const data: { report: ATSReport; review_state?: ReviewState | null } = await res.json();
+        if (!res.ok) {
+          recheck.noteReadFailed(reading);
+          return;
+        }
+        const data: { report: ATSReport; review_state?: ReviewState | null; audit_pending?: boolean } =
+          await res.json();
         setAtsReport(data.report ?? null);
         setReviewState(refreshedState({ review_state: data.review_state ?? null }));
+        recheck.noteRead(data, reading);
       } catch {
         // Non-fatal — panel shows unavailable state
+        recheck.noteReadFailed(reading);
       }
     }
     async function fetchTruthReport() {
@@ -516,9 +540,8 @@ export default function CoverLetterPage({
     const detail = body?.detail;
     if (detail?.code === "audit_pending") {
       // MD-G9 (D-4): the saved change is still being checked — say so, and read the
-      // report again shortly (a fresh report clears this hold).
-      setServerHoldCount(0);
-      window.setTimeout(() => setAtsRefresh((n) => n + 1), 4000);
+      // report until the re-check settled (Sorbet F-8).
+      recheck.start();
       return true;
     }
     if (detail?.code !== "open_points_undecided") return false;
@@ -670,10 +693,19 @@ export default function CoverLetterPage({
             openCount: openGroup1Count(g1.items, reviewState),
           });
         })
-        .catch(() => setSaveReceipt({ kind: "plain" }));
+        .catch(() => {
+          setSaveReceipt({ kind: "plain" });
+          recheck.start();
+          setAtsRefresh((n) => n + 1);
+        });
       return;
     }
     setSaveReceipt({ kind: "plain" });
+    // Sorbet F-8: the save queued a background re-check (minutes). Hold "ready" from
+    // now on; the read below says whether it is still running, and the recheck poll
+    // reads again every 3 s until it settled.
+    recheck.start();
+    setAtsRefresh((n) => n + 1);
   }
 
   // The letter text after a review action rewrote it — the body editor reads it.
@@ -847,7 +879,11 @@ export default function CoverLetterPage({
   // D-4 (ADR-050 amendment): built per layout so the phone's command-bar sheet
   // mounts the SAME live surface, not a forked panel.
   // R2-8 (8): see `reviewLoadedFor`.
-  const reviewLoading = reviewLoadedFor !== (clState?.coverLetterId ?? null);
+  // Sorbet F-8: while the saved edit is re-checked the review shows its loading
+  // state; a failed read meanwhile shows "not checked" (no report), never the old one.
+  const recheckUnread = recheck.pending && recheck.readFailed;
+  const reviewLoading =
+    reviewLoadedFor !== (clState?.coverLetterId ?? null) || (recheck.pending && !recheck.readFailed);
   // ADR-099 cl. 9 / RULING C-1 (3): the letter's signature hint is a counted
   // card — shown while no signature is on file and the letter would carry one.
   const showSignatureCard =
@@ -906,11 +942,12 @@ export default function CoverLetterPage({
     <ReviewSurface
       documentKind="cover-letter"
       loading={reviewLoading}
+      recheckRunning={recheckUnread}
       documentId={clState?.coverLetterId ?? null}
       degradation={reviewDegradation}
       onRegenerate={requestRegenerate}
-      atsReport={atsReport}
-      truthReport={truthReport}
+      atsReport={recheckUnread ? null : atsReport}
+      truthReport={recheckUnread ? null : truthReport}
       criticReport={criticReport}
       gapClusters={[]}
       hasClusterProducer={false}
@@ -992,8 +1029,8 @@ export default function CoverLetterPage({
   // ADR-099 cl. 3: the tab badge and the phone badge count the SAME A+U rows
   // the surface's headline counts — one function, one number.
   const group1Count = buildDeliveryView({
-    atsReport,
-    truthReport,
+    atsReport: recheckUnread ? null : atsReport,
+    truthReport: recheckUnread ? null : truthReport,
     criticReport,
     gapClusters: [],
     hasClusterProducer: false,

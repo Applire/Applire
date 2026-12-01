@@ -96,18 +96,21 @@ export function conflictSourceLabel(
 const LEAD = /^\s*([^\s(),;]+)/;
 const TRUE_WORDS = new Set(["true", "yes", "ja", "current", "aktuell"]);
 const FALSE_WORDS = new Set(["false", "no", "nein", "ended", "beendet"]);
+// SG-16: a certificate's and a publication's dates are asked on an import too
+const DATE_FIELDS = new Set(["start_date", "end_date", "date_obtained", "expiry_date", "published_date"]);
 const NO_DATE_WORDS = new Set(["", "none", "null", "present", "heute", "current", "aktuell", "today", "ongoing"]);
 
 /**
  * UX audit round 4 (Emma) — a conflict on a typed field never shows a machine
  * literal or the model's parenthetical: `is_current` reads as words
- * ("aktuell" / "beendet"), a date field as the date alone, or "no end date".
+ * ("aktuell" / "beendet"), a date field (a position's, a degree's, a certificate's,
+ * a publication's) as the date alone, or "no end date".
  * Reads the stored display text (typed values, or prose stored before them).
  * Every other field is returned unchanged.
  */
 export function conflictValueText(t: Translator, field: string | null | undefined, display: string | null | undefined): string {
   const text = display ?? "";
-  if (field !== "is_current" && field !== "end_date" && field !== "start_date") return text;
+  if (field !== "is_current" && !DATE_FIELDS.has(field ?? "")) return text;
   const lead = (LEAD.exec(text)?.[1] ?? "").toLowerCase();
   if (field === "is_current") {
     if (TRUE_WORDS.has(lead)) return t("conflictValue.current");

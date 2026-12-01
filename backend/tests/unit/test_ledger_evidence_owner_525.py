@@ -13,8 +13,10 @@ FIGURES: ``figure_ownership_facts`` reports, per figure, every position that
 owns a vault unit carrying it, and leaves the judgement ("which employer is this
 sentence about") to the reviewer. #525's finding is that the ledger never
 threaded the same fact for TERMS. This is that fact, at the three sites where a
-ledger entry is constructed or re-evidenced, rendered on the one block that
-makes the demand.
+ledger entry is constructed or re-evidenced. (It was rendered on the VERIFIED
+COVERAGE CHECK block, the one block that made the demand; GB-26 — ADR-048
+amended 2026-11-30 — deleted that block, so the fact is stamped and served by
+the API schema and no prompt renders it today.)
 
 ADR-062 classification: FACT — which position a vault evidence unit belongs to
 is settled by the profile's own structure (``EvidenceUnit.owner_ids``), not by
@@ -26,7 +28,6 @@ from applire.services.keyword_ledger import (
     annotate_evidence_owners,
     build_keyword_ledger,
     reevaluate_gap_ledger_against_vault,
-    render_verified_coverage_block,
     upgrade_ledger_for_concepts,
 )
 
@@ -180,33 +181,6 @@ def test_seam_upgrade_for_concepts_without_a_vault_is_unchanged():
     assert "evidence_owners" not in out[0]
 
 
-# ── the render ─────────────────────────────────────────────────────────────
-
-
-def test_coverage_block_prints_the_owner():
-    block = render_verified_coverage_block(
-        annotate_evidence_owners([_entry("SAP MM")], _VAULT)
-    )
-    assert "Weberit Kunststofftechnik GmbH" in block
-    line = next(ln for ln in block.splitlines() if ln.strip().startswith("- SAP MM"))
-    assert "Weberit Kunststofftechnik GmbH" in line
-
-
-def test_coverage_block_owner_line_is_omitted_when_no_position_owns_the_term():
-    block = render_verified_coverage_block([_entry("Lean Management")])
-    line = next(ln for ln in block.splitlines() if ln.strip().startswith("- Lean Management"))
-    assert "owned by" not in line
-
-
-def test_coverage_block_states_the_narrow_rule_only_when_an_owner_is_present():
-    with_owner = render_verified_coverage_block(
-        annotate_evidence_owners([_entry("SAP MM")], _VAULT)
-    )
-    without = render_verified_coverage_block([_entry("Lean Management")])
-    assert "belongs under THAT position" in with_owner
-    assert "belongs under THAT position" not in without
-
-
 def test_the_owner_fact_survives_the_api_schema():
     """An undeclared ledger key is silently stripped by
     ``GapAnalysisResponse.model_validate`` — the exact way ``adjacent_evidence``
@@ -227,7 +201,8 @@ def test_a_legacy_row_gains_its_owner_through_the_generation_refresh():
     `reevaluate_gap_ledger_against_vault` — and that annotates unconditionally,
     not only when it upgraded something. So the writer's coverage demand names
     the owner even for an analysis that predates the field, and even when
-    nothing about the ledger's statuses changed."""
+    nothing about the ledger's statuses changed (GB-26: the demand that rendered it
+    is gone; the stamp stays)."""
     from applire.services.keyword_ledger import refresh_ledger_against_vault
 
     legacy = [_entry("SAP MM")]  # claimable already, nothing to upgrade
@@ -237,4 +212,3 @@ def test_a_legacy_row_gains_its_owner_through_the_generation_refresh():
 
     assert changed is False, "no status moved — the annotation must not fake a change"
     assert refreshed[0]["evidence_owners"] == ["Weberit Kunststofftechnik GmbH"]
-    assert "Weberit Kunststofftechnik GmbH" in render_verified_coverage_block(refreshed)

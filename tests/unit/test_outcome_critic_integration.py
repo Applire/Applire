@@ -206,6 +206,9 @@ def _mock_provider(judgement_side_effect):
     scripted = [{"body": {"paragraphs": []}}, *judgement_side_effect]
 
     async def _answer(prompt, *, system=None, **kwargs):
+        if _STATEMENT_CALL in (system or "").lower():
+            # ADR-103: the statement call is answered out of band too — backed.
+            return {"analysis": "", "verdict": "backed", "profile_entry": ""}
         if "sentence triage" in (system or "").lower():
             # Permissive-safe: classify nothing out of the audit.
             return {
@@ -230,9 +233,13 @@ def _mock_provider(judgement_side_effect):
             c
             for c in provider.aparse_json.await_args_list
             if "sentence triage" not in (c.kwargs.get("system") or "").lower()
+            and _STATEMENT_CALL not in (c.kwargs.get("system") or "").lower()
         ]
     )
     return provider
+
+
+_STATEMENT_CALL = "checks every statement in those documents against the profile"  # ADR-103 system prompt
 
 
 async def _run_generation(db, job, cl, judgement_side_effect, **run_pass_b_overrides):

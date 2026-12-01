@@ -1,5 +1,6 @@
 {
  "ats": {
+  "audit_pending": false,
   "document_id": "00000000-0000-4000-8000-0000000000c1",
   "report": {
    "checks": [
@@ -35,7 +36,7 @@
     },
     {
      "delivery_class": "A",
-     "details": "The final check still finds 5 open point(s) on the delivered CV that Applire could not resolve: \"Skills entries with no tie …\"; \"The skills list is over …\"; \"Return these profile fields, by id: 3f2a9c1e-0b7d-4e55-9a61-2c8d1f0e7b42\"; \"Maintenance\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"At Lindenau Fördertechnik I cut changeover time by 30 percent.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+     "details": "The final check still finds 5 open point(s) on the delivered CV that Applire could not resolve: \"An identifier the profile never states …\"; \"The skills list is over …\"; \"Return these profile fields, by id: 3f2a9c1e-0b7d-4e55-9a61-2c8d1f0e7b42\"; \"Maintenance\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"At Lindenau Fördertechnik I cut changeover time by 30 percent.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
      "details_key": "terminal-review-open",
      "details_params": {
       "count": 5
@@ -98,16 +99,16 @@
        "count": null,
        "delivery_class": "S",
        "finding_key": null,
-       "key": "cv.skill_untied",
+       "key": "cv.identifier_not_in_profile",
        "kind": "code",
        "plain": null,
        "point": true,
        "resolver": null,
        "subjects": [
-        "Kubernetes"
+        "ISO 9999"
        ],
        "tag": null,
-       "text": "Skills entries with no tie …"
+       "text": "An identifier the profile never states …"
       },
       {
        "advice": true,
@@ -198,7 +199,7 @@
        "text": "At Lindenau Fördertechnik I cut changeover time by 30 percent."
       }
      ],
-     "open_points_hash": "68b0a1f5e7caf62f",
+     "open_points_hash": "34ecde747035c749",
      "resolver": "decide_open",
      "signals": null,
      "status": "fail",
@@ -278,7 +279,7 @@
     {
      "action": "kept",
      "at": "2026-11-25T12:00:00+00:00",
-     "basis": "68b0a1f5e7caf62f",
+     "basis": "34ecde747035c749",
      "finding_key": "send:terminal-review",
      "label": "terminal-review",
      "undo": null

@@ -42,6 +42,8 @@ import { baseId, usesLocalizedDetail, type ATSCheck, type ATSReport, type CheckN
 import type { TruthfulnessReport } from "@/lib/truthfulness-display";
 import {
   buildDeliveryView,
+  headlineSplit,
+  openPointsHold,
   isAdviceNote,
   isOpenPointNote,
   buildReviewGroups,
@@ -106,6 +108,8 @@ import type { DegradedReviewStep } from "@/lib/review-degradation";
  *
  * - **ADR-099 cl. 3** — the headline and the phone badge count the class A and
  *   U rows of the rendered view (`view.count` — the same number the page uses).
+ *   GB-20: its words split that count into what holds the download (the hint's
+ *   number, `openPointsHold`) and what is only to look at (`headlineSplit`).
  * - **cl. 5** — removals: ONE collapsed, uncounted line; a pinned removal opens it.
  * - **cl. 6** — group 1: one question per kind; "Stimmt" without a vault change
  *   never closes a row (the card then offers only "Entfernen").
@@ -218,6 +222,12 @@ export interface ReviewSurfaceProps {
   onRegenerate?: () => void;
   /** R2-8 (8): the page's report fetches have not all settled yet. */
   loading?: boolean;
+  /**
+   * Sorbet F-8: a saved edit's re-check is still running and its report could not
+   * be read. The surface shows what it has (the "not checked" rows) under the
+   * footer's "still checking" line as its verdict — never a ready verdict.
+   */
+  recheckRunning?: boolean;
   // Accepted for call-site compatibility; ADR-099 removed what used them.
   cvEditHref?: string | null;
   onResolveCluster?: (gapId: string) => void;
@@ -265,8 +275,10 @@ export function ReviewSurface({
   degradation = null,
   onRegenerate,
   loading = false,
+  recheckRunning = false,
 }: ReviewSurfaceProps) {
   const t = useTranslations("documentReview");
+  const tDocument = useTranslations("document");
   const tAts = useTranslations("ats");
   const tTR = useTranslations("ats.terminalReview");
   const tCv = useTranslations("cv");
@@ -292,6 +304,8 @@ export function ReviewSurface({
       }),
     [atsReport, truthReport, criticReport, gapClusters, hasClusterProducer, openRequirements, reviewState, degradation, extraCounted, isLetter],
   );
+  // GB-20: the headline names what holds the download and what is only to look at.
+  const split = useMemo(() => headlineSplit(view.count, openPointsHold(atsReport, reviewState)), [view.count, atsReport, reviewState]);
   const group3 = useMemo(
     () =>
       buildReviewGroups({ atsReport, truthReport, criticReport, gapClusters, hasClusterProducer, openRequirements }).find(
@@ -1688,10 +1702,27 @@ export function ReviewSurface({
       <ReviewDegradationNote steps={degradation} onRegenerate={onRegenerate} />
 
       <div className="flex flex-col gap-1">
-        <p data-testid="review-verdict" data-count={view.count} className="font-heading text-lg font-bold leading-snug text-on-surface">
-          {view.count > 0 ? t("delivery.headline", { count: view.count }) : t("delivery.clear")}
+        <p
+          data-testid="review-verdict"
+          data-count={view.count}
+          data-hold={split.hold}
+          data-look={split.look}
+          className="font-heading text-lg font-bold leading-snug text-on-surface"
+        >
+          {recheckRunning
+            ? tDocument("downloadChecking")
+            : split.hold > 0
+            ? t("delivery.headlineHold", { count: split.hold })
+            : split.look > 0
+              ? t("delivery.headlineReady")
+              : t("delivery.clear")}
         </p>
-        {view.count > 0 && (
+        {split.look > 0 && (
+          <p data-testid="review-verdict-look" className="text-sm font-semibold leading-snug text-on-surface">
+            {split.hold > 0 ? t("delivery.headlineLookMore", { count: split.look }) : t("delivery.headlineLook", { count: split.look })}
+          </p>
+        )}
+        {split.hold + split.look > 0 && (
           <p data-testid="review-verdict-sub" className="text-sm leading-snug text-on-surface-variant">
             {t("delivery.headlineSub")}
           </p>
@@ -1891,6 +1922,17 @@ export function ReviewSurface({
       )}
       {view.openPoints && renderOpenPoints(view.openPoints)}
       {!view.openPoints && view.advice && renderAdvice(view.advice)}
+
+      {/* GB-26: the optional "still missing" note — any card state, never counted, never held. */}
+      {view.missingTerms && (
+        <p
+          data-testid="review-missing-terms"
+          data-key={view.missingTerms.key}
+          className="rounded-xl border border-dashed border-outline-variant px-3 py-2 text-[13px] leading-snug text-on-surface-variant"
+        >
+          {tTR(`note.${view.missingTerms.key.replace(/\./g, "-")}`, { terms: view.missingTerms.terms.join(", ") })}
+        </p>
+      )}
       {error?.scope === "keep-unreviewed" && (
         <p data-testid="review-open-points-error" role="alert" className="text-[13px] text-critical">
           {error.text}

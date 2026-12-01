@@ -71,8 +71,10 @@ def _produced(kind):
     """The producer's row: the terminal-review check of a held outcome, the classes the
     class call set, one truth code fact and two advice code facts."""
     if kind == "cv":
-        code = (TerminalNote(kind="code", key="cv.skill_untied", text="Skills entries with no tie …",
-                             subjects=("Kubernetes",)),
+        # ADR-103: cv.skill_untied is a fact for the statement call; the truth code
+        # fact that still holds on its own is an identifier the profile never states.
+        code = (TerminalNote(kind="code", key="cv.identifier_not_in_profile", text="An identifier the profile never states …",
+                             subjects=("ISO 9999",)),
                 TerminalNote(kind="code", key="cv.skills_cap", text="The skills list is over …", subjects=("S3",)),
                 TerminalNote(kind="code", key="cv.vault_field_missing",
                              text="Return these profile fields, by id: 3f2a9c1e-0b7d-4e55-9a61-2c8d1f0e7b42"))
@@ -147,7 +149,7 @@ async def test_one_count_crosses_the_wire_with_its_finding_keys(kind):
     assert len(keyed) == 3 and any(k.startswith("ats:") for k in keyed)
     # the one count: 3 Oracle/ATS truth points + 1 truth finding + 1 truth code fact
     assert card["details_params"]["count"] == len(points) == 5
-    truth_code = "cv.skill_untied" if kind == "cv" else "letter.new_figure"
+    truth_code = "cv.identifier_not_in_profile" if kind == "cv" else "letter.new_figure"
     assert {n.get("key") for n in points if n["kind"] == "code" and not str(n.get("key")).startswith("oracle.")} \
         >= {truth_code}
     # advice rides the same card, marked advice, never a point

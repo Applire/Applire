@@ -108,6 +108,9 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set([
   "health.fieldLabel.url",
   "health.fieldLabel.position",
   "health.fieldLabel.name",
+  // SG-16: the publication's identifier, already allowlisted for its editor
+  // (profile.publicationsEditor.fieldDoi); the backend mirror holds the same.
+  "health.fieldLabel.doi",
   // Build 7 operator copy: a pure placeholder template and two loanwords that are
   // the same word in German (nav label "Dashboard", the "Interview" chip).
   "adminAudit.detail.settingFirst",

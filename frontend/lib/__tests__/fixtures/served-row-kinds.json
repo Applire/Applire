@@ -1,6 +1,7 @@
 {
  "advice-only": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -225,6 +226,7 @@
  },
  "agent-clean": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -398,6 +400,7 @@
  },
  "ats-not-run": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": null,
    "review_state": {
@@ -467,6 +470,7 @@
  },
  "clean": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -640,6 +644,7 @@
  },
  "employer-sentence": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -817,6 +822,7 @@
  },
  "incomplete": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1023,6 +1029,7 @@
  },
  "language": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1213,6 +1220,7 @@
  },
  "language-agent": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1403,6 +1411,7 @@
  },
  "legacy-failed-check": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1551,6 +1560,7 @@
  },
  "letter-page-length": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1742,6 +1752,7 @@
  },
  "letter-review-only-coverage": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -1932,6 +1943,7 @@
  },
  "letter-review-only-minor": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2122,6 +2134,7 @@
  },
  "letter-review-only-one-anchored": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2328,6 +2341,7 @@
  },
  "letter-review-only-truth": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2518,6 +2532,7 @@
  },
  "letter-review-only-unanchored": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2724,6 +2739,7 @@
  },
  "not-run": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2897,6 +2913,7 @@
  },
  "open-card": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -2917,7 +2934,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The terminal review stopped early because the corrector reproduced an earlier draft (a cycle), with findings still open after 3 round(s). Open findings: w1: the bullet claims a budget of 2 Mio EUR the profile never states.; The CV does not show the posting's SAP PM requirement. Code checks still open on the delivered CV (shipped and reported): cv.skill_untied: Skills entries with no tie …; cv.skills_cap: The skills list is over …",
+      "details": "The terminal review stopped early because the corrector reproduced an earlier draft (a cycle), with findings still open after 3 round(s). Open findings: w1: the bullet claims a budget of 2 Mio EUR the profile never states.; The CV does not show the posting's SAP PM requirement. Code checks still open on the delivered CV (shipped and reported): cv.identifier_not_in_profile: An identifier the profile never states …; cv.skills_cap: The skills list is over …",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 2
@@ -2964,16 +2981,16 @@
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
-        "key": "cv.skill_untied",
+        "key": "cv.identifier_not_in_profile",
         "kind": "code",
         "plain": null,
         "point": true,
         "resolver": null,
         "subjects": [
-         "Kubernetes"
+         "ISO 9999"
         ],
         "tag": null,
-        "text": "Skills entries with no tie …"
+        "text": "An identifier the profile never states …"
        },
        {
         "advice": true,
@@ -2994,7 +3011,7 @@
         "text": "The skills list is over …"
        }
       ],
-      "open_points_hash": "d58b682db5ddc9eb",
+      "open_points_hash": "26e314ba932f5ee4",
       "resolver": "decide_open",
       "signals": null,
       "status": "fail",
@@ -3139,6 +3156,7 @@
  },
  "open-card+truth-points": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3159,7 +3177,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 4 open point(s) on the delivered CV that Applire could not resolve: \"Skills entries with no tie …\"; \"The skills list is over …\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 4 open point(s) on the delivered CV that Applire could not resolve: \"An identifier the profile never states …\"; \"The skills list is over …\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 4
@@ -3206,16 +3224,16 @@
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
-        "key": "cv.skill_untied",
+        "key": "cv.identifier_not_in_profile",
         "kind": "code",
         "plain": null,
         "point": true,
         "resolver": null,
         "subjects": [
-         "Kubernetes"
+         "ISO 9999"
         ],
         "tag": null,
-        "text": "Skills entries with no tie …"
+        "text": "An identifier the profile never states …"
        },
        {
         "advice": true,
@@ -3272,7 +3290,7 @@
         "text": "I cut changeover time by 30 percent at Lindenau Fördertechnik."
        }
       ],
-      "open_points_hash": "0efef961894e0f5a",
+      "open_points_hash": "0a2c0a7391fee283",
       "resolver": "decide_open",
       "signals": null,
       "status": "fail",
@@ -3443,6 +3461,7 @@
  },
  "open-card-kept": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3463,7 +3482,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The terminal review stopped early because the corrector reproduced an earlier draft (a cycle), with findings still open after 3 round(s). Open findings: w1: the bullet claims a budget of 2 Mio EUR the profile never states.; The CV does not show the posting's SAP PM requirement. Code checks still open on the delivered CV (shipped and reported): cv.skill_untied: Skills entries with no tie …; cv.skills_cap: The skills list is over …",
+      "details": "The terminal review stopped early because the corrector reproduced an earlier draft (a cycle), with findings still open after 3 round(s). Open findings: w1: the bullet claims a budget of 2 Mio EUR the profile never states.; The CV does not show the posting's SAP PM requirement. Code checks still open on the delivered CV (shipped and reported): cv.identifier_not_in_profile: An identifier the profile never states …; cv.skills_cap: The skills list is over …",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 2
@@ -3510,16 +3529,16 @@
         "count": null,
         "delivery_class": "S",
         "finding_key": null,
-        "key": "cv.skill_untied",
+        "key": "cv.identifier_not_in_profile",
         "kind": "code",
         "plain": null,
         "point": true,
         "resolver": null,
         "subjects": [
-         "Kubernetes"
+         "ISO 9999"
         ],
         "tag": null,
-        "text": "Skills entries with no tie …"
+        "text": "An identifier the profile never states …"
        },
        {
         "advice": true,
@@ -3540,7 +3559,7 @@
         "text": "The skills list is over …"
        }
       ],
-      "open_points_hash": "d58b682db5ddc9eb",
+      "open_points_hash": "26e314ba932f5ee4",
       "resolver": "decide_open",
       "signals": null,
       "status": "fail",
@@ -3623,7 +3642,7 @@
      {
       "action": "kept",
       "at": "2026-11-29T00:00:00+00:00",
-      "basis": "d58b682db5ddc9eb",
+      "basis": "26e314ba932f5ee4",
       "finding_key": "send:terminal-review",
       "label": "kept",
       "undo": null
@@ -3694,6 +3713,7 @@
  },
  "oracle-not-run": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3823,6 +3843,7 @@
  },
  "oracle-partial": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -3997,6 +4018,7 @@
  },
  "posting-term": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4191,6 +4213,7 @@
  },
  "posting-term+employer-sentence": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4388,6 +4411,7 @@
  },
  "residue-regenerate": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4579,6 +4603,7 @@
  },
  "residue-regenerate-agent": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -4770,6 +4795,7 @@
  },
  "truth-points-agent": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5006,6 +5032,7 @@
  },
  "truth-points-agent+language": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5259,6 +5286,7 @@
  },
  "unverified": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5492,6 +5520,7 @@
  },
  "unverified+truth-points": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [
@@ -5792,6 +5821,7 @@
  },
  "unverified-clean": {
   "ats": {
+   "audit_pending": false,
    "document_id": "00000000-0000-0000-0000-000000c0ffee",
    "report": {
     "checks": [

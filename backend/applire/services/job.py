@@ -429,6 +429,18 @@ def _coerce_scope_requirements(raw: object, jd_text: str) -> list[dict]:
     return kept
 
 
+from applire.services.job_context import bound_job_context  # noqa: E402 — SG-20, one bound
+
+
+def _coerce_job_context(raw: object) -> list[str]:
+    """``bound_job_context`` with a log line when the bound dropped something."""
+    kept = bound_job_context(raw)
+    total = len(raw) if isinstance(raw, list) else (0 if raw is None else 1)
+    if total != len(kept):
+        logger.warning("analyze_jd: job_context bounded (SG-20 floor): %d of %d item(s) kept", len(kept), total)
+    return kept
+
+
 _LEADERSHIP_EMPHASIS_VALUES = ("leadership_led", "balanced", "hands_on_led")
 
 
@@ -696,6 +708,10 @@ async def _analyze_jd_once(
         leadership_emphasis=_coerce_leadership_emphasis(
             data.get("leadership_emphasis"), text
         ),
+        # SG-20 / migration 0096: an analysis made by this build always stores a
+        # list ([] = the posting states nothing about the employer); NULL stays the
+        # mark of an analysis made before it.
+        job_context=_coerce_job_context(data.get("job_context")),
         # #675 line 39 / migration 0067: an honest null (the posting grounds
         # no tier) is stored as NULL, never laundered into "" — the two used
         # to be indistinguishable, which silently withheld

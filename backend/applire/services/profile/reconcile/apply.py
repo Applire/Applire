@@ -122,6 +122,7 @@ from applire.services.profile.reconcile.ops import (
     WithdrawDenial,
     RecordNoFigure,
     WithdrawNoFigure,
+    RestoreDenialCheck,
     SetAvailability,
     DismissAvailabilityReminder,
     MergeEntries,
@@ -724,13 +725,13 @@ def apply_ops(
         elif isinstance(op, DemoteSkill):
             _apply_demote_skill(op, new_profile, demotions)
         elif isinstance(op, UpsertCertification):
-            _apply_upsert_certification(op, new_profile, changes, pending)
+            _apply_upsert_certification(op, new_profile, changes, pending, source, conflicts)
         elif isinstance(op, UpsertLanguage):
-            _apply_upsert_language(op, new_profile, changes, pending, matched)
+            _apply_upsert_language(op, new_profile, changes, pending, matched, source, conflicts)
         elif isinstance(op, UpsertEducation):
-            _apply_upsert_education(op, new_profile, changes, pending, matched)
+            _apply_upsert_education(op, new_profile, changes, pending, matched, source, conflicts)
         elif isinstance(op, UpsertPublication):
-            _apply_upsert_publication(op, new_profile, changes, pending)
+            _apply_upsert_publication(op, new_profile, changes, pending, source, conflicts)
         elif isinstance(op, UpsertStory):
             _apply_upsert_story(op, new_profile, resolve, source, changes)
         elif isinstance(op, SetField):
@@ -785,6 +786,9 @@ def apply_ops(
         elif isinstance(op, WithdrawNoFigure):
             # #856 (RULING M-5c) — "Zurücknehmen" on the profile card.
             _apply_withdraw_no_figure(op, new_profile, changes)
+        elif isinstance(op, RestoreDenialCheck):
+            # GB-22 — "Wiederherstellen" after a confirmed "nie mit X gearbeitet".
+            _apply_restore_denial_check(op, new_profile, changes, denials)
         elif isinstance(op, MatchExisting):
             # #707 (ADR-046 amended 2026-09-16) — the model's "already there":
             # a receipt on `matched`, never a change, never a write.
@@ -2013,6 +2017,16 @@ def _apply_resolve_confirmation(
     )
     if entry is None:
         return
+    # GB-22 (family 9) — an answer that is neither button writes nothing and
+    # leaves the question open (closed-forms rule: a button, else one re-ask at
+    # the door; after that the question stays on the profile card).
+    from applire.services.profile.reconcile import denial_check as _dc
+
+    if (entry.context or {}).get("kind") == _dc.KIND and _dc.is_code_built(entry) and (
+        resolve_option_key(entry.model_dump(), op.chosen_option) not in _dc.OPTION_KEYS
+    ):
+        logger.info("resolve_confirmation: a denial_check answer names neither button — left open (GB-22)")
+        return
     metadata.pending_confirmations = [
         c
         for c in metadata.pending_confirmations
@@ -2029,6 +2043,27 @@ def _apply_resolve_confirmation(
             rationale_key="confirmation_resolved",
         )
     )
+    # MD-SG15 — the reply to the merge's "which employer was that?" ask is a
+    # fact every later merge reads (``earlier_placements``): a declined
+    # placement stays unplaced, a named one keeps its employer. Recorded here
+    # because both resolution routes reach this one function.
+    from applire.services.profile.reconcile import placement as _placement
+
+    statement = _placement.statement_of(entry)
+    if statement is not None and op.chosen_option and op.chosen_option.strip():
+        from datetime import datetime as _dt, timezone as _tz
+
+        from applire.schemas.profile import PlacementAnswer
+
+        metadata.placement_answers = [
+            *metadata.placement_answers,
+            PlacementAnswer(
+                statement=statement,
+                answer=op.chosen_option.strip(),
+                question=entry.question,
+                answered_at=_dt.now(_tz.utc).isoformat(),
+            ),
+        ][-_placement.KEPT:]
 
     # ── G-5 — the denial-vs-CV item: its answer IS the un-denial act ─────────
     # (ADR-059 amended 2026-10-24.) `cv_holds` — "the CV is right, take my
@@ -2037,6 +2072,12 @@ def _apply_resolve_confirmation(
     # explicit choice on a question that names the denial is the confirmation
     # cl. 3 requires; no model and no import ever reaches this branch.
     context = entry.context or {}
+    # ── GB-22 family 9 — "Bist Du sicher? Dein Profil nennt X …" ────────────
+    if context.get("kind") == _dc.KIND:
+        _apply_denial_check_answer(
+            entry, op, profile, changes, denials if denials is not None else []
+        )
+        return
     # ── #856 family 8 — "no figure for this work, shall I note that?" ───────
     # (RULINGS M-5d / M-5e.) Only the person's yes writes: one record per work
     # it names (``all`` = every work, each with their own sentence); "Nein" /
@@ -2800,6 +2841,161 @@ def _apply_withdraw_denial(
     return True
 
 
+def _apply_denial_check_answer(
+    entry: Any,
+    op: ResolveConfirmation,
+    profile: MasterProfileData,
+    changes: list[FieldChange],
+    denials: list[FieldChange],
+) -> None:
+    """GB-22 (founder ruling 2026-11-30; ADR-046 amended, family 9) — what the
+    person's answer to "Bist Du sicher? Dein Profil nennt X …" writes.
+
+    * ``confirm_no`` — the no stands: recorded (in flight; a contradicted one is
+      recorded already), every ``confirmed`` skill that names X marked
+      ``denied`` (#485's applier, entry kept), X taken out of every position's
+      and project's technologies that name it. One receipt per change.
+    * ``worked_with`` — in flight: nothing is written (the no is dropped).
+      Contradicted: the stored no is withdrawn (G-5's act) and the skill goes to
+      ``confirmed`` (RULING SG-3: the person said they worked with X; the bare
+      "Zurücknehmen" stays V-5b, to ``unconfirmed``).
+
+    Either answer is remembered (``denial_check_answered``) and leaves one
+    history record (``denial_checks``) that the restore reads. MD-4: without
+    the code-built option keys the ask is not family 9 and writes nothing."""
+    from datetime import date as _date
+
+    from applire.schemas.profile import DenialCheckRecord, RemovedTechnology
+    from applire.services.profile.reconcile import denial_check as dc
+    from applire.services.profile.reconcile.stance import demote_ops_for_denials, record_denials
+
+    metadata = profile.metadata
+    context = dict(entry.context or {})
+    if not dc.is_code_built(entry):
+        logger.warning(
+            "resolve_confirmation: a denial_check ask without the code-built option keys "
+            "(model-emitted?) — nothing written (MD-4)"
+        )
+        return
+    key = resolve_option_key(entry.model_dump(), op.chosen_option)
+    concept = str(context.get("concept") or "").strip()
+    if not concept or metadata is None:
+        return
+    state = context.get("state") if context.get("state") in (dc.IN_FLIGHT, dc.CONTRADICTED) else dc.IN_FLIGHT
+    today = _date.today().isoformat()
+    record = DenialCheckRecord(
+        concept=concept,
+        state="taken_back",
+        asked_as=state,
+        door=str(context.get("door") or "interview"),
+        statement=str(context.get("statement") or ""),
+        quote=str(context.get("quote") or ""),
+        asked_at=context.get("asked_at"),
+        answered_at=today,
+    )
+    if key == dc.CONFIRM_NO:
+        record.state = "confirmed_no"
+        if state == dc.IN_FLIGHT:
+            source = context.get("source")
+            denials.extend(record_denials(
+                metadata, [concept],
+                statement=record.statement or concept,
+                source=source if source in ("interview", "agent_interview", "testimony") else "interview",
+            ))
+        before = {s.id: s.status for s in profile.skills}
+        for demote in demote_ops_for_denials(profile, [concept]):
+            _apply_demote_skill(demote, profile, denials)
+        record.demoted_skill_ids = [
+            s.id for s in profile.skills if s.status == "denied" and before.get(s.id) != "denied"
+        ]
+        for item in dc.remove_technologies(profile, concept):
+            record.removed_technologies.append(RemovedTechnology(**item))
+            changes.append(FieldChange(
+                section=item["section"],
+                field="technologies",
+                action="removed",
+                old_value=item["value"],
+                new_value=None,
+                entity_id=item["entry_id"],
+                rationale=(
+                    f"{item['value']} taken out of this entry's technologies: the candidate "
+                    f"confirmed they never worked with {concept}."
+                ),
+                rationale_key="denial_check_technology_removed",
+            ))
+    elif state == dc.CONTRADICTED:
+        released_from = len(denials)
+        _apply_withdraw_denial(concept, profile, denials)
+        released = {
+            c.entity_id for c in denials[released_from:]
+            if c.section == "skills" and c.rationale_key == "denial_withdrawn_skill" and c.entity_id
+        }
+        for skill in profile.skills:
+            if skill.id in released and skill.status == "unconfirmed":
+                skill.status = "confirmed"
+                denials.append(FieldChange(
+                    section="skills",
+                    field="status",
+                    action="updated",
+                    old_value="unconfirmed",
+                    new_value="confirmed",
+                    entity_id=skill.id,
+                    rationale=(
+                        f"{skill.name} counts again: the candidate answered that they did "
+                        f"work with {concept} (ruling SG-3)."
+                    ),
+                    rationale_key="denial_check_worked_with",
+                ))
+    answered = str(context.get("answer_key") or "")
+    if answered and answered not in metadata.denial_check_answered:
+        metadata.denial_check_answered.append(answered)
+    metadata.denial_checks.append(record)
+
+
+def _apply_restore_denial_check(
+    op: RestoreDenialCheck,
+    profile: MasterProfileData,
+    changes: list[FieldChange],
+    denials: list[FieldChange],
+) -> None:
+    """GB-22 — undo one confirmed "nie mit X gearbeitet": the denial is withdrawn
+    (G-5's act; revoking is not claiming, V-5b: the skill returns to
+    ``unconfirmed``) and every removed technology goes back at its index. A
+    technology whose entry is gone, or that the entry names again, is skipped
+    with a not-applied note in the log; the record is marked ``restored``.
+    A record that is not ``confirmed_no`` is a no-op (the door answers 409)."""
+    from datetime import date as _date
+
+    from applire.services.profile.reconcile import denial_check as dc
+
+    metadata = profile.metadata
+    if metadata is None:
+        return
+    record = next((r for r in metadata.denial_checks if r.id == op.id), None)
+    if record is None or record.state != "confirmed_no":
+        logger.info("apply_ops: restore_denial_check found no confirmed record — no-op (GB-22)")
+        return
+    _apply_withdraw_denial(record.concept, profile, denials)
+    restored, skipped = dc.restore_technologies(
+        profile, [t.model_dump() for t in record.removed_technologies]
+    )
+    for item in restored:
+        changes.append(FieldChange(
+            section=item["section"],
+            field="technologies",
+            action="added",
+            old_value=None,
+            new_value=item["value"],
+            entity_id=item["entry_id"],
+            rationale=f"{item['value']} put back: the candidate restored {record.concept}.",
+            rationale_key="denial_check_technology_restored",
+        ))
+    if skipped:
+        logger.info("apply_ops: restore_denial_check skipped %d technology(ies) (entry gone or named again)", len(skipped))
+    record.state = "restored"
+    record.restored_at = _date.today().isoformat()
+
+
 def withdrawn_skill_ids(receipts: list[FieldChange]) -> set[str]:
     """The skill ids a WithdrawDenial released in this batch — the ONE input the
     commit's persisted-``denied`` floor exempts (G-5)."""
@@ -2977,6 +3173,104 @@ def _record_merge_divergence(op, entity, section, fields, conflicts) -> None:
                 existing_value=existing,
                 incoming_value=incoming,
                 source="interview",
+            )
+        )
+
+
+#: RULING SG-16 (answers V-4) — the document intakes whose differing value for
+#: an already filled field becomes a question (the same four sources the merge
+#: core retries, ``engine._IMPORT_SOURCES``). A statement intake (interview,
+#: testimony, claims) keeps the fill-only rule until the merge prompt is
+#: rewritten (GB-28 step 2).
+_FILLED_FIELD_DISPUTE_SOURCES = frozenset({"cv_upload", "cv_paste", "linkedin_import", "xing_import"})
+
+#: The fields SG-16 names, per section. Every other field of these entries
+#: (a credential id or URL, a publication's patent number) stays fill-only.
+FILLED_FIELD_DISPUTES: dict[str, tuple[str, ...]] = {
+    "languages": ("level",),
+    "certifications": ("issuing_organization", "date_obtained", "expiry_date"),
+    "education": ("field", "start_date", "end_date", "grade"),
+    "publications": ("venue", "published_date", "doi", "url"),
+}
+
+_DATE_FIELDS = frozenset({"date_obtained", "expiry_date", "start_date", "end_date", "published_date"})
+
+
+def _same_filled_fact(field: str, existing: Any, incoming: Any) -> bool:
+    """Are two non-empty values the SAME fact in another form? A FACT test
+    (ADR-062 clause 1), never a judgement about which is right:
+
+    * the same text up to case and spacing;
+    * a date that only adds or drops precision ("2021" / "2021-05");
+    * a language level in the other language ("Muttersprache" / "Native",
+      the level table of ``language_names``);
+    * a grade with the other decimal mark ("1,7" / "1.7");
+    * one value whose words are all in the other ("Verhandlungssicher, C1" /
+      "verhandlungssicher"; "B2 (gut)" / "Gut"): one side only says less.
+
+    The last three keep the stored value without a question, as before SG-16,
+    also when the document's side is the more detailed one.
+    """
+    if _norm(existing) == _norm(incoming):
+        return True
+    a_words, b_words = _words(existing), _words(incoming)
+    if a_words and b_words and (a_words <= b_words or b_words <= a_words):
+        return True
+    if field in _DATE_FIELDS:
+        a = normalise_partial_date(existing) or str(existing)
+        b = normalise_partial_date(incoming) or str(incoming)
+        a, b = str(a).strip(), str(b).strip()
+        return bool(a and b) and (a.startswith(b) or b.startswith(a))
+    if field == "level":
+        from applire.services.profile.language_names import localized_language_level
+
+        return _norm(localized_language_level(existing, "en")) == _norm(localized_language_level(incoming, "en"))
+    if field == "grade":
+        return _norm(str(existing).replace(",", ".")) == _norm(str(incoming).replace(",", "."))
+    return False
+
+
+def _words(value: Any) -> frozenset[str]:
+    """The folded words of a short value (letters and digits; "1,7" stays one word)."""
+    return frozenset(re.findall(r"[\w][\w.,/-]*[\w]|[\w]", _norm(value)))
+
+
+def _record_filled_field_divergence(entity, section, fields, source, conflicts) -> None:
+    """RULING SG-16 — on a document import, a field SG-16 names whose stored
+    value is non-empty and differs from the document's becomes a dispute on the
+    existing channel (``pending_conflicts`` → the profile review →
+    ``ResolveField``): keep mine / take the new one. The stored value is kept
+    (``_fill_empties`` runs after and fills only empty fields), exactly the act
+    V-5's ``_record_merge_divergence`` and the summary's import dispute use.
+
+    Called before ``_fill_empties`` on every MATCH branch of the four appliers
+    and by the certificate union (``import_bridge._union_certifications``). One
+    import never parks the same dispute twice (same entity, field and incoming
+    value); the committer's key dedupes across imports."""
+    if conflicts is None or source not in _FILLED_FIELD_DISPUTE_SOURCES:
+        return
+    named = FILLED_FIELD_DISPUTES.get(section, ())
+    entity_id = getattr(entity, "id", None)
+    for name, incoming in fields.items():
+        if name not in named or _is_empty(incoming):
+            continue
+        existing = getattr(entity, name, None)
+        if _is_empty(existing) or _same_filled_fact(name, existing, incoming):
+            continue
+        if any(
+            c.section == section and c.field == name and c.entity_id == entity_id
+            and _norm(c.incoming_value) == _norm(incoming)
+            for c in conflicts
+        ):
+            continue
+        conflicts.append(
+            Conflict(
+                section=section,
+                field=name,
+                entity_id=entity_id,
+                existing_value=existing,
+                incoming_value=incoming,
+                source=source,
             )
         )
 
@@ -3813,7 +4107,7 @@ def _apply_demote_skill(op, profile, demotions):
         return
 
 
-def _apply_upsert_certification(op, profile, changes, pending):
+def _apply_upsert_certification(op, profile, changes, pending, source="", conflicts=None):
     verdict = classify_certification_dupe(
         name=op.name,
         issuing_organization=op.issuing_organization,
@@ -3828,13 +4122,15 @@ def _apply_upsert_certification(op, profile, changes, pending):
         # fill-only setattr — setattr bypasses Pydantic validation, so an
         # unparseable string would otherwise survive until _ensure_loadable's
         # round-trip silently drops it to None.
-        changed = _fill_empties(verdict.match, {
+        fields = {
             "issuing_organization": op.issuing_organization,
             "date_obtained": normalise_partial_date(op.date_obtained),
             "expiry_date": normalise_partial_date(op.expiry_date),
             "credential_id": op.credential_id,
             "credential_url": op.credential_url,
-        })
+        }
+        _record_filled_field_divergence(verdict.match, "certifications", fields, source, conflicts)  # SG-16
+        changed = _fill_empties(verdict.match, fields)
         # ADR-061 clause 3: a merge only ever PROMOTES to confirmed, never
         # demotes an already-confirmed entry — mirrors the near-dupe skill
         # merge's own one-directional trust rule (see _promote_to_confirmed).
@@ -3887,7 +4183,7 @@ def _language_identity(language: str, entries: list) -> tuple[Any | None, str]:
     return None, ""
 
 
-def _apply_upsert_language(op, profile, changes, pending, matched=None):
+def _apply_upsert_language(op, profile, changes, pending, matched=None, source="", conflicts=None):
     # Languages are a closed domain — 'German' ⊂ 'German (Native)' IS the same
     # language, so containment auto-merges instead of asking (#177).
     verdict = classify_dupe(
@@ -3901,6 +4197,7 @@ def _apply_upsert_language(op, profile, changes, pending, matched=None):
             if matched is not None and _norm(entry.language) != _norm(op.language):
                 matched.append(_match_receipt("languages", entry, op.language, basis))
     if verdict.match is not None:
+        _record_filled_field_divergence(verdict.match, "languages", {"level": op.level}, source, conflicts)  # SG-16
         changed = _fill_empties(verdict.match, {"level": op.level})
         # ADR-061 clause 3: promote-only, same rule as certifications.
         if _promote_to_confirmed(verdict.match, op.status):
@@ -3912,7 +4209,7 @@ def _apply_upsert_language(op, profile, changes, pending, matched=None):
     changes.append(_added("languages", "language", op.language))
 
 
-def _apply_upsert_education(op, profile, changes, pending, matched=None):
+def _apply_upsert_education(op, profile, changes, pending, matched=None, source="", conflicts=None):
     # #618 (education half) — was plain classify_dupe on (institution, degree)
     # alone: no institution-alias fold, no date-range signal. A two-source
     # import naming the SAME qualification via a long-legal-form institution
@@ -3951,12 +4248,14 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None):
                     "education", alias_entry, f"{op.institution} / {op.degree}", "alias",
                 ))
     if verdict.match is not None:
-        changed = _fill_empties(verdict.match, {
+        fields = {
             "field": op.field,
             "start_date": op.start_date,
             "end_date": op.end_date,
             "grade": op.grade,
-        })
+        }
+        _record_filled_field_divergence(verdict.match, "education", fields, source, conflicts)  # SG-16
+        changed = _fill_empties(verdict.match, fields)
         if changed:
             changes.append(_merged("education", "institution", None, verdict.match.institution))
         return
@@ -3981,17 +4280,19 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None):
     changes.append(_added("education", "institution", op.institution))
 
 
-def _apply_upsert_publication(op, profile, changes, pending):
+def _apply_upsert_publication(op, profile, changes, pending, source="", conflicts=None):
     # #177: publications had NO reconciler op at all — they rode the import slice
     # group but were silently un-mergeable. Same three-band policy as education.
     verdict = classify_dupe(
         {"title": op.title}, profile.publications, {"title": lambda p: p.title}
     )
     if verdict.match is not None:
-        changed = _fill_empties(verdict.match, {
+        fields = {
             "venue": op.venue, "published_date": normalise_partial_date(op.published_date),
             "doi": op.doi, "url": op.url, "patent_number": op.patent_number,
-        })
+        }
+        _record_filled_field_divergence(verdict.match, "publications", fields, source, conflicts)  # SG-16
+        changed = _fill_empties(verdict.match, fields)
         if changed:
             changes.append(_merged("publications", "title", None, verdict.match.title))
         return

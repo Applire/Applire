@@ -56,7 +56,10 @@ import pytest
 # #856 RULING M-13 (agent door): raised from 18,900 for the two new tools
 # propose_figure_out / apply_figure_out (one-line descriptions, ~1,000 chars of
 # schema); the guidance lives in the guide.
-TOOL_SURFACE_CHAR_BUDGET = 19_900
+# Sorbet SG2-F (2026-11-30): raised from 19,900 for the 36th tool, take_out_point
+# (469 chars: the web card's "Entfernen" at the agent door, a one-line description);
+# the guidance lives in the guide.
+TOOL_SURFACE_CHAR_BUDGET = 20_400
 
 # No single tool may cost more than this. `update_application` (2,053 chars) is
 # the grandfathered exception and the reason the rule exists: the budget went

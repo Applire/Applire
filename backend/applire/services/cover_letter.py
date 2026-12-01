@@ -125,16 +125,6 @@ def _critic_report_for_door(raw):
 
     return critic_report_for_door(raw)
 
-# M5.4.2 (3) (founder, 2026-09-11): how many absent claimable terms the LETTER's
-# reviewer may be shown — and therefore demand — in one round. The number is the
-# one `prompts/review_cover_letter.py` used to ASK for in prose ("DEMAND AT MOST
-# TWO terms per round") and did not get; it now bounds the deterministic block
-# instead (`keyword_ledger.rank_coverage_demand`). Letter-scoped on purpose: the
-# three CV call sites pass nothing and see an unchanged block (contract 3 of the
-# Nougat build-3 work packages; whether the CV side follows is a `decide:` line
-# on the Writer collector, not this build).
-LETTER_COVERAGE_TERMS_PER_ROUND: int = 2
-
 
 async def _condense_call(provider, prompt: str, *, stage: str, system: str = SYSTEM_PROMPT) -> dict:
     """The ONE shaping of a letter condense call, with its own stage label.
@@ -2245,14 +2235,12 @@ async def _render_cover_letter_body(
                     ensure_ascii=False,
                     indent=2,
                 )
-                # ADR-048 / US202+US213 (#122): ledger to the reviewer for the forbidden-claim
-                # check; the reviewer prompt is wrapped so each iteration carries the
-                # DETERMINISTIC verified-coverage state of the current draft (LLM detection
-                # retired — the reviewer only arbitrates grounding waivers).
+                # ADR-048 / US202: ledger to the reviewer for the forbidden-claim check.
+                # GB-26 (2026-11-30): no coverage demand in any letter loop — a claimable
+                # term the draft does not show is never a reviewer issue; the corrector
+                # keeps the terms the draft shows (#306 retention block).
                 from applire.services.keyword_ledger import (
                     coverage_corrector_prompt_fn,
-                    coverage_reviewer_prompt_fn,
-                    letter_coverage_budget,
                     render_ledger_reviewer_block,
                 )
                 ledger_block = render_ledger_reviewer_block(keyword_ledger)
@@ -2346,24 +2334,11 @@ async def _render_cover_letter_body(
                 demand_record = DemandRecord()
 
                 def _wrap_reviewer(base_fn):
+                    # GB-26 (2026-11-30): no VERIFIED COVERAGE wrapper — the
+                    # demand (#122, its M5.4.2 bound and D-28 paragraph) is gone
+                    # from every letter loop; `demand_record` stays empty.
                     fn = unaddressed_requirements_reviewer_prompt_fn(
-                        coverage_reviewer_prompt_fn(
-                            base_fn,
-                            keyword_ledger,
-                            on_demand=demand_record.record_round,
-                            budget=letter_coverage_budget(norm.letter_body_word_budget),
-                            # M5.4.2 (3) (2026-09-13): the per-round demand cap
-                            # is a BOUND here, not a request in the reviewer
-                            # prompt. `review_cover_letter.py` asked for "AT
-                            # MOST TWO terms per round" while this very wrapper
-                            # handed the model the full absent list and told it
-                            # to name the terms in its issues — the round-1
-                            # verdict of the captured 2026-09-05 run raised six
-                            # coverage demands, the terminal door's first round
-                            # ten issues. Both letter loops share this closure,
-                            # so the bound covers both doors from one site.
-                            max_terms_per_round=LETTER_COVERAGE_TERMS_PER_ROUND,
-                        ),
+                        base_fn,
                         keyword_ledger=keyword_ledger,
                     )
                     # #272 Task 6: a THIRD deterministic wrapper — each reviewer
@@ -2577,6 +2552,8 @@ async def _render_cover_letter_body(
                             form_inputs=pre_gen or None,
                             document_language=detected_language,
                             keyword_ledger=keyword_ledger,
+                            # SG-20: the job context (None before migration 0096)
+                            job_context=getattr(job, "job_context", None),
                         ),
                         profile_json=profile.profile_json if profile else {},
                         source_material=grounding_source,
@@ -4018,95 +3995,6 @@ async def _terminal_review_letter(
     )
     _v2_checks = None
 
-    post_condense_notes: list = []
-
-    async def _v2_review_only(d: dict) -> None:
-        """RULING W3-3a: ONE reviewer call over ``d``, no corrector. Its verdict is
-        recorded as a settle (``path="review_only"`` when anything blocking is open),
-        so the delivered letter's terminal-review row reports it against the very
-        draft that ships. Fail-open: a failed call records ``reviewer_call_failed``."""
-        from applire.constants import REVIEW_VERDICT_MAX_TOKENS
-        from applire.providers.llm.debug_log import set_stage as _set_stage
-        from applire.services.review_issues import ReviewSettle, approved_flag, normalize_issues
-        from applire.services.reviewer import render_checks_block
-
-        findings = list(_v2_checks(d)) if _v2_checks is not None else []
-        prompt = _reviewer_prompt(grounding_source, d)
-        block = render_checks_block(findings)
-        if block:
-            prompt = f"{prompt}\n\n{block}"
-        _set_stage("letter_post_condense_review")
-        try:
-            review = await provider.aparse_json(
-                prompt,
-                system=letter_loop_prompts(is_v2)[1],
-                temperature=0.1,
-                max_tokens=REVIEW_VERDICT_MAX_TOKENS,
-            )
-        except Exception as review_err:
-            logger.warning("LETTER_V2_LENGTH review-only call failed for CL %s: %s", cl.id, type(review_err).__name__)
-            clog.debug("LETTER_V2_LENGTH review-only call failed for CL %s: %s", cl.id, review_err)
-            _record_settle(ReviewSettle(
-                path="reviewer_call_failed", approved=False, blocking_issues=(),
-                minor_issues=(), rounds=1, settled=d,
-            ))
-            return
-        issues = normalize_issues((review or {}).get("issues", []) if isinstance(review, dict) else [])
-        approved = approved_flag(review.get("approved")) if isinstance(review, dict) else False  # N-4
-        # RULING W3-3c (= A): only CODE facts can fail the row (page, language,
-        # names, format). The reviewer's findings on the condensed letter are
-        # ADVISORY notes — measured 55 true / 67 false on 20 condensed letters —
-        # and the missing coverage terms come from the deterministic ledger scan
-        # (``verified_missing_claimable``, one implementation), not the reviewer.
-        code_keys = tuple((f"[{f.check}] {f.text}", f.check) for f in findings if f.blocking)
-        code_blocking = tuple(t for t, _ in code_keys)
-        reviewer_texts = tuple(i.text for i in issues)
-        if reviewer_texts:
-            # R2-5 (build 4, WP-T hunk): one structured reviewer note per text; the
-            # EN ``details`` keeps the header (``_note_texts``).
-            from applire.services.terminal_review_outcome import TerminalNote
-
-            post_condense_notes.extend(
-                TerminalNote(kind="finding", key="letter.post_condense", text=i.text, plain=i.note or None)
-                for i in issues
-            )
-        try:
-            from applire.services.keyword_ledger import verified_missing_claimable
-
-            missing = [
-                e.get("concept") for e in verified_missing_claimable(_subject_of(d), keyword_ledger)
-                if isinstance(e, dict) and e.get("concept")
-            ]
-        except Exception:  # pragma: no cover - a report line never fails a letter
-            missing = []
-        if missing:
-            from applire.services.terminal_review_outcome import TerminalNote
-
-            post_condense_notes.append(TerminalNote(
-                kind="note",
-                key="letter.missing_terms",
-                subjects=tuple(missing),
-                text=(
-                    "Job-posting terms your record supports that the shortened letter does "
-                    "not use: " + ", ".join(missing) + "."
-                ),
-            ))
-        # The delivered letter is THIS draft, and this verdict read it: the earlier
-        # terminal rounds' verdicts read drafts that no longer ship, and folding them
-        # in made the row say "revised and not re-reviewed" about a letter that was
-        # reviewed (W3-3c re-measure, luna controlling_emma_de.same_de run 1).
-        outcome_cell["raw"].clear()
-        if code_blocking:
-            path = "review_only"
-        elif approved and not reviewer_texts:
-            path = "approved"
-        else:
-            path = "minor_only"
-        _record_settle(ReviewSettle(
-            path=path, approved=approved and not code_blocking, blocking_issues=code_blocking,
-            minor_issues=(), rounds=1, settled=d, check_keys=code_keys,
-        ))
-
     def _v2_retained_terms(d: dict) -> str | None:
         """The coverage terms the letter already carries, as the v2 condense's SOFT
         list (F1: never the corrector's must-keep block)."""
@@ -4168,20 +4056,54 @@ async def _terminal_review_letter(
         _v2_checks = combine_signal_fns(v2_signal_fn, _page_check, _new_figure_check)
         _limit_signal_fn = None
 
-    async def _review_only_round(d: dict) -> None:
+    async def _review_only_round(d: dict, *, code_facts: bool = False) -> None:
         """RULING G-2 (founder, 2026-11-28; GB-16): ONE review-only call on the delivered
         letter, the CV's shape (``cv._terminal_review._review_only_round``): the existing
         terminal reviewer reads the draft that ships and gives its verdict; no corrector
         runs after it (ADR-021 / ADR-068 bound), so its open findings go to the person on
         the card. A verdict that arrived is the statement about the delivered letter:
         the earlier rounds' verdicts read drafts that no longer ship and are not folded
-        in (the W3-3a precedent, ``_v2_review_only``). A call that fails or returns no
-        verdict records nothing that supersedes them: the letter stays held."""
+        in (the W3-3a precedent; MD-SG14 makes the post-condense round this round). A call that fails or returns no
+        verdict records nothing that supersedes them: the letter stays held.
+
+        ``code_facts`` (MD-SG14, the round after the shortening pass): the BLOCKING code
+        facts still open on the settled draft (page length, language, names, the truth
+        families of ``_letter_v2_findings``, a new figure: every blocking
+        ``CheckFinding`` of ``_v2_checks``) are folded into this round's settle as
+        ``check_keys``, as W3-3c's round stored them: no corrector runs after it, so
+        they are the delivered letter's open facts. Advisory findings stay out. A round
+        without a verdict folds nothing in (unknown stays unknown, as before)."""
+        recorded: list[int] = []
 
         def _on_settle(settle) -> None:
             if getattr(settle, "verdict_draft", None) is not None:
                 outcome_cell["raw"].clear()
             _record_settle(settle)
+            recorded.append(len(outcome_cell["raw"]) - 1)
+
+        def _on_checks_settle(report) -> None:
+            keys = tuple(
+                (f"[{f.check}] {f.text}", f.check)
+                for f in report.open_findings if getattr(f, "blocking", True)
+            )
+            if not keys or not recorded:
+                return
+            i = recorded[-1]
+            settle, reviewed_draft, reviewed_subject = outcome_cell["raw"][i]
+            if settle.path in ("reviewer_call_failed",) or getattr(settle, "verdict_draft", None) is None:
+                return
+            outcome_cell["raw"][i] = (
+                # The path stays the loop's: a blocking check opens the round, so a
+                # settle with one open is never ``approved`` / ``minor_only``.
+                dataclasses.replace(
+                    settle,
+                    approved=False,
+                    blocking_issues=tuple(settle.blocking_issues) + tuple(t for t, _ in keys),
+                    check_keys=tuple(settle.check_keys) + keys,
+                ),
+                reviewed_draft,
+                reviewed_subject,
+            )
 
         await review_and_refine(
             source=grounding_source,
@@ -4199,6 +4121,7 @@ async def _terminal_review_letter(
             signal_issues_fn=_limit_signal_fn,
             checks_fn=_v2_checks,
             on_settle=_on_settle,
+            on_checks_settle=_on_checks_settle if code_facts else None,
             # GB-16 (Lead T): the final verdict's anchors are looked up in the letter
             # the reviewer read; a point whose words are not there holds nothing.
             **anchor_kwargs,
@@ -4278,7 +4201,7 @@ async def _terminal_review_letter(
                     kind="code", key="letter.new_figure", text=new_figure_finding_text(new_figs),
                     subjects=tuple(f["raw"] for f in new_figs),
                 ),)
-            extra = tuple(post_condense_notes) + delivery_notes
+            extra = delivery_notes
             if extra:
                 from applire.services.terminal_review_outcome import TerminalReviewOutcome
 
@@ -4294,6 +4217,14 @@ async def _terminal_review_letter(
                     )
                 else:
                     outcome = dataclasses.replace(outcome, notes=outcome.notes + extra)
+            # GB-26 (ADR-048 am. 2026-11-30 decision 4): the optional missing-terms note,
+            # measured on the letter that ships — never a finding, never a hold.
+            from applire.services.terminal_review_outcome import with_missing_terms_note
+
+            outcome = with_missing_terms_note(
+                outcome, key="letter.missing_terms", document=cl.letter_data,
+                keyword_ledger=keyword_ledger,
+            )
             return LetterTerminalReviewResult(
                 draft=current,
                 pdf_bytes=pdf_cell["pdf"],
@@ -4370,6 +4301,13 @@ async def _terminal_review_letter(
                 )
             else:
                 outcome = dataclasses.replace(outcome, notes=outcome.notes + (note,))
+        # GB-26: the optional missing-terms note on the letter that ships.
+        from applire.services.terminal_review_outcome import with_missing_terms_note
+
+        outcome = with_missing_terms_note(
+            outcome, key="letter.missing_terms", document=cl.letter_data,
+            keyword_ledger=keyword_ledger,
+        )
         return LetterTerminalReviewResult(
             draft=current,
             pdf_bytes=pdf_cell["pdf"],
@@ -4735,12 +4673,18 @@ async def _terminal_review_letter(
             else:
                 rounds += 1
                 # RULING W3-3a (= A): the post-condense round is REVIEW-ONLY. The
-                # condensed letter the reviewer reads is the letter that ships; its
-                # blocking findings go on the delivery's terminal-review row. No
+                # condensed letter the reviewer reads is the letter that ships. No
                 # corrector runs after the condense (gate 3a451106: the corrector
                 # grew 33 of 33 over-budget letters after a fitting condense, and its
                 # patch shipped unreviewed). Supersedes W2-6b's word cap here.
-                await _v2_review_only(current)
+                # MD-SG14 (2026-12-01; ADR-102 GARH step 3, G-2, ADR-099): the round
+                # is the one review-only round every delivered letter gets — named
+                # findings are classed as everywhere, a rejection that names nothing
+                # is asked once for its reason and, still unnamed, is one open point.
+                from applire.providers.llm.debug_log import set_stage as _set_stage
+
+                _set_stage("letter_post_condense_review")
+                await _review_only_round(current, code_facts=True)
                 final_floor_selection = "v2_condensed_then_reviewed"
             logger.info(
                 "LETTER_V2_LENGTH cl_id=%s pages_before=%s pages_after=%s target_words=%s "
@@ -5238,6 +5182,7 @@ async def _letter_truth_audit(
     form_inputs: dict | None,
     document_language: str | None,
     keyword_ledger: list[dict] | None = None,
+    job_context: list[str] | None = None,
 ) -> dict | None:
     """ADR-099 cl. 4(b) — the ONE truthfulness instrument of a letter: the truth
     round in generation and the delivered report call this with the same provider,
@@ -5252,6 +5197,8 @@ async def _letter_truth_audit(
         form_inputs=form_inputs,
         document_language=document_language,
         keyword_ledger=keyword_ledger,
+        # SG-20: the job context of this letter's posting (None before migration 0096)
+        job_context=job_context,
     )
 
 
@@ -5475,7 +5422,7 @@ async def _update_ats_report_letter(
     terminal_review=None,
     critic: bool = True,
     keep_reports_on_failure: bool = False,
-) -> None:
+) -> bool:
     """ADR-039 — letter twin of services/cv.py:_update_ats_report.
 
     Engine errors leave ats_report NULL, never raise — an audit failure must
@@ -5531,6 +5478,8 @@ async def _update_ats_report_letter(
     from applire.services.review_signals import open_points_check as _open_points_check
 
     _carried = _open_points_check(cl)
+    # Sorbet F-9: the pending marker this re-check starts under (see services/cv.py).
+    _started_marker = _audit_state.started_marker(cl)
     if previous_report is None and _audit_state.terminal_row(cl) is not None:
         previous_report = {"checks": [_audit_state.terminal_row(cl)]}
     _terminal_kept: dict | None = None
@@ -5649,6 +5598,8 @@ async def _update_ats_report_letter(
                 or (resolve_jd_language(judgement_job) if judgement_job else None)
             ),
             keyword_ledger=ledger,
+            # SG-20: the job context of this letter's posting (None before migration 0096)
+            job_context=getattr(judgement_job, "job_context", None),
         )
         # None = the self-audit could not run (it never raises).
         cl.truthfulness_report = _new_truth if _new_truth is not None else _previous_truth
@@ -5680,6 +5631,14 @@ async def _update_ats_report_letter(
         or (keep_reports_on_failure and _audit_reason not in ("render_failed", "placement_unavailable")
             and cl.truthfulness_report is not None)
     )
+    # Sorbet F-9: a newer save replaced the marker this re-check started under —
+    # write nothing (that save's re-check is queued; see services/cv.py).
+    if not await _audit_state.claim_settle(db, cl, _started_marker):
+        _doc_id = cl.id
+        await db.rollback()
+        await db.refresh(cl)  # the caller holds the stored state (the newer save's)
+        logger.info("Cover letter %s: re-check outdated by a newer save, result not written", _doc_id)
+        return False
     _audit_state.record_audit(
         cl, ran=_audit_ran, reason=_audit_reason, carried=_carried, terminal=_terminal_kept,
     )
@@ -5843,6 +5802,7 @@ async def _update_ats_report_letter(
         previous=previous_report, origin=getattr(cl, "origin", None),
     )
     await db.commit()
+    return True
 
 
 async def _with_held_item_limits(cl: GeneratedCoverLetter, db: AsyncSession) -> dict | None:
@@ -5910,13 +5870,16 @@ async def get_cover_letter_ats_report(cl_id: uuid.UUID, db: AsyncSession, *, use
             )
             report = None
     from applire.services.review_state import load_state
+    from applire.services import audit_state
     from applire.services.truthfulness_summary import summarize
 
     return ATSReportResponse(document_id=cl.id, status=cl.status, report=report,
                              review_state=load_state(cl.review_state),
                              # ADR-058 amended 2026-09-26 (ruling A-1): both doors.
                              truthfulness=summarize(cl.truthfulness_report,
-                                                    cl.ats_report))
+                                                    cl.ats_report),
+                             # Sorbet F-8: the saved version's re-check is still running.
+                             audit_pending=audit_state.pending(cl))
 
 
 async def get_cover_letter_truthfulness_report(

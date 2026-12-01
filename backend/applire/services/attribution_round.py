@@ -365,6 +365,9 @@ _UNBACKED_REASON: dict[str, str] = {
     "tenureExceedsVault": "the stated duration is longer than the profile's own dates",
     "subjectTenureExceeds": "the stated duration is longer than the profile's own dates",
     "subjectTenureExceedsStart": "the stated duration is longer than the time since the candidate's own stated start",
+    # ADR-103 (SG-13): the statement call read the whole profile and found it not backed
+    "statementNotBacked": "the candidate profile does not back it as written",
+    "deniedTermNamed": "it names as the candidate's own a term the candidate said they do not have",
 }
 
 
@@ -393,6 +396,7 @@ def truth_findings(
         return []
     mis: list[TruthFinding] = []
     unb: list[TruthFinding] = []
+    held: list[TruthFinding] = []
     seen: set[str] = set()
     for result in claims:
         if not isinstance(result, dict):
@@ -424,10 +428,19 @@ def truth_findings(
             ),
             owner_ref=owner_ref,
         )
+        if verdict.get("checker") == "statement_check" or key == "deniedTermNamed":
+            # ADR-103 / WP-O wave 2: the author gets EVERY statement the call (or the
+            # denied-term rule) holds; the per-family and total caps are for the rest.
+            held.append(f)
+            continue
         (mis if v == "misattributed" else unb).append(f)
     if document == "cover_letter":
         mis, unb = mis[:TRUTH_ROUND_LETTER_PER_FAMILY], unb[:TRUTH_ROUND_LETTER_PER_FAMILY]
-    return (mis + unb)[:TRUTH_ROUND_MAX_FINDINGS]
+    rest = (mis + unb)[:TRUTH_ROUND_MAX_FINDINGS]
+    held_mis = [f for f in held if f.family == "misattributed"]
+    held_unb = [f for f in held if f.family != "misattributed"]
+    return held_mis + [f for f in rest if f.family == "misattributed"] + held_unb + [
+        f for f in rest if f.family != "misattributed"]
 
 
 #: MD-GB19: where a kept result goes so the placement judge reads it as by itself.

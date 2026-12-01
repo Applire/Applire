@@ -251,6 +251,7 @@ NOT_RESOURCE_PARAMS: dict[str, str] = {
     "cluster_id": "a gap cluster inside the gap analysis of the route's job_id",
     "gap_id": "a gap cluster inside the analysis of the tool's job_id",
     "conflict_id": "a conflict inside the CALLER's own vault",
+    "record_id@/api/profile/denial-checks": "a denial-check history record inside the CALLER's own vault (GB-22)",
     "pin_id": "a fact pin inside the application the route's application_id names",
     "scheme_id": "instance colour scheme, admin-only (MD-6) — not owned",
     # W1 integration (1b/1c routers mounted): account management is admin-only

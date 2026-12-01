@@ -28,7 +28,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text, false as sa_false
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -75,6 +75,9 @@ class CVImportJob(Base):
     # 'invalid_document'). The raw exception text stays in error_message (internal only).
     error_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # RULING SG-9 — the import's merge timed out, was tried once more
+    # automatically, and failed again; the poll tells the person (migration 0095).
+    retried: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_false())
     # The serialised CVUploadResponse, populated when status == ready.
     result: Mapped[dict | None] = mapped_column(_JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

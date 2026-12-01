@@ -390,9 +390,11 @@ ADAPTER_ONLY_CONFIRMATION_FIELDS = (
 #: families (denial scope, project parent, position title), and family 7 writes
 #: ``context["items"]`` on a yes. A model-emitted confirmation may carry "any
 #: helpful keys" (prompt rule 6) — never these. Stripped from its context at
-#: both raw paths, with the adapter-only fields above.
+#: both raw paths, with the adapter-only fields above. ``placement_turn``
+#: (MD-SG15) is the turn a "which employer?" ask came from: the card answer
+#: re-reads it as the person's own words, so only code may set it.
 CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title", "no_figure")
-CODE_ONLY_CONTEXT_KEYS = ("items",)
+CODE_ONLY_CONTEXT_KEYS = ("items", "placement_turn")
 
 
 class MatchExisting(BaseModel):
@@ -1440,6 +1442,19 @@ class ResolveSizeCorrection(BaseModel):
 _ADAPTER_ONLY = _ADAPTER_ONLY + (
     ReplaceBullet, UndoBulletReplace, DismissBulletReplace, ResolveSizeCorrection,
 )
+
+
+class RestoreDenialCheck(BaseModel):
+    """GB-22 — the person's "Wiederherstellen" on a confirmed "nie mit X
+    gearbeitet" — ADAPTER-ONLY. Withdraws the denial (G-5's act: the skill goes
+    back to ``unconfirmed``, V-5b) and puts every technology the answer took out
+    back at its place; the history record is marked ``restored``."""
+
+    op: Literal["restore_denial_check"] = "restore_denial_check"
+    id: str
+
+
+_ADAPTER_ONLY = _ADAPTER_ONLY + (RestoreDenialCheck,)
 
 #: MD-Q5 — the work-entry fields only ``RecordLeadershipKind`` writes. Read by
 #: the engine's raw-op refusal and the committer's class guard

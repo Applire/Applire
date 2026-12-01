@@ -723,3 +723,52 @@ async def test_an_implausible_token_count_is_written_at_zero_not_rejected(engine
             await db.execute(delete(AllowanceDaily).where(AllowanceDaily.day == day, AllowanceDaily.subject_hash.is_(None)))
             await db.execute(delete(LlmUsage).where(LlmUsage.stage == stage))
             await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_two_writers_storing_a_set_aside_call_at_once_keep_both(engine):
+    """GB-1 / H-3: the admin overview's list of set-aside calls is read for
+    update. Two processes that store a call at the same moment (the backend's
+    usage writer and an agent process's) both end up in the list."""
+    from applire.models.instance_state import KEY_USAGE_SET_ASIDE, InstanceState
+    from applire.services.admin import set_aside
+
+    async with AsyncSession(engine) as db:
+        before = (
+            await db.execute(select(InstanceState.value).where(InstanceState.key == KEY_USAGE_SET_ASIDE))
+        ).scalar_one_or_none()
+    from applire.services import instance_state
+
+    async with AsyncSession(engine) as db:
+        await instance_state.write_state(db, KEY_USAGE_SET_ASIDE, [])
+        await db.commit()
+
+    def note(stage: str) -> dict:
+        return {"at": "2031-05-04T10:00:00+00:00", "user_id": None, "stage": stage, "figure": 2**31}
+
+    first_read = asyncio.Event()
+
+    async def slow_writer() -> None:
+        async with AsyncSession(engine) as db:
+            await set_aside.record(db, [note("first")])
+            first_read.set()
+            await asyncio.sleep(HOLD)
+            await db.commit()
+
+    async def other_writer() -> None:
+        await first_read.wait()
+        async with AsyncSession(engine) as db:
+            await set_aside.record(db, [note("second")])
+            await db.commit()
+
+    try:
+        await asyncio.gather(slow_writer(), other_writer())
+        async with AsyncSession(engine) as db:
+            stored = (
+                await db.execute(select(InstanceState.value).where(InstanceState.key == KEY_USAGE_SET_ASIDE))
+            ).scalar_one()
+        assert sorted(e["stage"] for e in stored) == ["first", "second"]
+    finally:
+        async with AsyncSession(engine) as db:
+            await instance_state.write_state(db, KEY_USAGE_SET_ASIDE, before if before is not None else [])
+            await db.commit()

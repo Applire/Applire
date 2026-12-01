@@ -922,6 +922,40 @@ class MockLLMProvider(LLMProvider):
         if "which piece of work is the figure presented" in system_lower:
             return _mock_figure_placement(prompt)
 
+        # ADR-103 (SG-13) — the statement check (services/oracle/statement_check.py).
+        # Same #264 lesson: unrecognised, every mock-stack delivered audit would be
+        # incomplete.
+        if "checks every statement in those documents against the profile" in system_lower:
+            # ADR-103: the mock reader agrees with the comparisons. A statement whose
+            # facts carry a flag (a figure on other work, a name, level, certificate or
+            # employer the profile does not show) is "not backed"; every other one is
+            # "backed". Deterministic, so tests written against a comparison's hold
+            # keep that hold, and a statement no comparison flagged is released.
+            facts = prompt.split("What the word-by-word comparisons found", 1)[-1] if (
+                "What the word-by-word comparisons found" in prompt) else ""
+            facts = facts.split("\nQuestion:", 1)[0]
+            flagged = any(m in facts for m in (
+                "Figure placement:", "Name comparison:", "Certificate comparison:", "Employer comparison:",
+                "Word comparison: no profile line matching", "Stance comparison:", "Figure trace: the figure(s)",
+                "Posting-term list:", "Skills check:", "the level in the statement is not written",
+                "the statement's level or scope is not written",
+            ))
+            if flagged:
+                return {"analysis": "Mock reader: a comparison flagged it.", "verdict": "not_backed", "profile_entry": ""}
+            return {"analysis": "Mock reader: backed.", "verdict": "backed", "profile_entry": ""}
+
+        # SG-20 / MD-SG12 — the employer-part call on a held letter statement
+        # (services/oracle/statement_check._employer_part). The mock reads every hold as
+        # the candidate's, so a mock-stack hold keeps holding (the comparisons decide).
+        if "whose part of the sentence the reason finds unsupported" in system_lower:
+            return {"part": "candidate"}
+
+        # MD-SG20 — the reason-language call on a held statement (statement_check.
+        # _reason_in_language). The mock gives no rewrite, so a mock-stack card keeps the
+        # mock reader's reason exactly as written.
+        if "write the same reason in the language named in the request" in system_lower:
+            return {}
+
         # ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam
         # (services/oracle/audit.py's ``_run_sentence_triage``). Same #264
         # lesson: unrecognised here, every mock-stack letter audit would run

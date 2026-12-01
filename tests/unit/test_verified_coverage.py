@@ -15,26 +15,24 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
-"""US213 (#122, ADR-048 amended 2026-07-04): the deterministic claimable-coverage
-check feeds the existing ADR-047 refine loop.
+"""US213 (#122, ADR-048 amended 2026-07-04) and its withdrawal by GB-26 (founder ruling
+2026-11-30, ADR-048 amended 2026-11-30).
 
-The LLM reviewer no longer *detects* coverage (US202 detection retired) — before
-each reviewer call the pipeline runs the shared presence predicate (US212) over
-the serialised draft and injects the verifiably-absent claimable entries as
-ground truth. The reviewer's only coverage role is arbitrating grounding
-waivers: reject while the verified list is non-empty, unless surfacing a term
-would stretch beyond its ledger evidence.
+The deterministic claimable-coverage scan (``verified_missing_claimable``, the shared
+presence predicate of US212) stays: it is the content of the optional
+``cv.missing_terms`` / ``letter.missing_terms`` note and of the keyword panel. What
+GB-26 withdrew is the DEMAND: the VERIFIED COVERAGE CHECK block that fed the scan's
+result into every reviewer round as "ground truth" with "You MUST set approved=false",
+its grounding waiver, and the ADR-076 clause 6 rank gate / budget that bounded it.
+No reviewer, corrector or final review rejects, demands or waives a term the document
+does not show.
 """
 
 from unittest.mock import AsyncMock
 
 import pytest
 
-from applire.services.keyword_ledger import (
-    coverage_reviewer_prompt_fn,
-    render_verified_coverage_block,
-    verified_missing_claimable,
-)
+from applire.services.keyword_ledger import verified_missing_claimable
 from applire.services.reviewer import review_and_refine
 
 _LEDGER = [
@@ -95,101 +93,63 @@ class TestVerifiedMissingClaimable:
         assert "education technology" not in [e["concept"] for e in missing]
 
 
-class TestRenderVerifiedCoverageBlock:
-    def test_empty_for_no_misses(self):
-        assert render_verified_coverage_block([]) == ""
+class TestTheDemandIsWithdrawn:
+    """GB-26: the block, its wrapper and the rank gate no longer exist; a reviewer
+    round sees no coverage state of the draft."""
 
-    def test_block_names_terms_evidence_and_waiver_rule(self):
-        block = render_verified_coverage_block(
-            verified_missing_claimable(_DRAFT_WITHOUT_EDTECH, _LEDGER)
-        )
-        low = block.lower()
-        assert "edtech" in low
-        # ADR-048 amended 2026-10-18 (DEL-5 (2)): the row's evidence is the gap
-        # analysis's summary, and this block calls itself ground truth — so the
-        # summary no longer rides along; the reviewer arbitrates on the source.
-        assert "educational games" not in low
-        assert "the candidate's own source" in low
-        assert "verified" in low                   # deterministic, not an LLM guess
-        assert "waive" in low                      # the reviewer's only coverage judgment
-        assert "reject" in low or "approved" in low
+    def test_the_block_and_its_wrapper_are_gone(self):
+        import applire.services.keyword_ledger as kl
 
+        for name in ("render_verified_coverage_block", "coverage_reviewer_prompt_fn",
+                     "rank_gate_missing_claimable", "rank_coverage_demand",
+                     "cv_coverage_budget", "letter_coverage_budget", "CoverageBudget",
+                     "LETTER_COVERAGE_BY_EVIDENCE"):
+            assert not hasattr(kl, name), name
 
-class TestCoverageReviewerPromptFn:
-    def test_appends_block_when_verified_miss_exists(self):
-        base = lambda source, draft: f"BASE[{source}]"
-        fn = coverage_reviewer_prompt_fn(base, _LEDGER)
-        prompt = fn("src", _DRAFT_WITHOUT_EDTECH)
-        assert prompt.startswith("BASE[src]")
-        assert "VERIFIED" in prompt and "EdTech" in prompt
-
-    def test_prompt_unchanged_when_all_claimable_covered(self):
-        base = lambda source, draft: f"BASE[{source}]"
-        fn = coverage_reviewer_prompt_fn(base, _LEDGER)
-        assert fn("src", _DRAFT_WITH_EDTECH) == "BASE[src]"
-
-    def test_prompt_unchanged_without_ledger(self):
-        base = lambda source, draft: "BASE"
-        assert coverage_reviewer_prompt_fn(base, None)("s", _DRAFT_WITHOUT_EDTECH) == "BASE"
-
-    def test_recomputed_per_draft(self):
-        """The verified list follows the CURRENT draft — after a refine pass that
-        surfaces the term, the block disappears (loop convergence signal)."""
-        base = lambda source, draft: "BASE"
-        fn = coverage_reviewer_prompt_fn(base, _LEDGER)
-        assert "VERIFIED" in fn("s", _DRAFT_WITHOUT_EDTECH)
-        assert fn("s", _DRAFT_WITH_EDTECH) == "BASE"
-
-
-class TestLoopIntegration:
     @pytest.mark.asyncio
-    async def test_verified_miss_rejected_then_converges(self):
-        """Full loop pass: reviewer sees the verified block, rejects; the refiner
-        surfaces the term; the next reviewer prompt carries no block and approves."""
+    async def test_a_verified_miss_is_approved_and_never_reaches_the_reviewer_prompt(self):
+        """Was: the reviewer saw the block, rejected, the refiner surfaced the term. Now
+        the base reviewer prompt is all a round carries; a missing term alone ends the
+        loop approved at round 1 with no corrector call."""
+        assert verified_missing_claimable(_DRAFT_WITHOUT_EDTECH, _LEDGER)
         provider = AsyncMock()
-        provider.aparse_json.side_effect = [
-            {"approved": False, "issues": ["surface EdTech"], "feedback": "surface EdTech"},
-            _DRAFT_WITH_EDTECH,                                  # refiner output
-            {"approved": True, "issues": [], "feedback": ""},
-        ]
-        reviewer_prompts: list[str] = []
-        base = lambda source, draft: f"review source={source}"
+        provider.aparse_json.side_effect = [{"approved": True, "issues": [], "feedback": ""}]
+        prompts: list[str] = []
 
-        def capturing_fn(source, draft):
-            p = coverage_reviewer_prompt_fn(base, _LEDGER)(source, draft)
-            reviewer_prompts.append(p)
-            return p
+        def base(source, draft):
+            prompts.append(f"review source={source}")
+            return prompts[-1]
 
         result = await review_and_refine(
             source="src",
             draft=_DRAFT_WITHOUT_EDTECH,
             generator_prompt_fn=lambda draft, feedback, source: "retry",
             generator_system="gen-sys",
-            reviewer_prompt_fn=capturing_fn,
+            reviewer_prompt_fn=base,
             reviewer_system="rev-sys",
             provider=provider,
             max_retries=2,
         )
-        assert result == _DRAFT_WITH_EDTECH
-        assert "VERIFIED" in reviewer_prompts[0] and "EdTech" in reviewer_prompts[0]
-        assert "VERIFIED" not in reviewer_prompts[1]
+        assert result == _DRAFT_WITHOUT_EDTECH
+        assert provider.aparse_json.await_count == 1
+        assert all("VERIFIED" not in p and "EdTech" not in p for p in prompts)
 
 
-class TestReviewerSystemPromptsArbitrateNotDetect:
-    """US213: detection retires from the LLM prompts; both reviewers are instructed
-    to act on the VERIFIED coverage block and may only waive on grounding."""
+class TestReviewerSystemPromptsNeverDemandCoverage:
+    """GB-26: both reviewers are told a claimable term the draft does not show is
+    never an issue — no demand, no waiver."""
 
     def test_cv_reviewer_system_prompt(self):
         from applire.prompts.review_cv_tailoring import REVIEW_SYSTEM_PROMPT as p
-        low = p.lower()
-        assert "verified" in low
-        assert "waive" in low
+        low = " ".join(p.lower().split())
+        assert "do not raise it, demand it or waive it" in low
+        assert "verified coverage" not in low
 
     def test_cover_letter_reviewer_system_prompt(self):
         from applire.prompts.review_cover_letter import REVIEW_SYSTEM_PROMPT as p
-        low = p.lower()
-        assert "verified" in low
-        assert "waive" in low
+        low = " ".join(p.lower().split())
+        assert "do not raise it, demand it or waive it" in low
+        assert "verified coverage" not in low
 
 
 # --- #122 follow-up (UAT 2026-07-04): the language pass is the last writer ---------
@@ -275,378 +235,10 @@ class TestLanguagePassCoverage:
         assert "job-description keyword" not in CV_LANGUAGE_REFINEMENT_PROMPT.lower()
 
 
-# --- ADR-076 clause 6 (#543): coverage yields to rank under the length budget -----
-#
-# Run A of the 2026-08-14 model comparison (letter chain, real provider): the
-# coverage check demanded two NEW claimable keywords every round while the
-# corrector's insertions displaced earlier ones (SAP+Shopfloor -> 5S+Arbeits-
-# sicherheit -> Arbeitsvorbereitung+Fuehrungserfahrung -> Budgetplanung+Supply
-# Chain), exhausting 5/5. The fix: the coverage demand reads the ledger's own
-# fit_weight (required=1.0 > nice_to_have=0.5 > keyword-only=0.0, ADR-048 §1)
-# under the ADR-042/051 length budget — a below-rank absence stops being
-# raised as blocking once the draft has reached its budget.
-
-_LEDGER_RANKED = [
-    {"concept": "Required Thing", "surface_forms": ["Required Thing"], "claimable": True,
-     "status": "direct", "sources": ["required"], "fit_weight": 1.0,
-     "evidence": "led the Required Thing initiative"},
-    {"concept": "Nice Thing", "surface_forms": ["Nice Thing"], "claimable": True,
-     "status": "direct", "sources": ["nice_to_have"], "fit_weight": 0.5,
-     "evidence": "worked with Nice Thing"},
-    {"concept": "Keyword Thing", "surface_forms": ["Keyword Thing"], "claimable": True,
-     "status": "direct", "sources": ["keyword"], "fit_weight": 0.0,
-     "evidence": "familiar with Keyword Thing"},
-]
+# --- ADR-076 clause 6 (#543): withdrawn with the demand it bounded (GB-26) --------
 
 
-def _cv_draft(n_bullets: int) -> dict:
-    """A CV draft whose work-history narrative carries exactly ``n_bullets``
-    bullets and none of the ranked ledger's terms — every entry is a verified
-    miss, and occupancy is precisely controlled for the pressure test."""
-    return {
-        "summary": "Experienced professional.",
-        "work_history": [
-            {"company": "ACME", "role": "Engineer",
-             "bullets": [f"Delivered outcome {i}." for i in range(n_bullets)]},
-        ],
-        "skills": [],
-    }
-
-
-def _letter_draft(n_words: int) -> dict:
-    """A letter draft whose body carries exactly ``n_words`` words and none of
-    the ranked ledger's terms."""
-    return {"body": {"paragraphs": [" ".join(["word"] * n_words)]}}
-
-
-class TestCoverageBudget:
-    def test_under_pressure_once_occupancy_reaches_capacity(self):
-        from applire.services.keyword_ledger import CoverageBudget
-
-        budget = CoverageBudget(capacity=2, measure=lambda d: d["n"])
-        assert budget.under_pressure({"n": 2}) is True
-        assert budget.under_pressure({"n": 3}) is True
-        assert budget.under_pressure({"n": 1}) is False
-
-    def test_zero_or_negative_capacity_is_always_under_pressure(self):
-        from applire.services.keyword_ledger import CoverageBudget
-
-        budget = CoverageBudget(capacity=0, measure=lambda d: 0)
-        assert budget.under_pressure({}) is True
-
-
-class TestCvCoverageBudget:
-    def test_none_budget_returns_none(self):
-        from applire.services.keyword_ledger import cv_coverage_budget
-
-        assert cv_coverage_budget(None) is None
-
-    def test_capacity_is_sum_of_role_ceilings(self):
-        from applire.services.cv_budget import BudgetResult, RoleBudget
-        from applire.services.keyword_ledger import cv_coverage_budget
-
-        budget_result = BudgetResult(
-            roles={
-                "w1": RoleBudget(work_entry_id="w1", tier="top", max_bullets=3),
-                "w2": RoleBudget(work_entry_id="w2", tier="mid", max_bullets=2),
-            },
-            tiers={},
-            target_pages=2,
-            region="DACH",
-        )
-        cb = cv_coverage_budget(budget_result)
-        assert cb.capacity == 5
-        assert cb.measure(_cv_draft(2)) == 2
-        assert cb.measure(_cv_draft(0)) == 0
-
-
-class TestLetterCoverageBudget:
-    def test_none_or_zero_word_budget_returns_none(self):
-        from applire.services.keyword_ledger import letter_coverage_budget
-
-        assert letter_coverage_budget(None) is None
-        assert letter_coverage_budget(0) is None
-
-    def test_capacity_and_measure_match_word_budget(self):
-        from applire.services.keyword_ledger import letter_coverage_budget
-
-        cb = letter_coverage_budget(300)
-        assert cb.capacity == 300
-        assert cb.measure(_letter_draft(10)) == 10
-
-
-class TestRankGateMissingClaimable:
-    def test_no_budget_everything_stays_blocking(self):
-        """Legacy callers (budget=None) get EXACTLY today's behaviour — the
-        gate can only ever make a demand LESS aggressive, never more."""
-        from applire.services.keyword_ledger import (
-            rank_gate_missing_claimable,
-            verified_missing_claimable,
-        )
-
-        draft = _cv_draft(5)  # would be "under pressure" against a tight budget
-        missing = verified_missing_claimable(draft, _LEDGER_RANKED)
-        blocking, below_rank = rank_gate_missing_claimable(missing, draft, None)
-        assert {e["concept"] for e in blocking} == {
-            "Required Thing", "Nice Thing", "Keyword Thing",
-        }
-        assert below_rank == []
-
-    def test_no_pressure_everything_stays_blocking(self):
-        """Room left in the budget: no rank-gating fires (today's behaviour)."""
-        from applire.services.cv_budget import BudgetResult, RoleBudget
-        from applire.services.keyword_ledger import (
-            cv_coverage_budget,
-            rank_gate_missing_claimable,
-            verified_missing_claimable,
-        )
-
-        budget_result = BudgetResult(
-            roles={"w1": RoleBudget(work_entry_id="w1", tier="top", max_bullets=5)},
-            tiers={}, target_pages=2, region="DACH",
-        )
-        cb = cv_coverage_budget(budget_result)
-        draft = _cv_draft(1)  # 1 of 5 bullet slots used — plenty of room
-        missing = verified_missing_claimable(draft, _LEDGER_RANKED)
-        blocking, below_rank = rank_gate_missing_claimable(missing, draft, cb)
-        assert len(blocking) == 3
-        assert below_rank == []
-
-    def test_under_pressure_below_rank_yields_required_still_blocks(self):
-        """THE displacement-churn case (#543): budget tight, low-fit_weight
-        concepts absent -> NOT blocking; high-fit_weight (required) absence ->
-        STILL blocking. This is the whole point of the issue."""
-        from applire.services.cv_budget import BudgetResult, RoleBudget
-        from applire.services.keyword_ledger import (
-            cv_coverage_budget,
-            rank_gate_missing_claimable,
-            verified_missing_claimable,
-        )
-
-        budget_result = BudgetResult(
-            roles={"w1": RoleBudget(work_entry_id="w1", tier="bottom", max_bullets=2)},
-            tiers={}, target_pages=2, region="DACH",
-        )
-        cb = cv_coverage_budget(budget_result)
-        draft = _cv_draft(2)  # occupancy == capacity -> under pressure
-        missing = verified_missing_claimable(draft, _LEDGER_RANKED)
-        blocking, below_rank = rank_gate_missing_claimable(missing, draft, cb)
-        assert [e["concept"] for e in blocking] == ["Required Thing"]
-        assert {e["concept"] for e in below_rank} == {"Nice Thing", "Keyword Thing"}
-
-    def test_letter_under_pressure_same_split(self):
-        """The letter's own budget unit (words) drives the identical rank
-        split — one mechanism, two callers."""
-        from applire.services.keyword_ledger import (
-            letter_coverage_budget,
-            rank_gate_missing_claimable,
-            verified_missing_claimable,
-        )
-
-        cb = letter_coverage_budget(10)
-        draft = _letter_draft(10)  # occupancy == capacity -> under pressure
-        missing = verified_missing_claimable(draft, _LEDGER_RANKED)
-        blocking, below_rank = rank_gate_missing_claimable(missing, draft, cb)
-        assert [e["concept"] for e in blocking] == ["Required Thing"]
-        assert {e["concept"] for e in below_rank} == {"Nice Thing", "Keyword Thing"}
-
-
-class TestCoverageReviewerPromptFnRankGated:
-    """The composed reviewer prompt: below-rank absences are not merely
-    excluded from the RETURNED blocking list, they never reach the model as
-    a demand — the block shrinks (or vanishes) rather than growing."""
-
-    def test_block_shrinks_under_pressure_when_only_below_rank_missing(self):
-        from applire.services.cv_budget import BudgetResult, RoleBudget
-        from applire.services.keyword_ledger import (
-            coverage_reviewer_prompt_fn,
-            cv_coverage_budget,
-        )
-
-        base = lambda source, draft: f"BASE[{source}]"
-        ledger = _LEDGER_RANKED[1:]  # Nice Thing + Keyword Thing only — no required
-        budget_result = BudgetResult(
-            roles={"w1": RoleBudget(work_entry_id="w1", tier="bottom", max_bullets=1)},
-            tiers={}, target_pages=2, region="DACH",
-        )
-        draft = _cv_draft(1)  # occupancy == capacity -> under pressure
-
-        ungated = coverage_reviewer_prompt_fn(base, ledger)(  # budget=None default
-            "src", draft
-        )
-        gated = coverage_reviewer_prompt_fn(
-            base, ledger, budget=cv_coverage_budget(budget_result)
-        )("src", draft)
-
-        assert "Nice Thing" in ungated and "Keyword Thing" in ungated
-        # Under pressure, with nothing but below-rank absences: NOT a blocking
-        # issue at all — the demand disappears rather than being softened.
-        assert gated == "BASE[src]"
-        assert len(gated) < len(ungated)
-
-    def test_required_absence_still_demanded_under_pressure(self):
-        from applire.services.cv_budget import BudgetResult, RoleBudget
-        from applire.services.keyword_ledger import (
-            coverage_reviewer_prompt_fn,
-            cv_coverage_budget,
-        )
-
-        base = lambda source, draft: f"BASE[{source}]"
-        budget_result = BudgetResult(
-            roles={"w1": RoleBudget(work_entry_id="w1", tier="bottom", max_bullets=1)},
-            tiers={}, target_pages=2, region="DACH",
-        )
-        draft = _cv_draft(1)
-
-        gated = coverage_reviewer_prompt_fn(
-            base, _LEDGER_RANKED, budget=cv_coverage_budget(budget_result)
-        )("src", draft)
-        assert "Required Thing" in gated
-        assert "You MUST set approved=false" in gated
-        # The below-rank terms are not smuggled back in as a demand either.
-        assert "Nice Thing" not in gated
-        assert "Keyword Thing" not in gated
-
-    def test_block_never_larger_than_ungated_equivalent(self):
-        """Rank-gating may only ever shrink or leave unchanged the coverage
-        demand — never grow it (issue #543's explicit size discipline)."""
-        from applire.services.cv_budget import BudgetResult, RoleBudget
-        from applire.services.keyword_ledger import (
-            coverage_reviewer_prompt_fn,
-            cv_coverage_budget,
-        )
-
-        base = lambda source, draft: f"BASE[{source}]"
-        budget_result = BudgetResult(
-            roles={"w1": RoleBudget(work_entry_id="w1", tier="bottom", max_bullets=1)},
-            tiers={}, target_pages=2, region="DACH",
-        )
-        for n in (0, 1, 2):
-            draft = _cv_draft(n)
-            ungated = coverage_reviewer_prompt_fn(base, _LEDGER_RANKED)("src", draft)
-            gated = coverage_reviewer_prompt_fn(
-                base, _LEDGER_RANKED, budget=cv_coverage_budget(budget_result)
-            )("src", draft)
-            assert len(gated) <= len(ungated)
-
-
-def _cv_prose_draft(n_bullets: int) -> dict:
-    """The CV DRAFTING loop's draft: the writer's own response schema
-    (``prompts/cv_tailoring.py``), whose work list is named ``work``, not
-    ``work_history``. Same occupancy as ``_cv_draft(n)``, different key —
-    that difference is the whole of ruling 4's defect."""
-    return {
-        "summary": "Experienced professional.",
-        "work": [
-            {"id": "w1",
-             "bullets": [f"Delivered outcome {i}." for i in range(n_bullets)]},
-        ],
-        "skills": [],
-    }
-
-
-class TestCoverageBudgetMeasureReadsBothDocumentShapes:
-    """Founder ruling 4 (2026-09-05, v0.41.1-beta) — ADR-076 clause 6's rank
-    gate never engaged on the CV drafting loop.
-
-    ``cv_coverage_budget.measure`` read ``work_history`` directly. Two of the
-    three CV reviewer chains (``cv_tailoring``, ``cv_language``) review the
-    writer's PROSE draft, whose work list is named ``work``; only
-    ``cv_terminal_review`` reviews the composed ``TailoredCVData``. So on the
-    two prose loops the measure returned 0 for EVERY draft,
-    ``under_pressure`` was permanently False, and every missing claimable
-    entry — required or not — stayed blocking. A control structurally unable
-    to fire.
-    """
-
-    def _budget(self, max_bullets: int):
-        from applire.services.cv_budget import BudgetResult, RoleBudget
-        from applire.services.keyword_ledger import cv_coverage_budget
-
-        return cv_coverage_budget(
-            BudgetResult(
-                roles={"w1": RoleBudget(work_entry_id="w1", tier="top",
-                                        max_bullets=max_bullets)},
-                tiers={}, target_pages=2, region="DACH",
-            )
-        )
-
-    def test_prose_shaped_draft_measures_its_bullets(self):
-        """Was 0 for every N before the fix — the defect, pinned."""
-        cb = self._budget(5)
-        assert cb.measure(_cv_prose_draft(0)) == 0
-        assert cb.measure(_cv_prose_draft(3)) == 3
-        assert cb.measure(_cv_prose_draft(7)) == 7
-
-    def test_composed_shaped_draft_still_measures_its_bullets(self):
-        """The terminal loop's shape is untouched by the fix."""
-        cb = self._budget(5)
-        assert cb.measure(_cv_draft(3)) == 3
-        assert cb.measure(_cv_draft(7)) == 7
-
-    def test_both_shapes_agree_at_equal_occupancy(self):
-        """One definition of narrative space (ADR-066): the same three bullets
-        measure the same whichever key the document uses."""
-        cb = self._budget(5)
-        for n in (0, 1, 2, 3, 8):
-            assert cb.measure(_cv_prose_draft(n)) == cb.measure(_cv_draft(n))
-
-    def test_nested_project_bullets_count_on_the_prose_shape_too(self):
-        """The corpus rule itself is unchanged and is not re-implemented by the
-        adapter — nested project bullets count on both shapes."""
-        cb = self._budget(5)
-        prose = _cv_prose_draft(1)
-        prose["work"][0]["projects"] = [{"name": "P", "bullets": ["p1", "p2"]}]
-        assert cb.measure(prose) == 3
-
-    def test_rank_gate_engages_on_a_prose_draft_at_capacity(self):
-        """The consequence: at capacity, a below-rank absence stops being a
-        blocking demand on the DRAFTING loop. Before the fix the gate returned
-        all three as blocking here, because measure() said 0 of 2."""
-        from applire.services.keyword_ledger import (
-            rank_gate_missing_claimable,
-            verified_missing_claimable,
-        )
-
-        cb = self._budget(2)
-        draft = _cv_prose_draft(2)  # occupancy == capacity
-        missing = verified_missing_claimable(draft, _LEDGER_RANKED)
-        blocking, below_rank = rank_gate_missing_claimable(missing, draft, cb)
-        assert [e["concept"] for e in blocking] == ["Required Thing"]
-        assert {e["concept"] for e in below_rank} == {"Nice Thing", "Keyword Thing"}
-
-    def test_rank_gate_still_open_on_a_prose_draft_below_capacity(self):
-        """Room left: nothing is withheld — the gate did not become eager."""
-        from applire.services.keyword_ledger import (
-            rank_gate_missing_claimable,
-            verified_missing_claimable,
-        )
-
-        cb = self._budget(5)
-        draft = _cv_prose_draft(1)
-        missing = verified_missing_claimable(draft, _LEDGER_RANKED)
-        blocking, below_rank = rank_gate_missing_claimable(missing, draft, cb)
-        assert len(blocking) == 3
-        assert below_rank == []
-
-    def test_reviewer_prompt_on_the_drafting_loop_drops_below_rank_demands(self):
-        """End of the mechanism, at the seam the model actually reads: the
-        VERIFIED COVERAGE block handed to the ``cv_tailoring`` reviewer no
-        longer commands the below-rank terms once the prose draft is full."""
-        from applire.services.keyword_ledger import coverage_reviewer_prompt_fn
-
-        base = lambda source, draft: f"BASE[{source}]"
-        draft = _cv_prose_draft(2)
-        gated = coverage_reviewer_prompt_fn(
-            base, _LEDGER_RANKED, budget=self._budget(2)
-        )("src", draft)
-        ungated = coverage_reviewer_prompt_fn(base, _LEDGER_RANKED)("src", draft)
-
-        assert "Required Thing" in gated
-        assert "Nice Thing" not in gated
-        assert "Keyword Thing" not in gated
-        assert "Nice Thing" in ungated and "Keyword Thing" in ungated
-
+class TestNarrativeCorpusView:
     def test_the_adapter_is_the_shared_one(self):
         """ADR-066: the under-claim signal and the coverage budget read ONE
         adapter, not two — ``cv_gap_hints`` re-exports the ledger's."""

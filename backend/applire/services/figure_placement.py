@@ -383,6 +383,12 @@ def _stating(item: PlacementItem, result_units: Any, ids: dict[str, str]) -> set
     return {item.alias.get(p, p) for p in named} & {u.path for u in item.home}
 
 
+def _states_the_figure(text: str, figure_raw: str) -> bool:
+    """MD-SG19: *text* states the figure *figure_raw* (kind and canonical value)."""
+    wanted = {(f.kind, f.value) for f in extract_figures(figure_raw)}
+    return bool(wanted) and bool(wanted & {(f.kind, f.value) for f in extract_figures(text or "")})
+
+
 def decide(
     item: PlacementItem,
     works: list[dict[str, Any]],
@@ -416,7 +422,9 @@ def decide(
     works = [w for w in works if not _restated_result(item, w)]  # MD-GB19
     if not works:
         return "placed"
-    nf_paths = {p for p, _ in item.no_figure}
+    # MD-SG19: a no-figure record whose own stored answer states this very figure is
+    # no evidence that the work has none (a fact: same kind, same value).
+    nf_paths = {p for p, said in item.no_figure if not _states_the_figure(said, item.figure_raw)}
     outcome = "placed"
     for w in works:
         paths = {ids[u] for u in w.get("units") or [] if u in ids}

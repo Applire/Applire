@@ -174,29 +174,6 @@ def test_worse_of_keeps_the_signal_from_either_side():
     assert b.worse_of(a).repeated_demands == demands
 
 
-def test_recording_does_not_change_the_reviewer_prompt():
-    """ADR-021 cl. 6: the record is a REPORT. The reviewer prompt built with the
-    recorder attached is byte-identical to the one built without it, round after
-    round — nothing of the record reaches the reviewer."""
-    from applire.services.keyword_ledger import coverage_reviewer_prompt_fn
-
-    ledger = [
-        {"keyword": "Arbeitsvorbereitung", "concept": "Arbeitsvorbereitung", "status": "claimable",
-         "claimable": True, "surface_forms": ["Arbeitsvorbereitung"], "evidence": "AV-Stammdaten bereinigt",
-         "fit_weight": 1.0, "requirement_level": "required"},
-    ]
-    record = DemandRecord()
-    base = lambda source, draft: "BASE"  # noqa: E731
-    with_rec = coverage_reviewer_prompt_fn(base, ledger, on_demand=record.record_round, max_terms_per_round=2)
-    without = coverage_reviewer_prompt_fn(base, ledger, max_terms_per_round=2)
-    draft = {"body": {"paragraphs": ["Ich führte Teams."]}}
-    for _ in range(3):
-        assert with_rec("src", draft) == without("src", draft)
-    # the fixture really demands the term every round (a recorder that saw nothing
-    # would pass the identity assertion vacuously)
-    assert record.rounds == (("Arbeitsvorbereitung",),) * 3
-
-
 # ── adv-review finding 12 (2026-10-07): only ANSWERED rounds count ────────────
 import asyncio as _asyncio
 import json as _json

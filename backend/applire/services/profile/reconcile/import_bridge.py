@@ -46,6 +46,7 @@ from applire.services.profile.reconcile.apply import (
     ApplyResult,
     _added,
     _fill_empties,
+    _record_filled_field_divergence,
     _merged,
     _norm,
     apply_ops,
@@ -234,6 +235,9 @@ def _union_certifications(
     incoming: MasterProfileData,
     changes: list[FieldChange],
     matched: Sequence[MatchReceipt] = (),
+    *,
+    source: str = "",
+    conflicts: list | None = None,
 ) -> None:
     """#190 (dupe instrument fixed for #618) — deterministically UNION
     ``incoming.certifications`` into ``merged``.
@@ -291,15 +295,19 @@ def _union_certifications(
     }
     by_id = {c.id: c for c in merged.certifications if c.id}
     for cert in incoming.certifications:
+        fields = {
+            "issuing_organization": cert.issuing_organization,
+            "date_obtained": normalise_partial_date(cert.date_obtained),
+            "expiry_date": normalise_partial_date(cert.expiry_date),
+            "credential_id": cert.credential_id,
+            "credential_url": cert.credential_url,
+        }
         target = by_id.get(bound.get(_norm(cert.name or "")))
         if target is not None:
-            if _fill_empties(target, {
-                "issuing_organization": cert.issuing_organization,
-                "date_obtained": normalise_partial_date(cert.date_obtained),
-                "expiry_date": normalise_partial_date(cert.expiry_date),
-                "credential_id": cert.credential_id,
-                "credential_url": cert.credential_url,
-            }):
+            # RULING SG-16 — a differing filled value is asked here too (the
+            # model may have routed the certificate elsewhere); once per import.
+            _record_filled_field_divergence(target, "certifications", fields, source, conflicts)
+            if _fill_empties(target, fields):
                 changes.append(_merged("certifications", "name", None, target.name))
             continue
         verdict = classify_certification_dupe(
@@ -312,18 +320,52 @@ def _union_certifications(
             credential_id_getter=lambda c: c.credential_id,
         )
         if verdict.match is not None:
-            changed = _fill_empties(verdict.match, {
-                "issuing_organization": cert.issuing_organization,
-                "date_obtained": normalise_partial_date(cert.date_obtained),
-                "expiry_date": normalise_partial_date(cert.expiry_date),
-                "credential_id": cert.credential_id,
-                "credential_url": cert.credential_url,
-            })
+            _record_filled_field_divergence(verdict.match, "certifications", fields, source, conflicts)  # SG-16
+            changed = _fill_empties(verdict.match, fields)
             if changed:
                 changes.append(_merged("certifications", "name", None, verdict.match.name))
             continue
         merged.certifications.append(cert.model_copy(deep=True))
         changes.append(_added("certifications", "name", cert.name))
+
+
+def _union_summary(
+    merged: MasterProfileData,
+    incoming: MasterProfileData,
+    emitted_ops: list,
+    changes: list[FieldChange],
+    conflicts: list,
+    source: str,
+) -> list:
+    """Bug #861 — every language of the document's own summary reaches the
+    applier, whatever the op batch held. Returns the ``SetSummary`` ops it added
+    (the witness reads them with the model's).
+
+    Prompt-first category C: rule 10 of the merge prompt asks for set_summary
+    for every language the document has a summary in, also on a filled slot
+    (wave 3 of Sorbet security-and-gate-2), and the model still left a
+    differing summary out in 6 of 30 replays of the captured second imports
+    (prompt v6, ``gpt-6-luna@eu``, n = 5; 0 of 7 under the old "empty slot
+    only" rule). The summary is the document's own text, a fact like a
+    certificate (#190): copying it is no judgement (ADR-062 cl. 1). The
+    applier decides as for a model op: fill an empty slot, nothing for an equal
+    text, a keep-mine / take-the-new-one question for a differing one."""
+    from applire.services.profile.reconcile.apply import _apply_set_summary
+    from applire.services.profile.reconcile.ops import SetSummary
+
+    summary = getattr(incoming, "professional_summary", None)
+    if summary is None:
+        return []
+    emitted = {getattr(o, "lang", None) for o in emitted_ops if isinstance(o, SetSummary)}
+    added: list = []
+    for lang in ("de", "en"):
+        text = getattr(summary, lang, None)
+        if lang in emitted or not isinstance(text, str) or not text.strip():
+            continue
+        op = SetSummary(op="set_summary", lang=lang, text=text)
+        _apply_set_summary(op, merged, source, changes, conflicts, [])
+        added.append(op)
+    return added
 
 
 def _carry_skill_enrichment(
@@ -425,7 +467,14 @@ async def reconcile_import(
     # #190 — deterministic certification passthrough (defense in depth). Runs on
     # BOTH the fast path and the segmented fallback (both funnel through `applied`),
     # AFTER apply_ops, so no incoming cert is lost to an LLM misroute into skills.
-    _union_certifications(applied.profile, incoming, applied.changes, applied.matched)
+    _union_certifications(
+        applied.profile, incoming, applied.changes, applied.matched,
+        source=source, conflicts=applied.conflicts,
+    )
+    # #861 — the document's summary, every language the batch left out.
+    emitted_ops = emitted_ops + _union_summary(
+        applied.profile, incoming, emitted_ops, applied.changes, applied.conflicts, source,
+    )
     # D-5 — a certificate this import added under a translated or renamed title
     # of one the profile held: ONE model call, applied as a match_existing
     # binding (the witness and the alias writer read it from the emitted ops).

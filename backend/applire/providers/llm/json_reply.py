@@ -44,6 +44,28 @@ The rules (founder 2026-10-24):
   (``LLM_JSON_PROSE_SKIPPED``); its text reaches only the debug log
   (:func:`take_discarded_prose`), like a discarded tail.
 
+* **The vault merge keeps the model's later answer** (GB-28 step 1; measured on
+  the captured merge replies of two runs on ``gpt-6-luna@eu``: 19 of 314 held a
+  second complete answer after the first; the later one corrected the first in
+  11, was the same or a rewording in 8, and was worse in none). Inside
+  :func:`later_answer_wins` (the merge sets it around its one call), a reply
+  that opens with a JSON object and holds further complete objects of that
+  object's shape (every top-level key of the first, and the caller's
+  ``json_schema`` type and required keys) is read as the LAST of them, whatever
+  stands between them. An object of another shape (a quoted op in a note) is no
+  answer. Outside the block the rules above are unchanged.
+
+* **A repeat of the same answer is one answer** (gate run 1, 2026-12-01: the CV
+  import's extraction call and an interview question each failed on a reply that
+  held the SAME complete answer twice; the merge's rule above is set around the
+  merge only). For every caller, further values after the first that are EQUAL to
+  it (as decoded values, whatever their layout or fences) are dropped; the rest of
+  the reply then meets the rules above (a prose tail is discarded, a different
+  value raises). Nothing is left unseen by this: a repeat says nothing the first
+  value did not. An always-on INFO line names the count only
+  (``LLM_JSON_REPEAT_DROPPED``). A prose-first reply with two values still
+  raises (B8-15's rule runs first).
+
 The error is also a ``json.JSONDecodeError`` (``doc`` = the reply text), so the
 existing ``except json.JSONDecodeError`` handlers around ``aparse_json`` keep
 catching it, and the debug log can record the raw reply from ``exc.doc``.
@@ -54,8 +76,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Iterator
 
 from applire.exceptions import LLMResponseParseError
 
@@ -67,6 +90,7 @@ _WS = " \t\r\n"
 
 _last_tail: ContextVar[str | None] = ContextVar("llm_last_discarded_tail", default=None)
 _last_prose: ContextVar[str | None] = ContextVar("llm_last_discarded_prose", default=None)
+_later_answer: ContextVar[bool] = ContextVar("llm_later_answer_wins", default=False)
 
 # B8-15: where a JSON answer can open inside a prose reply — an object, or an
 # array whose first element is an object. ``_JSONISH`` is the stricter shape of
@@ -98,6 +122,66 @@ def take_discarded_prose() -> str | None:
     prose = _last_prose.get()
     _last_prose.set(None)
     return prose
+
+
+@contextmanager
+def later_answer_wins() -> Iterator[None]:
+    """Within this block, a reply holding several complete answers of one shape is
+    read as the last of them (see the module docstring). Set by the vault merge only."""
+    token = _later_answer.set(True)
+    try:
+        yield
+    finally:
+        _later_answer.reset(token)
+
+
+def _later_answers(text: str, start: int, first: dict, json_schema: dict | None) -> list[tuple[Any, int, int]]:
+    """Every complete object after ``start`` that has ``first``'s shape (all of its
+    top-level keys, and the caller's schema). Objects of another shape and broken
+    objects are skipped; nothing nested inside a decoded object is read."""
+    keys = set(first)
+    found: list[tuple[Any, int, int]] = []
+    pos = start
+    while True:
+        p = text.find("{", pos)
+        if p < 0:
+            return found
+        try:
+            value, end = _DECODER.raw_decode(text, p)
+        except json.JSONDecodeError:
+            pos = p + 1
+            continue
+        if isinstance(value, dict) and keys <= set(value) and _matches_expected_shape(value, json_schema):
+            found.append((value, p, end))
+        pos = end
+
+
+def _after_repeats(text: str, end: int, first: Any) -> tuple[int, int]:
+    """Gate run 1 — skip every value after ``end`` that equals ``first``.
+
+    Returns ``(new_end, repeats)``: the index after the last equal value (only
+    whitespace and fence markers may stand between them) and how many were skipped.
+    Stops at the first thing that is not an equal value; ``(end, 0)`` when none.
+    """
+    repeats = 0
+    while True:
+        j = end
+        while True:
+            while j < len(text) and text[j] in _WS:
+                j += 1
+            if text.startswith(_FENCE, j):
+                j = _skip_opening_fence(text, j)
+                continue
+            break
+        if j >= len(text) or text[j] not in "{[":
+            return end, repeats
+        try:
+            value, value_end = _DECODER.raw_decode(text, j)
+        except json.JSONDecodeError:
+            return end, repeats
+        if value != first:
+            return end, repeats
+        end, repeats = value_end, repeats + 1
 
 
 def _skip_opening_fence(text: str, i: int) -> int:
@@ -278,6 +362,31 @@ def parse_json_reply(
     tail = text[end:]
     if not tail.strip(_WS):
         return value
+    if _later_answer.get() and not prose_first and isinstance(value, dict) and value:
+        later = _later_answers(text, end, value, json_schema)
+        if later:
+            last, last_start, last_end = later[-1]
+            # PII boundary: a count only — the dropped text goes to the debug log.
+            logger.info(
+                "LLM_JSON_LATER_ANSWER_KEPT provider=%s model=%s answers=%d",
+                provider, model, len(later) + 1,
+            )
+            note_discarded_tail(text[i:last_start] + text[last_end:])
+            return last
+    if isinstance(value, (dict, list)) and value:
+        # Gate run 1 — the same answer written again is one answer. (A prose-first
+        # reply never gets here with a second value: B8-15 raised on it above.)
+        repeat_end, repeats = _after_repeats(text, end, value)
+        if repeats:
+            # PII boundary: a count only.
+            logger.info(
+                "LLM_JSON_REPEAT_DROPPED provider=%s model=%s answers=%d",
+                provider, model, repeats + 1,
+            )
+            end = repeat_end
+            tail = text[end:]
+            if _tail_kind(tail) in ("whitespace", "fence"):
+                return value
     if _tail_is_json(tail):
         raise LLMResponseParseError(
             f"{provider} reply holds a second JSON value after the first", text, end,

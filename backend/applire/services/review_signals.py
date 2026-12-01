@@ -52,13 +52,17 @@ _UNVERIFIED_KEYS = ("terminal-review-unverified", "terminal-review-unverified-cl
 _OPEN_KEYS = ("terminal-review-open",)
 #: MD-G9 (adv/holds H-1/H-2): no verdict read the delivered draft.
 _INCOMPLETE_KEYS = ("terminal-review-incomplete",)
+#: A stored row of a final verdict that rejected the document and named no reason.
+#: Since GARH step 3 such a verdict persists as ``terminal-review-open`` with the
+#: ``review.unnamed`` point; a report stored before that still carries this key and
+#: holds like it — a rejection is not a verdict that cleared the document.
+_UNNAMED_KEYS = ("terminal-review-unnamed",)
 #: MD-G9: every terminal-review state that holds the download until the person
 #: decides. NOT held, by design: clean / observations / clean-code-open (a verdict
-#: read the delivered draft and found nothing blocking), unnamed (a rejection that
-#: named nothing: nothing to decide), not-run (no terminal review configured or
+#: read the delivered draft and found nothing blocking), not-run (no terminal review configured or
 #: recorded — a legacy row, or LLM_REVIEW_MAX_RETRIES / CV_TERMINAL_REVIEW_MAX_RETRIES
 #: = 0 by the operator). See the state table in the WP-C report.
-_HELD_KEYS = _OPEN_KEYS + _INCOMPLETE_KEYS + _UNVERIFIED_KEYS
+_HELD_KEYS = _OPEN_KEYS + _INCOMPLETE_KEYS + _UNVERIFIED_KEYS + _UNNAMED_KEYS
 
 
 def unverified_terminal_check(record) -> dict | None:
@@ -308,6 +312,7 @@ def truth_points(record) -> list[dict]:
         return []
     verdicts: dict[str, str] = {}
     recorded: dict[str, str] = {}
+    call_line: dict[str, str] = {}
     for c in (truth or {}).get("claims") or []:
         claim = (c or {}).get("claim") or {}
         v = ((c or {}).get("verdict") or {}).get("verdict")
@@ -318,6 +323,11 @@ def truth_points(record) -> list[dict]:
         value = params.get("recorded") if isinstance(params, dict) and claim.get("kind") == "entry" else None
         if isinstance(value, str) and value.strip() not in ("", "\u2013", "-"):
             recorded.setdefault(rs.norm_quote(claim.get("text")), value.strip())
+        # ADR-103 (SG-18): a held statement's line is the fixed sentence and the call's
+        # reason (or the denied-term line), the words of the web's ``oracleDetail``.
+        vd = (c or {}).get("verdict") or {}
+        if vd.get("detail_key") in ("statementNotBacked", "deniedTermNamed") and isinstance(vd.get("detail"), str):
+            call_line.setdefault(rs.norm_quote(claim.get("text")), vd["detail"])
     points: list[dict] = []
     for f in rs.group_one_findings(ats if isinstance(ats, dict) else None, truth):
         if f.employer_sentence:  # listed, never counted (#803) — never held either
@@ -334,8 +344,13 @@ def truth_points(record) -> list[dict]:
         # Delivery run 3 (SF-MCP.14): a held FIELD (dates, title, institution, level)
         # names the value the profile records for it — the person can correct it.
         held_value = recorded.get(rs.norm_quote(f.claim_text)) if f.claim_text else None
-        plain = (_TRUTH_POINT_RECORDED.format(term=subject[:400], recorded=held_value[:200]) if held_value
-                 else _TRUTH_POINT_SENTENCES[key].format(term=subject[:400]))
+        line = call_line.get(rs.norm_quote(f.claim_text)) if f.claim_text else None
+        if held_value:
+            plain = _TRUTH_POINT_RECORDED.format(term=subject[:400], recorded=held_value[:200])
+        elif line:
+            plain = f"\u201c{subject[:400]}\u201d \u2014 {line}"
+        else:
+            plain = _TRUTH_POINT_SENTENCES[key].format(term=subject[:400])
         points.append({
             "kind": "code", "key": key, "subjects": [subject[:400]],
             "text": subject[:400], "plain": plain,

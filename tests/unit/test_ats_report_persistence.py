@@ -1674,11 +1674,14 @@ async def test_letter_overrun_with_section_overrides_skips_condense(db_with_cove
         f"expected zero condense-chain reviews, got {review_calls}"
     )
     # The Oracle's pre-grading sentence-triage self-audit call (ADR-068
-    # amended 2026-08-08) is not a condense call — count only the others.
+    # amended 2026-08-08) and its statement call (ADR-103) are not condense
+    # calls — count only the others.
     non_triage_calls = [
         c
         for c in mock_provider.aparse_json.call_args_list
         if "sentence triage" not in (c.kwargs.get("system") or "").lower()
+        and "checks every statement in those documents against the profile"
+        not in (c.kwargs.get("system") or "").lower()
     ]
     assert len(non_triage_calls) == 1, "the LLM must not be called again for condense"
     # #539: the measure itself now always runs (the terminal review carries the

@@ -106,6 +106,7 @@
     "cvUploaded": "{count, plural, one {1 Lebenslauf hochgeladen} other {# Lebensläufe hochgeladen}}",
     "profileUpdated": "{count, plural, one {Master-Profil mit 1 neuem Lebenslauf aktualisiert} other {Master-Profil mit # neuen Lebensläufen aktualisiert}}",
     "uploadTryAgain": "Wir konnten diesen Lebenslauf nicht rechtzeitig fertig einlesen — es wurde nichts geändert. Bitte versuche es erneut.",
+    "uploadTryAgainRetried": "Wir konnten diesen Lebenslauf nicht rechtzeitig fertig einlesen, auch nicht beim zweiten Versuch — es wurde nichts geändert. Bitte versuche es später erneut.",
     "uploadNotSaved": "Wir konnten diesen Lebenslauf diesmal nicht in dein Profil übernehmen — es wurde nichts geändert. Bitte versuche es erneut.",
     "notAppliedNote": "{count, plural, one {# Angabe aus der Datei ist nicht in deinem Profil angekommen} other {# Angaben aus der Datei sind nicht in deinem Profil angekommen}}: {labels}. Unter „Mein Profil“ siehst du den Grund und kannst sie übernehmen.",
     "notAppliedMore": "+{count} weitere",
@@ -1292,6 +1293,14 @@
       "cancel": "Abbrechen",
       "confirmWithdraw": "Zurücknehmen",
       "error": "Das hat nicht geklappt. Bitte versuche es noch einmal."
+    },
+    "denialCheck": {
+      "cardLead": "Dein Profil widerspricht sich bei {term}.",
+      "confirmedNo": "Festgehalten: nie mit {term} gearbeitet. {term} ist aus {count, plural, one {# Stelle} other {# Stellen}} Deines Profils herausgenommen.",
+      "takenBack": "Nichts geändert: {term} bleibt in Deinem Profil.",
+      "restore": "Wiederherstellen",
+      "restored": "{term} steht wieder in Deinem Profil.",
+      "deniedBadge": "Nie damit gearbeitet"
     }
   },
   "health": {
@@ -1356,7 +1365,12 @@
       "credential_id": "Zertifikats-ID",
       "credential_url": "Zertifikats-URL",
       "summaryDe": "deine Selbstbeschreibung (Deutsch)",
-      "summaryEn": "deine Selbstbeschreibung (Englisch)"
+      "summaryEn": "deine Selbstbeschreibung (Englisch)",
+      "date_obtained": "Erworben",
+      "expiry_date": "Gültig bis",
+      "venue": "Veröffentlicht in",
+      "published_date": "Veröffentlichungsdatum",
+      "doi": "DOI"
     },
     "conflictSourceUnknown": "einer späteren Änderung",
     "threadNotApplied": "Etwas aus deiner Eingabe kam nicht an — und warum",
@@ -1741,11 +1755,11 @@
     "presentUnsupported": "Im Dokument, aber nicht durch dein Profil belegt — entfernen oder Nachweis im Profil ergänzen ({count}):",
     "presentDenied": "Im Dokument genannt, obwohl du angegeben hast, dass du es nicht hast — prüfe, dass es eine ehrliche Erwähnung ist und kein Anspruch ({count}):",
     "missingKeywords": "Fehlende Keywords ({count}):",
-    "missingClaimable": "Durch dein Profil belegt, aber noch nicht im Dokument ({count}):",
+    "missingClaimable": "Durch Dein Profil belegt, im Dokument nicht wörtlich verwendet – optional ({count}):",
     "missingHonestGap": "Nicht durch dein Profil belegt — eine ehrliche Lücke ({count}):",
     "structureOk": "ATS-Struktur — alle Prüfungen bestanden",
     "structureIssues": "{count, plural, one {# ATS-Prüfung fehlgeschlagen} other {# ATS-Prüfungen fehlgeschlagen}}",
-    "structureOkKeywordsMissing": "{count, plural, one {Struktur bestanden — # belegtes Keyword fehlt im Dokument} other {Struktur bestanden — # belegte Keywords fehlen im Dokument}}",
+    "structureOkKeywordsMissing": "{count, plural, one {Struktur bestanden — # belegter Begriff nicht wörtlich im Dokument (optional)} other {Struktur bestanden — # belegte Begriffe nicht wörtlich im Dokument (optional)}}",
     "detailsButton": "Details",
     "groupCount": "({passed} von {total} erkannt)",
     "notApplicableLabel": "Nicht anwendbar",
@@ -1867,7 +1881,8 @@
       "note": {
         "letter-limit_cut": "Wir haben einen Satz aus dem Anschreiben entfernt: Er sagte, Dir fehle etwas, das Du uns nie so gesagt hast. Entfernt: {terms}",
         "letter-limit_kept": "Das Anschreiben sagt, Dir fehle etwas, das Du uns nie so gesagt hast. Wir konnten den Satz nicht entfernen, ohne das Anschreiben zu leeren – prüfe ihn selbst: {terms}",
-        "letter-missing_terms": "Begriffe der Stelle, die Dein Profil belegt, die das gekürzte Anschreiben aber nicht nutzt: {terms}.",
+        "cv-missing_terms": "Optional: Diese Begriffe aus der Stellenanzeige belegt Dein Profil, der Lebenslauf verwendet sie aber nicht wörtlich: {terms}.",
+        "letter-missing_terms": "Optional: Diese Begriffe aus der Stellenanzeige belegt Dein Profil, das Anschreiben verwendet sie aber nicht wörtlich: {terms}.",
         "generic": "Beim Fertigstellen ist noch etwas aufgefallen – sieh Dir das Dokument einmal selbst an."
       }
     }
@@ -2271,7 +2286,10 @@
     "cardEmployerSentence": "„{term}“ steht nur in Sätzen über das Unternehmen, bei dem Du Dich bewirbst – wahrscheinlich beschreibt es dessen Geschäft, nicht Deine Erfahrung. Klingt es dort doch wie Deine eigene Erfahrung, nimm es heraus oder bearbeite die Stelle.",
     "loading": "Prüfung wird geladen …",
     "delivery": {
-      "headline": "{count, plural, one {# Punkt braucht Dich, bevor Du sendest.} other {# Punkte brauchen Dich, bevor Du sendest.}}",
+      "headlineHold": "{count, plural, one {Download wartet auf # Punkt} other {Download wartet auf # Punkte}}",
+      "headlineReady": "Download bereit",
+      "headlineLook": "{count, plural, one {# Punkt zum Ansehen} other {# Punkte zum Ansehen}}",
+      "headlineLookMore": "{count, plural, one {# weiterer Punkt zum Ansehen} other {# weitere Punkte zum Ansehen}}",
       "headlineSub": "Jeder Punkt stellt Dir eine Frage. Deine Antwort erledigt ihn – danach prüft Applire das Dokument neu.",
       "clear": "Nichts braucht Dich mehr – das Dokument ist versandbereit.",
       "cardKind": "Im Dokument, aber so nicht in Deinem Profil",
@@ -3174,7 +3192,12 @@
     "figuresFromStatedLimit": "Die Zahl stammt aus einer Grenze, die Du selbst angegeben hast — eine ehrliche Wiedergabe, keine neue Behauptung.",
     "groundedUnion": "Belegt durch mehrere Einträge Deines Profils zusammen.",
     "ledgerBackingQuote": "„{skill}“ hat die Job-Analyse mit einem wörtlichen, geprüften Zitat aus Deinem Profil belegt.",
-    "backingEquivalent": "Von der KI als treue Wiedergabe des Profil-Belegs beurteilt, den die Job-Analyse für eine hier genannte Anforderung festgehalten hat."
+    "backingEquivalent": "Von der KI als treue Wiedergabe des Profil-Belegs beurteilt, den die Job-Analyse für eine hier genannte Anforderung festgehalten hat.",
+    "statementNotBacked": "Dein Profil belegt diese Aussage so nicht.{reason_known, select, yes { {reason}} other {}}",
+    "statementCannotTell": "Aus Deinem Profil lässt sich das nicht sicher beurteilen.",
+    "deniedTermNamed": "Nennt „{term}“ – Du hast angegeben, dass Du das nicht hast.",
+    "statementBacked": "Dein Profil belegt diese Aussage.",
+    "levelNotCompared": "Gibt für {language} „{stated}“ an; Dein Profil führt „{recorded}“ in anderen Worten."
   },
   "deniedConcepts": {
     "title": "Was laut deinen Antworten nicht auf dich zutrifft",

@@ -294,11 +294,13 @@ export default function ATSChecksPanel({
               <span
                 aria-hidden="true"
                 className={`text-xs font-bold ${
-                  !structurePassed ? "text-critical" : hasUnsurfacedClaimable ? "text-warning" : "text-success"
+                  !structurePassed ? "text-critical" : "text-success"
                 }`}
               >
-                {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- decorative pass/fail/advisory glyphs */}
-                {!structurePassed ? "✗" : hasUnsurfacedClaimable ? "!" : "✓"}
+                {/* RULING SG-8 (GB-26): backed terms not used word for word are optional — the
+                    passed structure keeps its green check; the words say what is optional. */}
+                {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- decorative pass/fail glyphs */}
+                {!structurePassed ? "✗" : "✓"}
               </span>
               {!structurePassed
                 ? t("structureIssues", { count: failed.length })

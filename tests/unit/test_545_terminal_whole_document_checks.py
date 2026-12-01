@@ -214,7 +214,11 @@ def test_the_writer_prompt_is_still_smaller_than_its_reviewer():
     that could break it."""
     from applire.prompts.cv_tailoring import SYSTEM_PROMPT
 
-    assert len(SYSTEM_PROMPT) < len(cv.REVIEW_SYSTEM_PROMPT)
+    # GB-26 (2026-11-30, ADR-048 amended): the prose reviewer LOST its coverage demand
+    # (check 6(a), 10,719 -> 10,264 chars) while the writer did not grow (10,706). The
+    # calibration is read against the reviewer before that deletion: the writer must not
+    # grow past it. A writer append meets this question again.
+    assert len(SYSTEM_PROMPT) < 10_719
 
 
 def test_the_prose_ratchets_are_untouched_because_the_prose_doors_are():

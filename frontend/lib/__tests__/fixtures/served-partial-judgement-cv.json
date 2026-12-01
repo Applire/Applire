@@ -1,5 +1,6 @@
 {
  "ats": {
+  "audit_pending": false,
   "document_id": "00000000-0000-4000-8000-0000000000c3",
   "report": {
    "checks": [
@@ -599,6 +600,7 @@
   "judgement_unavailable": 3,
   "placement_unavailable": 0,
   "stated_limit": "This report verifies consistency between the document and your profile (the vault). It cannot prove the vault itself: profile claims are self-attested; interview provenance mitigates but does not eliminate this.",
+  "statement_check_unavailable": 0,
   "unverifiable_dominated": false,
   "version": "2"
  }

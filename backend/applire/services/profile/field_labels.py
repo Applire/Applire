@@ -41,6 +41,15 @@ FIELD_LABELS: dict[str, dict[str, str]] = {
     "issuing_organization": {"de": "Ausstellende Organisation", "en": "Issuing organization"},
     "credential_id": {"de": "Zertifikats-ID", "en": "Credential ID"},
     "credential_url": {"de": "Zertifikats-URL", "en": "Credential URL"},
+    # RULING SG-16 — the certificate's dates and the publication's fields a
+    # document import may now ask about (catalog keys: v/CONTRACT-FILLED-FIELD.md).
+    # Words already in the catalogs: `cvEditor.entryField.*` (certificate) and
+    # `profile.field{Venue,PublishedDate,Doi}` (publication).
+    "date_obtained": {"de": "Erworben", "en": "Obtained"},
+    "expiry_date": {"de": "Gültig bis", "en": "Valid until"},
+    "venue": {"de": "Veröffentlicht in", "en": "Published in"},
+    "published_date": {"de": "Veröffentlichungsdatum", "en": "Publication date"},
+    "doi": {"de": "DOI", "en": "DOI"},
     "full_name": {"de": "Name", "en": "Name"},
     "email": {"de": "E-Mail", "en": "Email"},
     "phone": {"de": "Telefon", "en": "Phone"},
@@ -66,6 +75,19 @@ SECTION_LABELS: dict[str, dict[str, str]] = {
     "volunteer_activities": {"de": "Ehrenamtliche Tätigkeiten", "en": "Volunteer work"},
     "signature_stories": {"de": "Erfolgsgeschichte", "en": "Signature story"},
 }
+
+
+def entry_field_label(section: str, field: str, entry: str | None, lang: str) -> str:
+    """MD-SG8 (#604/#626) — ``"Level (German)"`` / ``"Enddatum (Backend Engineer @
+    Cargonaut GmbH)"``: the field with the ENTRY it belongs to, the same entry
+    label the web card's heading shows (``entity_label.label_for``). Without an
+    entry (a profile-level dispute, or an id no longer in the vault) the section
+    stands in, as :func:`field_label`."""
+    if not (entry or "").strip():
+        return field_label(section, field, lang)
+    lang = lang if lang in ("de", "en") else "en"
+    f = FIELD_LABELS.get(field, {}).get(lang) or field.replace("_", " ")
+    return f"{f} ({entry.strip()})"
 
 
 def field_label(section: str, field: str, lang: str) -> str:

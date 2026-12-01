@@ -839,7 +839,7 @@ async def review_and_refine(
     # closure variable because `_settle` is defined before the loop that sets it.
     verdict_cell: dict[str, Any] = {
         "blocking": (), "minor": (), "approved": False, "rounds": 0, "plain": (),
-        "draft": None, "anchor_facts": (),
+        "draft": None, "anchor_facts": (), "coverage_points": (),
     }
 
     def _report_settle(settled: dict[str, Any], path: str | None) -> None:
@@ -859,6 +859,7 @@ async def review_and_refine(
                     plain_notes=tuple(verdict_cell["plain"]),
                     verdict_draft=verdict_cell["draft"],
                     anchor_facts=tuple(verdict_cell["anchor_facts"]),
+                    coverage_points=tuple(verdict_cell["coverage_points"]),
                 )
             )
         except Exception as _exc:
@@ -1018,7 +1019,7 @@ async def review_and_refine(
 
     async def _check_anchors(
         review: dict, reviewer_prompt: str, attempt: int, reviewed: dict[str, Any]
-    ) -> tuple[dict, tuple[tuple[str, str, bool], ...]]:
+    ) -> tuple[dict, tuple[tuple[str, str, bool], ...], tuple[str, ...]]:
         """GB-16 (ADR-102 cl. 3 applied to the final review): for the verdict that ends the
         loop, a separate anchor call names the document words each blocking issue is about
         (``prompts/review_anchor``; asked inside the reviewer's schema, the field moved the
@@ -1029,11 +1030,17 @@ async def review_and_refine(
         are not in the document fails (``review_anchor.RELEASING``, fail closed): a
         "missing" term that is there, or no anchor, keeps the point holding. A failed or malformed anchor
         call or re-ask reports nothing for the issues it could not check: they hold as
-        before (fail closed)."""
+        before (fail closed).
+
+        GB-26 (ADR-048 am. 2026-11-30, decision 3(b)): an issue anchored ``missing`` on a
+        posting term the profile backs (``review_anchor.backed_terms``) is a COVERAGE
+        point — returned in the third element, shown on the card, never holding, never
+        re-asked — whether or not the term is in the document."""
         from applire.prompts.review_anchor import ANCHOR_SYSTEM_PROMPT, render_anchor_prompt
         from applire.services.ats_audit import _norm
         from applire.services.review_anchor import (
-            RELEASING, anchor_failure, doc_lines, ledger_forms, read_anchors, render_anchor_reask,
+            RELEASING, anchor_failure, backed_terms, doc_lines, ledger_forms, read_anchors,
+            render_anchor_reask,
         )
 
         try:
@@ -1045,10 +1052,11 @@ async def review_and_refine(
         text_norm = _norm(text or "")
         lines = doc_lines(text or "")
         forms_of = ledger_forms(anchor_ledger)
+        is_backed = backed_terms(anchor_ledger)
 
-        async def _anchored(verdict: dict) -> list[tuple[ReviewIssue, str, str | None]] | None:
-            """``[(issue, anchor, failure reason | None)]`` for the verdict's blocking
-            issues, or ``None`` when the anchor call gave no usable answer."""
+        async def _anchored(verdict: dict) -> list[tuple[ReviewIssue, str, str | None, bool]] | None:
+            """``[(issue, anchor, failure reason | None, backed term absent)]`` for the
+            verdict's blocking issues, or ``None`` when the anchor call gave no usable answer."""
             _, _, blk = _read_verdict(verdict)
             if not blk:
                 return []
@@ -1071,19 +1079,27 @@ async def review_and_refine(
                 return None
             out = []
             for i, (a, m) in zip(blk, anchors):
+                if m and is_backed(a):
+                    # GB-26: "a backed term is absent" — coverage, never a hold
+                    logger.info("REVIEW_ANCHOR chain=%s backed term absent — a coverage point", chain_id)
+                    out.append((i, a, None, True))
+                    continue
                 reason = anchor_failure(a, m, text_norm, forms_of, lines)
                 if reason and reason not in RELEASING:
                     logger.info("REVIEW_ANCHOR chain=%s %s — the point holds (fail closed)", chain_id, reason)
                     reason = None
-                out.append((i, a, reason))
+                out.append((i, a, reason, False))
             return out
+
+        def _coverage(anchored) -> tuple[str, ...]:
+            return tuple(dict.fromkeys(i.text for i, _a, _r, cov in anchored if cov))
 
         first = await _anchored(review)
         if first is None:
-            return review, ()
-        fails = [(i.text, a, r) for i, a, r in first if r]
+            return review, (), ()
+        fails = [(i.text, a, r) for i, a, r, _c in first if r]
         if not fails:
-            return review, tuple((i.text, a, True) for i, a, _ in first)
+            return review, tuple((i.text, a, True) for i, a, _r, _c in first), _coverage(first)
         try:
             again = await _prompt_context.aparse_json(
                 provider, _prompt_context.loop_site(chain_id, "reviewer"),
@@ -1098,19 +1114,19 @@ async def review_and_refine(
                 "REVIEW_ANCHOR_REASK chain=%s attempt=%d failed (%s); the verdict's points "
                 "hold as given", chain_id, attempt + 1, type(exc).__name__,
             )
-            return review, ()
+            return review, (), _coverage(first)
         if not isinstance(again, dict):
-            return review, ()
+            return review, (), _coverage(first)
         second = await _anchored(again)
         logger.info(
             "REVIEW_ANCHOR_REASK chain=%s attempt=%d failed_before=%d blocking_after=%s "
             "failed_after=%s", chain_id, attempt + 1, len(fails),
             "?" if second is None else len(second),
-            "?" if second is None else sum(1 for *_, r in second if r),
+            "?" if second is None else sum(1 for _i, _a, r, _c in second if r),
         )
         if second is None:
-            return again, ()
-        return again, tuple((i.text, a, r is None) for i, a, r in second)
+            return again, (), ()
+        return again, tuple((i.text, a, r is None) for i, a, r, _c in second), _coverage(second)
 
     current_draft = draft
     last_issues: list[str] = []
@@ -1118,6 +1134,40 @@ async def review_and_refine(
     # initial draft plus every generator retry), so a repeated draft can be
     # recognised the moment it recurs. A set lookup, not a rescan of draft_history.
     seen_canonicals: set[str] = {_canonical(draft)}
+    #: Gate run 1 (A4, A17): the last verdict, so a loop that settles on the very draft
+    #: it read without reaching the last attempt (a cycle) can still anchor it (GB-16).
+    last_verdict: dict[str, Any] = {}
+
+    async def _anchor_settling_verdict(settling: dict[str, Any]) -> None:
+        """GB-16 for a loop that ends on a CYCLE: the corrector reproduced the draft the
+        last verdict read, so that verdict is the one the person decides about, yet the
+        anchor step (run at the last attempt only) never asked which words its points
+        are about. Ask now, on that draft, exactly as at the last attempt: a point whose
+        words are not in the document goes back to the reviewer once and, still not
+        found, is shown without holding. Only when the settling draft IS the verdict's
+        draft (a cycle back to an earlier draft leaves the verdict stale; the caller
+        reviews again) and only once per verdict."""
+        if (
+            anchor_text is None
+            or not verdict_cell["blocking"]
+            or last_verdict.get("anchored", True)
+            or verdict_cell["draft"] is None
+            or _canonical(verdict_cell["draft"]) != _canonical(settling)
+        ):
+            return
+        last_verdict["anchored"] = True
+        review, facts, coverage = await _check_anchors(
+            last_verdict["review"], last_verdict["prompt"], last_verdict["attempt"], verdict_cell["draft"]
+        )
+        approved, issues, blocking = _read_verdict(review)
+        verdict_cell.update(
+            blocking=tuple(i.text for i in blocking),
+            minor=tuple(i.text for i in issues if not i.is_blocking),
+            approved=approved,
+            plain=tuple((i.text, i.note) for i in issues if i.note),
+            anchor_facts=facts,
+            coverage_points=coverage,
+        )
 
     try:
         for attempt in range(review_rounds):
@@ -1208,9 +1258,12 @@ async def review_and_refine(
                 review = await _reask_unnamed(review, reviewer_prompt, attempt)
                 approved, issues, blocking = _read_verdict(review)
             anchor_facts: tuple[tuple[str, str, bool], ...] = ()
+            coverage_points: tuple[str, ...] = ()
             if final_review and anchor_text is not None and attempt >= max_retries and blocking:
                 # GB-16: the verdict the person decides about — its points name their text.
-                review, anchor_facts = await _check_anchors(review, reviewer_prompt, attempt, current_draft)
+                review, anchor_facts, coverage_points = await _check_anchors(
+                    review, reviewer_prompt, attempt, current_draft
+                )
                 approved, issues, blocking = _read_verdict(review)
             last_issues = [i.text for i in issues]
             # #563 (D): keep the severity split for the settle report. `last_issues`
@@ -1226,6 +1279,11 @@ async def review_and_refine(
                 # MD-G9 (H-2): the draft this verdict READ — stamped after it arrived.
                 draft=current_draft,
                 anchor_facts=anchor_facts,
+                coverage_points=coverage_points,
+            )
+            last_verdict.update(
+                review=review, prompt=reviewer_prompt, attempt=attempt,
+                anchored=bool(final_review and anchor_text is not None and attempt >= max_retries and blocking),
             )
             # #264: structured, always-on verdict line — every attempt, approved or
             # not, so retry-round distributions are countable without heuristic
@@ -1523,6 +1581,7 @@ async def review_and_refine(
                     attempt + 1,
                     max_retries,
                 )
+                await _anchor_settling_verdict(current_draft)
                 return _settle(current_draft, path="cycle_detected")
             seen_canonicals.add(current_canonical)
 

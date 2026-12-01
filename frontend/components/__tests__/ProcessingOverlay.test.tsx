@@ -894,6 +894,33 @@ describe("ProcessingOverlay — per-file CV parse status (US153 / FMEA 2.2)", ()
     expect(screen.getByTestId("cancel-button")).toBeInTheDocument();
   });
 
+  it("SG-9: a timed-out import the backend tried twice says so (EN)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/flow") && !url.includes("state") && !url.includes("advance")) {
+        return { ok: true, status: 200, json: async () => ({ flow_id: "flow-sg9" }) } as Response;
+      }
+      if (url.includes("/api/profile/import-jobs/")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ status: "failed", error_code: "llm_timeout", retried: true, result: null }),
+        } as Response;
+      }
+      if (url.includes("/api/profile/import-jobs")) {
+        return { ok: true, status: 202, json: async () => ({ import_id: "imp-sg9", status: "pending" }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    const f1 = new File(["cv1"], "cv1.pdf", { type: "application/pdf" });
+    render(withIntl(<ProcessingOverlay files={[f1]} jdMode="text" jdUrl="" jdText="" onCancel={vi.fn()} />));
+    await screen.findByTestId("processing-error", {}, { timeout: 5000 });
+    // the file's own line names the second try (the upload-history row is unchanged)
+    expect(screen.getByTestId("processing-file-errors")).toHaveTextContent(
+      "We could not finish reading this CV in time, not on a second try either — nothing was changed. Please try again later.",
+    );
+  });
+
   it("C9: a successful Retry of the paused file continues by itself, with no partial count", async () => {
     let uploadCall = 0;
     let secondAttempt = false;

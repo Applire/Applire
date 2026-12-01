@@ -746,8 +746,28 @@ async def test_undenied_gap_still_upgrades(async_db):
     assert by_concept["Kubernetes"]["status"] == "missing"
 
 
+async def _confirm_the_denial_check_and_refresh(db, concept: str) -> dict:
+    """GB-22 — the person answers the parked "Bist Du sicher?" question with
+    „Stimmt, nie mit X gearbeitet" (the profile-card door), then the
+    persisted ledger is read: the answer is the ledger's write seam."""
+    from applire.models.profile import MasterProfile
+    from applire.services.profile import resolve_confirmation
+
+    record = (await db.execute(select(MasterProfile))).scalars().first()
+    await db.refresh(record)
+    [check] = [
+        c for c in record.profile_json["metadata"]["pending_confirmations"]
+        if (c.get("context") or {}).get("kind") == "denial_check" and not c.get("resolved")
+        and c["context"]["concept"] == concept
+    ]
+    await resolve_confirmation(check["confirmation_id"], "confirm_no", db)
+    row = (await db.execute(select(GapAnalysis))).scalar_one()
+    await db.refresh(row)
+    return {e["concept"]: e for e in row.keyword_ledger}
+
+
 @pytest.mark.asyncio
-async def test_a_retraction_reverses_an_earlier_claims_upgrade(async_db):
+async def test_a_retraction_is_asked_then_reverses_an_earlier_claims_upgrade(async_db):
     """#352 — the issue's verbatim scenario, inside ONE `submit_claims` batch.
 
     Claim 1 confirms Kubernetes (a real op) and flips the entry to
@@ -790,21 +810,24 @@ async def test_a_retraction_reverses_an_earlier_claims_upgrade(async_db):
         provider,
     )
 
+    # GB-22 (founder ruling 2026-11-30): the retraction names a skill the vault
+    # now holds, so it is ASKED, not recorded on its turn: the second claim
+    # parks one "Bist Du sicher?" question and the upgrade stands until then.
+    assert [r.status for r in result.results] == ["applied", "needs_confirmation"]
+    assert [c.context.get("kind") for c in result.results[1].confirmations] == ["denial_check"]
     row = (await async_db.execute(select(GapAnalysis))).scalar_one()
-    entry = {e["concept"]: e for e in row.keyword_ledger}["Kubernetes"]
+    assert {e["concept"]: e for e in row.keyword_ledger}["Kubernetes"]["claimable"] is True
+
+    # „Stimmt, nie mit Kubernetes gearbeitet": the retraction takes effect.
+    entry = (await _confirm_the_denial_check_and_refresh(async_db, "Kubernetes"))["Kubernetes"]
     assert entry["claimable"] is False
     assert entry["status"] == "denied"
     assert entry["evidence"] == DENIED_EVIDENCE
     assert "3 years" not in (entry["evidence"] or "")
-    # ...and the batch report must not still tell the agent the concept was
-    # accepted as a strength — `ledger_upgraded` is the wire half of the same
-    # state the issue lists as stale.
-    assert result.ledger_upgraded == []
-    assert [r.status for r in result.results] == ["applied", "denial_recorded"]
 
 
 @pytest.mark.asyncio
-async def test_a_retraction_leaves_unrelated_upgrades_standing(async_db):
+async def test_a_confirmed_retraction_leaves_unrelated_upgrades_standing(async_db):
     """The reversal is concept-scoped, never batch-wide: retracting Kubernetes
     must not un-do the Terraform upgrade filed in the same submission."""
     await _seed_profile(async_db)
@@ -838,12 +861,13 @@ async def test_a_retraction_leaves_unrelated_upgrades_standing(async_db):
         provider,
     )
 
-    row = (await async_db.execute(select(GapAnalysis))).scalar_one()
-    by_concept = {e["concept"]: e for e in row.keyword_ledger}
+    # GB-22: the retraction is asked first; after „Stimmt, nie mit Kubernetes
+    # gearbeitet" only Kubernetes falls, the Terraform upgrade stands.
+    assert result.ledger_upgraded == ["Kubernetes", "Terraform"]
+    by_concept = await _confirm_the_denial_check_and_refresh(async_db, "Kubernetes")
     assert by_concept["Kubernetes"]["status"] == "denied"
     assert by_concept["Terraform"]["status"] == "direct"
     assert by_concept["Terraform"]["claimable"] is True
-    assert result.ledger_upgraded == ["Terraform"]
 
 
 @pytest.mark.asyncio

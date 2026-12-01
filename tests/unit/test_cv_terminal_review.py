@@ -234,6 +234,19 @@ async def _run_pipeline(db, ids, *, script=None, captured=None, extra_patches=()
     # legitimately re-emit the prose through the provider, and a diverging
     # default would silently overwrite a test's tailored draft.
     provider.aparse_json.return_value = payload if payload is not None else _writer_payload()
+    # ADR-103: the delivered audit's statement call is answered by the mock reader
+    # (it agrees with the comparisons), never with the writer payload — an unreadable
+    # reply would hold every document as not re-checked.
+    _same = provider.aparse_json.return_value
+
+    async def _answer(*args, **kw):
+        if "checks every statement in those documents against the profile" in (kw.get("system") or "").lower():
+            from applire.providers.llm.mock import MockLLMProvider
+
+            return await MockLLMProvider().aparse_json(*args, **kw)
+        return _same
+
+    provider.aparse_json.side_effect = _answer
     extract = MagicMock(side_effect=lambda pdf: ("text", 2))
 
     patches = [
@@ -781,51 +794,32 @@ async def test_the_shape_and_story_wrappers_are_handed_the_composed_document(db)
 
 
 @pytest.mark.asyncio
-async def test_the_cv_chain_reports_a_demand_repeated_across_rounds(db):
-    """#703 (ADR-076 amended 2026-10-07) — the SEAM test for `cv.py`'s wiring.
-
-    Two call sites feed one per-delivery `DemandRecord`: the tailoring loop's coverage
-    wrapper (`on_demand=cv_demand_record.record_round`) and the terminal mount's
-    `_record_coverage_demand` (`demand_record.record_round`); the audit call hands the
-    outcome through `with_repeated_demands`. Each drafting/terminal round below demands
-    a different term on purpose: drop the tailoring wiring and `Tailoring-Begriff` falls
-    to the terminal-only count; drop the terminal wiring and `Terminal-Begriff` vanishes."""
+async def test_the_cv_chain_records_no_coverage_demand_across_rounds(db):
+    """GB-26 (ADR-048 am. 2026-11-30): #703's `DemandRecord` was fed by the tailoring
+    loop's coverage wrapper and the terminal `_record_coverage_demand`; both are gone, so
+    two reviewer rounds in each chain leave no repeated demand on the terminal row."""
     from applire.models.cv import GeneratedCV
     from applire.services.review_issues import ReviewSettle
-    import applire.services.keyword_ledger as kl
 
     ids = await _seed(db)
-    current = {"chain": None}
-
-    def fake_coverage(base_fn, keyword_ledger, budget=None, max_terms_per_round=None, on_demand=None):
-        def fn(source, draft):
-            term = {"cv_tailoring": "Tailoring-Begriff", "cv_terminal_review": "Terminal-Begriff"}.get(
-                current["chain"]
-            )
-            if on_demand is not None and term:
-                on_demand([{"concept": term, "surface_forms": [term]}])
-            return base_fn(source, draft)
-        return fn
+    prompts: list[str] = []
 
     async def fake_review(**kwargs):
-        current["chain"] = kwargs.get("chain_id")
-        if current["chain"] in ("cv_tailoring", "cv_terminal_review"):
+        if kwargs.get("chain_id") in ("cv_tailoring", "cv_terminal_review"):
             for _ in range(2):
-                kwargs["reviewer_prompt_fn"](kwargs["source"], kwargs["draft"])
+                prompts.append(kwargs["reviewer_prompt_fn"](kwargs["source"], kwargs["draft"]))
         on_settle = kwargs.get("on_settle")
         if on_settle is not None:
             on_settle(ReviewSettle(path="exhausted", approved=False,
-                                   blocking_issues=("Coverage missing.",), minor_issues=(),
+                                   blocking_issues=("A claim is not backed.",), minor_issues=(),
                                    rounds=2, settled=kwargs["draft"],
                                    verdict_draft=kwargs["draft"]))
         return kwargs["draft"]
 
-    await _run_pipeline(
-        db, ids, review_fake=fake_review,
-        extra_patches=(patch.object(kl, "coverage_reviewer_prompt_fn", side_effect=fake_coverage),),
-    )
+    await _run_pipeline(db, ids, review_fake=fake_review)
     record = await db.get(GeneratedCV, ids[2])
     check = {c["id"]: c for c in record.ats_report["checks"]}["terminal-review"]
-    assert check["driver"]["repeated_demands"] == 2, check
-    assert "Tailoring-Begriff (2 of 4 rounds" in check["details"]
-    assert "Terminal-Begriff (2 of 4 rounds" in check["details"]
+    assert prompts
+    assert not (check.get("driver") or {}).get("repeated_demands"), check
+    assert "of 4 rounds" not in (check.get("details") or "")
+    assert not any("VERIFIED COVERAGE" in p for p in prompts)
