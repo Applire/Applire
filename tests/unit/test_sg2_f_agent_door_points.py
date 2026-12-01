@@ -337,3 +337,18 @@ async def test_status_tool_names_the_chip_the_statement_check_holds_never_a_rela
     texts = [f["text"] for f in op["findings"]]
     assert "Articulate Storyline" in texts and "Moodle" not in texts
     assert op["count"] == len(op["findings"])
+
+
+# ── Sorbet F-8: the agent reads the re-check of a saved edit like the web does ──
+
+
+@pytest.mark.asyncio
+async def test_the_cv_report_tool_says_pending_while_a_saved_edit_is_rechecked(seeded):
+    from applire.services import audit_state
+
+    cv_id, record = await _held(seeded)
+    assert (await _call(seeded, "get_cv_ats_report", {"cv_id": cv_id}))["audit_pending"] is False
+    record.section_overrides = {"summary": "Led the laboratory IT team of 40."}
+    audit_state.mark_pending(record)
+    await seeded["db"].commit()
+    assert (await _call(seeded, "get_cv_ats_report", {"cv_id": cv_id}))["audit_pending"] is True

@@ -222,6 +222,12 @@ export interface ReviewSurfaceProps {
   onRegenerate?: () => void;
   /** R2-8 (8): the page's report fetches have not all settled yet. */
   loading?: boolean;
+  /**
+   * Sorbet F-8: a saved edit's re-check is still running and its report could not
+   * be read. The surface shows what it has (the "not checked" rows) under the
+   * footer's "still checking" line as its verdict — never a ready verdict.
+   */
+  recheckRunning?: boolean;
   // Accepted for call-site compatibility; ADR-099 removed what used them.
   cvEditHref?: string | null;
   onResolveCluster?: (gapId: string) => void;
@@ -269,8 +275,10 @@ export function ReviewSurface({
   degradation = null,
   onRegenerate,
   loading = false,
+  recheckRunning = false,
 }: ReviewSurfaceProps) {
   const t = useTranslations("documentReview");
+  const tDocument = useTranslations("document");
   const tAts = useTranslations("ats");
   const tTR = useTranslations("ats.terminalReview");
   const tCv = useTranslations("cv");
@@ -1701,7 +1709,9 @@ export function ReviewSurface({
           data-look={split.look}
           className="font-heading text-lg font-bold leading-snug text-on-surface"
         >
-          {split.hold > 0
+          {recheckRunning
+            ? tDocument("downloadChecking")
+            : split.hold > 0
             ? t("delivery.headlineHold", { count: split.hold })
             : split.look > 0
               ? t("delivery.headlineReady")

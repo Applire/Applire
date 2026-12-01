@@ -8076,13 +8076,16 @@ async def get_cv_ats_report(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid
             )
             report = None
     from applire.services.review_state import load_state
+    from applire.services import audit_state
     from applire.services.truthfulness_summary import summarize
 
     return ATSReportResponse(document_id=record.id, status=record.status, report=report,
                              review_state=load_state(record.review_state),
                              # ADR-058 amended 2026-09-26 (ruling A-1): both doors.
                              truthfulness=summarize(record.truthfulness_report,
-                                                    record.ats_report))
+                                                    record.ats_report),
+                             # Sorbet F-8: the saved version's re-check is still running.
+                             audit_pending=audit_state.pending(record))
 
 
 async def get_cv_truthfulness_report(

@@ -413,3 +413,8 @@ class ATSReportResponse(BaseModel):
     # verdict where it already looks. ``None`` only when the producer did not
     # compute it (a caller that builds this envelope without a row).
     truthfulness: Optional[TruthfulnessSummary] = None
+    # Sorbet F-8 (MD-G9 D-4, read side): the saved version's re-check is queued or
+    # running (``audit_state.pending``) — ``report`` still describes the previous
+    # text and the download doors answer 409 ``audit_pending``. Always present;
+    # a client re-reads while it is true and never shows "ready" meanwhile.
+    audit_pending: bool = False

@@ -58,7 +58,11 @@ vi.mock("@/components/cover-letter/CoverLetterDocument", () => ({
 // Sidebar tab bodies are stubbed — the page renders them via the shared
 // RefinementSidebar shell (E038); we only exercise page-level behaviour here.
 vi.mock("@/components/cover-letter/CoverLetterContentTab", () => ({
-  CoverLetterContentTab: () => <div data-testid="cl-content-tab" />,
+  CoverLetterContentTab: ({ onSectionSaved }: { onSectionSaved?: () => void }) => (
+    <div data-testid="cl-content-tab">
+      <button type="button" data-testid="cl-content-saved" onClick={() => onSectionSaved?.()} />
+    </div>
+  ),
 }));
 vi.mock("@/components/cover-letter/CoverLetterActionsTab", () => ({
   CoverLetterActionsTab: () => <div data-testid="cl-actions-tab" />,
@@ -703,4 +707,105 @@ describe("CoverLetterPage — WP-L (RULING L-1): a held letter, the CV's one pat
     );
     expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(true);
   });
+});
+
+describe("CoverLetterPage — Sorbet F-8: the re-check of a saved edit", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.sessionStorage.clear();
+  });
+
+  const HELD_ROW = {
+    id: "terminal-review", status: "fail", details_key: "terminal-review-open",
+    details_params: { count: 1 }, delivery_class: "A", resolver: "decide_open",
+    open_points_hash: "0123456789abcdef",
+    notes: [{ kind: "code", key: "audit.not_rechecked", point: true, text: "x" }],
+  };
+  const CLEAN_ROW = { id: "terminal-review", status: "pass", details_key: "terminal-review-clean" };
+  const report = (checks: unknown[]) => ({
+    version: 1, document: "cover_letter", checks,
+    passed: checks.filter((c) => (c as { status: string }).status === "pass").length,
+    failed: checks.filter((c) => (c as { status: string }).status === "fail").length,
+    keywords: { present: [], missing: [] },
+  });
+  type Read = { pending: boolean; checks: unknown[] } | "down";
+
+  /** Every ats-report read answers the next entry (the last one repeats). */
+  function mockReads(reads: Read[]) {
+    const seen = { ats: 0 };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/state")) return { ok: true, json: async () => FLOW_STATE_RESPONSE } as Response;
+      if (url.includes("/ats-report")) {
+        const r = reads.length > 1 ? reads.shift()! : reads[0];
+        seen.ats += 1;
+        if (r === "down") return { ok: false, status: 503, json: async () => ({}) } as Response;
+        return {
+          ok: true,
+          json: async () => ({ report: report(r.checks), review_state: null, audit_pending: r.pending }),
+        } as Response;
+      }
+      if (url.includes("/status")) {
+        return { ok: true, json: async () => ({ status: "ready", letter_data: { header: { name: "Max" } } }) } as Response;
+      }
+      return { ok: true, json: async () => ({}) } as Response;
+    });
+    return seen;
+  }
+  const checking = "Applire is still checking your change – try again in a few seconds.";
+  const pdfButton = () => screen.getByTestId("document-download-btn") as HTMLButtonElement;
+  const docxButton = () => screen.getByTestId("document-download-docx-btn") as HTMLButtonElement;
+
+  it("while the re-check runs: buttons off with the checking line, the review loads; then the held card, no reload", async () => {
+    const seen = mockReads([{ pending: true, checks: [CLEAN_ROW] }, { pending: false, checks: [HELD_ROW] }]);
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("document-download-hold").textContent).toBe(checking), { timeout: 8000 });
+    expect(pdfButton().disabled).toBe(true);
+    expect(docxButton().disabled).toBe(true);
+    expect(screen.getAllByTestId("review-loading").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/ready to send|Ready to download/)).toBeNull();
+    // the poll (3 s) reads the settled report: the download waits on its point
+    await waitFor(
+      () => expect(screen.getByTestId("document-download-hold").textContent).toBe(
+        "You can download once you have decided on the open point.",
+      ),
+      { timeout: 8000 },
+    );
+    expect(pdfButton().disabled).toBe(true);
+    await waitFor(() => expect(screen.queryAllByTestId("review-loading")).toHaveLength(0));
+    expect(seen.ats).toBeGreaterThanOrEqual(2);
+  }, 20000);
+
+  it("a save holds 'ready' at once and releases it when the re-check settled clean", async () => {
+    mockReads([
+      { pending: false, checks: [CLEAN_ROW] },
+      { pending: true, checks: [CLEAN_ROW] },
+      { pending: false, checks: [CLEAN_ROW] },
+    ]);
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(pdfButton().disabled).toBe(false), { timeout: 8000 });
+    const { fireEvent } = await import("@testing-library/react");
+    await act(async () => { fireEvent.click(screen.getAllByTestId("sidebar-tab-edit")[0]); });
+    await act(async () => { fireEvent.click(screen.getAllByTestId("cl-content-saved")[0]); });
+    expect(pdfButton().disabled).toBe(true);
+    expect(docxButton().disabled).toBe(true);
+    expect(screen.getByTestId("document-download-hold").textContent).toBe(checking);
+    await waitFor(() => expect(pdfButton().disabled).toBe(false), { timeout: 8000 });
+    expect(screen.queryByTestId("document-download-hold")).toBeNull();
+  }, 20000);
+
+  it("a read that fails while the re-check runs shows 'not checked', never 'ready', and keeps the buttons off", async () => {
+    mockReads([{ pending: true, checks: [CLEAN_ROW] }, "down"]);
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("document-download-hold").textContent).toBe(checking), { timeout: 8000 });
+    await waitFor(() => expect(screen.queryAllByTestId("review-loading")).toHaveLength(0), { timeout: 8000 });
+    expect(pdfButton().disabled).toBe(true);
+    expect(docxButton().disabled).toBe(true);
+    expect(screen.getByTestId("document-download-hold").textContent).toBe(checking);
+    // the review's "not checked" state, headed by the same "still checking" line
+    const surface = screen.getAllByTestId("review-surface")[0];
+    expect(surface.textContent).toContain("Not checked: ATS report");
+    expect(screen.getAllByTestId("review-verdict")[0].textContent).toBe(checking);
+    expect(screen.queryByText(/ready to send|Ready to download/)).toBeNull();
+  }, 20000);
 });

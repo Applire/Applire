@@ -192,7 +192,10 @@ is `null` while the review is pending.
   flags, and a version Applire could not check (consent, allowance, a failed
   audit) stays held as "not re-checked" until the human decides. Right after an
   edit a download may answer 409 `audit_pending`: the check is still running —
-  try again in a few seconds. On a held check each line of `notes` carries
+  try again in a few seconds. The ATS report tools say the same in
+  `audit_pending: true`; while it is true their report still describes the text
+  before the edit, so do not tell the human the document is ready — read the
+  report again until it is `false`. On a held check each line of `notes` carries
   `point`: `true` lines are the points `open_points.count` counts; `false` lines
   are advice beside them, not points of their own. A statement
   line names the statement or term in `text` and says what is wrong in `plain` —
