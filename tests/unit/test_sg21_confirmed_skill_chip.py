@@ -24,7 +24,7 @@ class _Recorder:
         self.statements: list[str] = []
 
     async def aparse_json(self, prompt, *, system=None, **kw):
-        assert system == sc.STATEMENT_CHECK_SYSTEM_PROMPT
+        assert system == sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV
         self.statements.append(prompt.split("Statement: ", 1)[-1].split("\n", 1)[0])
         return {"analysis": "double", "verdict": self.reply, "profile_entry": ""}
 

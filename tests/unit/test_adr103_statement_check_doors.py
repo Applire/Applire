@@ -54,9 +54,9 @@ class _Provider:
         return getattr(self.mock, name)
 
     async def aparse_json(self, prompt, *, system=None, **kw):
-        from applire.prompts.statement_check import STATEMENT_CHECK_SYSTEM_PROMPT
+        from applire.prompts.statement_check import is_statement_check_system
 
-        if system != STATEMENT_CHECK_SYSTEM_PROMPT:
+        if not is_statement_check_system(system):
             return await self.mock.aparse_json(prompt, system=system, **kw)
         statement = prompt.split("STATEMENT", 1)[-1]
         verdict = next((v for k, v in self.verdict_for.items() if k in statement), self.default)
@@ -122,9 +122,9 @@ async def test_the_agent_cv_is_held_on_a_statement_the_call_does_not_back(seeded
 async def test_a_single_not_backed_reply_does_not_hold_the_agent_cv(seeded):  # noqa: F811
     class _Once(_Provider):
         async def aparse_json(self, prompt, *, system=None, **kw):
-            from applire.prompts.statement_check import STATEMENT_CHECK_SYSTEM_PROMPT
+            from applire.prompts.statement_check import is_statement_check_system
 
-            if system == STATEMENT_CHECK_SYSTEM_PROMPT and "Betriebsrat" in prompt.split("STATEMENT", 1)[-1]:
+            if is_statement_check_system(system) and "Betriebsrat" in prompt.split("STATEMENT", 1)[-1]:
                 self.mine.append("x")
                 v = "not_backed" if len(self.mine) == 1 else "backed"
                 return {"analysis": REASON, "verdict": v, "profile_entry": ""}

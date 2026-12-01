@@ -42,16 +42,18 @@ class _Recorder:
 
         self.mock = MockLLMProvider()
         self.prompts: list[str] = []
+        self.systems: list[str] = []
 
     def __getattr__(self, name):
         return getattr(self.mock, name)
 
     async def aparse_json(self, prompt, *, system=None, **kw):
-        from applire.prompts.statement_check import STATEMENT_CHECK_SYSTEM_PROMPT
+        from applire.prompts.statement_check import is_statement_check_system
 
-        if system != STATEMENT_CHECK_SYSTEM_PROMPT:
+        if not is_statement_check_system(system):
             return await self.mock.aparse_json(prompt, system=system, **kw)
         self.prompts.append(prompt)
+        self.systems.append(system)
         return {"analysis": "ok", "verdict": "backed", "profile_entry": ""}
 
 
@@ -138,7 +140,7 @@ def test_prompt_v5_carries_the_employer_rule():
     from applire.prompts import statement_check as sc
 
     assert sc.STATEMENT_CHECK_PROMPT_VERSION == "v5"
-    s = sc.STATEMENT_CHECK_SYSTEM_PROMPT
+    s = sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
     assert 'An employer part is never a reason for "not_backed".' in s
     assert "the job context never backs it" in s
     assert "When no job context is shown, do not judge the employer's part at all." in s
@@ -202,11 +204,15 @@ def _carried(prov) -> bool:
 
 
 @pytest.mark.asyncio
-async def test_the_agents_cv_render_reads_the_job_context(seeded):  # noqa: F811
+async def test_a_cv_statement_never_sees_the_job_context(seeded):  # noqa: F811
+    """SG-20 is a letter matter: a CV statement gets the v4 prompt byte for byte."""
+    from applire.prompts.statement_check import JOB_CONTEXT_HEADER, STATEMENT_CHECK_SYSTEM_PROMPT_CV
+
     await _set_job_context(seeded, JC)
     prov = _Recorder()
     await _render(seeded, _content(company="Nordlicht Logistik"), prov)
-    assert _carried(prov)
+    assert prov.prompts and not any(JOB_CONTEXT_HEADER in p or MARK in p for p in prov.prompts)
+    assert set(prov.systems) == {STATEMENT_CHECK_SYSTEM_PROMPT_CV}
 
 
 @pytest.mark.asyncio
@@ -240,72 +246,78 @@ async def test_the_agents_audit_of_the_stored_document_reads_the_job_context(see
     row = await seeded["db"].get(model, uuid.UUID(result["document_id"]))
     row.truthfulness_report = None
     await seeded["db"].commit()
+    from applire.services.oracle import statement_check as stc
+
+    stc._CACHE.clear()  # the CV prompt does not change with the job context, so the render's verdicts would be reused
     prov = _Recorder()
     with patch("applire.mcp.server.get_db", return_value=_db_cm(seeded["db"])), \
          patch("applire.mcp.server.get_provider", return_value=prov):
         await mcp_audit(document_id=result["document_id"])
-    assert _carried(prov)
+    if kind == "cv":
+        assert prov.prompts and not any(MARK in p for p in prov.prompts)
+    else:
+        assert _carried(prov)
+
+
+CV_SYSTEM_SHA256 = "bdb0d4c3f60278103f1195c427788626c5bdc1b210758b2f62f102162367148c"
+CV_PROMPT_SHA256 = "558e706a5b9ad12320d66dc3d932e9804da0155261d6a82f915ea18c93353f3c"
+
+
+def test_the_cv_prompt_is_v4_byte_for_byte():
+    """The pins are sha256 values of ``prompts/statement_check.py`` at 0ab12902 (prompt v4):
+    its system prompt, and its user prompt for the input below. A CV statement in the merged
+    code gets exactly those bytes, job context given or not."""
+    import hashlib
+
+    from applire.prompts import statement_check as sc
+
+    profile = {"work_experience": [{"id": "w1", "role": "Backend Engineer", "company": "Cargonaut", "start_date": "2021-03",
+                                    "responsibilities": ["Built Python services."], "technologies": ["Python"]}],
+               "skills": [{"name": "Python", "status": "confirmed"}],
+               "metadata": {"denied_concepts": [{"concept": "Kubernetes", "statement": "Never in production."}]}}
+    kw = dict(statement="Built Python services at Cargonaut.", where="CV, a bullet under Backend Engineer, Cargonaut",
+              document_kind="cv", language="en", profile=profile, question=sc.GENERAL_QUESTION, paragraph=None,
+              denied_terms=["Kubernetes"],
+              facts=[{"verdict": "grounded", "detail_key": "figuresTrace", "detail_params": {}, "figures": [], "evidence": []}])
+    assert hashlib.sha256(sc.statement_check_system("cv").encode()).hexdigest() == CV_SYSTEM_SHA256
+    for jc in (None, JC):
+        assert hashlib.sha256(sc.build_statement_check_prompt(**kw, job_context=jc).encode()).hexdigest() == CV_PROMPT_SHA256
+    assert sc.statement_check_system("letter") == sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
+    assert sc.statement_check_system("cover_letter") == sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
+    assert sc.STATEMENT_CHECK_PROMPT_VERSIONS == {"cv": "v4", "letter": "v5"}
+
+
+def test_the_letter_prompt_alone_carries_the_employer_rule():
+    from applire.prompts import statement_check as sc
+
+    assert "An employer part is never a reason" not in sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV
+    assert "needs no backing" in sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV
 
 
 @pytest.mark.asyncio
-async def test_the_web_download_reads_the_job_context(seeded):  # noqa: F811
-    from sqlalchemy import select
-
-    from applire.models.cv import GeneratedCV
-    from applire.models.profile import MasterProfile
-    from applire.services import cv as cv_svc
-
-    await _set_job_context(seeded, JC)
-    db_ = seeded["db"]
-    profile = (await db_.execute(select(MasterProfile))).scalars().first()
-    record = GeneratedCV(
-        id=uuid.uuid4(), job_analysis_id=seeded["job_id"], profile_id=profile.id, user_id=profile.user_id,
-        status="ready", origin="pipeline", document_language="de", tailored_data=_content(company="Nordlicht Logistik"),
-    )
-    db_.add(record)
-    await db_.commit()
-    prov = _Recorder()
-    with patch("applire.services.cv.get_provider", return_value=prov), \
-         patch("applire.services.cv.get_cv_html", new=AsyncMock(return_value="<html></html>")), \
-         patch("applire.services.cv._html_to_pdf", new=AsyncMock(return_value=b"%PDF")), \
-         patch("applire.services.ats_audit.extract_text_and_pages", return_value=("Anna Bauer Python", 2)):
-        await cv_svc._update_ats_report(record, db_)
-    assert _carried(prov)
-
-
-@pytest.mark.asyncio
-async def test_the_cv_generation_truth_round_and_its_delivered_audit_read_the_job_context():
-    """The generation loop (``cv._truth_audit`` in the truth round and in
-    ``_update_ats_report``) on the terminal-review harness."""
-    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
-    import test_cv_terminal_review as tct
-    from applire.db.session import Base
-    from applire.models.job import JobAnalysis
+async def test_a_cached_verdict_is_bound_to_its_system_prompt():
+    from applire.prompts import statement_check as sc
     from applire.services.oracle import statement_check as stc
 
-    seen: list = []
-    real = stc.apply_statement_check
+    prov = _Recorder()
+    sem = __import__("asyncio").Semaphore(2)
+    for system in (sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV, sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER):
+        await stc._check_one(prov, "the same prompt", "double", sem, stc._Bound(10), system)
+    assert prov.systems == [sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV, sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER]
 
-    async def spy(results, **kw):
-        seen.append(kw.get("job_context"))
-        return await real(results, **kw)
 
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    session = async_sessionmaker(engine, expire_on_commit=False)()
-    try:
-        ids = await tct._seed(session)
-        job = await session.get(JobAnalysis, ids[0])
-        job.job_context = JC
-        await session.commit()
-        await tct._run_pipeline(session, ids, extra_patches=[
-            patch("applire.services.oracle.statement_check.apply_statement_check", new=spy)])
-    finally:
-        await session.close()
-        await engine.dispose()
-    assert len(seen) >= 2 and all(s == JC for s in seen), seen
+@pytest.mark.asyncio
+async def test_the_cv_call_drops_a_job_context_it_is_given():
+    """Even a caller that passes the job context for a CV gets the v4 CV prompt."""
+    from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict
+    from applire.services.oracle import statement_check as stc
+
+    prov = _Recorder()
+    r = ClaimResult(claim=Claim(text="Built conveyor software.", location="summary[0]", kind="sentence"),
+                    verdict=ClaimVerdict(verdict="unverifiable", checker="grounding", detail_key="noCloseEvidence"))
+    await stc.apply_statement_check([r], document_kind="cv", document_language="en",
+                                    profile={"skills": [{"name": "Python"}]}, provider=prov, job_context=JC)
+    assert prov.prompts and not any(MARK in p for p in prov.prompts)
 
 
 @pytest.mark.asyncio

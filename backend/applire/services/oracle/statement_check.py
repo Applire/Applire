@@ -190,14 +190,14 @@ class _Bound:
         return True
 
 
-async def _one_call(provider: Any, prompt: str, sem: asyncio.Semaphore) -> tuple[str, str, str] | None:
+async def _one_call(provider: Any, prompt: str, sem: asyncio.Semaphore, system: str) -> tuple[str, str, str] | None:
     """One reply: ``read_verdict``'s triple, or None (timeout twice, error, shape)."""
     for _attempt in range(2):
         async with sem:
             try:
                 resp = await asyncio.wait_for(
                     provider.aparse_json(
-                        prompt, system=sc.STATEMENT_CHECK_SYSTEM_PROMPT, temperature=0.0,
+                        prompt, system=system, temperature=0.0,
                         max_tokens=sc.statement_check_max_tokens(), disable_thinking=True,
                     ),
                     timeout=STATEMENT_CHECK_TIMEOUT_S,
@@ -211,20 +211,21 @@ async def _one_call(provider: Any, prompt: str, sem: asyncio.Semaphore) -> tuple
     return None
 
 
-async def _check_one(provider: Any, prompt: str, model: str, sem: asyncio.Semaphore, bound: _Bound):
+async def _check_one(provider: Any, prompt: str, model: str, sem: asyncio.Semaphore, bound: _Bound,
+                     system: str):
     """``(outcome, replies, analysis, profile_entry)``; outcome None = not checked."""
-    key = hashlib.sha256(f"{model}\x00{sc.STATEMENT_CHECK_SYSTEM_PROMPT}\x00{prompt}".encode()).hexdigest()
+    key = hashlib.sha256(f"{model}\x00{system}\x00{prompt}".encode()).hexdigest()
     hit = _CACHE.get(key)
     if hit is not None:
         _CACHE.move_to_end(key)
         return hit
     if not bound.take(1):
         return None, [], "", ""
-    first = await _one_call(provider, prompt, sem)
+    first = await _one_call(provider, prompt, sem, system)
     replies = [first]
     if first is None or first[0] != "backed":
         if bound.take(REPLIES_ON_DOUBT - 1):
-            replies += await asyncio.gather(*(_one_call(provider, prompt, sem) for _ in range(REPLIES_ON_DOUBT - 1)))
+            replies += await asyncio.gather(*(_one_call(provider, prompt, sem, system) for _ in range(REPLIES_ON_DOUBT - 1)))
     verdicts = [r[0] if r else None for r in replies]
     outcome = decide_replies(verdicts)
     shown = next((r for r in replies if r and r[0] == outcome), None) or next((r for r in replies if r), None)
@@ -344,6 +345,7 @@ async def apply_statement_check(
     model = str(getattr(provider, "model", "") or getattr(provider, "model_name", "") or type(provider).__name__)
     sem = asyncio.Semaphore(STATEMENT_CHECK_PARALLEL)
     bound = _Bound(STATEMENT_CHECK_MAX_CALLS)
+    system = sc.statement_check_system(kind)  # SG-20: v5 for a letter, v4 for a CV (the builder drops a CV's job context)
 
     if kind == "cv":
         results = [*results, *_level_lines(results, tailored_data, raw if isinstance(raw, dict) else {})]
@@ -368,7 +370,7 @@ async def apply_statement_check(
 
     async def run(i: int, prompt: str):
         try:
-            return i, await _check_one(provider, prompt, model, sem, bound)
+            return i, await _check_one(provider, prompt, model, sem, bound, system)
         except Exception as exc:  # noqa: BLE001
             logger.error("statement check failed for one statement (%s)", type(exc).__name__)
             return i, (None, [], "", "")
