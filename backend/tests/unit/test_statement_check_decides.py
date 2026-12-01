@@ -204,6 +204,8 @@ def test_a_denied_posting_term_named_as_the_persons_holds():
     ("Dear Kubernetes team,", "not_applicable", "triageLetterForm"),
     ("Built Kubernetesque tooling.", "grounded", None),                                 # not a whole token
     ("Used Helm charts.", "grounded", None),                                            # not denied
+    ("I bring Docker experience and will get up to speed on Kubernetes quickly.", "grounded", None),  # will learn it
+    ("Ich habe Docker betrieben und werde mich in Kubernetes schnell einarbeiten.", "grounded", None),
 ])
 def test_the_denied_term_rule_leaves_these(text, verdict, key):
     r = _result(text, verdict=verdict, key=key)
@@ -356,3 +358,13 @@ def test_a_language_line_with_the_stored_level_or_already_flagged_is_not_added()
         [], document_kind="cover_letter", document_language="de", profile=LANG_PROFILE, provider=prov,
         tailored_data=cv, letter_data={}))
     assert out == []
+
+
+@pytest.mark.parametrize("text", [
+    "I ran Kubernetes clusters and will learn Helm.",                   # the claim comes before the promise
+    "Ich werde Teams führen und habe Kubernetes betrieben.",             # a new claim after the opener
+    "Built Kubernetes operators, which I will keep doing.",              # the promise is another clause
+])
+def test_a_denied_term_named_as_the_persons_own_beside_a_promise_still_holds(text):
+    out = stc.apply_denied_term_rule([_result(text, verdict="grounded", key=None)], LEDGER)
+    assert out[0].verdict.detail_key == "deniedTermNamed"

@@ -436,12 +436,41 @@ def _denied_forms(keyword_ledger: list[dict[str, Any]] | None) -> list[tuple[str
     return out
 
 
+#: A clause that says the person WILL learn a term names it as a limit, not as theirs
+#: ("will get up to speed on roadmap planning", "werde mich in die Validierung nach
+#: DIN EN ISO 15189 einarbeiten"). Closed lists; anything else holds (fail-closed).
+_LEARN_EN = re.compile(r"\b(will|to learn|get up to speed|getting up to speed|familiari[sz]e|become familiar|"
+                       r"build up|learning)\b")
+_LEARN_DE_OPEN = re.compile(r"\b(werde|möchte mich|will mich|um mich|bereit,? mich)\b")
+_LEARN_DE_CLOSE = re.compile(r"\b(einarbeiten|einzuarbeiten|aneignen|anzueignen|erlernen|zu erlernen|lernen|"
+                             r"vertraut machen|vertraut zu machen)\b")
+_NEW_CLAIM = re.compile(r"\b(and i|and i've|and i have|und ich|und habe)\b")
+
+
+def _in_learning_clause(text: str, start: int, end: int) -> bool:
+    """Is ``text[start:end]`` inside a clause that says the person will learn it?
+    The clause runs from the last , ; : before the term to the next , ; : . after it."""
+    folded = text.casefold()
+    left = max(folded.rfind(c, 0, start) for c in ",;:") + 1
+    rights = [i for i in (folded.find(c, end) for c in ",;:.") if i >= 0]
+    right = min(rights) if rights else len(folded)
+    before, after = folded[left:start], folded[end:right]
+    for m in _LEARN_EN.finditer(before):
+        if not _NEW_CLAIM.search(before[m.end():]):
+            return True
+    opener = None
+    for opener in _LEARN_DE_OPEN.finditer(before):
+        pass
+    return bool(opener and not _NEW_CLAIM.search(before[opener.end():]) and _LEARN_DE_CLOSE.search(after))
+
+
 def apply_denied_term_rule(
     results: list[ClaimResult], keyword_ledger: list[dict[str, Any]] | None,
 ) -> list[ClaimResult]:
     """Per Oracle claim (SG-15 (3)): a denied posting term named, as a whole token
     and case-folded, in a claim that is not ``not_applicable`` and outside the
-    claim's own denial segment → ``unbacked`` ``deniedTermNamed``. A claim the
+    claim's own denial segment and outside a clause that says the person will learn
+    it (:func:`_in_learning_clause`) → ``unbacked`` ``deniedTermNamed``. A claim the
     Oracle marked not applicable (an honest denial, a stated limit, letter form, an
     employer fact) is never read. Never raises."""
     forms = _denied_forms(keyword_ledger)
@@ -464,6 +493,8 @@ def apply_denied_term_rule(
                     continue
             except Exception:  # noqa: BLE001 — a failed exemption check holds (fail-closed)
                 pass
+            if _in_learning_clause(text, m.start(), m.end()):
+                continue
             params = {**(r.verdict.detail_params or {}), "term": text[m.start():m.end()], "concept": concept}
             out[i] = ClaimResult(claim=r.claim, verdict=ClaimVerdict(
                 verdict="unbacked", checker="grounding", evidence=list(r.verdict.evidence),
