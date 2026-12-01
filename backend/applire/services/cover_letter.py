@@ -5422,7 +5422,7 @@ async def _update_ats_report_letter(
     terminal_review=None,
     critic: bool = True,
     keep_reports_on_failure: bool = False,
-) -> None:
+) -> bool:
     """ADR-039 — letter twin of services/cv.py:_update_ats_report.
 
     Engine errors leave ats_report NULL, never raise — an audit failure must
@@ -5478,6 +5478,8 @@ async def _update_ats_report_letter(
     from applire.services.review_signals import open_points_check as _open_points_check
 
     _carried = _open_points_check(cl)
+    # Sorbet F-9: the pending marker this re-check starts under (see services/cv.py).
+    _started_marker = _audit_state.started_marker(cl)
     if previous_report is None and _audit_state.terminal_row(cl) is not None:
         previous_report = {"checks": [_audit_state.terminal_row(cl)]}
     _terminal_kept: dict | None = None
@@ -5629,6 +5631,14 @@ async def _update_ats_report_letter(
         or (keep_reports_on_failure and _audit_reason not in ("render_failed", "placement_unavailable")
             and cl.truthfulness_report is not None)
     )
+    # Sorbet F-9: a newer save replaced the marker this re-check started under —
+    # write nothing (that save's re-check is queued; see services/cv.py).
+    if not await _audit_state.claim_settle(db, cl, _started_marker):
+        _doc_id = cl.id
+        await db.rollback()
+        await db.refresh(cl)  # the caller holds the stored state (the newer save's)
+        logger.info("Cover letter %s: re-check outdated by a newer save, result not written", _doc_id)
+        return False
     _audit_state.record_audit(
         cl, ran=_audit_ran, reason=_audit_reason, carried=_carried, terminal=_terminal_kept,
     )
@@ -5792,6 +5802,7 @@ async def _update_ats_report_letter(
         previous=previous_report, origin=getattr(cl, "origin", None),
     )
     await db.commit()
+    return True
 
 
 async def _with_held_item_limits(cl: GeneratedCoverLetter, db: AsyncSession) -> dict | None:

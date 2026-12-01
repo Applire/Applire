@@ -153,4 +153,42 @@ describe("useAuditRecheck (Sorbet F-8)", () => {
     await advance(RECHECK_POLL_MS * 3);
     expect(urls).toHaveLength(0);
   });
+
+  it("a page read requested before a save does not settle that save (F-9)", () => {
+    stubReads([() => ok({ audit_pending: true })]);
+    const { result } = renderHook(() => useAuditRecheck(URL_A, vi.fn()));
+    const before = result.current.readToken();
+    act(() => result.current.start());
+    act(() => result.current.noteRead({ audit_pending: false }, before));
+    expect(result.current.pending).toBe(true);
+    act(() => result.current.noteReadFailed(before));
+    expect(result.current.readFailed).toBe(false);
+    const after = result.current.readToken();
+    act(() => result.current.noteRead({ audit_pending: false }, after));
+    expect(result.current.pending).toBe(false);
+  });
+
+  it("a page read for another document is dropped (F-9)", () => {
+    stubReads([() => ok({ audit_pending: true })]);
+    const { result, rerender } = renderHook(({ url }) => useAuditRecheck(url, vi.fn()), {
+      initialProps: { url: URL_A as string | null },
+    });
+    const forA = result.current.readToken();
+    rerender({ url: "/api/cv/b/ats-report" });
+    act(() => result.current.noteRead({ audit_pending: true }, forA));
+    expect(result.current.pending).toBe(false);
+  });
+
+  it("a new save clears a failed-read state and polls again after 3 s (F-9)", async () => {
+    const { urls } = stubReads([down, () => ok({ audit_pending: true })]);
+    const { result } = renderHook(() => useAuditRecheck(URL_A, vi.fn()));
+    act(() => result.current.start());
+    await advance(RECHECK_POLL_MS);
+    expect(result.current.readFailed).toBe(true);
+    act(() => result.current.start());
+    expect(result.current.readFailed).toBe(false);
+    expect(result.current.pending).toBe(true);
+    await advance(RECHECK_POLL_MS);
+    expect(urls).toHaveLength(2); // 3 s after the new save, not 6 s after the failure
+  });
 });
