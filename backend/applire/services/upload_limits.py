@@ -7,8 +7,9 @@ readers then unpack or render from it. ``zipfile`` never reads a member past
 the size it declares, so declared sizes bound what a reader can unpack.
 
 * A Word CV: python-docx keeps every part of the archive in memory and parses
-  each XML part, so the whole archive is bounded (50 MB unpacked), each XML
-  part (5 MB) and each member's compression ratio (200 to 1 above 1 MB).
+  each XML part, so the whole archive is bounded (50 MB unpacked), each part
+  it parses as XML (5 MB; chosen by the content type the package declares, as
+  the reader chooses it) and each member's compression ratio (200 to 1 above 1 MB).
 * A LinkedIn export: only four CSV files are read, so each of those is bounded
   (5 MB, same ratio) and its row count (5,000);
   the members the reader never opens are never unpacked.
@@ -72,15 +73,59 @@ def _check_ratio(info: zipfile.ZipInfo) -> None:
         raise UploadTooLarge("a file in the archive is compressed beyond any real document")
 
 
+_CONTENT_TYPES = "[Content_Types].xml"
+
+
+def _is_xml(content_type: str) -> bool:
+    content_type = content_type.strip().lower()
+    return content_type.endswith("+xml") or content_type in ("application/xml", "text/xml")
+
+
+def _xml_parts(archive: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> list[zipfile.ZipInfo]:
+    """The members the Word reader parses as XML. The reader picks a part's
+    parser by the content type the package declares for it (an Override for
+    the part's name, else a Default for its extension), not by its name; the
+    content-type list and the relationship parts it parses by name."""
+    by_name = [i for i in infos if i.filename == _CONTENT_TYPES or i.filename.lower().endswith(".rels")]
+    listing = next((i for i in by_name if i.filename == _CONTENT_TYPES), None)
+    if listing is None:
+        return by_name  # no package: python-docx refuses it before parsing a part
+    if listing.file_size > WORD_MAX_XML_PART_BYTES:
+        raise UploadTooLarge("a part of the document is larger than the bound")
+    from lxml import etree
+
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
+    try:
+        root = etree.fromstring(archive.read(listing), parser)
+    except etree.XMLSyntaxError:
+        return by_name  # unreadable list: the reader refuses the package
+    defaults: dict[str, str] = {}
+    overrides: dict[str, str] = {}
+    for entry in root:
+        tag = etree.QName(entry).localname if isinstance(entry.tag, str) else ""
+        if tag == "Default":
+            defaults[entry.get("Extension", "").lower()] = entry.get("ContentType", "")
+        elif tag == "Override":
+            overrides[entry.get("PartName", "").lstrip("/").lower()] = entry.get("ContentType", "")
+    parsed = list(by_name)
+    for info in infos:
+        name = info.filename.lower()
+        content_type = overrides.get(name) or defaults.get(name.rsplit(".", 1)[-1] if "." in name else "", "")
+        if _is_xml(content_type) and info not in parsed:
+            parsed.append(info)
+    return parsed
+
+
 def check_word(archive: zipfile.ZipFile) -> None:
     """Refuse a Word archive whose parts declare more than the bounds allow."""
     infos = _check_members(archive)
     if sum(info.file_size for info in infos) > WORD_MAX_UNPACKED_BYTES:
         raise UploadTooLarge("the document unpacks to more than the bound")
     for info in infos:
-        if info.filename.lower().endswith((".xml", ".rels")) and info.file_size > WORD_MAX_XML_PART_BYTES:
-            raise UploadTooLarge("a part of the document is larger than the bound")
         _check_ratio(info)
+    for info in _xml_parts(archive, infos):
+        if info.file_size > WORD_MAX_XML_PART_BYTES:
+            raise UploadTooLarge("a part of the document is larger than the bound")
 
 
 def check_word_bytes(data: bytes) -> None:

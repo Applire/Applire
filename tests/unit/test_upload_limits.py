@@ -153,6 +153,59 @@ def test_a_word_xml_part_larger_than_the_bound_is_refused(small_bounds):
     _both_readers_refuse(_docx({"word/extra.xml": _random(1_100_000)}, stored=("word/extra.xml",)))
 
 
+def _renamed_main_part(padding: int, name: str = "word/body.dat") -> bytes:
+    """A Word CV whose main document part has a name without ``.xml``: the reader
+    finds and parses it by the content type the package declares for it."""
+    import random
+
+    src = zipfile.ZipFile(io.BytesIO(_docx()))
+    filler = bytes(97 + b % 10 for b in random.Random(5).randbytes(padding))  # letters, ratio about 2
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "word/document.xml":
+                head, sep, rest = data.partition(b"?>")
+                dst.writestr(name, head + sep + b"<!--" + filler + b"-->" + rest, compress_type=zipfile.ZIP_STORED)
+                continue
+            if info.filename == "[Content_Types].xml":
+                data = data.replace(b'PartName="/word/document.xml"', f'PartName="/{name}"'.encode())
+            if info.filename == "_rels/.rels":
+                data = data.replace(b"word/document.xml", name.encode())
+            dst.writestr(info, data)
+    return out.getvalue()
+
+
+def test_a_main_part_named_without_xml_is_still_read(small_bounds):
+    assert "Anna Beispiel" in extract_docx_text(_renamed_main_part(1_000))
+
+
+def test_a_part_the_package_declares_as_xml_is_bounded_whatever_its_name(small_bounds):
+    _both_readers_refuse(_renamed_main_part(1_100_000))
+    _both_readers_refuse(_renamed_main_part(1_100_000, name="word/media/image1.png"))
+
+
+def test_a_content_type_list_larger_than_the_bound_is_refused_before_it_is_read(small_bounds, monkeypatch):
+    import random
+
+    src = zipfile.ZipFile(io.BytesIO(_docx()))
+    filler = bytes(97 + b % 10 for b in random.Random(6).randbytes(1_100_000))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename == "[Content_Types].xml":
+                data = data.replace(b"?>", b"?><!--" + filler + b"-->", 1)
+            dst.writestr(info, data)
+    read: list[str] = []
+    real_read = zipfile.ZipFile.read
+    monkeypatch.setattr(zipfile.ZipFile, "read", lambda self, name, pwd=None: read.append(
+        getattr(name, "filename", name)) or real_read(self, name, pwd))
+    with pytest.raises(upload_limits.UploadTooLarge):
+        upload_limits.check_word_bytes(out.getvalue())
+    assert "[Content_Types].xml" not in read
+
+
 def test_a_word_part_that_unpacks_past_the_ratio_is_refused_unread(small_bounds):
     bomb = _docx({"word/media/filler.bin": b"\0" * 900_000})
     assert len(bomb) < 100_000
