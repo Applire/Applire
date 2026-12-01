@@ -139,7 +139,7 @@ def test_the_prompt_shows_the_job_context_only_when_there_is_one():
 def test_prompt_v5_carries_the_employer_rule():
     from applire.prompts import statement_check as sc
 
-    assert sc.STATEMENT_CHECK_PROMPT_VERSION == "v5"
+    assert sc.STATEMENT_CHECK_PROMPT_VERSION == "v4+employer-rule"
     s = sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
     assert 'An employer part is never a reason for "not_backed".' in s
     assert "the job context never backs it" in s
@@ -284,7 +284,7 @@ def test_the_cv_prompt_is_v4_byte_for_byte():
         assert hashlib.sha256(sc.build_statement_check_prompt(**kw, job_context=jc).encode()).hexdigest() == CV_PROMPT_SHA256
     assert sc.statement_check_system("letter") == sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
     assert sc.statement_check_system("cover_letter") == sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER
-    assert sc.STATEMENT_CHECK_PROMPT_VERSIONS == {"cv": "v4", "letter": "v5"}
+    assert sc.STATEMENT_CHECK_PROMPT_VERSIONS == {"cv": "v4", "letter": "v4+employer-rule"}
 
 
 def test_the_letter_prompt_alone_carries_the_employer_rule():

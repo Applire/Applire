@@ -345,7 +345,7 @@ async def apply_statement_check(
     model = str(getattr(provider, "model", "") or getattr(provider, "model_name", "") or type(provider).__name__)
     sem = asyncio.Semaphore(STATEMENT_CHECK_PARALLEL)
     bound = _Bound(STATEMENT_CHECK_MAX_CALLS)
-    system = sc.statement_check_system(kind)  # SG-20: v5 for a letter, v4 for a CV (the builder drops a CV's job context)
+    system = sc.statement_check_system(kind)  # SG-20: v4 + the employer rule for a letter, v4 for a CV (the builder drops a CV's job context)
 
     if kind == "cv":
         results = [*results, *_level_lines(results, tailored_data, raw if isinstance(raw, dict) else {})]

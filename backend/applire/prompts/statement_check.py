@@ -24,18 +24,18 @@ from typing import Any, Iterable, Mapping
 
 
 #: The prompt's version, recorded with every measurement of it.
-#: v5 (ruling SG-20, 2026-12-01): a sentence's employer part is judged against the
+#: "v4+employer-rule" (ruling SG-20, 2026-12-01; letters only): v4 plus ONE rule — a sentence's employer part is judged against the
 #: job context (from the job analysis), never against the profile, and can only make
 #: the answer "cannot_tell"; without a job context it is not judged. v4 said only
 #: "a statement that only describes the employer ... answer backed", and a letter's
 #: "Your X fits my experience in Y" was held on its employer part (9 wrong holds over
 #: the 82 stored documents, o/report-wave2.md).
-STATEMENT_CHECK_PROMPT_VERSION = "v5"  # the letter prompt
+STATEMENT_CHECK_PROMPT_VERSION = "v4+employer-rule"  # the letter prompt; not the three-rule "v5" trial of 2026-11-30
 STATEMENT_CHECK_PROMPT_VERSIONS: dict[str, str] = {"cv": "v4", "letter": STATEMENT_CHECK_PROMPT_VERSION}
 
 #: SG-20 (coordinator, 2026-12-01): the employer rule and the job-context block are a LETTER matter (the
 #: employer-fit sentence exists only in letters). A CV statement gets the v4 prompt byte for byte: replays
-#: showed the v5 rule text raising "not backed" on CV statements about the person (o/report-wave2.md).
+#: showed the employer-rule text raising "not backed" on CV statements about the person (o/report-wave2.md).
 #: The CV system prompt — v4, unchanged since 0ab12902.
 STATEMENT_CHECK_SYSTEM_PROMPT_CV = """Applire helps one person apply for one job. It keeps the person's profile (what they have recorded about their work, skills, qualifications and languages, and what they said they do not have), writes a CV and a cover letter from it, and checks every statement in those documents against the profile before the person sends them under their own name.
 
@@ -59,7 +59,7 @@ How to read:
 Reply with one JSON object and nothing else:
 {"analysis": "<at most 60 words: what the statement claims and which profile entry backs it or is missing>", "verdict": "backed" | "not_backed" | "cannot_tell", "profile_entry": "<the profile line you relied on, copied, or empty>"}"""
 
-#: The letter system prompt — v5 (SG-20): the employer part is judged against the job context only.
+#: The letter system prompt — v4 + the SG-20 employer rule (intro sentence + one bullet replaced): the employer part is judged against the job context only.
 STATEMENT_CHECK_SYSTEM_PROMPT_LETTER = """Applire helps one person apply for one job. It keeps the person's profile (what they have recorded about their work, skills, qualifications and languages, and what they said they do not have), writes a CV and a cover letter from it, and checks every statement in those documents against the profile before the person sends them under their own name.
 
 You do this check for one statement. You get the statement, where it stands in the document, the whole profile, sometimes a short job context taken from the job posting (facts about the employer, never about the person), and what simple word-by-word comparisons found. You decide whether the profile backs the statement as it is written.
