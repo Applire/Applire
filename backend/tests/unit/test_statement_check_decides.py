@@ -341,11 +341,11 @@ LANG_PROFILE = {"languages": [{"language": "Englisch", "level": "C1"}, {"languag
 
 
 def test_a_language_level_in_other_words_is_asked_and_held_at_three_of_five():
-    cv = {"languages": [{"language": "Englisch", "level": "C1"}, {"language": "Französisch", "level": "fließend"}]}
-    prov = ScriptedProvider({"Französisch: fließend": ["not_backed"] * 5})
+    cv = {"languages": [{"language": "Englisch", "level": "C1"}, {"language": "Französisch", "level": "sehr gut"}]}
+    prov = ScriptedProvider({"Französisch: sehr gut": ["not_backed"] * 5})
     out, unchecked = asyncio.run(stc.apply_statement_check(
         [], document_kind="cv", document_language="de", profile=LANG_PROFILE, provider=prov, tailored_data=cv))
-    assert unchecked == 0 and prov.calls.count("Französisch: fließend") == 5
+    assert unchecked == 0 and prov.calls.count("Französisch: sehr gut") == 5
     assert [(r.claim.location, r.verdict.verdict, r.verdict.detail_key) for r in out] == [
         ("languages[1].level", "unbacked", "statementNotBacked")]
 
