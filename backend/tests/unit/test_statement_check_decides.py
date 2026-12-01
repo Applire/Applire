@@ -328,3 +328,31 @@ def test_a_held_comparison_keeps_its_own_line_and_carries_no_reason():
         [chip], document_kind="cv", document_language="en", profile=PROFILE,
         provider=_Replies([("not_backed", "model text")] * 5), tailored_data={}))
     assert out[0].verdict.detail == "comparison line" and "reason" not in out[0].verdict.detail_params
+
+
+# ── C-8: a language line whose level is written differently is a statement ────
+
+LANG_PROFILE = {"languages": [{"language": "Englisch", "level": "C1"}, {"language": "Französisch", "level": "Grundkenntnisse"}]}
+
+
+def test_a_language_level_in_other_words_is_asked_and_held_at_three_of_five():
+    cv = {"languages": [{"language": "Englisch", "level": "C1"}, {"language": "Französisch", "level": "fließend"}]}
+    prov = ScriptedProvider({"Französisch: fließend": ["not_backed"] * 5})
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        [], document_kind="cv", document_language="de", profile=LANG_PROFILE, provider=prov, tailored_data=cv))
+    assert unchecked == 0 and prov.calls.count("Französisch: fließend") == 5
+    assert [(r.claim.location, r.verdict.verdict, r.verdict.detail_key) for r in out] == [
+        ("languages[1].level", "unbacked", "statementNotBacked")]
+
+
+def test_a_language_line_with_the_stored_level_or_already_flagged_is_not_added():
+    cv = {"languages": [{"language": "englisch", "level": "c1"}, {"language": "Französisch", "level": "C2"}]}
+    flagged = _result("Französisch: C2", verdict="inflated", key="levelNotRecorded", location="languages[1].level")
+    prov = ScriptedProvider({}, default="backed")
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [flagged], document_kind="cv", document_language="de", profile=LANG_PROFILE, provider=prov, tailored_data=cv))
+    assert [r.claim.location for r in out] == ["languages[1].level"]
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [], document_kind="cover_letter", document_language="de", profile=LANG_PROFILE, provider=prov,
+        tailored_data=cv, letter_data={}))
+    assert out == []

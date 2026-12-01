@@ -238,7 +238,7 @@ _DOC: dict[str, Entry] = {
         "fromLetterForm", "groundedUnion", "honestDenial", "noCheckableContent",
         "noCloseEvidence", "qualificationNamed", "triageEmployerFact",
         "postingTermNotHeld", "postingTermOtherLanguage",  # Sorbet WP-Q7 (MD-Q15)
-        "statementBacked", "statementCannotTell",  # ADR-103: the call's own non-flag answers
+        "statementBacked", "statementCannotTell", "levelNotCompared",  # ADR-103: the call's own non-flag answers
     )},
 
     # ── keyword buckets ──────────────────────────────────────────────────────────

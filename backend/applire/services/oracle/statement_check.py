@@ -50,7 +50,7 @@ from typing import Any, Iterable, Mapping
 
 from applire.content_log import content_logger
 from applire.prompts import statement_check as sc
-from applire.schemas.oracle import ClaimResult, ClaimVerdict
+from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -329,7 +329,7 @@ async def apply_statement_check(
 ) -> tuple[list[ClaimResult], int]:
     """The graded results with the call's verdicts, and the number of statements
     that could not be checked (the audit is then incomplete). Never raises."""
-    if provider is None or not results:
+    if provider is None or not (results or (tailored_data or {}).get("languages")):
         return results, 0
     from applire.services.profile.reconcile.stance import exclude_unconfirmed
 
@@ -342,6 +342,8 @@ async def apply_statement_check(
     sem = asyncio.Semaphore(STATEMENT_CHECK_PARALLEL)
     bound = _Bound(STATEMENT_CHECK_MAX_CALLS)
 
+    if kind == "cv":
+        results = [*results, *_level_lines(results, tailored_data, raw if isinstance(raw, dict) else {})]
     jobs: list[tuple[int, str]] = []
     for i, r in enumerate(results):
         if not _asked(r.verdict):
@@ -373,6 +375,45 @@ async def apply_statement_check(
     if unchecked:
         logger.warning("statement check: %d of %d statements not checked", unchecked, len(jobs))
     return out, unchecked
+
+
+def _fold(s: Any) -> str:
+    return " ".join(str(s or "").casefold().split())
+
+
+def _level_lines(results: list[ClaimResult], tailored_data: Mapping[str, Any] | None,
+                 profile: Mapping[str, Any]) -> list[ClaimResult]:
+    """C-8 (ADR-101 residual forms): a CV language line whose printed level is not
+    the stored level in other words ("fließend" for a stored "Grundkenntnisse",
+    "ILR 5" or "Expert / near-native" for a stored "C1") and that the level
+    comparison did not flag becomes a statement the call decides. Without it no
+    check reads the line at all. A line the comparison already flagged, or one that
+    prints the stored level, is not added."""
+    from applire.services.claim_placement import place_language
+
+    seen = {r.claim.location for r in results}
+    out: list[ClaimResult] = []
+    for i, row in enumerate((tailored_data or {}).get("languages") or []):
+        if not isinstance(row, Mapping):
+            continue
+        lang, level = str(row.get("language") or "").strip(), str(row.get("level") or "").strip()
+        if not lang or not level or f"languages[{i}].level" in seen or f"languages[{i}].language" in seen:
+            continue
+        hit = place_language(lang, dict(profile))
+        if hit is None:
+            continue
+        recorded = str(hit[1].get("level") or "").strip()
+        if _fold(level) == _fold(recorded):
+            continue
+        out.append(ClaimResult(
+            claim=Claim(text=f"{lang}: {level}", location=f"languages[{i}].level", kind="entry"),
+            verdict=ClaimVerdict(
+                verdict="unverifiable", checker="statement_check", detail_key="levelNotCompared",
+                detail=f'States "{level}" for {lang}; your profile records "{recorded or "no level"}" in other words.',
+                detail_params={"language": lang, "stated": level, "recorded": recorded or "\u2013"},
+            ),
+        ))
+    return out
 
 
 # ── the fixed rule that stays: a posting term the person denied (ADR-103 cl. 6b) ──
