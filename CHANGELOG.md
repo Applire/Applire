@@ -23,17 +23,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The CV's page-budget finding again lists which bullets to merge or drop; on real profiles that ranking had failed silently.
 - The CV review no longer asks to change the capitalisation of a skill to the profile's spelling.
 
+### What you say stays whose it is (Sorbet; #860)
+- **A result you give to your team, department or company stays theirs.** When you say "the team cut …" or "the plant reached …", your profile keeps it that way instead of turning it into your own achievement.
+- **Your answer to "which employer was that?" reaches your profile.** It is used to file what you said and is kept for later answers. Known limit: when a later answer repeats something you already placed, the placement you named is not yet applied automatically.
+- A skill is no longer recorded just because the topic of Applire's question named it.
+
 ### A "no" to something your profile holds is asked once (Sorbet; founder ruling GB-22)
 - When an answer says you never worked with something your profile lists, Applire asks before anything is written: „Bist Du sicher? Dein Profil nennt X: „…“. Hast Du mit X gearbeitet?" with the buttons „Stimmt, nie mit X gearbeitet" and „Doch, ich habe mit X gearbeitet". Only the first changes your profile: the skill is marked as never used and can be restored, X leaves the technology lists that name it, and job requirements stop counting it. The second changes nothing.
 - A stored "no" that your profile already contradicts gets the same question on the card of your stored "no" answers; there „Doch" withdraws the no.
 
 ### Imports (Sorbet)
+- **A second document's different summary is asked.** When a CV, LinkedIn or XING import has a profile summary that differs from the one you hold, the profile review asks: keep the current one or take the new one. An empty language is filled (#861).
+- **An import no longer fails as an unreadable file because the model wrote its answer twice.** A reply that holds the same answer twice is read once, at every step (this also stopped an interview answer from being reported as not saved). When an import gets a reply Applire cannot read at all, it asks once more before telling you the file could not be read.
 - **A second document that says something else about a filled field asks you.** When a CV, LinkedIn or XING import gives a different language level, certificate issuer or date, degree field, dates or grade, or publication details than your profile holds, your profile keeps its value and the profile review asks which one is right. The same fact in another form (a more precise date, "Muttersprache" for "Native", "1.7" for "1,7") is not asked. The question names the entry it is about.
 - **A failed import says it was tried twice.** An import whose merge timed out is retried once automatically. If the second try fails too, the message says so and nothing is changed.
 - When the model's reply holds a second, corrected answer, the profile merge keeps the corrected one instead of failing or keeping the first.
 - An unreadable model reply during an interview turn answers "your answer was not saved" instead of an unnamed conflict error.
 
 ### Open points: the headline says what holds (Sorbet)
+- **A final-review point that only asks to show a result your profile records no longer holds the download;** it is shown as a suggestion. A point that asks to show something your profile does not record still holds.
+- **A final-review point about words that are not in the document is checked before the review loop stops,** also when the rewrite returned the draft unchanged. Such a point is sent back to the review once and, when its words are still not found, shown without holding.
 - **After a cover letter is shortened to fit its page, its last review is treated like every final review.** A statement your profile does not back holds the download, a style point is shown as a suggestion, and a rejection without a reason is one point for you to decide. Nothing is rewritten after that review.
 - The review card's headline now separates what holds the download from what is only to look at: „Download wartet auf 2 Punkte" · „1 weiterer Punkt zum Ansehen", or „Download bereit" · „1 Punkt zum Ansehen". The number of points is the same as before.
 
