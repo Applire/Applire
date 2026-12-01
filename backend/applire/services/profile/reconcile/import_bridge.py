@@ -329,6 +329,45 @@ def _union_certifications(
         changes.append(_added("certifications", "name", cert.name))
 
 
+def _union_summary(
+    merged: MasterProfileData,
+    incoming: MasterProfileData,
+    emitted_ops: list,
+    changes: list[FieldChange],
+    conflicts: list,
+    source: str,
+) -> list:
+    """Bug #861 — every language of the document's own summary reaches the
+    applier, whatever the op batch held. Returns the ``SetSummary`` ops it added
+    (the witness reads them with the model's).
+
+    Prompt-first category C: rule 10 of the merge prompt asks for set_summary
+    for every language the document has a summary in, also on a filled slot
+    (wave 3 of Sorbet security-and-gate-2), and the model still left a
+    differing summary out in 6 of 30 replays of the captured second imports
+    (prompt v6, ``gpt-6-luna@eu``, n = 5; 0 of 7 under the old "empty slot
+    only" rule). The summary is the document's own text, a fact like a
+    certificate (#190): copying it is no judgement (ADR-062 cl. 1). The
+    applier decides as for a model op: fill an empty slot, nothing for an equal
+    text, a keep-mine / take-the-new-one question for a differing one."""
+    from applire.services.profile.reconcile.apply import _apply_set_summary
+    from applire.services.profile.reconcile.ops import SetSummary
+
+    summary = getattr(incoming, "professional_summary", None)
+    if summary is None:
+        return []
+    emitted = {getattr(o, "lang", None) for o in emitted_ops if isinstance(o, SetSummary)}
+    added: list = []
+    for lang in ("de", "en"):
+        text = getattr(summary, lang, None)
+        if lang in emitted or not isinstance(text, str) or not text.strip():
+            continue
+        op = SetSummary(op="set_summary", lang=lang, text=text)
+        _apply_set_summary(op, merged, source, changes, conflicts, [])
+        added.append(op)
+    return added
+
+
 def _carry_skill_enrichment(
     merged: MasterProfileData, incoming: MasterProfileData
 ) -> None:
@@ -431,6 +470,10 @@ async def reconcile_import(
     _union_certifications(
         applied.profile, incoming, applied.changes, applied.matched,
         source=source, conflicts=applied.conflicts,
+    )
+    # #861 — the document's summary, every language the batch left out.
+    emitted_ops = emitted_ops + _union_summary(
+        applied.profile, incoming, emitted_ops, applied.changes, applied.conflicts, source,
     )
     # D-5 — a certificate this import added under a translated or renamed title
     # of one the profile held: ONE model call, applied as a match_existing

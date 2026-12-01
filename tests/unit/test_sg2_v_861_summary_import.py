@@ -112,14 +112,15 @@ async def _vault(db) -> dict:
     return [r for r in rows if (r.profile_json or {}).get("work_experience")][-1].profile_json
 
 
-async def _import(db, source="cv_upload"):
+async def _import(db, source="cv_upload", ops=None):
     from applire.providers.embedding.noop import NoopEmbeddingProvider
     from applire.schemas.profile import MasterProfileData
     from applire.services.profile import _apply_merge
 
     return await _apply_merge(
         db, MasterProfileData.model_validate(_incoming()), source=source,
-        emb_provider=NoopEmbeddingProvider(), provider=_Provider(OPS), user_id=HARNESS_USER_ID,
+        emb_provider=NoopEmbeddingProvider(), provider=_Provider(OPS if ops is None else ops),
+        user_id=HARNESS_USER_ID,
     )
 
 
@@ -174,6 +175,37 @@ async def test_a_differing_summary_is_asked_and_an_empty_language_is_filled(db, 
     assert pj["professional_summary"]["en"] == NEW_EN  # an empty slot is simply filled
     assert [(c["section"], c["existing_value"], c["incoming_value"]) for c in _open(pj)] == [
         ("professional_summary", STORED_DE, NEW_DE)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ops", [[], OPS[:1], OPS[1:]], ids=["model-emits-none", "model-emits-de", "model-emits-en"])
+async def test_the_documents_summary_reaches_the_applier_whatever_the_model_emitted(db, ops):
+    """Category C (prompt-first): the rewritten rule 10 asks for set_summary for
+    every language the document has, also on a filled slot, and the model still
+    left it out in 6 of 30 replays (prompt v6, n = 5). The summary is the
+    document's own text, a fact like a certificate (#190's union): the import
+    bridge hands every language the batch left out to the same applier."""
+    await _seed(db)
+    await _import(db, ops=ops)
+    pj = await _vault(db)
+    assert pj["professional_summary"] == {"de": STORED_DE, "en": NEW_EN}
+    assert [(c["existing_value"], c["incoming_value"]) for c in _open(pj)] == [(STORED_DE, NEW_DE)]
+
+
+@pytest.mark.asyncio
+async def test_a_document_summary_equal_to_the_stored_one_asks_nothing(db):
+    from applire.providers.embedding.noop import NoopEmbeddingProvider
+    from applire.schemas.profile import MasterProfileData
+    from applire.services.profile import _apply_merge
+
+    await _seed(db)
+    same = _incoming()
+    same["professional_summary"] = {"de": "  " + STORED_DE}
+    await _apply_merge(db, MasterProfileData.model_validate(same), source="cv_upload",
+                       emb_provider=NoopEmbeddingProvider(), provider=_Provider([]), user_id=HARNESS_USER_ID)
+    pj = await _vault(db)
+    assert pj["professional_summary"]["de"] == STORED_DE
+    assert _open(pj) == []
 
 
 @pytest.mark.asyncio
