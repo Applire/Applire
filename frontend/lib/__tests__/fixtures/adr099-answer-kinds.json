@@ -52,6 +52,10 @@
     "resolver": "ask_true"
   },
   {
+    "kind": "oracle:statementNotBacked",
+    "resolver": "ask_true"
+  },
+  {
     "kind": "oracle:subjectTenureExceeds",
     "resolver": "ask_true"
   },
