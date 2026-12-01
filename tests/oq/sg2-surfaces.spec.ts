@@ -7,14 +7,17 @@
  * missing" note shows on a held and on a clean card (GB-26, SG-8); the denial check
  * sits on the row of the stored "no" with its two answers, then the badge and
  * "Wiederherstellen" (GB-22, SG-2 / SG-6), and in the interview as a plain two-button
- * question; a timed-out import tried twice says so (SG-9). page.route() mocks only.
+ * question; a timed-out import tried twice says so (SG-9); after a section save the
+ * review and the download wait for the server's re-check instead of saying "ready"
+ * (F-8). page.route() mocks only.
  * The mobile lane runs the same scenes in tests/oq/mobile/sg2-surfaces.spec.ts.
  */
 import { ADMIN_USER, expect, test } from "../support/auth-fixture";
 import { answerOnce, stubInterview } from "./interview-receipt-fixtures";
 import {
-  FLOW_ID, denialCheckTurn, shot, stubCvReview, stubDenialProfile, stubImportRetried,
+  FLOW_ID, denialCheckTurn, shot, stubCvRecheck, stubCvReview, stubDenialProfile, stubImportRetried,
 } from "./sg2-surfaces-fixtures";
+import { FLOW_ID as EDIT_FLOW_ID, stubDocuments } from "./edit-tab-stub";
 
 const CV_PAGE = `/flow/${FLOW_ID}/cv`;
 
@@ -193,5 +196,67 @@ test.describe("SG-9 — an import tried twice (desktop)", () => {
       ),
     ).toBeVisible({ timeout: 15_000 });
     await shot(page, "sg2-import-retried-en-desktop");
+  });
+});
+
+test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
+  test.use({ authUser: { ...ADMIN_USER, ui_language: "de" } });
+  const CHECKING = "Applire prüft Deine Änderung gerade noch – versuche es in ein paar Sekunden noch einmal.";
+  const panel = (page: import("@playwright/test").Page) => page.getByTestId("sidebar-body");
+
+  async function saveIntroduction(page: import("@playwright/test").Page) {
+    await page.getByTestId("sidebar-tab-edit").click();
+    await panel(page).getByTestId("edit-section-row-introduction").click();
+    await panel(page).getByTestId("section-textarea").fill("Produktionsleiter mit 14 Jahren Erfahrung in der Serienfertigung.");
+    await panel(page).getByTestId("section-save").click();
+    const scope = page.getByRole("button", { name: "Nur für diesen Lebenslauf" });
+    if (await scope.isVisible().catch(() => false)) await scope.click();
+  }
+
+  test("save → still checking, buttons off, review loading → the held card, no reload", async ({ page }) => {
+    await stubDocuments(page, "de");
+    const wire = await stubCvRecheck(page, { afterSave: true, pendingReads: 2 });
+    let navigations = 0;
+    page.on("framenavigated", (f) => { if (f === page.mainFrame()) navigations += 1; });
+    await page.goto(`/flow/${EDIT_FLOW_ID}/cv`);
+    await expect(page.getByTestId("review-verdict")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("document-download-btn")).toBeEnabled();
+
+    await saveIntroduction(page);
+    await expect(page.getByTestId("document-download-hold")).toHaveText(CHECKING);
+    await expect(page.getByTestId("document-download-btn")).toBeDisabled();
+    await expect(page.getByTestId("document-download-docx-btn")).toBeDisabled();
+    await page.getByTestId("sidebar-tab-review").click();
+    await expect(panel(page).getByTestId("review-loading")).toHaveText("Prüfung wird geladen …");
+    await expect(page.getByText("Nichts braucht Dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
+    await shot(page, "f8-recheck-running-de-desktop");
+
+    // the poll reads every 3 s; the third read after the save is the settled, held report
+    await expect(panel(page).getByTestId("review-verdict")).toHaveText(/^Download wartet auf \d+ Punkt/, { timeout: 20_000 });
+    await expect(page.getByTestId("document-download-hold")).toHaveText(/^Herunterladen geht, sobald Du/);
+    await expect(page.getByTestId("document-download-btn")).toBeDisabled();
+    expect(wire.patches).toBe(1);
+    expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
+    expect(wire.reads).toContain("held");
+    expect(navigations).toBe(1);
+    await shot(page, "f8-recheck-settled-held-de-desktop");
+  });
+
+  test("a read that fails during the re-check: 'not checked' under the checking line, never ready", async ({ page }) => {
+    await stubDocuments(page, "de");
+    const wire = await stubCvRecheck(page, { afterSave: true, pendingReads: 1, failWhilePending: true });
+    await page.goto(`/flow/${EDIT_FLOW_ID}/cv`);
+    await expect(page.getByTestId("review-verdict")).toBeVisible({ timeout: 30_000 });
+    await saveIntroduction(page);
+    await page.getByTestId("sidebar-tab-review").click();
+    await expect(panel(page).getByTestId("review-verdict")).toHaveText(CHECKING, { timeout: 15_000 });
+    await expect(panel(page).getByTestId("review-surface")).toContainText("Nicht geprüft");
+    await expect(page.getByTestId("document-download-hold")).toHaveText(CHECKING);
+    await expect(page.getByTestId("document-download-btn")).toBeDisabled();
+    await expect(page.getByTestId("document-download-docx-btn")).toBeDisabled();
+    await expect(page.getByText("Nichts braucht Dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
+    await expect(page.getByText("Download bereit")).toHaveCount(0);
+    expect(wire.reads).toContain("down");
+    await shot(page, "f8-recheck-read-failed-de-desktop");
   });
 });

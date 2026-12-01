@@ -4,11 +4,13 @@
 // tests/oq/sg2-surfaces-fixtures.ts — page.route stubs for the Sorbet SG2-F surfaces
 // (desktop and mobile OQ): the review card's headline (GB-20 / RULING SG-4), its optional
 // "still missing" note (GB-26 / SG-8), the denial check on the card of stored "no"
-// answers and in the interview (GB-22 / SG-2, SG-6), and an import tried twice (SG-9).
+// answers and in the interview (GB-22 / SG-2, SG-6), an import tried twice (SG-9), and
+// the re-check of a saved edit (F-8).
 // Served review payloads come from frontend/lib/__tests__/fixtures/served-row-kinds.json.
 // Synthetic personas only; no backend is reached. Not a spec.
 import { readFileSync } from "node:fs";
 import type { Page, Route } from "@playwright/test";
+import { CV_ID as EDIT_CV_ID } from "./edit-tab-stub";
 
 const SERVED = JSON.parse(
   readFileSync(new URL("../../frontend/lib/__tests__/fixtures/served-row-kinds.json", import.meta.url), "utf-8"),
@@ -242,4 +244,68 @@ export async function stubImportRetried(page: Page, lang: "de" | "en") {
       ? json(r, { import_id: "imp-sg9", status: "pending" }, 202)
       : json(r, []),
   );
+}
+
+// ── F-8: the re-check of a saved edit (MD-G9 D-4, read side) ─────────────────────
+
+type ServedDoc = { ats: Record<string, unknown> & { report: unknown }; truth: unknown };
+const servedDoc = (name: string) =>
+  JSON.parse(
+    readFileSync(new URL(`../../frontend/lib/__tests__/fixtures/${name}`, import.meta.url), "utf-8"),
+  ) as ServedDoc;
+
+export interface RecheckWire {
+  /** Every read of the CV's ats-report door, in order: what it answered. */
+  reads: Array<"ready" | "pending" | "held" | "down">;
+  patches: number;
+}
+
+/**
+ * The CV page of tests/oq/edit-tab-stub.ts (every call stubbed) with its ats-report
+ * door driven through a re-check: a decided ("kept") report until a section save
+ * (`afterSave: true`) or from the start, then `pendingReads` reads of
+ * `audit_pending: true` carrying the pre-edit report, then the served held report
+ * (or, with `failWhilePending`, a 503 on every read after the first pending one).
+ * The served payloads are the backend-written fixtures (served-kept-cv.json,
+ * served-held-cv.json), so `audit_pending` has the real response shape.
+ */
+export async function stubCvRecheck(
+  page: Page,
+  opts: { afterSave: boolean; pendingReads?: number; failWhilePending?: boolean },
+): Promise<RecheckWire> {
+  const kept = servedDoc("served-kept-cv.json");
+  const held = servedDoc("served-held-cv.json");
+  const wire: RecheckWire = { reads: [], patches: 0 };
+  let pendingLeft = opts.pendingReads ?? 2;
+  let started = !opts.afterSave;
+  let settled = false;
+  await page.route(`**/api/cv/${EDIT_CV_ID}/ats-report`, (r) => {
+    if (!started) {
+      wire.reads.push("ready");
+      return json(r, kept.ats);
+    }
+    if (opts.failWhilePending && wire.reads.includes("pending")) {
+      wire.reads.push("down");
+      return json(r, { detail: "unavailable" }, 503);
+    }
+    if (pendingLeft > 0) {
+      pendingLeft -= 1;
+      wire.reads.push("pending");
+      return json(r, { ...kept.ats, audit_pending: true });
+    }
+    settled = true;
+    wire.reads.push("held");
+    return json(r, held.ats);
+  });
+  await page.route(`**/api/cv/${EDIT_CV_ID}/truthfulness-report`, (r) =>
+    json(r, { report: settled ? held.truth : kept.truth }),
+  );
+  await page.route(`**/api/cv/${EDIT_CV_ID}/sections/*`, (r) => {
+    if (r.request().method() !== "PATCH") return r.fallback();
+    wire.patches += 1;
+    started = true;
+    const id = r.request().url().split("/").pop()!;
+    return json(r, { html: "<html><body><p>saved</p></body></html>", overrides_applied: [id], resolved_gaps: [] });
+  });
+  return wire;
 }
