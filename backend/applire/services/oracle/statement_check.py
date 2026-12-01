@@ -50,6 +50,7 @@ from typing import Any, Iterable, Mapping
 
 from applire.content_log import content_logger
 from applire.prompts import statement_check as sc
+from applire.prompts import statement_reason as sr
 from applire.schemas.oracle import Claim, ClaimResult, ClaimVerdict
 
 logger = logging.getLogger(__name__)
@@ -258,16 +259,16 @@ REASON_MAX_CHARS = 400
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]")
 
 
-def plain_reason(text: str | None) -> str:
+def plain_reason(text: str | None, limit: int = REASON_MAX_CHARS) -> str:
     """The call's analysis as the card's reason: control and direction characters out,
-    whitespace collapsed, at most :data:`REASON_MAX_CHARS` characters (cut at a word,
-    with an ellipsis). Shown as text, never as markup (the web escapes it; the agent
+    whitespace collapsed, at most *limit* characters (:data:`REASON_MAX_CHARS`; cut at a
+    word, with an ellipsis). Shown as text, never as markup (the web escapes it; the agent
     door marks it as document content)."""
     s = " ".join(_CONTROL.sub(" ", text or "").split())
-    if len(s) <= REASON_MAX_CHARS:
+    if len(s) <= limit:
         return s
-    cut = s[:REASON_MAX_CHARS - 1]
-    cut = cut.rsplit(" ", 1)[0] if " " in cut[REASON_MAX_CHARS // 2:] else cut
+    cut = s[:limit - 1]
+    cut = cut.rsplit(" ", 1)[0] if " " in cut[limit // 2:] else cut
     return cut.rstrip(" ,;:") + "\u2026"
 
 
@@ -399,9 +400,116 @@ async def apply_statement_check(
         ))
         for i, part in zip(held, parts):
             out[i] = ClaimResult(claim=out[i].claim, verdict=_with_part(out[i].verdict, part))
+    # MD-SG20 (gate run 1, item (e)): the card's reason in the document's language. Only a
+    # held statement whose reason does not read as that language; after the employer-part
+    # call, which reads the reason as the judge wrote it. Never changes a verdict.
+    target = sr.language_name(document_language)
+    if target is not None:
+        reworded = [i for i, r in enumerate(out)
+                    if r.verdict.checker == "statement_check" and r.verdict.detail_key == "statementNotBacked"
+                    and (r.verdict.detail_params or {}).get("reason")
+                    and not reads_as((r.verdict.detail_params or {}).get("reason"), document_language)]
+        texts = await asyncio.gather(*(
+            _reason_in_language(provider, model, str(out[i].verdict.detail_params["reason"]), document_language,
+                                sem, bound)
+            for i in reworded
+        ))
+        for i, text in zip(reworded, texts):
+            out[i] = ClaimResult(claim=out[i].claim, verdict=_with_reason(out[i].verdict, text))
     if unchecked:
         logger.warning("statement check: %d of %d statements not checked", unchecked, len(jobs))
     return out, unchecked
+
+
+# ── MD-SG20: the reason in the document's language ─────────────────────────────
+
+REASON_STAGE = "statement_reason"
+_REASON_CACHE: "OrderedDict[str, str]" = OrderedDict()
+#: A few function words per language (a fact about words, not a judgement): a text
+#: reads as a language when it holds at least two of its words and more of them than
+#: of any other listed language. A language without a list never "reads as" itself, so
+#: its reasons are always reworded (cost only, never a verdict).
+_FUNCTION_WORDS = {
+    "de": frozenset("der die das und nicht ist eine ein einen mit von zu den im auf für sich auch als bei dass "
+                    "wird werden nur aber oder des dem kein keine nach über wie diese dieser es sie er".split()),
+    "en": frozenset("the and not is a an with of to in on for as by that it be only but or this does do "
+                    "are was were no from which there their has have".split()),
+}
+_WORD = re.compile(r"[^\W\d_]+")
+
+
+def reads_as(text: str | None, code: str | None) -> bool:
+    lang = (code or "").strip().lower()[:2]
+    own = _FUNCTION_WORDS.get(lang)
+    if not own:
+        return False
+    words = [w.casefold() for w in _WORD.findall(text or "")]
+    hits = {k: sum(w in v for w in words) for k, v in _FUNCTION_WORDS.items()}
+    return hits[lang] >= 2 and all(hits[lang] > n for k, n in hits.items() if k != lang)
+
+
+def _numbers_kept(before: str, after: str) -> bool:
+    """A fact over the rewrite: every number the reason writes in digits is still
+    stated (in digits or words), and the rewrite states no number the reason does not."""
+    from applire.services.oracle.audit import _number_tokens
+
+    digits = {d.lstrip("0") or "0" for d in re.findall(r"\d+", re.sub(r"(?<=\d)[.,](?=\d)", "", before))}
+    said, rewritten = _number_tokens(before), _number_tokens(after)
+    return digits <= rewritten and rewritten <= said
+
+
+async def _reason_in_language(provider: Any, model: str, reason: str, code: str | None, sem: asyncio.Semaphore,
+                              bound: _Bound) -> str | None:
+    """The reason in the document's language, or None (no call left, a failure, a
+    timeout, an unreadable reply, a reply that lost or changed a number or does not read as the
+    language). Never raises."""
+    from applire.providers.llm.debug_log import llm_log_stage
+    from applire.providers.llm.usage import current_attribution, llm_usage_context
+
+    language = sr.language_name(code)
+    if language is None:
+        return None
+    prompt = sr.build_statement_reason_prompt(reason=reason, language=language)
+    key = hashlib.sha256(f"{model}\x00{sr.STATEMENT_REASON_SYSTEM_PROMPT}\x00{prompt}".encode()).hexdigest()
+    hit = _REASON_CACHE.get(key)
+    if hit is not None:
+        _REASON_CACHE.move_to_end(key)
+        return hit
+    if not bound.take(1):
+        return None
+    try:
+        att = current_attribution()  # the MD-G32 pattern: the usage row names this call
+        async with sem:
+            with llm_usage_context(stage=REASON_STAGE, document_kind=att.document_kind, document_id=att.document_id,
+                                   application_id=att.application_id, user_id=att.user_id), \
+                    llm_log_stage(REASON_STAGE):
+                reply = await asyncio.wait_for(
+                    provider.aparse_json(prompt, system=sr.STATEMENT_REASON_SYSTEM_PROMPT, temperature=0.0,
+                                         max_tokens=sr.STATEMENT_REASON_MAX_TOKENS, disable_thinking=True),
+                    timeout=STATEMENT_CHECK_TIMEOUT_S,
+                )
+    except Exception as exc:  # noqa: BLE001 — the original reason stays
+        logger.warning("reason-language call failed (%s); the reason stays as written", type(exc).__name__)
+        return None
+    text = sr.read_reason(reply)
+    text = plain_reason(text, sr.REASON_REWRITE_MAX_CHARS) if text else None
+    if not text or not _numbers_kept(reason, text) or ((code or "")[:2].lower() in _FUNCTION_WORDS
+                                                       and not reads_as(text, code)):
+        return None
+    _REASON_CACHE[key] = text
+    if len(_REASON_CACHE) > _CACHE_MAX:
+        _REASON_CACHE.popitem(last=False)
+    return text
+
+
+def _with_reason(held: ClaimVerdict, text: str | None) -> ClaimVerdict:
+    """The held verdict with the reason in the document's language; ``None`` keeps it."""
+    params = dict(held.detail_params or {})
+    params["reason_language"] = "rewritten" if text else "unavailable"
+    if not text:
+        return held.model_copy(update={"detail_params": params})
+    params["reason"] = text
+    return held.model_copy(update={"detail_params": params, "detail": f"{NOT_BACKED_LINE} {text}"})
 
 
 # ── SG-20 / MD-SG12: the employer-part call on a held letter statement ─────────

@@ -4062,6 +4062,16 @@ def _placed_flag(flag: ClaimVerdict, placed: str | None) -> ClaimVerdict:
     })
 
 
+def _seam_item_key(claim: Claim) -> tuple[str | None, str]:
+    return (claim.location, claim.text)
+
+
+def _decided_by_the_call(verdict: ClaimVerdict) -> bool:
+    """MD-SG18: the statement check read this statement and answered (its replies
+    are stored on every decided verdict, backed, held or "cannot tell")."""
+    return bool((verdict.detail_params or {}).get("statement_check_replies"))
+
+
 def _resolve_placement(
     candidate: _SeamCandidate, corresponds: object, quote: object
 ) -> tuple[ClaimVerdict, bool, str | None]:
@@ -4094,6 +4104,7 @@ async def _resolve_letter_placements(
     profile: Any,
     provider: Any | None,
     grading: dict[str, Any],
+    unanswered: list[tuple[str | None, str]] | None = None,
 ) -> int:
     """Ask the placement question for every letter claim it could matter for and
     patch the answered accusations into ``results`` in place. Returns the number of
@@ -4101,7 +4112,8 @@ async def _resolve_letter_placements(
     into ``placement_unavailable``: the audit is incomplete for them). The
     owner-language check that follows an answered placement keeps the named-anchor
     path's own rule (MD-Q11: no grant, the flag stands). Never raises past the
-    caller's own fail-safe."""
+    caller's own fail-safe. ``unanswered`` (MD-SG18) collects each unanswered
+    claim's key, so a statement the call then decides is not counted twice."""
     lines = _position_lines(profile)
     paragraphs = ((letter_data or {}).get("body") or {}).get("paragraphs") or []
     candidates: list[_SeamCandidate] = []
@@ -4171,6 +4183,8 @@ async def _resolve_letter_placements(
     for slot, (verdict, was_unavailable) in zip(slots, resolved):
         results[slot] = ClaimResult(claim=results[slot].claim, verdict=verdict)
         unavailable += int(was_unavailable)
+        if was_unavailable and unanswered is not None:
+            unanswered.append(_seam_item_key(results[slot].claim))
     # The reader's position re-graded to the owner-language check: judge it now
     # (its own rule, MD-Q11 — no grant, the flag stands; a grant keeps the claim).
     follow = [(slot, c) for slot, c in zip(slots, candidates) if c.placement_followup is not None]
@@ -4403,7 +4417,10 @@ async def audit_document(
         resolved = [(c.unavailable_verdict, True) for c in judgement_sink]
     # ADR-068 cl. 2a text attachment (T-5): an unanswered cross-language line
     # leaves the audit incomplete — "not re-checked" (MD-G13), never clean.
-    cross_language_text_unavailable = 0
+    seam_items_unavailable = 0
+    # MD-SG18: the claims whose seam item did not answer; one the statement check then
+    # decides is not counted (the call decided it), any other is (MD-G13).
+    seam_unanswered: list[tuple[str | None, str]] = []
     for sink_idx, (verdict, unavailable) in enumerate(resolved):
         result_idx = pending_result_indices[sink_idx]
         claim = results[result_idx].claim
@@ -4411,7 +4428,7 @@ async def audit_document(
         if unavailable:
             judgement_unavailable += 1
             if judgement_sink[sink_idx].cross_language_text:
-                cross_language_text_unavailable += 1
+                seam_unanswered.append(_seam_item_key(claim))
 
     # D-6/D-7 (fix round after adv/holds): where a reader places a sentence that
     # names no employer is the placement seam's judgement; it runs on the graded
@@ -4433,8 +4450,10 @@ async def audit_document(
                     ledger_backings=backings,
                     scope_steps=scope_steps,
                 ),
+                unanswered=seam_unanswered,
             )
             judgement_unavailable += placement_unavailable
+            placement_unavailable = 0  # MD-SG18: counted per claim below
         except Exception as _exc:
             # MD-G13: the wrong-employer check did not run — incomplete, never clean.
             placement_unavailable = max(placement_unavailable, 1)
@@ -4512,6 +4531,12 @@ async def audit_document(
             statement_check_unavailable = max(1, len(results))
             logger.error("Oracle statement check failed — the audit is incomplete (%s)", type(_exc).__name__)
 
+    # MD-SG18 (precedent GB-27 / MD-G13): a placement or cross-language text item that
+    # did not answer, on a statement the call then DECIDED, leaves nothing unchecked;
+    # on any other statement the audit stays incomplete ("not re-checked").
+    decided = {_seam_item_key(r.claim) for r in results if _decided_by_the_call(r.verdict)}
+    seam_items_unavailable += sum(1 for key in seam_unanswered if key not in decided)
+
     from applire.services.finding_registry import stamp_truthfulness_model
 
     # ADR-099 cl. 2 (WP-B): every verdict row carries its delivery class + resolver.
@@ -4519,7 +4544,7 @@ async def audit_document(
     # unanswered placement item does (MD-G13 "not re-checked"): same count, same hold.
     report = TruthfulnessReport.from_results(
         document_kind, results, judgement_unavailable=judgement_unavailable,
-        placement_unavailable=placement_unavailable + cross_language_text_unavailable + statement_check_unavailable,
+        placement_unavailable=placement_unavailable + seam_items_unavailable + statement_check_unavailable,
     )
     report.statement_check_unavailable = statement_check_unavailable
     return stamp_truthfulness_model(report)

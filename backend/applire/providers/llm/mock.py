@@ -950,6 +950,12 @@ class MockLLMProvider(LLMProvider):
         if "whose part of the sentence the reason finds unsupported" in system_lower:
             return {"part": "candidate"}
 
+        # MD-SG20 — the reason-language call on a held statement (statement_check.
+        # _reason_in_language). The mock gives no rewrite, so a mock-stack card keeps the
+        # mock reader's reason exactly as written.
+        if "write the same reason in the language named in the request" in system_lower:
+            return {}
+
         # ADR-068 (amended 2026-08-08) — the pre-grading sentence-triage seam
         # (services/oracle/audit.py's ``_run_sentence_triage``). Same #264
         # lesson: unrecognised here, every mock-stack letter audit would run
