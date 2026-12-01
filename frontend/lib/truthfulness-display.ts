@@ -112,6 +112,10 @@ export function claimableConceptSet(concepts: string[] | undefined): Set<string>
  * concept has RELATED vault evidence, just not a literal hit — a third state
  * that is neither a red flag nor a green pass (#249). Excluded from the flagged
  * set here, exactly as `TruthfulnessPanel` excludes it from its red headline.
+ *
+ * ADR-103 (GB-27, SG-13): the state softens a WORD comparison's miss only. The
+ * statement check read the whole profile and the person's limits and decides, so
+ * its "not backed" on such a chip is a point (the server's `_flagged_claims`).
  */
 export function isRelatedClaim(
   c: TruthfulnessClaimResult,
@@ -119,6 +123,7 @@ export function isRelatedClaim(
 ): boolean {
   return (
     c.verdict.verdict === "unbacked" &&
+    c.verdict.checker !== "statement_check" &&
     c.claim.kind === "skill" &&
     claimableSet.has(foldSkillText(c.claim.text))
   );
