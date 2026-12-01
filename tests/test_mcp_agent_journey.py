@@ -79,6 +79,10 @@ _ALLOWED_SUMMARY_KEYS = {
     "skills_count",
     "completeness",
     "merge_conflicts",
+    # #861 (F-7): per parked dispute its kind (`summary` / `other`) and section —
+    # never a value — and the one fixed sentence naming the profile review.
+    "merge_conflicts_waiting",
+    "merge_conflicts_next_step",
     # #615 (ADR-063 amended 2026-08-28, second entry; ADR-058 door parity): the
     # merge's own honesty fact — `merge_status: applied | partial` and the
     # `not_applied` list of entries of the document the caller JUST submitted

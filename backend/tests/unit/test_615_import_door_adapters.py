@@ -399,6 +399,9 @@ def test_mcp_profile_summary_reports_merge_status_and_not_applied():
         # build-2 adversarial F-F: a source cut at the extraction cap is stated
         # (pinned in test_source_truncation_receipt.py)
         "source_truncated",
+        # #861 (F-7): what waits and how to answer it (pinned in
+        # tests/unit/test_sg2_f_import_conflicts_waiting.py)
+        "merge_conflicts_waiting", "merge_conflicts_next_step",
     }
     assert summary["merge_status"] == "partial"
     assert summary["not_applied"] == [
