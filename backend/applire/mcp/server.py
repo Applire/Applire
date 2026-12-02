@@ -21,7 +21,8 @@ Applire MCP Server — Iteration 8 — Agent Flow & Ingestion (ADR-010 amended 2
 Exposes the full JD → profile → gap-fill → CV tailoring workflow as MCP tools
 and resources so AI agents can drive the process autonomously.
 
-Transport: stdio (Community Edition).  SSE is reserved for Cloud Edition.
+Transports: stdio (`python -m applire.mcp`) and, when the operator switches it on,
+Streamable HTTP at `/mcp` served by the backend (ADR-106, `mcp/http.py`).
 
 Tools:
   analyze_jd        — analyse a job description text or URL
@@ -307,7 +308,16 @@ def _agent_call(fn):
 async def _agent_call_body(fn, args, kwargs):
     """The identity-checked body of :func:`_agent_call` (unchanged by ADR-093)."""
     try:
-        if mcp_identity.bound() is None:
+        door_user = mcp_identity.door_user()
+        if door_user is not None:
+            # ADR-106 cl. 3: the /mcp guard resolved this request's token a
+            # moment ago (one request = one call, MD-3 holds) — not resolved twice.
+            user = door_user
+        elif mcp_identity.network_door_serving():
+            # Fails closed: on the network door the binding is mandatory; never
+            # the process binding, never the harness (ADR-106 cl. 3/4).
+            raise mcp_identity.AgentCallRefused(mcp_identity.NETWORK_UNBOUND_MESSAGE)
+        elif mcp_identity.bound() is None:
             user = await mcp_identity.revalidate(None)
         else:
             async with get_db() as db:

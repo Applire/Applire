@@ -18,8 +18,9 @@
 """
 Entry point: python -m applire.mcp
 
-Starts the Applire MCP server.  Only stdio transport is supported in the
-Community Edition.  SSE transport is reserved for the Cloud Edition.
+Starts the Applire MCP server on stdio. The remote door (Streamable HTTP at
+``/mcp``, ADR-106) is not this process: the backend serves it when the operator
+sets ``MCP_HTTP_ENABLED=true``.
 
 Usage:
     cd backend
@@ -80,6 +81,8 @@ def _install_stderr_logging() -> None:
         root.addHandler(handler)
         root.setLevel(settings.log_level.upper())
     install_secret_redaction(*root.handlers)
+    # ADR-106 cl. 9: the SDK's DEBUG lines carry tool arguments (vault content).
+    logging.getLogger("mcp").setLevel(logging.WARNING)
     # One switch (ADR-087 cl. 9 amended 2026-11-18): at LOG_LEVEL=DEBUG content
     # lines go to their own file, never to stderr.
     from applire.content_log import configure_content_logging
@@ -92,8 +95,9 @@ def main() -> None:
     transport = os.environ.get("MCP_TRANSPORT", "stdio").lower()
     if transport != "stdio":
         print(
-            f"ERROR: MCP_TRANSPORT={transport!r} is not supported in the Community Edition. "
-            "Only 'stdio' is available.",
+            f"ERROR: MCP_TRANSPORT={transport!r} is not supported by `python -m applire.mcp`; "
+            "it speaks stdio only. For remote clients, set MCP_HTTP_ENABLED=true on the "
+            "backend and connect to <APPLIRE_BASE_URL>/mcp (ADR-106).",
             file=sys.stderr,
         )
         sys.exit(1)

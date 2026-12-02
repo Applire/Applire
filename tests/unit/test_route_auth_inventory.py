@@ -37,6 +37,11 @@ PUBLIC_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 PUBLIC_MOUNTS = frozenset({"/static"})
+#: ADR-106 cl. 3 — the remote agent door authenticates itself: its guard
+#: (``applire.mcp.http.McpDoor``) resolves an agent-scope bearer before the MCP
+#: SDK sees the request, and answers 404 below ``/mcp``. Only that endpoint
+#: class may sit on these paths. Adding a line here is an ADR amendment.
+SELF_AUTHENTICATED_ROUTES = frozenset({"/mcp", "/mcp/{rest:path}"})
 UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -62,6 +67,10 @@ def audit(app: FastAPI) -> list[str]:
                 problems.append(f"mount {route.path} is not allowlisted")
             continue
         if not isinstance(route, APIRoute):
+            from applire.mcp.http import McpDoor
+
+            if route.path in SELF_AUTHENTICATED_ROUTES and isinstance(getattr(route, "endpoint", None), McpDoor):
+                continue
             problems.append(f"non-API route {getattr(route, 'path', route)!r} is not allowlisted")
             continue
         calls = _calls(route)
@@ -176,3 +185,21 @@ def test_checker_reports_an_unknown_mount():
     app = _bare()
     app.mount("/files", StaticFiles(directory="."), name="files")
     assert audit(app) == ["mount /files is not allowlisted"]
+
+
+def test_the_mcp_door_is_allowlisted_only_with_its_own_guard():
+    """ADR-106 cl. 3: a different endpoint on /mcp is reported."""
+    from starlette.routing import Route
+
+    from applire.mcp.http import routes
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    app.router.routes.extend(routes())
+    assert audit(app) == []
+
+    async def bare(scope, receive, send):  # an unguarded ASGI app on the same path
+        pass
+
+    other = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    other.router.routes.append(Route("/mcp", endpoint=bare))
+    assert audit(other) == ["non-API route '/mcp' is not allowlisted"]

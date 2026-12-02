@@ -300,6 +300,9 @@ class Settings(BaseSettings):
     audit_log_retention_days: int = 730     # 0 = keep forever
     applire_agent_token: str = ""           # MCP stdio process only (S-5)
     mcp_transport: str = "stdio"
+    # ADR-106: the remote agent door (Streamable HTTP at /mcp), off by default.
+    mcp_http_enabled: bool = False
+    mcp_http_max_inflight: int = 3          # concurrent /mcp calls per user
     # S-1: unset is decided by presence, see ShippedDefaultBaseUrl. validate_default
     # must stay False, or pydantic turns the marker into a plain str and every
     # install reads as "configured" (mail on with localhost links, MD-32 broken).

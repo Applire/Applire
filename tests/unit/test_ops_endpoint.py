@@ -425,3 +425,17 @@ async def test_retired_profiles_reads_a_malformed_record_as_zero(client):
                              updated_at=datetime.now(timezone.utc)))
         await db.commit()
     assert (await client.get("/api/ops/health")).json()["retired_profiles"] == 0
+
+
+# --- ADR-106 cl. 10: the remote agent door's state ---------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_payload_names_the_remote_agent_doors_state(client, monkeypatch):
+    from applire.mcp import http as door_http
+
+    body = (await client.get("/api/ops/health")).json()
+    assert body["mcp_http"] == {"state": "off", "reason": None}
+    monkeypatch.setattr(door_http, "_state", door_http.DoorState("refused", "base_url_not_https"))
+    body = (await client.get("/api/ops/health")).json()
+    assert body["mcp_http"] == {"state": "refused", "reason": "base_url_not_https"}
