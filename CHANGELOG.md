@@ -6,6 +6,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Remote agent door at /mcp (Sorbet; ADR-106; #864)
+- **A second door to the agent tools: Streamable HTTP at `/mcp`.** The same tools and the same wrapper as stdio, so a tool behaves the same at both doors. It is meant for MCP clients that connect over the network: a Claude Desktop or claude.ai custom connector, or `claude mcp add --transport http`.
+- **Your agent token is the key.** The client sends it as `Authorization: Bearer apl_…`. No header, a token in the address, a cookie alone, a malformed, revoked, *api* or monitoring token, or a disabled owner is answered with 401 and `WWW-Authenticate: Bearer`. The REST API still refuses agent tokens.
+- **Off by default, and a wrong setting costs the door, not the instance.** `MCP_HTTP_ENABLED=true` switches it on; it is then served only when `APPLIRE_BASE_URL` is set, is not the default and is `https` (`http` for `localhost` only). Otherwise Applire starts without the door and logs one ERROR naming the reason. `MCP_HTTP_MAX_INFLIGHT` (default 3) bounds concurrent calls per person.
+- **Guarded before the protocol library sees a request.** Host must be your `APPLIRE_BASE_URL` host or loopback, a foreign browser origin gets 403, every request stands alone (no session to strand on restart), and `/mcp/` and below answer 404. The shipped nginx sends only the exact path `/mcp` to the backend, at most five requests per second per client address.
+- **Administration → Operator shows the door** as on, off or refused, with the reason in words (`GET /api/ops/health` gains an additive `mcp_http` key).
+- **The guide says what leaves your instance.** An AI client you connect sends what its agent reads to that client's vendor, and a connector stores your token there. Settings → Tokens advises one token per client and revoking it when you stop using the client. SELF-HOSTING §16 has the setup, including the public path a tailnet-only instance needs for connectors.
+
 ### The truthfulness check reads each statement against your whole profile (Sorbet; ADR-103; #863; founder rulings GB-24, GB-27, GB-31)
 - **One small model call per statement decides.** After the fixed checks, every statement of a CV or cover letter is read against your whole profile, including what you said when you stated a limit. The comparisons that decided by matching words (skills and posting terms, the place of a figure, language levels, credentials, and which role a fact belongs to) no longer hold or remove anything on their own; what they found is given to that call as a fact.
 - **Asked five times before it holds.** When the first answer is not "backed", the statement is asked four more times. It is held only when at least three of the five answers say your profile does not back it. When the check gets no usable answer, the document is held as "not re-checked", never delivered as checked.
@@ -278,6 +286,9 @@ Nothing is deleted or rewritten, and no model work runs. Shared links and API to
 - **English letters from a German profile (and the reverse) translate a single job title and other-language terms** instead of leaving them in the source language; names of employers, schools, degrees and qualifications stay as recorded.
 - **"Jetzt prüfen" no longer removes a document's truth and critic reports when the check cannot run.** The stored reports stay until new ones exist.
 - **The share target redirects relative to the address the browser used.** A posting shared from Android to the installed app now lands on the dashboard of the same host and port; before, the redirect named the frontend server's own origin.
+
+### Upgrade notes
+- **Remote agent door: nothing changes while `MCP_HTTP_ENABLED` stays off.** The two new settings (`MCP_HTTP_ENABLED`, `MCP_HTTP_MAX_INFLIGHT`) are optional, no migration runs, and the shipped nginx config gains a `/mcp` location that the backend answers with 404 while the door is off. A bind-mounted nginx config of your own needs the `location = /mcp` block from `nginx/self-hosted.conf` to use the door.
 
 ## [0.46.0-beta] – 2026-11-10 (Hazelnut build 8)
 
