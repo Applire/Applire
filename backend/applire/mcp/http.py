@@ -156,11 +156,14 @@ def pin_sdk_loggers() -> None:
 
     sdk = logging.getLogger(SDK_LOGGER)
     sdk.setLevel(logging.WARNING)
+    # The web process gives the root logger no handler, so an SDK record would
+    # reach stderr through Python's unscrubbed last-resort handler. One scrubbed
+    # handler of its own closes that; records still propagate to any root
+    # handler a process installs (the stdio entry point's, a test's capture).
     if not sdk.handlers:
         handler = logging.StreamHandler()
         handler.setFormatter(logging.Formatter("%(levelname)s [%(name)s] %(message)s"))
         sdk.addHandler(handler)
-        sdk.propagate = False
     install_secret_redaction(*sdk.handlers)
 
 
