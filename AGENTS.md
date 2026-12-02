@@ -64,7 +64,7 @@ applire-core/
 │       │   └── gap/             # Gap detection
 │       ├── models/              # SQLAlchemy ORM models
 │       ├── schemas/             # Pydantic request/response schemas
-│       ├── mcp/                 # MCP server (stdio transport)
+│       ├── mcp/                 # MCP server (stdio transport; remote door /mcp in http.py)
 │       ├── retention/           # GDPR retention worker
 │       └── templates/           # Jinja2 CV HTML templates
 ├── frontend/

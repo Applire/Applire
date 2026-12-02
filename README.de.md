@@ -172,7 +172,7 @@ Je schwächer das Modell deines Agenten, desto mehr von der eingebauten Pipeline
 
 ### Model Context Protocol (MCP)
 - **Nahtlose Integration**: First-Class-Unterstützung für Claude Desktop, ChatGPT, Cursor und eigene KI-Agenten
-- **Vom Agenten gelieferte Dokumente**: Agenten können Lebensläufe (base64-codiertes PDF, mit Klartext-Fallback) und Stellenbeschreibungen (Rohtext **oder** eine serverseitig ausgelesene URL) direkt über stdio einspeisen — ganz ohne Oberfläche
+- **Vom Agenten gelieferte Dokumente**: Agenten können Lebensläufe (base64-codiertes PDF, mit Klartext-Fallback) und Stellenbeschreibungen (Rohtext **oder** eine serverseitig ausgelesene URL) direkt über MCP einspeisen (stdio oder den Remote-Zugang `/mcp`) — ganz ohne Oberfläche
 - **Zustandsbehaftete Sitzungen**: Agenten können über eine stabile `flow_id` pausieren, fortsetzen und nach Unterbrechungen wieder aufsetzen
 - **Flow-Orchestrator**: Führt Agenten durch die richtige Reihenfolge (JD-Analyse → CV-Import → Lückenanalyse → Interview → Erzeugung)
 - **Datenminimal als Standard**: Schreib- und Einlese-Tools liefern Zusammenfassungen und Belege, nicht das Profil — `import_cv` berichtet, was es extrahiert hat, statt den Tresor zurückzuspiegeln. Das vollständige Profil ist verfügbar, wenn ein Agent es wirklich braucht — bewusst und beim Namen: `get_profile()` und die Ressource `profile://current`
@@ -235,7 +235,7 @@ APPLIRE_AGENT_TOKEN=apl_… python -m applire.mcp
 
 ### Agenten-Integration
 
-- **Model Context Protocol (MCP)**: stdio-Transport für lokale KI-Agenten
+- **Model Context Protocol (MCP)**: stdio-Transport für lokale KI-Agenten; dazu ein optionaler, standardmäßig ausgeschalteter Remote-Zugang über HTTPS unter `/mcp`
 - **REST-API**: Vollständige HTTP-API für entfernte Integrationen
 - **Flow-Orchestrator**: State Machine für mehrstufige Agenten-Workflows
 - **Sitzungs-Wiederherstellung**: Agenten können unterbrochene Sitzungen über `flow_id` fortsetzen
@@ -597,6 +597,15 @@ Applire. Sonst setze dort `APPLIRE_BASE_URL` auf die Adresse, unter der Applire
 aufgerufen wird (zum Beispiel `http://192.168.1.5` oder
 `https://applire.example.org`). Ist sie gesetzt, nimmt Applire Anmeldungen nur
 noch für diesen Hostnamen und für `localhost` an.
+
+**Remote-Zugang (optional).** Neben stdio kann Applire dieselben Werkzeuge auch
+über HTTPS unter `/mcp` anbieten, für Clients, die sich übers Netz verbinden
+(ein Custom Connector in Claude Desktop oder claude.ai, `claude mcp add --transport http`).
+Er ist standardmäßig aus und braucht `MCP_HTTP_ENABLED=true` und eine
+`APPLIRE_BASE_URL` mit `https`; der Client schickt dein Agent-Token als
+`Authorization: Bearer apl_…`. Lies vorher den Datenschutzhinweis und die
+Einrichtung in [SELF-HOSTING §16](docs/SELF-HOSTING.md) (auf Englisch): Was ein
+Agent aus deinem Applire liest, geht an den Anbieter dieses Clients.
 
 Aus einem Quellcode-Checkout startest du den Server stattdessen direkt:
 
