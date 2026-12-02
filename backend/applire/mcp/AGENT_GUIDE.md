@@ -19,7 +19,10 @@ renders. Applire never competes with you; you never bypass its checks.
   instance's backend) and carries `"env": {"APPLIRE_AGENT_TOKEN": "apl_…"}` —
   the `-e` without a value passes the client's variable into the container; the
   compose file stays as shipped. Without a valid token the server
-  does not start (its stderr says why). Every tool then reads and writes only
+  does not start (its stderr says why). **Over the remote door** (an instance
+  whose operator switched on `/mcp`), the client sends the same token as the
+  header `Authorization: Bearer apl_…` with every request instead; a request
+  without a valid token is answered with HTTP 401. Every tool then reads and writes only
   that person's vault, applications and documents; another person's id answers
   exactly like an id that does not exist. The token is re-checked on every call:
   if the person revokes it (or an admin disables the account), the next call is

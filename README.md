@@ -160,7 +160,7 @@ The weaker your agent's model, the more of Applire's built-in pipeline you can l
 
 ### Model Context Protocol (MCP)
 - **Seamless Integration**: First-class support for Claude Desktop, ChatGPT, Cursor, and custom AI agents
-- **Agent-supplied documents**: Agents can ingest CVs (base64-encoded PDF, with a plain-text fallback) and job descriptions (raw text **or** a URL scraped server-side) directly over stdio — no UI required
+- **Agent-supplied documents**: Agents can ingest CVs (base64-encoded PDF, with a plain-text fallback) and job descriptions (raw text **or** a URL scraped server-side) directly over MCP (stdio or the remote door `/mcp`) — no UI required
 - **Stateful Sessions**: Agents can pause, resume, and recover from interruptions via a stable `flow_id`
 - **Flow Orchestrator**: Guides agents through the correct sequence (JD analysis → CV import → gap analysis → interview → generation)
 - **Data-minimal by default**: Write and ingest tools return summaries and receipts, not the profile — `import_cv` reports what it extracted rather than echoing the vault back. The full profile is available when an agent actually needs it, deliberately and by name: `get_profile()` and the `profile://current` resource
