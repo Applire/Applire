@@ -35,7 +35,7 @@ from dataclasses import dataclass
 from typing import AsyncIterator, Literal
 from urllib.parse import urlsplit
 
-from applire.auth.throttle import Throttle, ThrottleSaturated
+from applire.auth.throttle import Throttle
 
 logger = logging.getLogger("applire.mcp.http")
 
@@ -45,6 +45,10 @@ DOOR_PATH = "/mcp"
 #: ``Authorization: Bearer apl_<8>_<43>`` — checked before any database work.
 _BEARER_RE = re.compile(r"(?i:bearer) (apl_[a-z0-9]{8}_[A-Za-z0-9_-]{43})")
 _TOKEN_SHAPE_RE = re.compile(r"apl_[a-z0-9]{8}_[A-Za-z0-9_-]{43}")
+#: A Host header: a name or IPv4, or a bracketed IPv6, with an optional port.
+_HOST_RE = re.compile(r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?")
+#: An Origin header: scheme://host[:port], nothing after it ("null" is refused).
+_ORIGIN_RE = re.compile(r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?")
 
 #: The 401 body: the existing Settings → Tokens pointer (cl. 3).
 UNAUTHORIZED_MESSAGE = (
@@ -239,7 +243,9 @@ async def serving() -> AsyncIterator[DoorState]:
 
 
 async def _send_json(send, status: int, body: dict, headers: list[tuple[bytes, bytes]] | None = None) -> None:
-    raw = json.dumps(body).encode("utf-8")
+    # Compact, like FastAPI's own bodies: a closed door's 404 is the same bytes
+    # as any other missing route's (no fingerprint that /mcp exists).
+    raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
     await send({
         "type": "http.response.start",
         "status": status,
@@ -264,15 +270,20 @@ async def _unauthorized(send, reason: str) -> None:
     )
 
 
+#: The longest a refusal is held. Refusals are delayed side by side, never
+#: queued behind each other: a burst of N bad requests waits at most this long
+#: each, and a person who mistyped a token while someone floods the door waits
+#: no longer either (adversarial pass, D2).
+TARPIT_CAP_SECONDS = 10.0
+
+
 async def _tarpit(keys: list[tuple[str, ...]]) -> None:
-    """Delay a refusal by the throttle's current spacing, then count it."""
+    """Delay a refusal by the throttle's current delay (capped), then count it."""
+    delay = min(TARPIT_CAP_SECONDS, max(auth_throttle.delay_for(key) for key in keys))
     for key in keys:
-        try:
-            async with auth_throttle.attempt(key):
-                await auth_throttle.wait(key)
-                auth_throttle.record_failure(key)
-        except ThrottleSaturated:
-            auth_throttle.record_failure(key)
+        auth_throttle.record_failure(key)
+    if delay > 0:
+        await auth_throttle._sleep(delay)
 
 
 def _header_values(scope, name: bytes) -> list[str]:
@@ -294,6 +305,17 @@ class McpDoor:
         manager = _manager
         if scope.get("type") != "http" or self.below or manager is None or scope.get("path") != DOOR_PATH:
             await _not_found(send)
+            return
+
+        # 0. Host and Origin must be well-formed authorities: the SDK's ``host:*``
+        # allow-list is a prefix match ("localhost:8011.evil.com" would pass).
+        host = _header_values(scope, b"host")
+        origin = _header_values(scope, b"origin")
+        if len(host) > 1 or (host and not _HOST_RE.fullmatch(host[0])):
+            await _send_json(send, 421, {"detail": "Invalid Host header"})
+            return
+        if len(origin) > 1 or (origin and not _ORIGIN_RE.fullmatch(origin[0])):
+            await _send_json(send, 403, {"detail": "Invalid Origin header"})
             return
 
         # 1. Shape — before any database session (cl. 3).
@@ -329,7 +351,14 @@ class McpDoor:
             await _unauthorized(send, "invalid")
             return
 
-        # 3. At most MCP_HTTP_MAX_INFLIGHT calls per user (cl. 6).
+        # 3. A stateless door has no server-initiated channel: only POST carries
+        # a call. A GET would open an SSE stream that never ends and holds one of
+        # the person's call slots (adversarial pass, D1).
+        if scope.get("method") != "POST":
+            await _send_json(send, 405, {"detail": "Method Not Allowed"}, [(b"allow", b"POST")])
+            return
+
+        # 4. At most MCP_HTTP_MAX_INFLIGHT calls per user (cl. 6).
         from applire.config import settings
 
         limit = max(1, int(settings.mcp_http_max_inflight or 1))

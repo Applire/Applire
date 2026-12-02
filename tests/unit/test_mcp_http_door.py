@@ -527,3 +527,75 @@ def test_a_bare_agent_token_is_scrubbed_from_any_text():
 
     raw = f"apl_abcdefgh_{'D' * 43}"
     assert raw not in scrub_secrets(f"tool failed for {raw} (x)")
+
+
+# ---------------------------------------------------------------------------
+# Adversarial pass (2026-12-02): D1 GET stream, D2 tarpit queue, D3 shapes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["GET", "DELETE", "PUT"])
+async def test_only_post_carries_a_call_and_nothing_else_takes_a_slot(client, db, method):
+    user = await _person(db)
+    _id, raw = await _token(db, user)
+    import asyncio
+
+    # A regression would open a never-ending SSE stream: bound the wait.
+    r = await asyncio.wait_for(
+        client.request(method, "/mcp", headers={**_auth(raw), "accept": "text/event-stream"}), timeout=10
+    )
+    assert r.status_code == 405 and r.headers["allow"] == "POST"
+    assert door_http._inflight == {}
+
+
+@pytest.mark.asyncio
+async def test_a_burst_of_refusals_is_delayed_side_by_side_never_queued(client, db, monkeypatch):
+    import asyncio
+
+    slept: list[float] = []
+
+    async def fake_sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr(door_http.auth_throttle, "_sleep", fake_sleep)
+    bad = _auth(f"apl_abcdefgh_{'E' * 43}")
+    for _ in range(15):  # make the keys hot
+        await client.post("/mcp", content=_rpc("tools/list"), headers=bad)
+    slept.clear()
+    results = await asyncio.gather(*[
+        client.post("/mcp", content=_rpc("tools/list"), headers=bad) for _ in range(20)
+    ])
+    assert {r.status_code for r in results} == {401}
+    assert len(slept) == 20 and max(slept) <= door_http.TARPIT_CAP_SECONDS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "extra, status",
+    [
+        ({"host": "applire.test:443.evil.com"}, 421),
+        ({"host": "localhost:8011.evil.com"}, 421),
+        ({"origin": "https://applire.test:443.evil.com"}, 403),
+        ({"origin": "null"}, 403),
+        ({"origin": "http://localhost:8011.evil.com"}, 403),
+        ({"origin": "https://applire.test/"}, 403),
+    ],
+)
+async def test_a_host_or_origin_that_only_starts_like_an_allowed_one_is_refused(client, db, extra, status):
+    user = await _person(db)
+    _id, raw = await _token(db, user)
+    r = await client.post("/mcp", content=_rpc("tools/list"), headers={**_auth(raw), **extra})
+    assert r.status_code == status, (extra, r.status_code)
+
+
+@pytest.mark.asyncio
+async def test_a_closed_door_answers_exactly_like_a_missing_route(db, monkeypatch):
+    from applire.main import app
+
+    _configure(monkeypatch, enabled=False)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as c:
+        door = await c.post("/mcp", content=_rpc("tools/list"), headers=HEADERS)
+        missing = await c.post("/no-such-route-xyz", content=_rpc("tools/list"), headers=HEADERS)
+    assert door.status_code == missing.status_code == 404
+    assert door.content == missing.content
