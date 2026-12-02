@@ -114,6 +114,10 @@ describe("TokensCard", () => {
     expect(dialog).toHaveTextContent("APPLIRE_AGENT_TOKEN");
     expect(dialog.textContent).toContain(`"APPLIRE_AGENT_TOKEN": "${SECRET_AGENT}"`);
     expect(dialog).toHaveTextContent("Restart the client afterwards.");
+    // ADR-106: advice on one token per client and on revoking (agent tokens only).
+    expect(screen.getByTestId("tokens-shown-once-advice")).toHaveTextContent(
+      "Use one token per AI client.",
+    );
     // #788 line 41: the snippet starts the agent inside the running backend —
     // `run … mcp` failed on any compose file without the `mcp` service.
     expect(dialog.textContent).toContain('"exec", "-T", "-e", "APPLIRE_AGENT_TOKEN", "backend", "python", "-m", "applire.mcp"');
@@ -171,6 +175,7 @@ describe("TokensCard", () => {
     render(withIntl(<TokensCard />));
     await user.click(await screen.findByTestId("tokens-agent-table-revoke"));
     const dialog = screen.getByTestId("tokens-revoke-dialog");
+    expect(screen.queryByTestId("tokens-shown-once-advice")).toBeNull();
     expect(dialog).toHaveTextContent("Revoke token “Agent one”?");
     expect(dialog).toHaveTextContent("An agent using this token stops at its next step.");
     await user.click(screen.getByTestId("tokens-revoke-dialog-confirm"));

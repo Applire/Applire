@@ -2431,6 +2431,21 @@
     "retiredProfile": "The upgrade found more than one profile. The newest — the one you have been seeing — is yours; {count, plural, one {an older one was} other {# older ones were}} set aside and can be restored from your pre-upgrade backup."
   },
   "ops": {
+  "mcpHttp": {
+    "label": "Remote agent door (/mcp)",
+    "state": {
+      "on": "on",
+      "off": "off",
+      "refused": "refused"
+    },
+    "reason": {
+      "base_url_unset": "APPLIRE_BASE_URL is not set. Set it to the https address people open Applire on.",
+      "base_url_default": "APPLIRE_BASE_URL still has the shipped default. Set it to the https address people open Applire on.",
+      "base_url_not_https": "APPLIRE_BASE_URL does not start with https. The door is served over https only (http is allowed for localhost).",
+      "open_signup_on": "Open sign-up is on. Switch it off before the door can be served.",
+      "unknown": "The backend names a reason this version does not know. See the backend log."
+    }
+  },
     "title": "Instance",
     "summaryOk": "Everything is fine",
     "summaryDegraded": "{count, plural, =1 {1 thing to check} other {# things to check}}",
@@ -2626,6 +2641,7 @@
     "createButton": "Create",
     "shownOnceTitle": "Your new token",
     "shownOnceWarning": "Copy it now — it is shown only this once.",
+    "agentTokenAdvice": "Use one token per AI client. A connector such as Claude Desktop stores the token at its vendor; revoke it here when you stop using that client.",
     "copy": "Copy",
     "copied": "Copied",
     "done": "Done, I have saved it",

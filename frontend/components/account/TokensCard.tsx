@@ -102,6 +102,7 @@ export function TokensCard() {
         setupHint={created?.scope === "api" ? t("apiSetupHint") : t("agentSetupHint")}
         snippet={created ? (created.scope === "api" ? apiSnippet(created.token) : agentSnippet(created.token)) : ""}
         after={created?.scope === "agent" ? t("agentSetupRestart") : undefined}
+        advice={created?.scope === "agent" ? t("agentTokenAdvice") : undefined}
         onDone={() => setCreated(null)}
       />
 

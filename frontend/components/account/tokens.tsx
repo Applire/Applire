@@ -213,6 +213,7 @@ export function ShownOnceDialog({
   setupHint,
   snippet,
   after,
+  advice,
   onDone,
   testId,
 }: {
@@ -220,6 +221,8 @@ export function ShownOnceDialog({
   setupHint: string;
   snippet: string;
   after?: string;
+  /** Advice shown under the snippet (agent tokens: one token per client, revoke when done). */
+  advice?: string;
   onDone: () => void;
   testId: string;
 }) {
@@ -253,6 +256,7 @@ export function ShownOnceDialog({
           <p className="mt-3 text-on-surface">{setupHint}</p>
           <CopyField value={snippet} tone="code" copyLabel={t("copy")} copiedLabel={t("copied")} />
           {after && <p className="mt-2 text-on-surface">{after}</p>}
+          {advice && <p data-testid={`${testId}-advice`} className="mt-2 text-on-surface">{advice}</p>}
         </>
       )}
     </Dialog>

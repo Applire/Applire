@@ -323,4 +323,44 @@ describe("OperatorPanel — Strawberry access statuses (S-16)", () => {
     render(<OperatorPanel />);
     expect(await screen.findByText("unavailable")).toBeInTheDocument();
   });
+
+  describe("remote agent door row (ADR-106)", () => {
+    async function openWith(mcp: unknown) {
+      const body = JSON.parse(JSON.stringify(HEALTHY));
+      if (mcp !== undefined) body.mcp_http = mcp;
+      vi.spyOn(globalThis, "fetch").mockResolvedValue(res(body));
+      render(<OperatorPanel />);
+      await waitFor(() => expect(screen.getByTestId("operator-panel")).toBeInTheDocument());
+      await userEvent.click(screen.getByTestId("operator-panel-toggle"));
+    }
+
+    it.each(["on", "off"])("state %s shows its word and no reason", async (state) => {
+      await openWith({ state, reason: null });
+      const row = screen.getByTestId("operator-panel-row-mcp-http");
+      expect(row).toHaveTextContent("mcpHttp.label");
+      expect(row).toHaveTextContent(`mcpHttp.state.${state}`);
+      expect(row).not.toHaveTextContent("mcpHttp.reason");
+    });
+
+    it.each(["base_url_unset", "base_url_default", "base_url_not_https", "open_signup_on"])(
+      "refused with %s shows the reason sentence",
+      async (reason) => {
+        await openWith({ state: "refused", reason });
+        const row = screen.getByTestId("operator-panel-row-mcp-http");
+        expect(row).toHaveTextContent("mcpHttp.state.refused");
+        expect(row).toHaveTextContent(`mcpHttp.reason.${reason}`);
+      },
+    );
+
+    it("an unknown reason code falls back to the generic sentence", async () => {
+      await openWith({ state: "refused", reason: "something_new" });
+      expect(screen.getByTestId("operator-panel-row-mcp-http")).toHaveTextContent("mcpHttp.reason.unknown");
+    });
+
+    it("an older backend without the key shows no row and does not crash", async () => {
+      await openWith(undefined);
+      expect(screen.getByTestId("operator-panel-row-database")).toBeInTheDocument();
+      expect(screen.queryByTestId("operator-panel-row-mcp-http")).toBeNull();
+    });
+  });
 });
