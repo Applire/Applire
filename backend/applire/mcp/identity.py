@@ -186,6 +186,48 @@ async def revalidate(db: AsyncSession) -> User:
     return user
 
 
+# ---------------------------------------------------------------------------
+# The network door (ADR-106 cl. 3): one request = one call, resolved by the guard
+# ---------------------------------------------------------------------------
+
+#: What a call on the network door answers when the guard's binding is missing.
+NETWORK_UNBOUND_MESSAGE = (
+    "Applire refused this call: the request carried no verified agent token. "
+    "Send your agent token (Settings → Tokens) in the Authorization header "
+    "(scheme: Bearer)."
+)
+
+#: The user the ``/mcp`` guard resolved for THIS request (``mcp/http.py``). Set
+#: only by the guard, after ``resolve_agent_token`` held, before the SDK runs.
+_door_user: ContextVar[User | None] = ContextVar("applire_mcp_door_user", default=None)
+
+#: True while this process serves the network door. A call in such a process
+#: that carries no guard binding is refused: it never falls through to the
+#: process binding or the harness (ADR-106 cl. 3 "fails closed", cl. 4).
+_network_door_serving = False
+
+
+def door_user() -> User | None:
+    return _door_user.get()
+
+
+def set_door_user(user: User):
+    return _door_user.set(user)
+
+
+def reset_door_user(token) -> None:  # noqa: ANN001
+    _door_user.reset(token)
+
+
+def network_door_serving() -> bool:
+    return _network_door_serving
+
+
+def mark_network_door_serving(on: bool) -> None:
+    global _network_door_serving
+    _network_door_serving = bool(on)
+
+
 def current_user() -> User | None:
     """The user of the running tool call (``None`` outside one)."""
     return _call_user.get()

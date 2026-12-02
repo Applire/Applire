@@ -38,6 +38,8 @@ _SHAPE_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?i)(illegal header value\s*)b?(['\"]).*?\2"), r"\1" + REDACTED),
     (re.compile(r"(?i)\b(bearer)\s+[^\s'\"<>,;]+"), r"\1 " + REDACTED),
     (re.compile(r"\bsk-[A-Za-z0-9][A-Za-z0-9_\-]{10,}"), REDACTED),
+    # A personal token without its "Bearer" (ADR-106 cl. 9).
+    (re.compile(r"apl_[a-z0-9]{8}_[A-Za-z0-9_-]{43}"), REDACTED),
 )
 
 

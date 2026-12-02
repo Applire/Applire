@@ -558,8 +558,8 @@ Everybody creates their own tokens under **Settings → Tokens**. A token is sho
 
 | Scope | Used for | How |
 |---|---|---|
-| **agent** | the MCP stdio server (`python -m applire.mcp`) only — acts as that person. The REST API answers it with 401. | environment variable `APPLIRE_AGENT_TOKEN` |
-| **api** | scripts against the REST API only. The MCP server refuses it. | `Authorization: Bearer apl_…` instead of a login cookie |
+| **agent** | the MCP agent door, stdio (`python -m applire.mcp`) and, when you switch it on, `/mcp` over HTTPS — acts as that person. Never `/api`: the REST API answers it with 401. | environment variable `APPLIRE_AGENT_TOKEN` (stdio) or `Authorization: Bearer apl_…` (`/mcp`) |
+| **api** | scripts against the REST API only. The MCP server and `/mcp` refuse it. | `Authorization: Bearer apl_…` instead of a login cookie |
 | **monitoring** | `GET /api/ops/health` only | created by an administrator under Administration → Monitoring |
 
 **Copy the token from the dialog, all of it.** After *Create*, the full token is shown once, in a dialog with a copy button. The token list behind it shows only the start of each token (`apl_xxxxxxxx_…`), and nothing can be read from that. A complete token is 56 characters: `apl_`, 8 lowercase letters or digits, `_`, then 43 characters. Check a stored token before you put it into a client config:
@@ -578,6 +578,37 @@ curl -H "Authorization: Bearer apl_…" http://localhost/api/profile/exists
 ```
 
 `GET /api/profile` returns the whole profile and answers 404 ("No profile found") until the first CV is imported. Write it without a trailing slash: `/api/profile/` is redirected (307).
+
+### Remote agent door (Streamable HTTP)
+
+Besides stdio, Applire can answer MCP clients over HTTPS at exactly `/mcp`, with the same tools and the same agent token. It is **off by default**; nothing changes until you switch it on.
+
+**Switch it on.** In `.env`:
+
+```
+MCP_HTTP_ENABLED=true
+APPLIRE_BASE_URL=https://applire.example.org
+# MCP_HTTP_MAX_INFLIGHT=3     # concurrent calls per person; more are refused
+```
+
+then `docker compose up -d`. The door is served only when `APPLIRE_BASE_URL` is set, is not the shipped default and starts with `https` (`http` is accepted only for `localhost` and `127.0.0.1`). If one of these fails, Applire still starts, **without** the door, and logs one ERROR naming the reason; Administration → Operator shows the door as on, off or refused, with the reason in words. Every start with the door on logs a WARNING "remote agent door ON at /mcp". Requests are accepted for the host of `APPLIRE_BASE_URL` (any port) and for loopback; a request from a browser page of another origin gets 403. The door keeps no session: every request stands alone, so a restart disconnects nobody. `/mcp/` and anything below it answer 404.
+
+**Connect a client.** Create an **agent** token under Settings → Tokens (one per client, see below), then:
+
+- **Claude Desktop / claude.ai:** Settings → Connectors → Add custom connector. URL `https://<your-host>/mcp`; in the connector's request-headers field add `Authorization: Bearer <agent token>`.
+- **Claude Code:**
+
+  ```bash
+  claude mcp add --transport http applire https://<your-host>/mcp --header "Authorization: Bearer apl_…"
+  ```
+
+A call without a valid token, with the token in the address, with a cookie alone, or with an *api* or monitoring token is answered with 401 and `WWW-Authenticate: Bearer`.
+
+**The instance must be reachable from the client.** Claude Desktop and claude.ai connectors connect from Anthropic's cloud, not from your computer, so the instance has to be reachable over HTTPS from the internet. An instance that lives only on your tailnet needs a public path for `/mcp` alone (for example Tailscale Funnel publishing only that path) or stays on stdio (below). Claude Code connects from your own machine and works wherever that machine reaches the instance. The shipped nginx sends only the exact path `/mcp` to the backend and limits it to five requests per second per client address.
+
+**What leaves your instance.** An AI client you connect sends what its agent reads from your Applire (your profile, your applications, the documents it asks for) to that client's vendor, under your own terms with that vendor. A connector stores your token at the vendor. Use one token per client, and revoke it under Settings → Tokens when you stop using that client; revoking also stops the document links handed out with it.
+
+### Stdio (local or over SSH)
 
 An **MCP client** configuration gains the token. The agent runs inside your running backend container (the same command the token dialog shows):
 

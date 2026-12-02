@@ -14,6 +14,7 @@ Applire is a JD-driven CV tailoring platform with three first-class consumers:
 |---|---|---|
 | Human (browser) | Next.js frontend → nginx → FastAPI | Built-in account sign-in (session cookie), optionally OIDC (ADR-091) |
 | AI Agent (local) | MCP stdio server (`python -m applire.mcp`) | Per-user agent token, `APPLIRE_AGENT_TOKEN` (ADR-091) |
+| AI Agent (remote, opt-in) | MCP over Streamable HTTP at `/mcp` (off by default, ADR-106) | The same agent token as `Authorization: Bearer apl_…` |
 | Developer | REST API via nginx (`/api/*`); Swagger `/docs` (needs a sign-in) | Session cookie or a personal API token (`Authorization: Bearer apl_…`) |
 
 The core workflow is always: **JD analysis → CV import → Gap analysis → Interview → CV generation**.
@@ -1513,7 +1514,7 @@ Operator-facing detail — backup, restore, secrets, the two topologies, upgradi
 - **Sessions.** Server-side rows, an `HttpOnly`, `SameSite=Lax` cookie (`Secure` when `COOKIE_SECURE`), 14 days idle / 90 days absolute. Every state-changing request carrying a cookie is origin-checked against the `Host` nginx forwards (or `APPLIRE_BASE_URL`, when the operator set it; whether it is set is decided by presence, never by comparing it with the default `http://localhost`); a bearer token is exempt. Login attempts are delayed, never locked, keyed on (email, client). On a client key that many people share (an outer proxy not named in `APPLIRE_TRUSTED_PROXY`, localhost, IPv6), an attempt that cannot start within 30 s is refused without a password check (MD-35 queue bound).
 - **First run.** An unclaimed instance prints a per-boot setup code in the backend log. Claiming converts the existing stub user in place (same row id, so an upgraded vault becomes the administrator's) — through `/setup`, or `python -m applire.admin create-admin`. This is done by the setup action, not by a migration.
 - **Invitations and resets.** Single-use, expiring links (invite 7 days, reset 1 hour), hashed at rest, carried in the URL fragment and POST bodies. Optional SMTP; without it the administrator hands the link over.
-- **Tokens.** `apl_…` bearer tokens, hashed at rest, re-validated on every call, with three scopes that never widen: *agent* (MCP stdio only), *api* (REST), *probe* (`/api/ops/health` only). Document links handed to an agent are HMAC-signed with a key derived from an instance secret held in `instance_state`, expire after 60 minutes and die with the token.
+- **Tokens.** `apl_…` bearer tokens, hashed at rest, re-validated on every call, with three scopes that never widen: *agent* (the MCP agent door only: stdio, and `/mcp` when the operator switches it on; never `/api`), *api* (REST), *probe* (`/api/ops/health` only). Document links handed to an agent are HMAC-signed with a key derived from an instance secret held in `instance_state`, expire after 60 minutes and die with the token.
 - **Audit.** Every administrative action writes one append-only row (who, what, when, target; no IP address).
 - **Test harness.** The legacy no-login mode exists only behind `AUTH_HARNESS`, re-checked on every request and refused outside a throwaway test database.
 
@@ -1738,6 +1739,18 @@ When the check holds a cover-letter sentence, a separate small call reads the se
 
 **Bounds:** at most 120 calls per audit, 8 in parallel, 20 s per call with one retry, temperature 0, reasoning off. Verdicts are reused while the statement, its place, the profile and the prompt are unchanged.
 
+### ADR-106 — A Second Door to the Agent Tools: Streamable HTTP at `/mcp` (accepted 2026-12, Sorbet)
+
+**Decision:** The existing MCP agent tools get a second door next to stdio: Streamable HTTP at exactly `/mcp` on the backend, in the Community Edition. It is the same tool set behind the same wrapper (ownership scoping, argument limits, error shapes), so a tool behaves the same at both doors. The caller's identity is the person's own **agent token**, sent as `Authorization: Bearer apl_…`; the scope is unchanged (an *api* or *probe* token is refused here, and the REST API still refuses an agent token).
+
+**Off by default.** The operator switches it on with `MCP_HTTP_ENABLED=true`. `MCP_HTTP_MAX_INFLIGHT` (default 3) bounds concurrent calls per person; a call above it is refused. With the switch on, the door is served only when `APPLIRE_BASE_URL` is set, is not the shipped default and is `https` (`http` only for `localhost` and `127.0.0.1`). Otherwise the backend still starts, **without** the door, and logs one ERROR naming the reason; the operator health endpoint reports `mcp_http` as `on`, `off` or `refused` with a reason code. Every start with the door on logs a WARNING. A wrong setting costs the door, never the instance.
+
+**The guard stands before the SDK.** Authentication, the Host and Origin check (Host = the host of `APPLIRE_BASE_URL`, any port, and loopback; no Origin passes, a foreign Origin gets 403) and the in-flight bound run in code of ours before a request reaches the MCP SDK. A refusal answers 401 with `WWW-Authenticate: Bearer`: no header, a token in the query string, a cookie alone, a malformed, wrong-scope or revoked token, a disabled owner.
+
+**Stateless JSON.** Each POST is one self-contained request and response; the server keeps no session, so a restart strands no client. `/mcp/` and anything below it answer 404. The reverse proxy sends exactly `/mcp` to the backend, rate limited and unbuffered; every other path stays with the frontend.
+
+**What it does not change.** The data an agent reads leaves Applire for the vendor of the AI client the person connected, under the person's own terms with that vendor, and a connector stores the token at that vendor; the self-hosting guide says so and advises one token per client and revocation when a client is no longer used. Managed authentication and metering of this door remain Cloud Edition concerns.
+
 **Why:** A comparison of words cannot tell a paraphrase from an invention. In two runs of a 20-application test set, the fixed comparisons held a correct document in 5 and in 10 of the 20 applications, and the one false statement that was delivered had passed all of them. The call that reads the whole profile caught that statement in every one of five replies.
 
 ### Master Profile JSONB Shape
@@ -1826,6 +1839,7 @@ This repository is the Community Edition. The table below documents what is and 
 | Profile Enrichment (Mode C, no-JD) | ✅ | ✅ |
 | Deterministic match score | ✅ | ✅ |
 | MCP Server (stdio) | ✅ | ✅ |
+| MCP remote door (Streamable HTTP at `/mcp`, opt-in, agent token as bearer; ADR-106) | ✅ | ✅ |
 | Flow Orchestrator | ✅ | ✅ |
 | GDPR Retention Worker | ✅ (configurable; user-artifact auto-delete off by default) | ✅ (strict, mandatory) |
 | Right to erasure (`DELETE /api/profile`, `DELETE /api/me/account`) | ✅ | ✅ |
@@ -1834,7 +1848,7 @@ This repository is the Community Edition. The table below documents what is and 
 | Auth enforcement (managed Zitadel OIDC) | ❌ | ✅ |
 | Recruiter features (ranking, matching, scoring — EU AI Act high-risk) | ❌ (candidate-side only, minimal risk) | ✅ (regulated module) |
 | Managed hosting | ❌ | ✅ |
-| MCP Cloud Layer (SSE + auth + metering) | ❌ | ✅ |
+| MCP Cloud Layer (managed auth + metering on the remote door) | ❌ | ✅ |
 | B2B multi-tenancy (RLS) | ❌ | ✅ |
 | Recruiter Intelligence | ❌ | ✅ |
 | S3 storage backend | ❌ | ✅ |

@@ -444,7 +444,12 @@ async def lifespan(app: FastAPI):
 
     consent_stop = asyncio.Event()
     consent_task = asyncio.create_task(run_refresher(consent_stop))
-    yield
+    # ADR-106: the remote agent door — decided, said, and (when on) served for the
+    # life of the process. A refused door never stops the start (cl. 2).
+    from applire.mcp.http import serving as mcp_door_serving
+
+    async with mcp_door_serving():
+        yield
     # Stop: renders still running or waiting are cancelled (uvicorn's
     # --timeout-graceful-shutdown has passed) and end failed, with the retry.
     from applire.services.render_slots import SHUTDOWN_WAIT_SECONDS, end_renders
@@ -532,6 +537,13 @@ from applire.auth.logfilter import AccessPathScope  # noqa: E402
 app.add_middleware(AccessPathScope)
 
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+# ADR-106: the remote agent door at exactly /mcp (404 below it); its guard answers
+# 404 too while the door is off or refused. Authenticated by the door itself.
+from applire.mcp.http import pin_sdk_loggers, routes as mcp_door_routes  # noqa: E402
+
+pin_sdk_loggers()
+app.router.routes.extend(mcp_door_routes())
 
 app.include_router(health.router)
 app.include_router(auth_router.router)

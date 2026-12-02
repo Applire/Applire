@@ -82,6 +82,15 @@ interface UsageReport {
   by_application?: unknown[];
 }
 
+/** The remote agent door (ADR-106). Absent on a backend that predates it. */
+interface McpHttpReport {
+  state: "on" | "off" | "refused";
+  reason: string | null;
+}
+
+const MCP_HTTP_STATES = ["on", "off", "refused"];
+const MCP_HTTP_REASONS = ["base_url_unset", "base_url_default", "base_url_not_https", "open_signup_on"];
+
 interface OpsHealthReport {
   status: OverallStatus;
   edition: string;
@@ -90,6 +99,7 @@ interface OpsHealthReport {
   checked_at: string;
   components: Partial<Record<ComponentName, ComponentReport>>;
   usage: UsageReport;
+  mcp_http?: McpHttpReport;
 }
 
 function formatGB(bytes: number): string {
@@ -340,6 +350,29 @@ export function OperatorPanel() {
               </div>
             );
           })}
+
+          {report.mcp_http && MCP_HTTP_STATES.includes(report.mcp_http.state) && (
+            <div
+              data-testid="operator-panel-row-mcp-http"
+              className="flex items-center justify-between gap-3"
+            >
+              <span className="text-on-surface">{t("mcpHttp.label")}</span>
+              <span className="text-right text-on-surface-variant">
+                {[
+                  t(`mcpHttp.state.${report.mcp_http.state}`),
+                  report.mcp_http.state === "refused" && report.mcp_http.reason
+                    ? t(
+                        MCP_HTTP_REASONS.includes(report.mcp_http.reason)
+                          ? `mcpHttp.reason.${report.mcp_http.reason}`
+                          : "mcpHttp.reason.unknown",
+                      )
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" — ")}
+              </span>
+            </div>
+          )}
 
           <div className="mt-2 border-t border-outline-variant pt-3">
             <p className="mb-1 font-bold text-on-surface">{t("tokens.heading")}</p>

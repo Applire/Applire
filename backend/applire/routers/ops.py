@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from applire.auth.deps_links import admin_or_probe
 from applire.config import settings
 from applire.content_log import content_logging_on
+from applire.mcp.http import state as mcp_door_state
 
 
 def _consent_settings_missing() -> list[str]:
@@ -88,6 +89,8 @@ async def ops_health(
         # RD-9 / MD-27: how many older duplicate profiles migration 0074 set aside —
         # a COUNT for the admin's post-upgrade notice, never the ids.
         "retired_profiles": _retired_count(retired),
+        # ADR-106 cl. 10: the remote agent door — on / off / refused (reason).
+        "mcp_http": mcp_door_state().as_health(),
     }
 
 

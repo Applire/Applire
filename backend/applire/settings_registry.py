@@ -1349,8 +1349,34 @@ _register_all(
             section="Network and access",
             introduced_in="0.31.0",
             description=(
-                "Transport for `python -m applire.mcp`. 'stdio' is the supported "
-                "Community transport (ADR-010)."
+                "Transport for `python -m applire.mcp`. 'stdio' is its only transport;\n"
+                "the remote door is MCP_HTTP_ENABLED, served by the backend itself."
+            ),
+        ),
+        SettingEntry(
+            env_var="MCP_HTTP_ENABLED",
+            source="config",
+            default="false",
+            section="Network and access",
+            introduced_in="0.46.0",  # relabel to the release that ships ADR-106 (release commit)
+            description=(
+                "The remote agent door (ADR-106): AI clients such as Claude Desktop reach\n"
+                "Applire's agent tools at <APPLIRE_BASE_URL>/mcp with a personal agent\n"
+                "token (Settings → Tokens) as 'Authorization: Bearer apl_…'. Off by default.\n"
+                "Served only when APPLIRE_BASE_URL is set to an https address (http only\n"
+                "for localhost); otherwise Applire starts without the door and says why.\n"
+                "What an agent reads goes to that AI client's vendor."
+            ),
+        ),
+        SettingEntry(
+            env_var="MCP_HTTP_MAX_INFLIGHT",
+            source="config",
+            default="3",
+            section="Network and access",
+            introduced_in="0.46.0",  # relabel to the release that ships ADR-106 (release commit)
+            description=(
+                "With MCP_HTTP_ENABLED: how many /mcp calls one person may have running\n"
+                "at once. A call above it is refused and can be sent again."
             ),
         ),
         SettingEntry(

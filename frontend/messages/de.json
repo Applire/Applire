@@ -2431,6 +2431,21 @@
     "retiredProfile": "Beim Upgrade gab es mehr als ein Profil. Das neueste — das du bisher gesehen hast — ist deins; {count, plural, one {ein älteres wurde} other {# ältere wurden}} beiseitegelegt und lässt sich aus deiner Sicherung vor dem Upgrade wiederherstellen."
   },
   "ops": {
+  "mcpHttp": {
+    "label": "Entfernte Agent-Tür (/mcp)",
+    "state": {
+      "on": "an",
+      "off": "aus",
+      "refused": "abgelehnt"
+    },
+    "reason": {
+      "base_url_unset": "APPLIRE_BASE_URL ist nicht gesetzt. Setze die https-Adresse, unter der Applire geöffnet wird.",
+      "base_url_default": "APPLIRE_BASE_URL steht noch auf dem ausgelieferten Standardwert. Setze die https-Adresse, unter der Applire geöffnet wird.",
+      "base_url_not_https": "APPLIRE_BASE_URL beginnt nicht mit https. Die Tür wird nur über https bedient (http ist für localhost erlaubt).",
+      "open_signup_on": "Die offene Registrierung ist eingeschaltet. Schalte sie aus, damit die Tür bedient werden kann.",
+      "unknown": "Das Backend nennt einen Grund, den diese Version nicht kennt. Siehe Backend-Log."
+    }
+  },
     "title": "Instanz",
     "summaryOk": "Alles in Ordnung",
     "summaryDegraded": "{count, plural, =1 {1 Hinweis} other {# Hinweise}}",
@@ -2626,6 +2641,7 @@
     "createButton": "Erstellen",
     "shownOnceTitle": "Dein neuer Token",
     "shownOnceWarning": "Kopiere ihn jetzt — er wird nur dieses eine Mal angezeigt.",
+    "agentTokenAdvice": "Lege für jeden KI-Client ein eigenes Token an. Ein Connector wie Claude Desktop speichert das Token beim Anbieter; widerrufe es hier, sobald Du den Client nicht mehr nutzt.",
     "copy": "Kopieren",
     "copied": "Kopiert",
     "done": "Fertig, ich habe ihn gespeichert",

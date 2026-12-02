@@ -97,6 +97,9 @@ def test_the_access_log_writes_the_area_or_page_never_the_rest_of_the_path():
         conf = (_NGINX / name).read_text()
         seen = {
             "/": "/",
+            "/mcp": "/mcp",
+            "/mcp/": "[other]",
+            "/mcp/x": "[other]",
             "/api/cv": "/api/cv",
             "/api/cv/6f1c2a9e-0b7d-4c55-9a8e-2f3d4c5b6a71/pdf": "/api/cv/[...]",
             "/api/auth/links/Lime9333": "/api/auth/[...]",
@@ -137,3 +140,32 @@ def test_the_logged_areas_are_the_backend_s_and_the_pages_are_the_frontend_s():
             assert _logged(conf, f"/api/{area}/x") == f"/api/{area}/[...]", (name, area)
         for page in pages | roots:
             assert _logged(conf, f"/{page}") == f"/{page}", (name, page)
+
+
+def _location_block(conf: str, header: str) -> str:
+    return conf.split(f"location {header} {{", 1)[1].split("\n    }", 1)[0]
+
+
+def test_the_remote_agent_door_is_proxied_on_the_exact_path_only():
+    """ADR-106: exactly /mcp goes to the backend, rate limited and unbuffered;
+    /mcp/... keeps falling through to the frontend."""
+    for name in ("self-hosted.conf", "dev.conf"):
+        conf = (_NGINX / name).read_text()
+        assert "limit_req_zone $binary_remote_addr zone=applire_mcp:1m rate=5r/s;" in _directives(conf), name
+        assert "location /mcp" not in conf.replace("location = /mcp {", ""), name
+        block = _directives(_location_block(conf, "= /mcp"))
+        for line in (
+            "limit_req zone=applire_mcp burst=20 nodelay;",
+            "limit_req_status 429;",
+            "client_max_body_size 20M;",
+            "proxy_pass http://$upstream_backend:8000$request_uri;",
+            "proxy_set_header Host $http_host;",
+            "proxy_set_header X-Real-IP $remote_addr;",
+            "proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+            "proxy_set_header X-Forwarded-Proto $scheme;",
+            "proxy_buffering off;",
+            "proxy_request_buffering off;",
+            "proxy_read_timeout 300s;",
+            "proxy_send_timeout 300s;",
+        ):
+            assert line in block, (name, line)

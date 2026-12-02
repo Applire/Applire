@@ -223,7 +223,7 @@ APPLIRE_AGENT_TOKEN=apl_… python -m applire.mcp
 
 ### Agent Integration
 
-- **Model Context Protocol (MCP)**: stdio transport for local AI agents
+- **Model Context Protocol (MCP)**: stdio transport for local AI agents; an optional, off-by-default remote door over HTTPS at `/mcp`
 - **REST API**: Full HTTP API for remote integrations
 - **Flow Orchestrator**: State machine for multi-step agent workflows
 - **Session Recovery**: Agents can resume interrupted sessions via `flow_id`
@@ -579,6 +579,14 @@ agent runs on the same machine as Applire. Otherwise set `APPLIRE_BASE_URL` in
 that `.env` to the address people open Applire on (for example
 `http://192.168.1.5` or `https://applire.example.org`). Once set, it is also the
 only host name, besides `localhost`, that Applire accepts sign-ins on.
+
+**Remote door (optional).** Besides stdio, Applire can serve the same tools over
+HTTPS at `/mcp` for clients that connect over the network (a Claude Desktop or
+claude.ai custom connector, `claude mcp add --transport http`). It is off by
+default and needs `MCP_HTTP_ENABLED=true` plus an `https` `APPLIRE_BASE_URL`; the
+client sends your agent token as `Authorization: Bearer apl_…`. Read the privacy
+note and the setup in [SELF-HOSTING §16](docs/SELF-HOSTING.md) first: what an
+agent reads from your Applire goes to that client's vendor.
 
 For a source checkout, run the server directly instead:
 
