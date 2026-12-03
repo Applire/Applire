@@ -296,7 +296,7 @@ curl -s http://localhost/health
 # {"status":"ok","edition":"community","version":"…"}
 ```
 
-`"status":"ok"` heißt: Das Backend antwortet. `version` ist das installierte Release in der normalisierten Python-Schreibweise: `0.46.0-beta` erscheint als `0.46.0b0`, `1.0.0` als `1.0.0`. Der Endpunkt ist offen und liefert nur diese drei Felder; der Compose-Healthcheck nutzt denselben.
+`"status":"ok"` heißt: Das Backend antwortet. `version` ist das installierte Release in der normalisierten Python-Schreibweise: `0.47.0-beta` erscheint als `0.47.0b0`, `1.0.0` als `1.0.0`. Der Endpunkt ist offen und liefert nur diese drei Felder; der Compose-Healthcheck nutzt denselben.
 
 > **Erster Start: Instanz in Besitz nehmen.** Applire verlangt immer eine Anmeldung. Eine neue Installation zeigt einen Einrichtungsbildschirm, der einen einmaligen Code verlangt, den das Backend in sein Log schreibt:
 > ```bash
@@ -784,13 +784,14 @@ Applire/
 
 ## 🗺️ Roadmap
 
-### ✅ Aktuelle Version (v0.46.0-beta)
+### ✅ Aktuelle Version (v0.47.0-beta)
 
-- [x] Der Lebenslauf zeigt, was er nennt: Eine Kenntnis aus der Kenntnisliste oder dem Profiltext bekommt ihren Stichpunkt in der Station, zu der sie gehört; Zeiträume stehen so da, wie du sie angegeben hast, und ein Werkzeug bekommt keine Dauer, wenn die berechnete Spanne deine eigene Angabe zur Berufserfahrung erreicht oder übersteigt
-- [x] Das Anschreiben nennt nur geprüfte Fakten: Eine Zahl, die weder dein Profil noch die Anzeige nennt, fällt in jeder Review-Runde auf, auch nach dem Kürzen; eine Dauer muss von dir stammen, in der Anzeige stehen oder die Länge eines datierten Eintrags sein; eine Norm wie „ISO 9001“ ist keine Zahl
-- [x] Genauere Prüfungen: Prüfbescheinigungen (SOC 2, ISAE 3402, BSI C5), die dein Profil nie erwähnt, gelten als nicht belegt, und „doppelte Stichpunkte“ vergleicht nur innerhalb eines Arbeitgebers
-- [x] Das Interview hält nur fest, was du gesagt hast: Die Fragen lesen die Schlagworte deines Profils als Namen, nicht als geleistete Arbeit; ein „Nein“ bleibt ein „Nein“, auch wenn die Anzeige die Anforderung anders formuliert; eine Antwort ergänzt nur Kenntnisse, mit denen du selbst arbeitest
-- [x] Lange Lebensläufe lassen keine Seiten mehr halb leer: Eine Überschrift bleibt nur bei den ersten Zeilen ihres ersten Stichpunkts, und ein langer Stichpunkt darf auf der nächsten Seite weitergehen; die Vorlage „Kreativ“ hat ein Kopfband statt einer Seitenleiste, und die automatische Seitenkürzung behält deine zwei neuesten Zertifikate und jedes, das die Anzeige nennt
+- [x] Jede Aussage im Lebenslauf und im Anschreiben wird gegen dein ganzes Profil gelesen: Über die festen Prüfungen hinaus (eine Zahl, ein Datum, ein Titel oder ein Arbeitgeber, den dein Profil nicht nennt) wird sie nur angehalten, wenn die Prüfung mindestens dreimal von fünf findet, dass dein Profil sie nicht belegt, und die Karte sagt in der Sprache des Dokuments, warum
+- [x] Offene Punkte werden vor dem Download entschieden: Nur ein Punkt zur Wahrheit hält den Download an, Hinweise werden gezeigt und dürfen so bleiben, und ein Dokument, dessen letzte Prüfung nicht die endgültige Fassung abdeckte, wartet auf deine eine Entscheidung
+- [x] Was du sagst, bleibt, wo es hingehört: Das Interview legt einen Fakt beim Arbeitgeber ab, den du genannt hast, eine Zahl bleibt bei der Arbeit, die sie misst, ein „Nein“ zu etwas, das dein Profil enthält, wird einmal nachgefragt, und ein zweiter Import fragt, welche Zusammenfassung deine ist, statt eine zu verwerfen
+- [x] Die Begriffe der Anzeige gehören dir erst, wenn du es sagst: Du hakst an, welche du hast, und ein fehlender Begriff ist ein Hinweis, nie ein Grund zur Ablehnung
+- [x] Remote-Zugang für Agenten: KI-Clients wie Claude Desktop verbinden sich über das Netz unter `/mcp` mit deinem persönlichen Agent-Token (standardmäßig aus)
+- [x] Für Betreiber: ein Log-Schalter mit Einwilligungsseite, bevor Inhalte gespeichert werden, eigene KI-Schlüssel pro Person, ein optionales Monatskontingent, engere Grenzen für Uploads und abgerufene Seiten, und ein Zurücksetzen des Passworts beendet die Agent-Tokens des Kontos
 
 
 ### ⏳ Als Nächstes
@@ -803,7 +804,7 @@ Applire erscheint in Releases mit Dessert-Namen, jedes als öffentlicher [Milest
 - [x] **Nougat** — ausgeliefert mit v0.42.0-beta. Der selbst hostende Operator: ein Versionssprung-Hinweis für Einstellungen, die ein Release neu einführt und deine `.env` nicht setzt (mit Upgrade-Hinweisen pro Release), eine veröffentlichte Qualifikationsmatrix, welche Modelle für Applires Prompts gut genug sind, eine Betriebs- und Health-Schicht mit Token-Tracking — dazu die Konsolidierung der Stracciatella-Befunde (die belegten Dokument-Bugs und die Review-Loop-Entscheide)
 - [x] **Strawberry** — ausgeliefert mit v0.43.0-beta. Mehrbenutzer-Fähigkeit: eingebaute Konten und optionales Single Sign-on, Rollen, ein Administrationsbereich für Personen, persönliche Tokens für Agenten und Skripte und die Privatsphäre der Daten jeder Person
 - [x] **Hazelnut** — ausgeliefert mit v0.44.0-beta (Build 1), v0.45.0-beta (Builds 2–7) und v0.46.0-beta (Build 8). Dokumentqualität: Die KI schreibt den ganzen Lebenslauf und das Anschreiben, deterministischer Code prüft und blockiert nur noch, statt den Text nach dem letzten Modellaufruf umzuschreiben — gemessen auf einer Dokumentqualitäts-Bench (Sprachmix, Untertreibung, Dubletten, Übertreibung)
-- [ ] **Sorbet** — in Arbeit, noch ohne Termin. Eine gehostete Demo: Applire im Browser ausprobieren, auf einer Instanz, die wir betreiben, ohne etwas zu installieren. Bevor die Demo öffnet, weitere Korrekturen an dem, was die Dokumente aussagen, zum Beispiel eine Werkzeug-Dauer, die dem von dir genannten Startjahr folgt
+- [ ] **Sorbet** — in Arbeit, noch ohne Termin; die ersten Builds erscheinen mit v0.47.0-beta. Eine gehostete Demo: Applire im Browser ausprobieren, auf einer Instanz, die wir betreiben, ohne etwas zu installieren. Bevor die Demo öffnet, weitere Korrekturen an dem, was die Dokumente aussagen, zum Beispiel eine Werkzeug-Dauer, die dem von dir genannten Startjahr folgt
 
 Darüber hinaus, ohne Termine: **Länderpakete über DACH hinaus** als Beitragsfläche für die Community. **Applire Cloud**, ein von uns betriebenes Applire, ist in Entwicklung, noch ohne Termin; die [Warteliste](https://applire.de) erfährt es zuerst, wenn es losgeht.
 

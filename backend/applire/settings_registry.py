@@ -650,7 +650,7 @@ _register_all(
             source="config",
             default="instance",
             section="LLM provider",
-            introduced_in="0.46.0",  # relabel to the release that ships ADR-096 (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Who pays for model work (ADR-096). `instance` (default): every call runs on\n"
                 "the key above, as before. `user`: each person's work runs on the AI provider\n"
@@ -667,7 +667,7 @@ _register_all(
             example="",
             section="LLM provider",
             secret=True,
-            introduced_in="0.46.0",  # relabel to the release that ships ADR-096 (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Encrypts the provider keys people store for LLM_KEY_MODE=user (ADR-096).\n"
                 "Generate one with `openssl rand -hex 32`. It lives ONLY here: never in the\n"
@@ -681,7 +681,7 @@ _register_all(
             source="config",
             default="none",
             section="LLM provider",
-            introduced_in="0.46.0",
+            introduced_in="0.47.0",
             # Phase 2 makes `allowance` a behaviour: set semantics_changed_in to the
             # release that ships it, in the release commit (labels never run ahead).
             description=(
@@ -698,7 +698,7 @@ _register_all(
             source="config",
             default="10",
             section="LLM provider",
-            introduced_in="0.46.0",  # relabel to the release that ships ADR-096 phase 2 (release commit)
+            introduced_in="0.47.0",
             description=(
                 "ALLOWANCE_POLICY=allowance: applications per person per month. An\n"
                 "application counts once, at its first generated document; revising and\n"
@@ -710,7 +710,7 @@ _register_all(
             source="config",
             default="3",
             section="LLM provider",
-            introduced_in="0.46.0",  # relabel to the release that ships ADR-096 phase 2 (release commit)
+            introduced_in="0.47.0",
             description="ALLOWANCE_POLICY=allowance: CV imports per person per month.",
         ),
         SettingEntry(
@@ -718,7 +718,7 @@ _register_all(
             source="config",
             default="10000000",
             section="LLM provider",
-            introduced_in="0.46.0",  # relabel to the release that ships ADR-096 phase 2 (release commit)
+            introduced_in="0.47.0",
             description=(
                 "ALLOWANCE_POLICY=allowance: tokens this instance pays for per day, all\n"
                 "people together (a cost alarm, not a bill: work already started finishes,\n"
@@ -787,7 +787,7 @@ _register_all(
             default="false",
             section="LLM behaviour",
             introduced_in="0.37.0",
-            semantics_changed_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            semantics_changed_in="0.47.0",
             in_env_example=False,
             description=(
                 "No longer a switch: the LLM call log is written only at LOG_LEVEL=DEBUG.\n"
@@ -840,7 +840,7 @@ _register_all(
             default="INFO",
             section="Operations",
             introduced_in="0.31.0",
-            semantics_changed_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            semantics_changed_in="0.47.0",
             description=(
                 "DEBUG | INFO | WARNING | ERROR — applied to every applire.* logger.\n"
                 "The ONE switch for content: at INFO and above the log carries ids, counts\n"
@@ -858,7 +858,7 @@ _register_all(
             source="config",
             default="logs/content",
             section="Operations",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Where the application's content lines land at LOG_LEVEL=DEBUG, relative to\n"
                 "the backend's workdir: <dir>/<date>.jsonl, one JSON line per record with\n"
@@ -871,7 +871,7 @@ _register_all(
             default="0",
             example="30",
             section="Operations",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Age limit for both content logs (CONTENT_LOG_DIR and LLM_DEBUG_LOG_DIR), in\n"
                 "days: the daily retention run deletes every line before it is older than\n"
@@ -885,7 +885,7 @@ _register_all(
             source="config",
             default="",
             section="Operations",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Named in the logging consent text (shown only at LOG_LEVEL=DEBUG):\n"
                 "the person or organisation that runs this instance and reads the logs.\n"
@@ -897,7 +897,7 @@ _register_all(
             source="config",
             default="",
             section="Operations",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Named in the logging consent text (shown only at LOG_LEVEL=DEBUG):\n"
                 "the address for questions and for withdrawing by e-mail.\n"
@@ -909,7 +909,7 @@ _register_all(
             source="config",
             default="",
             section="Operations",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Named in the logging consent text (shown only at LOG_LEVEL=DEBUG):\n"
                 "the provider of the AI assistants that read log excerpts on the operator's behalf (company and country).\n"
@@ -921,7 +921,7 @@ _register_all(
             source="config",
             default="",
             section="Operations",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Named in the logging consent text (shown only at LOG_LEVEL=DEBUG):\n"
                 "where the logs are stored (the hosting company and its country).\n"
@@ -933,7 +933,7 @@ _register_all(
             source="config",
             default="",
             section="Operations",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-L (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Named in the logging consent text (shown only at LOG_LEVEL=DEBUG):\n"
                 "the AI model provider this instance generates with.\n"
@@ -1358,7 +1358,7 @@ _register_all(
             source="config",
             default="false",
             section="Network and access",
-            introduced_in="0.46.0",  # relabel to the release that ships ADR-106 (release commit)
+            introduced_in="0.47.0",
             description=(
                 "The remote agent door (ADR-106): AI clients such as Claude Desktop reach\n"
                 "Applire's agent tools at <APPLIRE_BASE_URL>/mcp with a personal agent\n"
@@ -1373,7 +1373,7 @@ _register_all(
             source="config",
             default="3",
             section="Network and access",
-            introduced_in="0.46.0",  # relabel to the release that ships ADR-106 (release commit)
+            introduced_in="0.47.0",
             description=(
                 "With MCP_HTTP_ENABLED: how many /mcp calls one person may have running\n"
                 "at once. A call above it is refused and can be sent again."
@@ -1465,7 +1465,7 @@ _register_all(
             source="constants",
             default="2",
             section="Advanced tuning",
-            introduced_in="0.46.0",  # relabel to the release that ships WP-V (release commit)
+            introduced_in="0.47.0",
             description=(
                 "Interview bullet replace — revisions the author may make to a merged bullet "
                 "after a finding before the person is shown the new bullet as written. "

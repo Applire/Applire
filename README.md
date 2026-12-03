@@ -284,7 +284,7 @@ curl -s http://localhost/health
 # {"status":"ok","edition":"community","version":"…"}
 ```
 
-`"status":"ok"` means the backend is serving. `version` is the release you installed, in Python's normalised spelling: `0.46.0-beta` reads `0.46.0b0`, and `1.0.0` reads `1.0.0`. The endpoint is open and returns only these three fields; the compose healthcheck uses the same one.
+`"status":"ok"` means the backend is serving. `version` is the release you installed, in Python's normalised spelling: `0.47.0-beta` reads `0.47.0b0`, and `1.0.0` reads `1.0.0`. The endpoint is open and returns only these three fields; the compose healthcheck uses the same one.
 
 > **First start: claim your instance.** Applire always asks for a sign-in. A new install opens a setup screen that asks for a one-time code, which the backend prints in its log:
 > ```bash
@@ -764,13 +764,14 @@ Applire/
 
 ## 🗺️ Roadmap
 
-### ✅ Current Release (v0.46.0-beta)
+### ✅ Current Release (v0.47.0-beta)
 
-- [x] The CV shows what it names: a skill in the skills list or the summary gets its bullet in the role that holds it; durations are stated the way you gave them, and a tool gets no duration when its computed span would reach or exceed your own career figure
-- [x] The cover letter states only checked facts: a number that neither your profile nor the posting states is caught in every review round, also after shortening; a duration must be one you stated, one the posting states, or the length of one dated entry; a standard such as "ISO 9001" is not a figure
-- [x] Sharper checks: audit attestations (SOC 2, ISAE 3402, BSI C5) your profile never mentions are marked as not backed, and "duplicate bullets" compares only within one employer
-- [x] The interview records only what you said: the questions read your profile's tags as names, not as work you did; a "no" stays a "no" when the posting words the requirement differently; an answer adds only the skills you work with yourself
-- [x] Long CVs no longer leave pages part-empty: a heading stays only with the first lines of its first bullet, and a long bullet may continue on the next page; the "Kreativ" template has a header band instead of a sidebar, and the automatic page cut keeps your two newest certifications and every one the posting names
+- [x] Every statement of a CV or cover letter is read against your whole profile: beyond the fixed checks (a figure, date, title or employer your profile does not state), a statement is held only when the check finds, at least three times in five, that your profile does not back it, and the card says why in the document's language
+- [x] Open points are decided before you download: only a point about the truth holds the download, advice is shown and can stay as it is, and a document whose last review did not cover its final version waits for your one decision
+- [x] What you say stays where it belongs: the interview files a fact under the employer you named, a figure stays with the work it measures, a "no" to something your profile holds is asked once, and a second import asks which summary is yours instead of dropping one
+- [x] The posting's words are not yours until you say so: you tick which of its terms you have, and a term you lack is a hint, never a reason to reject
+- [x] Remote agent door: AI clients such as Claude Desktop connect over the network at `/mcp` with your personal agent token (off by default)
+- [x] For operators: one log switch with a consent page before any content is kept, per-person AI provider keys, an optional monthly allowance, tighter limits on uploads and fetched pages, and a password reset that ends the account's agent tokens
 
 
 ### ⏳ Next Up
@@ -783,7 +784,7 @@ Applire ships in dessert-named releases, each tracked as a public [milestone](ht
 - [x] **Nougat** — shipped with v0.42.0-beta. The self-hosting operator: a version-jump notice for settings a release introduced that your `.env` does not set (with upgrade notes per release), a published qualification matrix of which models are good enough for Applire's prompts, an ops and health layer with token tracking — plus the consolidation of the Stracciatella findings (the proven delivered-document bugs and the review-loop rulings)
 - [x] **Strawberry** — shipped with v0.43.0-beta. Multi-user capability: built-in accounts and optional single sign-on, roles, an administration area for people, personal tokens for agents and scripts, and every person's data private to them
 - [x] **Hazelnut** — shipped with v0.44.0-beta (build 1), v0.45.0-beta (builds 2–7) and v0.46.0-beta (build 8). Document quality: the AI writes the whole CV and cover letter, and deterministic code only checks and blocks instead of rewriting the text after the last model call, measured on a document-quality bench (language mix, underselling, duplicates, upselling)
-- [ ] **Sorbet** — in progress, no date yet. A hosted demo: try Applire in the browser on an instance we run, without installing anything. Before the demo opens, further fixes to what the documents state, for example a tool's duration that follows the start year you gave
+- [ ] **Sorbet** — in progress, no date yet; its first builds ship with v0.47.0-beta. A hosted demo: try Applire in the browser on an instance we run, without installing anything. Before the demo opens, further fixes to what the documents state, for example a tool's duration that follows the start year you gave
 
 Beyond that, without dates: **country packs beyond DACH** as a community contribution surface. **Applire Cloud**, a managed Applire we host for you, is in development, without a date; the [waitlist](https://applire.de) hears first when it opens.
 

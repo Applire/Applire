@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.0-beta] – 2026-12-03 (Sorbet, interim release)
+
 ### Remote agent door at /mcp (Sorbet; ADR-106; #864)
 - **A second door to the agent tools: Streamable HTTP at `/mcp`.** The same tools and the same wrapper as stdio, so a tool behaves the same at both doors. It is meant for MCP clients that connect over the network: a Claude Desktop or claude.ai custom connector, or `claude mcp add --transport http`.
 - **Your agent token is the key.** The client sends it as `Authorization: Bearer apl_…`. No header, a token in the address, a cookie alone, a malformed, revoked, *api* or monitoring token, or a disabled owner is answered with 401 and `WWW-Authenticate: Bearer`. The REST API still refuses agent tokens.
@@ -39,7 +41,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The CV review no longer asks to change the capitalisation of a skill to the profile's spelling.
 
 ### What you say stays whose it is (Sorbet; #860)
-- **A result you give to your team, department or company stays theirs.** When you say "the team cut …" or "the plant reached …", your profile keeps it that way instead of turning it into your own achievement.
+- **A result you give to your team, department or company stays theirs — far more often, not yet always.** When you say "the team cut …" or "the plant reached …", your profile keeps it that way instead of turning it into your own achievement. Measured: before the change the subject was lost in 24 of 100 answers; after it, in 0 of 20 answers of the regular test set and in 4 to 5 of 60 of a harder one. #860 stays open; check a stored result before you rely on it.
 - **Your answer to "which employer was that?" reaches your profile.** It is used to file what you said and is kept for later answers. Known limit: when a later answer repeats something you already placed, the placement you named is not yet applied automatically.
 - A skill is no longer recorded just because the topic of Applire's question named it.
 - **A limit on your own part stays with the fact.** When you say that someone else is responsible or signs off, that you were the deputy, that you worked under someone's lead, or that your share was part of a larger result, Applire keeps that limit in the same line of your profile. In a re-test, „Seit 2023 erstelle ich die konsolidierten Quartalszahlen mit. Verantwortlich zeichnet unsere Leiterin Rechnungswesen" had been stored as "Erstellung der konsolidierten Quartalszahlen", and the CV then claimed the work as yours alone. Replayed on the stored calls: the limit was lost in 14 of 30 runs before and in 0 of 20 after; eight other wordings in German and English keep it in at least 9 of 10 runs each.
@@ -288,7 +290,18 @@ Nothing is deleted or rewritten, and no model work runs. Shared links and API to
 - **The share target redirects relative to the address the browser used.** A posting shared from Android to the installed app now lands on the dashboard of the same host and port; before, the redirect named the frontend server's own origin.
 
 ### Upgrade notes
-- **Remote agent door: nothing changes while `MCP_HTTP_ENABLED` stays off.** The two new settings (`MCP_HTTP_ENABLED`, `MCP_HTTP_MAX_INFLIGHT`) are optional, no migration runs, and the shipped nginx config gains a `/mcp` location that the backend answers with 404 while the door is off. A bind-mounted nginx config of your own needs the `location = /mcp` block from `nginx/self-hosted.conf` to use the door.
+Upgrading from 0.46.0-beta. The version-jump notice in Administration names the settings below that your `.env` does not set.
+- **Download the new `docker-compose.yml`.** The backend gets `stop_grace_period: 90s` (a stop gives running work time to end cleanly), and `LOG_LEVEL` is no longer passed to nginx.
+- **Seven database migrations run on start (0090 to 0096), no manual step.** Back up first (`backup.sh`). **Do not downgrade** to 0.46.0-beta once the instance holds documents: check results written by this version are not readable by 0.46.0-beta.
+- **Existing CVs and cover letters may wait for one decision** before their next download (see "Upgrade: existing CVs and cover letters may wait for one decision" above). Nothing is deleted or rewritten.
+- **Changed meaning: `LOG_LEVEL`.** `DEBUG` is now the one switch for content logs: it writes what people enter and the model's replies to files on the `applire_logs` volume, and asks every person for consent first. `INFO` and above (the default) write ids, counts and check names only.
+- **Retired: `LLM_DEBUG_LOG`.** It no longer switches anything; `LLM_DEBUG_LOG=true` beside a level above `DEBUG` is named in one startup WARNING and logs nothing. Delete the line.
+- **New settings, all optional, all off or unlimited by default:**
+  - `LLM_KEY_MODE` (`instance`) and `PROVIDER_KEY_SECRET`: let each person bring their own AI provider key (`user`); the secret encrypts those keys; in that mode the backend does not start without it.
+  - `ALLOWANCE_POLICY` (`none`), `ALLOWANCE_APPLICATIONS_PER_MONTH` (10), `ALLOWANCE_IMPORTS_PER_MONTH` (3), `ALLOWANCE_TOKENS_PER_DAY` (10,000,000): a monthly allowance per person and a daily cost alarm, only with `ALLOWANCE_POLICY=allowance`.
+  - `CONTENT_LOG_DIR` (`logs/content`), `CONTENT_LOG_RETENTION_DAYS` (0 = no limit), and `LOG_CONSENT_OPERATOR_NAME`, `LOG_CONSENT_CONTACT_EMAIL`, `LOG_CONSENT_MODEL_PROVIDER`, `LOG_CONSENT_LOG_HOST`, `LOG_CONSENT_ASSISTANT_PROVIDER`: used only at `LOG_LEVEL=DEBUG`; unset consent fields give a startup WARNING there.
+  - `MCP_HTTP_ENABLED` (`false`) and `MCP_HTTP_MAX_INFLIGHT` (3): the remote agent door at `/mcp`. Served only when `APPLIRE_BASE_URL` is set and `https` (`http` for `localhost` only). A bind-mounted nginx config of your own needs the `location = /mcp` block from `nginx/self-hosted.conf` to use the door.
+  - `BULLET_REPLACE_REVIEW_MAX_RETRIES` (2): advanced tuning for the interview's bullet replacement.
 
 ## [0.46.0-beta] – 2026-11-10 (Hazelnut build 8)
 
