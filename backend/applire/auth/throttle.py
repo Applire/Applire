@@ -143,14 +143,17 @@ class Throttle:
         if delay <= 0:
             return 0.0
         now = self._clock()
-        release = max(now, self._next_slot.get(key, now)) + delay
+        # The wait is computed as a length, never as (now + delay) - now: that
+        # round trip through the clock's magnitude can come out one float step
+        # above ``delay`` and refuse an attempt that sits exactly at the bound,
+        # depending only on how long the process has been running.
+        waited = max(0.0, self._next_slot.get(key, now) - now) + delay
         bound = self._bound()
-        if bound is not None and release - now > bound:
+        if bound is not None and waited > bound:
             await self._sleep(bound)
             raise ThrottleSaturated()
-        self._next_slot[key] = release
+        self._next_slot[key] = now + waited
         self._outstanding[key] = self._outstanding.get(key, 0) + 1
-        waited = release - now
         await self._sleep(waited)
         return waited
 

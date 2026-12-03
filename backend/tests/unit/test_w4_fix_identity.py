@@ -408,6 +408,36 @@ async def test_md35_bound_refuses_unchecked_beyond_the_queue_bound():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("clock_value", [1000.0, 1010.3528441157695, 0.1, 777.7])
+async def test_md35_bound_does_not_depend_on_the_clock_value(clock_value):
+    """The same queue gives the same verdicts whatever the monotonic clock reads.
+
+    CI on main ba6502c0 refused an attempt that sat exactly at the bound:
+    ``(now + 30) - now`` came out one float step above 30 for that runner's
+    uptime. 1010.3528441157695 is such a value (0 of 6 checked before the fix).
+    """
+    async def fake_sleep(seconds):
+        await asyncio.sleep(0)
+
+    t = Throttle(sleep=fake_sleep, clock=lambda: clock_value)
+    key = ("victim@example.org", "203.0.113.9")
+    for _ in range(10):
+        t.record_failure(key)
+
+    async def one_attempt():
+        try:
+            async with t.attempt(key):
+                await t.wait(key)
+                t.record_failure(key)
+        except ThrottleSaturated:
+            return "refused"
+        return "checked"
+
+    results = await asyncio.gather(*(one_attempt() for _ in range(6)))
+    assert results.count("checked") == 2 and results.count("refused") == 4, results
+
+
+@pytest.mark.asyncio
 async def test_md35_login_saturated_answers_the_throttled_401(async_client, async_db, monkeypatch):
     async def saturated(key):
         raise ThrottleSaturated()

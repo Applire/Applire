@@ -280,6 +280,7 @@ Nothing is deleted or rewritten, and no model work runs. Shared links and API to
 - **The MCP Registry entry warns about one launch trap (#791).** The registry entry starts the server with `docker run --env-file <your .env>`. That container reads your `.env`'s `DATABASE_URL` line as written, while docker compose builds the instance's own URL from `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB`. If you set a database password, also write it into `DATABASE_URL`; the entry now says so.
 
 ### Fixed
+- **A sign-in attempt that queues exactly at the 30-second bound is no longer refused at random.** The throttle computed the wait as a point in time minus the current time; depending on how long the server had been running, that came out a fraction above 30 seconds and refused the attempt. The wait is now computed as a length.
 - **No 0.x release and no promoted beta is published to the MCP Registry (#791).** Unticking a beta's "pre-release" box moves `:latest`, as before, but does not publish that beta as the listed registry version. The registry publish starts with the 1.0.0 release, as this CHANGELOG already said.
 - **No `:0` image tag (#791).** A 0.x release without a suffix gets no major tag; the major tag starts at `:1`.
 - **Cover letters written over the agent channel now see the candidate's positions with their own facts.** Before, the writer got an empty experience list and could place one employer's work in another employer's paragraph.
