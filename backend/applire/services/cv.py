@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from applire.rules import RuleSet
     from applire.services.cv_v2 import V2Terminal
     from applire.services.cv_budget import BudgetResult
     from applire.services.ledger_restore import PreseedPlan
@@ -576,6 +577,7 @@ async def _tailor_cv_with_fallback(
     vault_evidence_items: "list | None" = None,
     pinned_facts_block: str | None = None,
     v2_fields_block: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """Produce the tailored CV PROSE draft: single call on the fast path, segmented as
     the fallback (ADR-047 §1/§2). On a known-small declared cap, segment upfront;
@@ -633,7 +635,7 @@ async def _tailor_cv_with_fallback(
         # E068 / ADR-094 (CV_PIPELINE=v2 only): the v2 writer — the VAULT FIELDS block
         # before the closing instruction, the derived v2 system prompt, and (#767) the
         # response schema under LLM_STRUCTURED_OUTPUT=auto.
-        from applire.prompts.cv_tailoring import V2_SYSTEM_PROMPT
+        from applire.prompts.cv_tailoring import v2_system_prompt
         from applire.services.cv_v2 import v2_writer_schema
 
         closer = "Return the tailored CV prose JSON."
@@ -641,7 +643,7 @@ async def _tailor_cv_with_fallback(
         schema = v2_writer_schema()
         return await _prompt_context.aparse_json(
             provider, "cv:writer", user_prompt,
-            system=V2_SYSTEM_PROMPT,
+            system=v2_system_prompt(rule_set),
             temperature=0.3,
             max_tokens=CV_GENERATION_MAX_TOKENS,
             **({"json_schema": schema} if schema else {}),
@@ -5106,6 +5108,15 @@ async def _render_cv_background(
                 from applire.services.cv_v2 import PIPELINE_V2, cv_pipeline
 
                 pipeline = cv_pipeline()
+                # ADR-104 cl. 3: the document rules, compiled ONCE per generation from one
+                # DocumentFacts (market = norms.DEFAULT_REGION); the writer, both
+                # reviewers and the ledger blocks below read this set.
+                cv_rules = None
+                if pipeline == PIPELINE_V2:
+                    from applire.rules import DocumentFacts, compile_rules
+
+                    cv_rules = compile_rules("cv", DocumentFacts.for_document(
+                        "cv", language=document_language, pipeline=pipeline))
                 # 786:190 (Hazelnut build 8, ADR-078 cl. 4 narrowing): under v2 a
                 # skill's DERIVED span leaves the view the writer, the reviewer and
                 # every corrector read; the EXPERIENCE DURATIONS block below is the
@@ -5157,6 +5168,7 @@ async def _render_cv_background(
                     vault_evidence_items=vault_evidence_items,
                     pinned_facts_block=pinned_facts_block,
                     v2_fields_block=v2_fields_block,
+                    rule_set=cv_rules,
                 )
                 writer_draft = prose_draft
 
@@ -5174,7 +5186,7 @@ async def _render_cv_background(
                 # claimable term the draft does not show is never a reviewer issue.
                 from applire.services.keyword_ledger import render_ledger_reviewer_block
 
-                ledger_block = render_ledger_reviewer_block(keyword_ledger)
+                ledger_block = render_ledger_reviewer_block(keyword_ledger, cv_rules)
                 if ledger_block:
                     source_material = f"{source_material}\n\n{ledger_block}"
 
@@ -5230,11 +5242,11 @@ async def _render_cv_background(
 
                 if pipeline == PIPELINE_V2:
                     from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
-                    from applire.prompts.review_cv_tailoring import V2_REVIEW_SYSTEM_PROMPT
+                    from applire.prompts.review_cv_tailoring import v2_review_system_prompt
                     from applire.services.cv_v2 import v2_writer_schema
 
                     loop_generator_system = V2_TAILORING_REFINEMENT_PROMPT
-                    loop_reviewer_system = V2_REVIEW_SYSTEM_PROMPT
+                    loop_reviewer_system = v2_review_system_prompt(cv_rules)
                     loop_schema = v2_writer_schema()
                 else:
                     loop_generator_system = CV_TAILORING_REFINEMENT_PROMPT
@@ -5404,7 +5416,7 @@ async def _render_cv_background(
                         language=document_language,
                         budget=budget,
                         pins=tuple(cv_pins),
-                    ))
+                    ), rule_set=cv_rules)
 
                 # ADR-099 cl. 9 (UAT-3f, WP-B): a SECOND bounded language round when
                 # the composed CV still carries prose not written in the document
@@ -6920,6 +6932,14 @@ def _cv_prose_shape_ok(draft: Any) -> bool:
     )
 
 
+def _cv_default_rules():
+    """The CV's default rule set (ADR-104): what a CV block reads when no generation's
+    set is at hand (the v1 path; identical bytes to the v2 default in step 0a)."""
+    from applire.rules import default_rule_set
+
+    return default_rule_set("cv")
+
+
 async def _terminal_review(
     record: GeneratedCV,
     db: AsyncSession,
@@ -7188,7 +7208,8 @@ async def _terminal_review(
 
             present = claimable_present_entries(delivered, keyword_ledger)
             if present:
-                prompt = f"{prompt}\n\n{render_coverage_retention_block(present)}"
+                _rules = v2.rule_set if v2 is not None else None
+                prompt = f"{prompt}\n\n{render_coverage_retention_block(present, _rules or _cv_default_rules())}"
         return prompt
 
     # #563 (D) / #542: the settle report, and the deterministic under-claim signal.
@@ -7302,12 +7323,12 @@ async def _terminal_review(
     terminal_max_retries = CV_TERMINAL_REVIEW_MAX_RETRIES
     if v2 is not None:
         from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
-        from applire.prompts.review_cv_tailoring import V2_TERMINAL_REVIEW_SYSTEM_PROMPT
+        from applire.prompts.review_cv_tailoring import v2_terminal_review_system_prompt
         from applire.services.cv_v2 import carry_v2_fields, v2_writer_schema
         from applire.services.load_bearing import stringify_draft
 
         terminal_generator_system = V2_TAILORING_REFINEMENT_PROMPT
-        terminal_reviewer_system = V2_TERMINAL_REVIEW_SYSTEM_PROMPT
+        terminal_reviewer_system = v2_terminal_review_system_prompt(v2.rule_set)
         terminal_max_retries = max(v2.max_retries, CV_TERMINAL_REVIEW_MAX_RETRIES)
         v2.note_measure(prose_draft, measured)
         v2_kwargs = dict(

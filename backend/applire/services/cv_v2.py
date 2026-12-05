@@ -1623,6 +1623,8 @@ class V2Terminal:
     #: Sorbet WP-Q10 (precedence, ADR-094 am. 2026-11-17): skills the
     #: ``cv.skills_cap`` finding named in an EARLIER round of this loop.
     cap_removed: list = field(default_factory=list)
+    #: ADR-104 cl. 3: the generation's document rules (``None`` = the default set).
+    rule_set: object = None
 
     def compose(self, prose: dict, profile_json: dict, raw_profile_json: dict | None) -> "TailoredCVData":
         notes = ComposeNotes()

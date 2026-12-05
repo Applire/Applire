@@ -38,6 +38,7 @@ import uuid
 import dataclasses
 from dataclasses import dataclass, field as dataclass_field
 from datetime import date, datetime, timezone
+from typing import TYPE_CHECKING
 from pathlib import Path
 
 from fastapi import BackgroundTasks
@@ -106,6 +107,9 @@ from applire.utils.language_detection import resolve_jd_language
 from applire.utils.letter_date import format_letter_date
 from applire.utils.recipient_extraction import extract_recipient_from_jd
 from applire.content_log import content_logger
+
+if TYPE_CHECKING:  # pragma: no cover
+    from applire.rules import RuleSet
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -1593,6 +1597,15 @@ async def _render_cover_letter_body(
 
                 pipeline = letter_pipeline()
                 is_v2 = pipeline == "v2"
+                # ADR-104 cl. 3: the document rules, compiled ONCE per generation from
+                # one DocumentFacts (market = norms.DEFAULT_REGION until the market
+                # selector exists); every contributing call below reads this set.
+                letter_rules = None
+                if is_v2:
+                    from applire.rules import DocumentFacts, compile_rules
+
+                    letter_rules = compile_rules("letter", DocumentFacts.for_document(
+                        "letter", language=detected_language, pipeline=pipeline))
                 if is_v2:
                     logger.info("LETTER_PIPELINE=v2 cl=%s language=%s", cl_id, detected_language)
                     if tailored_cv is None and profile is not None:
@@ -2074,7 +2087,7 @@ async def _render_cover_letter_body(
                     tool_duration_facts,
                 )
 
-                writer_system = build_system_prompt(detected_language, pipeline=pipeline)
+                writer_system = build_system_prompt(detected_language, pipeline=pipeline, rule_set=letter_rules)
                 recorded_name_forms_block = (
                     render_recorded_name_forms_block(
                         recorded_name_forms(profile.profile_json if profile else {}),
@@ -2144,13 +2157,14 @@ async def _render_cover_letter_body(
                     # from round 2 onwards — on the one call that decides whether the
                     # disclosure is ever drafted at all.
                     gap_ladder_block=gap_ladder_block,
-                    employer_record=render_employer_record(employer_record) or None,
+                    employer_record=render_employer_record(employer_record, letter_rules) or None,
                     unaddressed_requirements_block=unaddressed_requirements_block,
                     vault_evidence_block=vault_evidence_block,
                     scope_positioning_block=scope_positioning_block,
                     pinned_facts_block=pinned_facts_block,
                     recorded_name_forms_block=recorded_name_forms_block,
                     tool_durations_block=tool_durations_block,
+                    rule_set=letter_rules,
                 )
                 # Explicit budget to match CV generation (cv.py): a signed letter must
                 # never close its JSON early under budget pressure (F-B, ADR-009 amendment).
@@ -2233,7 +2247,7 @@ async def _render_cover_letter_body(
                     coverage_corrector_prompt_fn,
                     render_ledger_reviewer_block,
                 )
-                ledger_block = render_ledger_reviewer_block(keyword_ledger)
+                ledger_block = render_ledger_reviewer_block(keyword_ledger, letter_rules)
                 if ledger_block:
                     grounding_source = f"{grounding_source}\n\n{ledger_block}"
                 # #321 (ADR-062 clause 2): the vault's own recorded job titles, as
@@ -2259,7 +2273,8 @@ async def _render_cover_letter_body(
                 _vault_profile = profile.profile_json if profile else {}
                 role_titles_block = render_role_titles_block(
                     # Ruling R-2: the CV's translated title is the same title.
-                    with_cv_role_forms(vault_role_titles(_vault_profile), _vault_profile, tailored_cv)
+                    with_cv_role_forms(vault_role_titles(_vault_profile), _vault_profile, tailored_cv),
+                    letter_rules,
                 )
                 if role_titles_block:
                     grounding_source = f"{grounding_source}\n\n{role_titles_block}"
@@ -2338,7 +2353,7 @@ async def _render_cover_letter_body(
                     # on top of the two wrappers above exactly like they compose
                     # with each other — no new LLM call, no new loop.
                     fn = word_floor_reviewer_prompt_fn(
-                        fn, word_floor=norm.letter_body_word_floor
+                        fn, word_floor=norm.letter_body_word_floor, rule_set=letter_rules
                     )
                     # #299 (ADR-062 clause 2): a FOURTH deterministic wrapper — each
                     # reviewer iteration also carries the vault OWNERSHIP of every
@@ -2353,7 +2368,7 @@ async def _render_cover_letter_body(
                     # 2026-07-24 — threading existing vault data into an existing
                     # prompt is bugfix-grade).
                     fn = figure_ownership_reviewer_prompt_fn(
-                        fn, profile.profile_json if profile else {}
+                        fn, profile.profile_json if profile else {}, rule_set=letter_rules
                     )
                     # #531 (ADR-021 amended 2026-08-13, clause 4): a FIFTH
                     # deterministic wrapper — which DO-NOT-CLAIM terms the CURRENT
@@ -2430,7 +2445,7 @@ async def _render_cover_letter_body(
                 # clause 1) and the block states the SAME grounding-outranks-
                 # coverage precedence the reviewer block does (ADR-062 clause 4).
                 _ledger_corrector_prompt_fn = coverage_corrector_prompt_fn(
-                    build_retry_prompt, keyword_ledger
+                    build_retry_prompt, keyword_ledger, letter_rules
                 )
 
                 # ADR-076 amended 2026-08-29 (3-L1, #547 residual): the DRAFTING
@@ -2483,6 +2498,7 @@ async def _render_cover_letter_body(
                         named_gaps=named_concepts,
                         # ADV-1: the posting + this application's inputs.
                         sources_text=_letter_duration_sources(pre_gen, jd_excerpt),
+                        rule_set=letter_rules,
                     )
                     if is_v2
                     else None
@@ -2492,9 +2508,9 @@ async def _render_cover_letter_body(
                     source=grounding_source,
                     draft=letter_data,
                     generator_prompt_fn=corrector_prompt_fn,
-                    generator_system=letter_loop_prompts(is_v2)[2],
+                    generator_system=letter_loop_prompts(is_v2, letter_rules)[2],
                     reviewer_prompt_fn=reviewer_prompt_fn,
-                    reviewer_system=letter_loop_prompts(is_v2)[0],
+                    reviewer_system=letter_loop_prompts(is_v2, letter_rules)[0],
                     provider=provider,
                     max_retries=LLM_REVIEW_MAX_RETRIES,
                     chain_id="cover_letter",
@@ -2548,7 +2564,7 @@ async def _render_cover_letter_body(
                         profile_json=profile.profile_json if profile else {},
                         source_material=grounding_source,
                         provider=provider,
-                        system=letter_loop_prompts(is_v2)[2],
+                        system=letter_loop_prompts(is_v2, letter_rules)[2],
                         document="cover_letter",
                         prompt_fn=corrector_prompt_fn,
                     )
@@ -2685,6 +2701,7 @@ async def _render_cover_letter_body(
                     v2_signal_fn=v2_signal_fn,
                     availability_given=availability_given,
                     duration_sources=_letter_duration_sources(pre_gen, jd_excerpt),
+                    rule_set=letter_rules,
                 )
                 pin_floor_hits |= tr.pin_floor_hits
                 letter_data = tr.draft
@@ -2761,7 +2778,7 @@ async def _render_cover_letter_body(
                             profile_json=profile.profile_json if profile else {},
                             grounding_source=grounding_source,
                             provider=provider,
-                            system=letter_loop_prompts(is_v2)[2],
+                            system=letter_loop_prompts(is_v2, letter_rules)[2],
                             corrector_prompt_fn=corrector_prompt_fn,
                         )
                         if hold is None:
@@ -2833,6 +2850,7 @@ async def _render_cover_letter_body(
                         v2_signal_fn=v2_signal_fn,
                         availability_given=availability_given,
                         duration_sources=_letter_duration_sources(pre_gen, jd_excerpt),
+                        rule_set=letter_rules,
                     )
                     pdf_bytes, measured = tr.pdf_bytes, tr.measured
                     # Fold, never replace — the report call at the TOP of this loop
@@ -3289,6 +3307,7 @@ def _letter_v2_findings(
     availability_given: bool = True,
     named_gaps: list[str] | None = None,
     sources_text: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> list[LetterFinding]:
     """Every v2 deterministic finding except the language one (which has its own
     fact, block and ATS row in ``services/letter_v2``).
@@ -3306,14 +3325,18 @@ def _letter_v2_findings(
 
     out = _letter_format_findings(letter_data)
     try:
+        # ADR-104 cl. 4: the instruction is the ``anchor.run`` entry's rewriter wording;
+        # the row (figure, owners, sentence) stays here.
+        from applire.rules import block_text
+
+        fix = block_text("anchor.run", "block:letter_figure_finding", rule_set=rule_set, kind="letter")
         for f in letter_figure_findings(letter_data, profile_json or {}):
             owners = ", ".join(f.get("foreign_owner_labels") or []) or "another position"
             out.append(LetterFinding(
                 "figure",
                 f"Figure '{f['raw']}' is recorded in the candidate's profile only under "
-                f"{owners}, and this sentence does not name that employer. Re-anchor the "
-                "claim to the employer it belongs to, or drop the borrowed figure and keep "
-                f'the rest. Sentence: "{f["sentence"]}"',
+                f"{owners}, and this sentence does not name that employer. {fix} "
+                f'Sentence: "{f["sentence"]}"',
                 subjects=(str(f["raw"]),),
             ))
     except Exception as _exc:  # pragma: no cover - a check never breaks generation
@@ -3390,7 +3413,7 @@ _V2_ADVISORY_FAMILIES = frozenset({"figure", "limit"})
 
 def _v2_checks_fn(compose_fn, *, profile_json, keyword_ledger, denied_concepts, language,
                   availability_given: bool = True, named_gaps: list[str] | None = None,
-                  sources_text: str | None = None):
+                  sources_text: str | None = None, rule_set: "RuleSet | None" = None):
     """ADR-094 clause L4 through W1's findings interface (``review_and_refine``'s
     ``checks_fn``): every v2 letter finding as a ``CheckFinding`` on the COMPOSED
     draft of the round. Language, salutation, sign-off and closing are BLOCKING
@@ -3427,7 +3450,7 @@ def _v2_checks_fn(compose_fn, *, profile_json, keyword_ledger, denied_concepts, 
             composed, profile_json=profile_json,
             keyword_ledger=keyword_ledger, denied_concepts=denied_concepts,
             availability_given=availability_given, named_gaps=named_gaps,
-            sources_text=sources_text,
+            sources_text=sources_text, rule_set=rule_set,
         ):
             if per_family.get(f.family, 0) >= _V2_FINDINGS_PER_FAMILY:
                 continue
@@ -3811,6 +3834,7 @@ async def _terminal_review_letter(
     v2_signal_fn=None,
     availability_given: bool = True,
     duration_sources: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> LetterTerminalReviewResult:
     """ADR-076 clause 3 (#539; amended 2026-08-29 for the #547 residual): the
     letter's TERMINAL review — the verdict that closes over the COMPOSED
@@ -3877,6 +3901,16 @@ async def _terminal_review_letter(
     # and runs no post-loop final length floor; its deterministic findings reach
     # the corrector through ``v2_signal_fn`` and the delivered letter's report.
     is_v2 = pipeline == "v2"
+    # ADR-104 cl. 3/4: the generation's rule set; the final review's corrector reads
+    # its own site's render (one text with the drafting corrector's in step 0a).
+    letter_rules = rule_set
+    if is_v2:
+        from applire.prompts.review_cover_letter import v2_corrector_system_prompt
+
+        terminal_corrector_system = v2_corrector_system_prompt(
+            letter_rules, site="letter_terminal_review:corrector")
+    else:
+        terminal_corrector_system = letter_loop_prompts(False)[2]
     if is_v2:
         final_floor = False
 
@@ -4099,9 +4133,9 @@ async def _terminal_review_letter(
             source=grounding_source,
             draft=d,
             generator_prompt_fn=_terminal_corrector_prompt_fn,
-            generator_system=letter_loop_prompts(is_v2)[2],
+            generator_system=terminal_corrector_system,
             reviewer_prompt_fn=_reviewer_prompt,
-            reviewer_system=letter_loop_prompts(is_v2)[1],
+            reviewer_system=letter_loop_prompts(is_v2, letter_rules)[1],
             provider=provider,
             max_retries=0,
             final_review=True,
@@ -4178,6 +4212,7 @@ async def _terminal_review_letter(
                     availability_given=availability_given,
                     named_gaps=named_gaps,
                     sources_text=duration_sources,
+                    rule_set=letter_rules,
                 )
             )
             # 784:134 / 784:82: a figure no source states that a step after the drafting
@@ -4329,6 +4364,7 @@ async def _terminal_review_letter(
             condense_exhausted=over_norm,
             # R2-5 (T-1 = A, WP-T hunk): the language of each issue's plain note.
             document_language=cl.document_language,
+            rule_set=letter_rules if is_v2 else None,
         )
 
     _wrapped = wrap_reviewer(_terminal_base)
@@ -4483,7 +4519,8 @@ async def _terminal_review_letter(
                         retained_terms_block=_v2_retained_terms(current) if is_v2 else None,
                     ),
                     stage="letter_condense_pre_verdict",
-                    system=build_system_prompt(language, pipeline=pipeline),
+                    system=build_system_prompt(language, pipeline=pipeline, rule_set=letter_rules,
+                                               site="letter_condense:writer"),
                 )
                 current = condensed
                 entered_via_condense = True
@@ -4532,9 +4569,9 @@ async def _terminal_review_letter(
             source=grounding_source,
             draft=current,
             generator_prompt_fn=_terminal_corrector_prompt_fn,
-            generator_system=letter_loop_prompts(is_v2)[2],
+            generator_system=terminal_corrector_system,
             reviewer_prompt_fn=_reviewer_prompt,
-            reviewer_system=letter_loop_prompts(is_v2)[1],
+            reviewer_system=letter_loop_prompts(is_v2, letter_rules)[1],
             provider=provider,
             max_retries=LETTER_TERMINAL_REVIEW_MAX_RETRIES,
             chain_id="letter_terminal_review",
@@ -4636,7 +4673,8 @@ async def _terminal_review_letter(
                         retained_terms_block=_v2_retained_terms(current),
                     ),
                     stage="letter_condense_final_floor",
-                    system=build_system_prompt(language, pipeline=pipeline),
+                    system=build_system_prompt(language, pipeline=pipeline, rule_set=letter_rules,
+                                               site="letter_condense:writer"),
                 )
                 await _apply(current)
             except Exception as floor_err:
@@ -4776,9 +4814,9 @@ async def _terminal_review_letter(
                     source=grounding_source,
                     draft=current,
                     generator_prompt_fn=_terminal_corrector_prompt_fn,
-                    generator_system=letter_loop_prompts(is_v2)[2],
+                    generator_system=terminal_corrector_system,
                     reviewer_prompt_fn=_reviewer_prompt,
-                    reviewer_system=letter_loop_prompts(is_v2)[1],
+                    reviewer_system=letter_loop_prompts(is_v2, letter_rules)[1],
                     provider=provider,
                     max_retries=LETTER_TERMINAL_REVIEW_MAX_RETRIES,
                     chain_id="letter_terminal_review",
