@@ -42,7 +42,13 @@ import _rules_golden_chains as chains  # noqa: E402
 GOLDEN_DIR = _here.parent / "fixtures" / "rules_golden"
 CAPTURE = os.environ.get("RULES_GOLDEN_CAPTURE") == "1"
 
-SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders")
+SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders", "blocks")
+
+#: ``blocks`` was added after the first wiring commit and captured from an archive of
+#: the pre-step tree (``git archive d0c22e84``: the code of 6eb5d908 plus this driver).
+CAPTURED_FROM = {
+    "blocks": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -81,6 +87,8 @@ async def run_scenario(name: str, db) -> list[dict]:
         return await chains.capture_cv(db, language="de")
     if name == "builders":
         return chains.capture_builders()
+    if name == "blocks":
+        return chains.capture_blocks()
     raise KeyError(name)
 
 
@@ -99,7 +107,8 @@ def serialise(name: str, calls: list[dict]) -> dict:
             row[f"{part}_sha256"] = h
             row[f"{part}_chars"] = len(c[part])
         rows.append(row)
-    return {"scenario": name, "captured_from": "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a",
+    captured_from = CAPTURED_FROM.get(name, "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a")
+    return {"scenario": name, "captured_from": captured_from,
             "calls": rows, "texts": texts}
 
 
@@ -152,6 +161,12 @@ def test_the_golden_capture_reaches_every_contributing_call(name):
         "cv_de": {"cv:writer", "cv_tailoring:reviewer", "cv_tailoring:corrector",
                   "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
         "builders": set(),
+        "blocks": {"block:word_floor", "block:role_titles", "block:employer_record:True",
+                   "block:employer_record:False", "block:figure_ownership",
+                   "block:ledger_writer:letter", "block:ledger_writer:cv", "block:ledger_reviewer",
+                   "block:coverage_retention", "block:letter_figure_finding",
+                   "block:cv_gap_hint:None:False:False", "block:cv_gap_hint:None:True:True",
+                   "block:cv_gap_hint:Kestrel Logistik GmbH:False:False"},
     }[name]
     missing = expected - sites
     assert not missing, f"{name}: the capture never reached {missing}"

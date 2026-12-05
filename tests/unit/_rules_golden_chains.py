@@ -309,14 +309,11 @@ class _FrozenDateTime(datetime):
         return cls.utcnow()
 
 
-@contextmanager
-def frozen_clock():
-    """Every ``date.today()`` / ``datetime.now()`` an ``applire`` module reads through
-    its own ``date`` / ``datetime`` name returns FIXED_TODAY, so a prompt that states
-    a duration or a date line is the same on every day the proof runs."""
+def import_applire() -> None:
+    """Import every services / prompts / utils / norms module (their module constants,
+    the rule registry's default renders among them, are built here, not inside a run)."""
     import importlib
     import pkgutil
-    import sys as _sys
 
     import applire
 
@@ -326,6 +323,16 @@ def frozen_clock():
                 importlib.import_module(info.name)
             except Exception:  # noqa: BLE001 — a module that cannot import here reads no clock here
                 pass
+
+
+@contextmanager
+def frozen_clock():
+    """Every ``date.today()`` / ``datetime.now()`` an ``applire`` module reads through
+    its own ``date`` / ``datetime`` name returns FIXED_TODAY, so a prompt that states
+    a duration or a date line is the same on every day the proof runs."""
+    import sys as _sys
+
+    import_applire()
     with ExitStack() as stack:
         for name, mod in list(_sys.modules.items()):
             if not name.startswith("applire") or mod is None:
@@ -518,4 +525,56 @@ def capture_builders() -> list[dict[str, Any]]:
     out.append({"kind": "builder", "site": "review_delivery:figure_out_review",
                 "system": rr.FIGURE_OUT_REVIEW_SYSTEM_PROMPT,
                 "prompt": rr.build_figure_out_review_prompt(sentence, sentence[:60] + ".", "30 %")})
+    return out
+
+
+def capture_blocks() -> list[dict[str, Any]]:
+    """The code-written blocks of ADR-104 cl. 4 (and the two rule-carrying blocks found
+    beside them), rendered from their pure renderers with fixture rows — the parts of
+    the chains above that the fixture documents do not reach (the [letter.figure] code
+    finding, the CV gap hints) and every block's row-free variants."""
+    from unittest import mock
+
+    from applire.services import cover_letter as svc
+    from applire.services import cover_letter_positioning as pos
+    from applire.services import cv_gap_hints as gh
+    from applire.services import keyword_ledger as kl
+    from applire.services import letter_figure_guard as fg
+
+    out: list[dict[str, Any]] = []
+
+    def add(name: str, text: str) -> None:
+        out.append({"kind": "block", "site": f"block:{name}", "system": "", "prompt": text})
+
+    add("word_floor", pos._render_word_floor_block(151, 200))
+    add("role_titles", pos.render_role_titles_block([
+        pos.RoleTitle(title="Integration Lead", aliases=("Integrationsleiterin",), org="Kestrel Logistik GmbH",
+                      span="2019-04 – present", cv_form="Integrationsleiterin"),
+        pos.RoleTitle(title="Software Engineer", aliases=(), org="Nordlicht Therapeutics SE", span="2014 – 2019"),
+    ]))
+    for ended in (True, False):
+        add(f"employer_record:{ended}", pos.render_employer_record([
+            {"role": "Software Engineer", "company": "Nordlicht Therapeutics SE", "start_date": "2014",
+             "end_date": "2019" if ended else "present", "ended": ended}]))
+    add("figure_ownership", fg.render_figure_ownership_block([
+        fg.FigureOwnership(kind="number", value="40", raw="40", owners=("Kestrel Logistik GmbH",),
+                           anchor="Kestrel Logistik GmbH"),
+        fg.FigureOwnership(kind="percent", value="30", raw="30 %", owners=("Nordlicht Therapeutics SE",)),
+    ]))
+    for audience in ("letter", "cv"):
+        add(f"ledger_writer:{audience}", kl.render_ledger_prompt_block(LETTER_LEDGER, audience=audience))
+    add("ledger_reviewer", kl.render_ledger_reviewer_block(LETTER_LEDGER))
+    add("coverage_retention", kl.render_coverage_retention_block([LETTER_LEDGER[0]]))
+    for entry, tag_only, evidence in ((None, False, ""), (None, True, "built 40 interfaces"),
+                                      ("Kestrel Logistik GmbH", False, "")):
+        add(f"cv_gap_hint:{entry}:{tag_only}:{bool(evidence)}", gh._issue_text(gh.UnderclaimedConcept(
+            concept="Apache Kafka", evidence=evidence, fit_weight=1.0, surface_forms=("Kafka",),
+            tag_only=tag_only, evidence_entry=entry)))
+    borrowed = [{"raw": "30 %", "foreign_owner_labels": ["Nordlicht Therapeutics SE"],
+                 "sentence": "At Kestrel Logistik GmbH I cut costs by 30 %."}]
+    with mock.patch.object(fg, "letter_figure_findings", return_value=borrowed):
+        findings = svc._letter_v2_findings(
+            {"body": {"paragraphs": ["Dear Hiring Manager,", "At Kestrel Logistik GmbH I cut costs by 30 %."]}},
+            profile_json={}, keyword_ledger=[], denied_concepts=[])
+    add("letter_figure_finding", "\n".join(f.text for f in findings if f.family == "figure"))
     return out
