@@ -236,3 +236,20 @@ def test_the_digest_records_the_facts_a_rule_reads():
 def test_a_render_is_cached_per_set_audience_and_site():
     rs = compile_rules("letter", _facts("DACH"), registry=_TEST_REGISTRY, registry_token="markets-test")
     assert render_for_site(rs, R) is render_for_site(rs, R)
+
+
+# ── the splice anchors (step 0a's assembly) ──────────────────────────────────
+
+
+def test_a_splice_anchor_that_is_ambiguous_or_missing_is_refused():
+    """A drifted v1 base fails loudly at assembly, never splices the wrong span."""
+    from applire.rules.render import Splice
+
+    op = Splice(key="test.rule", start="RULE A", end="END.", mode="replace")
+    assert op.locate("x RULE A then END. y", W) == (2, 18)
+    with pytest.raises(RegistryError, match="occurs 2 times"):
+        op.locate("RULE A one END. RULE A two END.", W)
+    with pytest.raises(RegistryError, match="occurs 0 times"):
+        op.locate("nothing here", W)
+    with pytest.raises(RegistryError, match="end .* not found"):
+        op.locate("RULE A and no end", W)
