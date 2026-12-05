@@ -48,6 +48,12 @@ SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders"
 #: the pre-step tree (``git archive d0c22e84``: the code of 6eb5d908 plus this driver).
 CAPTURED_FROM = {
     "blocks": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a",
+    # ADR-104 cl. 7 item 1 (family 1, the letter's length): re-captured; every other call
+    # of these scenarios is byte-identical to the 6eb5d908 capture.
+    "letter_en": "6eb5d908, re-captured at family 1 (length): writer system+user, both reviewers "
+                 "system+user, condense system",
+    "letter_de_availability": "6eb5d908, re-captured at family 1 (length): writer system+user, both "
+                              "reviewers system+user, condense system",
 }
 
 
