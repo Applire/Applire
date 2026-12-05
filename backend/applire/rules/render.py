@@ -49,7 +49,7 @@ from dataclasses import dataclass, field
 from typing import Iterator, Mapping, Sequence
 
 from applire.rules.compile import RuleSet, default_rule_set
-from applire.rules.model import AUDIENCES, FACT_PATTERN, RegistryError
+from applire.rules.model import AUDIENCES, FACT_PATTERN, ROUND_PATTERN, RegistryError, is_system_slot, parse_location
 from applire.rules.sites import site_audience
 
 
@@ -129,15 +129,16 @@ def render_rules(rule_set: RuleSet, audience: str, site: str) -> Rendered:
             if w is None:
                 continue
             for loc, text in w.by_location.items():
-                if loc == site:
-                    parts[r.id] = fill(text, rule_set)
-                elif loc.startswith(site + "#"):
-                    parts[f"{r.id}#{loc[len(site) + 1:]}"] = fill(text, rule_set)
+                sites, slot = parse_location(loc)
+                if site in sites:
+                    parts[f"{r.id}#{slot}" if slot else r.id] = fill(text, rule_set)
         ids = tuple(dict.fromkeys(k.split("#", 1)[0] for k in parts))
         hit = Rendered(
             site=site, audience=audience, digest=rule_set.digest, language=f.language,
             pipeline=f.pipeline, market=f.market, parts=parts,
-            system_block="\n\n".join(v for k, v in parts.items() if "#" not in k),
+            system_block="\n\n".join(
+                v for k, v in parts.items() if is_system_slot(k.split("#", 1)[1] if "#" in k else None)
+            ),
             facts_block="\n".join(v for k, v in parts.items() if k.endswith("#facts")),
             rule_ids=ids,
         )
@@ -166,13 +167,15 @@ def block_text(
     *,
     rule_set: RuleSet | None = None,
     kind: str | None = None,
+    values: Mapping[str, object] | None = None,
 ) -> str:
     """The text of ``rule_id`` at a code-written block location (``block:<name>``).
 
     A code-written block carries rule sentences around its data rows (cl. 4); the rows
     stay in their renderers and the sentences come from here. Without a generation's
-    ``rule_set`` the default configuration of ``kind`` is read. ``""`` when the rule
-    does not apply to the set (amendment cl. 2: it then reaches no audience)."""
+    ``rule_set`` the default configuration of ``kind`` is read. ``values`` fills the
+    wording's per-round ``{{round:…}}`` placeholders. ``""`` when the rule does not apply
+    to the set (amendment cl. 2: it then reaches no audience)."""
     if rule_set is None:
         if kind is None:
             raise RegistryError("block_text needs a rule_set or a document kind")
@@ -185,6 +188,14 @@ def block_text(
         text = w.at(location) if w is not None else None
         if text is not None:
             out = fill(text, rule_set)
+            vals = dict(values or {})
+
+            def _round(m):
+                if m.group(1) not in vals:
+                    raise RegistryError(f"{rule_id} at {location!r} needs the round value {m.group(1)!r}")
+                return str(vals[m.group(1)])
+
+            out = ROUND_PATTERN.sub(_round, out)
             _record(RenderEvent(site=location, audience=audience, digest=rule_set.digest,
                                 rule_ids=(rule_id,), parts={rule_id: out}, kind="block"))
             return out
@@ -195,33 +206,43 @@ def block_text(
 class Splice:
     """One place in a legacy prompt where a rule's part stands (step 0a).
 
-    ``anchor`` is the role text's own copy of the sentence (a v1 constant keeps its copy,
-    ADR-104 cl. 2 ``pipelines``); ``mode`` ``replace`` puts the part in the anchor's
-    place, ``after`` / ``before`` inserts it next to an anchor that stays."""
+    The anchor is the base text's own copy of the sentence (a v1 constant keeps its
+    copy, ADR-104 cl. 2 ``pipelines``), found by its first and last words: from the one
+    occurrence of ``start`` to the first ``end`` after it. ``mode`` ``replace`` puts the
+    part in the anchor's place; ``after`` / ``before`` inserts it next to an anchor that
+    stays."""
 
     key: str
-    anchor: str
+    start: str
+    end: str
     mode: str = "replace"
+
+    def locate(self, text: str, site: str) -> tuple[int, int]:
+        n = text.count(self.start)
+        if n != 1:
+            raise RegistryError(f"splice anchor for {self.key} occurs {n} times at {site}: {self.start[:70]!r}")
+        i = text.index(self.start)
+        j = text.find(self.end, i)
+        if j < 0:
+            raise RegistryError(f"splice anchor end for {self.key} not found at {site}: {self.end[:70]!r}")
+        return i, max(j + len(self.end), i + len(self.start))
 
 
 def splice(base: str, rendered: Rendered, ops: Sequence[Splice]) -> str:
-    """``base`` with each op's part spliced in. Every anchor must occur exactly once at
-    the moment it is applied (a drifted anchor fails at import, never silently). A part
-    the render does not hold (the rule does not apply here) leaves nothing behind."""
+    """``base`` with each op's part spliced in, in order. Every anchor must occur exactly
+    once at the moment it is applied (a drifted anchor fails at import, never
+    silently). A part the render does not hold (the rule does not apply here) leaves
+    nothing behind."""
     text = base
     for op in ops:
-        n = text.count(op.anchor)
-        if n != 1:
-            raise RegistryError(
-                f"splice anchor for {op.key} occurs {n} times at {rendered.site}: {op.anchor[:70]!r}"
-            )
+        i, j = op.locate(text, rendered.site)
         part = rendered.parts.get(op.key, "")
         if op.mode == "replace":
-            text = text.replace(op.anchor, part)
+            text = text[:i] + part + text[j:]
         elif op.mode == "after":
-            text = text.replace(op.anchor, op.anchor + part)
+            text = text[:j] + part + text[j:]
         elif op.mode == "before":
-            text = text.replace(op.anchor, part + op.anchor)
+            text = text[:i] + part + text[i:]
         else:
             raise RegistryError(f"unknown splice mode {op.mode!r}")
     return text

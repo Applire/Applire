@@ -57,6 +57,26 @@ PIPELINES: Final[frozenset[str]] = frozenset({"v1", "v2"})
 #: :class:`~applire.rules.facts.DocumentFacts` by the render; every name used must be in
 #: the entry's ``needs``.
 FACT_PATTERN: Final = re.compile(r"\{\{fact:([a-z_]+)\}\}")
+#: A per-ROUND value inside a code-written block's wording: ``{{round:word_count}}``.
+#: Never a document fact (cl. 3: per-round measures stay in the loop's wrappers); the
+#: block's renderer passes it to :func:`~applire.rules.render.block_text`.
+ROUND_PATTERN: Final = re.compile(r"\{\{round:([a-z_]+)\}\}")
+
+
+def parse_location(location: str) -> tuple[tuple[str, ...], str | None]:
+    """``"a:x|b:y#s.slot"`` -> ``(("a:x", "b:y"), "s.slot")``.
+
+    The sites before ``#`` share the text (the loop and the terminal reviewer read one
+    ``_CHECKS``); the slot names a second place in the same call. A slot starting
+    ``s.`` is another span of the site's SYSTEM prompt; any other slot (``user``,
+    ``facts``) is in the call's user prompt. ``block:<name>`` is a code-written block."""
+    head, _, slot = location.partition("#")
+    sites = tuple(p for p in head.split("|") if p)
+    return sites, (slot or None)
+
+
+def is_system_slot(slot: str | None) -> bool:
+    return slot is None or slot.startswith("s.")
 
 
 class RegistryError(ValueError):
@@ -82,6 +102,9 @@ class Wording:
                 raise RegistryError("a wording location is empty")
             if not isinstance(text, str) or not text:
                 raise RegistryError(f"the wording at {loc!r} is empty")
+            sites, _slot = parse_location(loc)
+            if not sites:
+                raise RegistryError(f"the wording location {loc!r} names no site")
 
     def at(self, location: str) -> str | None:
         return self.by_location.get(location)
@@ -188,11 +211,14 @@ def validate_rule(rule: Rule) -> None:
         if not isinstance(w, Wording):
             raise RegistryError(f"{rule.id}: the {audience} wording is not a Wording")
         for loc in w.locations:
-            if loc in seen:
-                raise RegistryError(
-                    f"{rule.id}: location {loc!r} carries both a {seen[loc]} and a {audience} wording"
-                )
-            seen[loc] = audience
+            sites, slot = parse_location(loc)
+            for site in sites:
+                key = f"{site}#{slot}" if slot else site
+                if key in seen:
+                    raise RegistryError(
+                        f"{rule.id}: location {key!r} carries both a {seen[key]} and a {audience} wording"
+                    )
+                seen[key] = audience
         missing = w.facts_named() - set(rule.needs)
         if missing:
             raise RegistryError(f"{rule.id}: the {audience} wording reads {sorted(missing)} not in needs")

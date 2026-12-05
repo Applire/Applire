@@ -17,17 +17,1102 @@
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 
+
 """The registry of document rules (ADR-104 cl. 1, cl. 2, cl. 7 step 0a).
 
-Every entry holds TODAY's sentences verbatim, keyed by the location where they stand,
-and is marked ``legacy``; every entry applies in ``ALL`` markets (amendment cl. 5).
+Step 0a: every entry holds TODAY's sentences verbatim, keyed by the location where they
+stand, and is marked ``legacy``; every entry applies in ``ALL`` markets (amendment
+2026-12-05, cl. 5). ``rules/legacy.py`` says where each part is spliced into today's
+prompts; the prompts assembled that way are byte-identical to the pre-step prompts
+(``tests/unit/test_rules_golden_prompts.py``).
+
+Locations: ``W`` the letter writer and the condense (one system prompt), ``R`` the
+letter's loop and terminal reviewers (one ``_CHECKS``), ``T`` the terminal reviewer
+only, ``C`` the letter corrector in all three mounts, ``E`` the delivery edits, ``J``
+the statement check (ADR-103; its constants are pinned, the wording here is checked
+against them and never rendered into them), ``CW`` the CV writer, ``CR`` the CV's loop
+and terminal reviewers; ``#s.<slot>`` a second span of the same system prompt,
+``#user`` / ``#facts`` the user prompt, ``block:<name>`` a code-written block (cl. 4).
+
+Entries LEFT OUT (``RULES_LEFT_OUT``) are listed with the reason; each needs a ruling
+or the CV step before it enters.
 """
 
 from __future__ import annotations
 
+from applire.rules.legacy import C, CR, CW, E, J, R, T, W
 from applire.rules.model import ALL, Rule, Wording, validate_registry
 
-REGISTRY: tuple[Rule, ...] = ()
+_LETTER_LENGTH = Rule(
+    id='letter.length',
+    documents=frozenset({'letter'}),
+    owner='ADR-051 (region norm registry); SG-24/SG-25 decide the length family (step 1)',
+    needs=('word_budget', 'word_floor', 'letter_pages', 'letter_pages_word'),
+    author=Wording({
+        W: (
+            '- Keep the letter body within the WORD BUDGET given in the user message — that line '
+            'also\n'
+            "  states the region's page norm (ADR-051 §1: no page/word number is ever hard-coded "
+            'here).\n'
+        ),
+        'cover_letter:writer#facts': (
+            'WORD BUDGET: at most {{fact:word_budget}} words of body text — the letter must fit the '
+            "region's {{fact:letter_pages}}-{{fact:letter_pages_word}} norm."
+        ),
+    }),
+    reviewer=Wording({
+        T: (
+            'A RENDER MEASURE block accompanies the letter as context only. Length is enforced by a\n'
+            'bounded condense mechanism that has already run — NEVER raise a length, word-count,\n'
+            'page-count, or "too long / too short" finding.\n'
+        ),
+        T + "#user": (
+            'Length is enforced by a bounded condense mechanism that has already run — NEVER raise a '
+            'length, word-count or page-count finding.'
+        ),
+        'block:word_floor': (
+            'WORD FLOOR CHECK (deterministic, ADR-051 norm registry — never a hard-coded number in '
+            'this prompt):\n'
+            "The current draft body is {{round:word_count}} words, under this letter's "
+            '{{fact:word_floor}}-word floor. This is a real issue ONLY when genuinely selectable, '
+            "grounded evidence was left out of the letter. Flag it and name the issue 'insufficient "
+            "selected evidence', instructing the writer to add MORE content already grounded in the "
+            'CANDIDATE SOURCE. NEVER instruct padding with generic filler and NEVER invent content '
+            'to reach the floor — a thin, honest letter is preferable to a padded or fabricated one.'
+        ),
+    }),
+    rewriter=None,
+    judge=None,
+    blocks='blocking',
+    key_terms=('WORD BUDGET', 'word floor', 'word-count', 'page norm'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "L1. Legacy class = the loop's (the WORD FLOOR block asks for a flag); the terminal "
+        "reviewer is told never to raise one (collision C-R1). The corrector's RENDER MEASURE "
+        'block is a per-round measure and stays in prompts/cover_letter.render_measure_block '
+        "(not yet from the registry); the condense's own word target stays in "
+        'build_condense_prompt.'
+    ),
+)
+
+_ANCHOR_RUN = Rule(
+    id='anchor.run',
+    documents=frozenset({'letter'}),
+    owner='#565, ADR-062 cl. 2',
+    needs=(),
+    author=Wording({
+        W: (
+            '- POSITION ANCHORING — ONE ANCHOR PER EMPLOYER RUN, PER PARAGRAPH (#283, scope '
+            'corrected #565):\n'
+            '  a sentence that states an achievement, responsibility, or figure/metric belonging to '
+            'ONE\n'
+            '  specific employer or position — not something true of the candidate everywhere — must '
+            'be\n'
+            '  attributable to that employer, and the unit carrying the attribution is the EMPLOYER '
+            'RUN\n'
+            '  INSIDE ONE PARAGRAPH, never the individual sentence. Name the employer in the FIRST '
+            'sentence\n'
+            '  of the run — "At Northwind Labs, I delivered the lab-systems rollout in 9 months '
+            'across 4\n'
+            '  sites" — and let the later sentences of the SAME paragraph refer back instead ("Dort '
+            '...",\n'
+            '  "There, ..."). A paragraph changes employer only by naming the new one, and a '
+            'back-reference\n'
+            '  never crosses a paragraph break. Prefer ONE PARAGRAPH, ONE EMPLOYER. Still wrong: a\n'
+            '  position-owned achievement folded into a general summary sentence in a paragraph that '
+            'named\n'
+            "  no employer, and two employers' achievements mixed in one paragraph. Do NOT repeat "
+            'the\n'
+            '  company name in every sentence — that reads as mechanical, not careful.\n'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '2. WRONG OR MISSING OWNER. An achievement, responsibility, or figure belonging to one\n'
+            '   specific employer must be attributable to it, and the unit is the EMPLOYER RUN '
+            'inside\n'
+            "   one PARAGRAPH, not the sentence (#565). The run's first sentence names the employer;\n"
+            '   later sentences of the SAME paragraph may refer back ("Dort", "There"); the carry\n'
+            '   never crosses a paragraph break. Flag misattribution, a paragraph stating a\n'
+            '   position-owned claim that names no employer at all, and a paragraph switching '
+            'employer\n'
+            '   without naming the new one — never a back-referring sentence inside an '
+            'already-anchored\n'
+            '   run. The two halves reach you with different evidence:\n'
+            '   2a. A FIGURE. The FIGURE OWNERSHIP block settles anchor PRESENCE, per SENTENCE: '
+            'where\n'
+            "       it names the employer a figure's own sentence names, you may NOT report that\n"
+            '       figure as unanchored. Whether that is the RIGHT employer, against the same '
+            "line's\n"
+            '       owner list, stays yours. Where it states no anchor nothing is settled — the\n'
+            "       sentence may be carrying its paragraph's anchor; judge as 2b.\n"
+            '   2b. NO FIGURE — a tenure, a title, a scope of duty, an outcome stated without a\n'
+            '       number. No block covers this half, and 2a being answered says nothing about it;\n'
+            '       ask the paragraph question of it.\n'
+        ),
+        'block:figure_closer': (
+            'Any claim the writer rewrites MUST name, in its own sentence, the employer it belongs '
+            'to — an unanchored claim escapes every check that runs after you. Never ask for a '
+            'figure to be invented, moved to a position this list does not name, or added to reach a '
+            'number.'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            '- ANCHOR EVERY POSITION-OWNED ACHIEVEMENT OR FIGURE — ONE ANCHOR PER EMPLOYER RUN, PER\n'
+            '  PARAGRAPH (#283, scope corrected #565): when you add, keep, or patch a sentence that '
+            'states\n'
+            '  an achievement, responsibility, or figure/metric belonging to ONE specific employer '
+            'or\n'
+            '  position, that employer must be named in the FIRST sentence of its run inside that\n'
+            '  paragraph — e.g. "At Northwind Labs, I delivered the lab-systems rollout in 9 months '
+            'across\n'
+            '  4 sites" — after which the later sentences of the SAME paragraph may refer back '
+            '("Dort",\n'
+            '  "There"). Do NOT repeat the name in every sentence; do NOT let a back-reference cross '
+            'a\n'
+            '  paragraph break, and do NOT patch NEW content into a paragraph whose run belongs to a\n'
+            '  different employer — open a new paragraph, or name the employer again. An unanchored\n'
+            '  PARAGRAPH is the one shape nothing downstream can check: in a letter naming more than '
+            'one\n'
+            '  employer, the post-generation attribution guards FAIL OPEN on a sentence that names '
+            'none\n'
+            '  (#299), so a borrowed claim left vague survives every check that runs after you, and '
+            'the\n'
+            "  reviewer's check 2 flags it again next round. A vaguer letter is not a safer one — "
+            'never\n'
+            '  let an achievement/figure ship in an unanchored paragraph and never quietly delete it '
+            'to\n'
+            '  sidestep this rule; restore it WITH its correct anchor instead.\n'
+        ),
+        'block:letter_figure_finding': (
+            'Re-anchor the claim to the employer it belongs to, or drop the borrowed figure and keep '
+            'the rest.'
+        ),
+    }),
+    judge=Wording({
+        J: (
+            'Where the statement stands is part of what it says: a bullet under a role claims the '
+            'work for that role and employer, even when the bullet gives its own dates; work the '
+            'profile records for another role, printed under this one, is not backed; a sentence in '
+            'a letter paragraph is read together with that paragraph.'
+        ),
+    }),
+    blocks='blocking',
+    key_terms=('employer run', 'paragraph run', 'anchor', 'back-reference', 'Dort'),
+    markets=ALL,
+    legacy=True,
+    note="L2. The judge wording is the placement fragment of ADR-103's pinned constants.",
+)
+
+_TITLES_NAMES = Rule(
+    id='titles.names',
+    documents=frozenset({'letter'}),
+    owner='R-2, #321, W1-2',
+    needs=(),
+    author=Wording({
+        W: (
+            "- THE CANDIDATE'S OWN JOB TITLES ARE NAMES, NOT DESCRIPTIONS (#321 — a delivered letter\n"
+            '  called the candidate "Bereichsverantwortlicher" at a position the profile records as\n'
+            '  "Produktionsleiter", having lifted the noun out of that same position\'s own '
+            'achievement\n'
+            '  line): when a sentence names the role the candidate holds or held at one of THEIR OWN\n'
+            "  employers, use that position's title from the Recent experience list VERBATIM, and "
+            'only\n'
+            "  for the position it is listed under — or one of that position's recorded alternate\n"
+            '  forms (the RECORDED NAME FORMS block, when present), choosing the form written in the\n'
+            '  document language where one exists. A title is a name — copy the chosen form exactly;\n'
+            '  never translate, shorten, generalise, upgrade or downgrade it yourself (where the '
+            'profile\n'
+            '  records two, "Fertigungsmeister / Schichtleiter", the whole string or one of its '
+            'named\n'
+            '  halves is correct). The same holds for employer, institution and degree names.\n'
+            '  CROSS-LANGUAGE (the candidate data is in another language than the letter): a '
+            'position\n'
+            '  with ONE recorded title and no form in the letter language gets its title translated\n'
+            '  into the letter language, at the same level ("Produktionsleiter" -> "Production\n'
+            '  Manager", never "Head of"); employer, institution, degree, certification and\n'
+            '  vocational-qualification names stay exactly as recorded. Every other word of a '
+            'recorded\n'
+            '  fact is written in the letter language — a recorded term or abbreviation of the other\n'
+            '  language ("KVP", "Vertretung") is said in the letter language\'s own words. A '
+            'responsibility, achievement, certification or ledger term is a DESCRIPTION:\n'
+            '  say what the candidate did or is responsible for, but never turn it into a title they\n'
+            '  held. Where no recorded title fits the sentence, describe the work and assert no '
+            'title\n'
+            '  at all. A title that understates the recorded one is as false as one that inflates it '
+            '—\n'
+            "  the employer's own record is what a reference call returns, and the CV states that "
+            'same\n'
+            "  recorded title. (This governs the candidate's OWN positions only; the job being "
+            'applied\n'
+            '  for is governed by the TARGET ROLE line in PRE-GENERATION INPUTS.)\n'
+        ),
+    }),
+    reviewer=Wording({
+        'block:role_titles': (
+            'Whether a sentence states a TITLE for the candidate is YOUR judgement, from the '
+            "letter's own prose — describing what the candidate is responsible for is not a title "
+            'claim, and must never be flagged as one. But where the letter does name the role the '
+            'candidate holds or held at one of their own positions, that name must be one of the '
+            "titles above (or the CV's form listed with it), for that same position, character for "
+            'character. A title assembled out of a responsibility, an achievement, a certification '
+            'or a ledger term is ungrounded even though every word of it appears somewhere in the '
+            'vault: set approved=false and name the recorded title the writer must use instead.'
+        ),
+        'block:role_titles#both': (
+            'This holds in BOTH directions. A title that understates the recorded one is as false as '
+            "one that inflates it — the employer's own record is what a reference call or an "
+            'Arbeitszeugnis returns, and the CV, built from this same vault, states the recorded '
+            "title. Titles are names: never ask for one to be translated into the letter's language, "
+            'and never ask for a title this list does not carry.'
+        ),
+    }),
+    rewriter=None,
+    judge=None,
+    blocks='blocking',
+    key_terms=('RECORDED JOB TITLES', 'title is a name', 'never translate'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        'L11. The reviewer reads it only through the RECORDED JOB TITLES block '
+        '(cover_letter_positioning.render_role_titles_block).'
+    ),
+)
+
+_AVAILABILITY_INPUT = Rule(
+    id='availability.input',
+    documents=frozenset({'letter'}),
+    owner='784:L31 (Hazelnut build 2)',
+    needs=(),
+    author=Wording({
+        W: (
+            '- AVAILABILITY ONLY FROM INPUT: state when the candidate could start — availability, a\n'
+            '  notice period (Kündigungsfrist), a start date (Eintrittstermin), "flexible" or\n'
+            '  "immediate" — ONLY when the user message gives a Kündigungsfrist / frühester Eintritt\n'
+            '  line or an AVAILABILITY TESTIMONY block, and then only as given. Without either, the\n'
+            '  letter says nothing about it: the closing needs interest and a call to action, '
+            'nothing\n'
+            '  more.\n'
+        ),
+        W + "#s.testimony": (
+            '  * AVAILABILITY / CONCURRENT COMMITMENTS: when an AVAILABILITY TESTIMONY block '
+            'appears,\n'
+            '    address availability/commitment using ONLY the facts stated in that testimony. When '
+            'it is\n'
+            '    absent, make NO availability or commitment claim beyond what PRE-GENERATION INPUTS '
+            'states.\n'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '   Availability, a notice period or a start date belongs in it ONLY when\n'
+            "   ``positioning_requested`` carries an ``availability`` entry or the candidate's "
+            'stated\n'
+            '   inputs give one; without either, such a sentence is an INVENTED candidate fact —\n'
+            '   flag it, and never ask for one.'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            '- NO AVAILABILITY WITHOUT INPUT (784:L31): never add or keep a sentence about when the\n'
+            '  candidate could start — availability, a notice period (Kündigungsfrist), a start date\n'
+            '  (Eintrittstermin), "flexible" timing — unless the CANDIDATE SOURCE gives one (a\n'
+            "  ``positioning_requested.availability`` entry or the candidate's stated availability).\n"
+            '  When a review asks for one without such input, write the closing without it.\n'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('Kündigungsfrist', 'Eintrittstermin', 'notice period', 'availability'),
+    markets=ALL,
+    legacy=True,
+    note='L7. The availability entry of letter_v2 (code) is not a cl. 4 block and keeps its text.',
+)
+
+_REDUNDANCY = Rule(
+    id='redundancy',
+    documents=frozenset({'letter'}),
+    owner='#668',
+    needs=(),
+    author=Wording({
+        W: (
+            'And never\n'
+            '    re-state content another paragraph of the letter already covers — one fact, one '
+            'paragraph.\n'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '6. REDUNDANCY. Flag any place where the letter states the same fact, achievement or\n'
+            '   employer name more than once — one measure or project restated in two paragraphs, or '
+            'a\n'
+            '   name repeated where a back-reference would carry it. A failure of this check is\n'
+            '   blocking like any other.'
+        ),
+    }),
+    rewriter=None,
+    judge=None,
+    blocks='blocking',
+    key_terms=('one fact, one paragraph', 'REDUNDANCY', 'same fact'),
+    markets=ALL,
+    legacy=True,
+    note='L16.',
+)
+
+_EMPLOYER_FACTS_SOURCE = Rule(
+    id='employer.facts_source',
+    documents=frozenset({'letter'}),
+    owner='G-2 (ADR-057 amended 2026-11-04)',
+    needs=(),
+    author=Wording({
+        W: (
+            '  * COMPANY & DOMAIN ENGAGEMENT: when a TARGET COMPANY line appears, engage that '
+            'employer\n'
+            '    concretely in the opening or motivation paragraph — reference what they build, '
+            'sell, or\n'
+            "    operate in, using ONLY the JOB DESCRIPTION text above it or THE CANDIDATE'S OWN "
+            'RECORD OF\n'
+            '    THIS EMPLOYER (G-2). Never invent a company product, market, or achievement neither '
+            'states.\n'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            "3. INVENTED EMPLOYER FACT. A claim about the target employer's product, market, domain,\n"
+            '   or achievements that is in neither ``job_description`` nor ``candidate_record`` '
+            '(G-2).\n'
+            '   Treat it exactly like an invented candidate fact.\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            '  When ADDING company/domain engagement, write it as its OWN sentence whose subject is\n'
+            '  the EMPLOYER ("Rheinwerk fertigt ... — genau dieses Umfeld reizt mich."), then state\n'
+            "  the candidate's motivation separately. Never embed the employer's domain phrase "
+            'inside\n'
+            '  a sentence whose subject is the candidate\'s own know-how or experience ("mit\n'
+            '  fundiertem Know-how in ..." makes every term in the phrase a candidate claim, and a\n'
+            '  DO-NOT-CLAIM term in it will be flagged; #420).'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('COMPANY & DOMAIN ENGAGEMENT', 'INVENTED EMPLOYER FACT', 'candidate_record'),
+    markets=ALL,
+    legacy=True,
+    note='L20.',
+)
+
+_EMPLOYER_ENDED_STATION = Rule(
+    id='employer.ended_station',
+    documents=frozenset({'letter'}),
+    owner='G-2, ADR-057 amended 2026-11-04 (784:142)',
+    needs=(),
+    author=Wording({
+        'block:employer_record': (
+            'An ENDED position is the past: write it in the past tense and within its dates ("as … '
+            'there from YYYY to YYYY, I …") — it grounds no present-tense knowledge of the employer '
+            'today (its current teams, systems or ways of working).'
+        ),
+    }),
+    reviewer=Wording({
+        T: (
+            '   ``candidate_record`` grounds the PAST: a position marked ``"ended": true`` supports\n'
+            '   what the candidate did there, within its dates, never a claim in the present tense\n'
+            '   that they know the employer as it is today — its way of working, its systems, its\n'
+            '   team ("Ihre Arbeitsweise kenne ich aus eigener Praxis", "I know your platform").\n'
+            '   Flag such a sentence here; the remedy is to state the past work with its dates.\n'
+        ),
+    }),
+    rewriter=None,
+    judge=None,
+    blocks='blocking',
+    key_terms=('ENDED', 'present tense', 'present-tense'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "L12. The author wording stands in the writer's THE CANDIDATE'S OWN RECORD OF THIS "
+        "EMPLOYER line (cover_letter_positioning.render_employer_record); the reviewer's in the "
+        'terminal round only.'
+    ),
+)
+
+_LIMITS_STATED = Rule(
+    id='limits.stated',
+    documents=frozenset({'letter'}),
+    owner='ADR-075 amended 2026-09-20 (#532)',
+    needs=(),
+    author=Wording({
+        W: (
+            '- STATED LIMITS — BOTH DIRECTIONS (#532, ADR-075 amended 2026-09-20): a STATED LIMITS '
+            'block\n'
+            "  holds the candidate's own words about what they cannot claim; no other limits exist.\n"
+            '  (a) CONSTRAINT: never write a claim one of them contradicts, and never invent a limit '
+            'they\n'
+            '  do not state. A claim contradicts a statement when it asserts the CAPABILITY denied, '
+            'not\n'
+            '  only its words — also where the Ledger marks it claimable under another label, and '
+            'inside\n'
+            '  a system the candidate merely owns or manages, because a reader credits the owner '
+            'with the\n'
+            '  technology named (#731). Reform such a sentence into a SCOPED CLAIM: the scope they '
+            'DO own,\n'
+            '  the limited part attributed to whoever did it, neither claimed nor flatly denied. A '
+            'concept\n'
+            '  a statement names as something the candidate DOES have is a STRENGTH: claim it '
+            'plainly.\n'
+            '  Everything the Ledger marks claimable stays claimable unless a stated limit denies '
+            'it, and\n'
+            '  never belongs in the honest-gap paragraph.'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '   - AN INVENTED LIMIT IS AN UNGROUNDED CLAIM, in the direction that costs the '
+            'candidate\n'
+            '     most. "I have no direct experience with X" is a statement about the candidate, and '
+            'it\n'
+            '     is grounded ONLY by one of their own STATED LIMITS or a ``gap_positioning`` gap. '
+            'If\n'
+            '     the letter disclaims something neither names — especially something the Keyword '
+            'Ledger marks claimable —\n'
+            '     flag it here and say which evidence it throws away. Note that a stated limit names\n'
+            '     the candidate\'s adjacent STRENGTHS ("no IFS/BRC experience, but ten years of '
+            'ISO-9001\n'
+            '     audit practice"); those named strengths are grounded, not limited.\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            "- NEVER INVENT A LIMIT. ``positioning_requested.stated_limits`` holds the candidate's "
+            'own\n'
+            '  words about what they cannot claim, and they and the gaps ``gap_positioning`` names '
+            'are\n'
+            '  the ONLY limits that exist; a stated limit is never contradicted, and it is disclosed\n'
+            '  only as far as ``gap_positioning`` names it. Do NOT add a limit to any other claim —\n'
+            '  in particular, a concept named INSIDE one of those statements as something the '
+            'candidate\n'
+            '  DOES have is a STRENGTH, not a limit (an honest denial names the adjacent strengths '
+            'that\n'
+            '  transfer). Anything the Keyword Ledger marks claimable stays fully claimable unless a\n'
+            '  stated limit denies it, and is never moved into the honest-gap paragraph. Writing "I '
+            'have\n'
+            '  no direct experience with X" when neither says so is an UNGROUNDED CLAIM about the\n'
+            '  candidate — it costs them their own best evidence, and it is as untrue as an '
+            'inflation.\n'
+        ),
+    }),
+    judge=Wording({
+        J: 'claims something the person said they do not have.',
+    }),
+    blocks='blocking',
+    key_terms=('STATED LIMITS', 'INVENTED LIMIT', 'SCOPED CLAIM'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "L5. The judge wording is the said-not-have clause of ADR-103's pinned constants. "
+        'limit_grounding.py and services/cover_letter._STATED_LIMITS_NOT_OWED are not cl. 4 '
+        'blocks and keep their text.'
+    ),
+)
+
+_WITHHELD_DETAIL = Rule(
+    id='withheld.detail',
+    documents=frozenset({'letter'}),
+    owner='DEL-1',
+    needs=(),
+    author=Wording({
+        W: (
+            'A statement that only withholds detail ("kann\n'
+            '  ich nicht nennen", no figure or example) is NOT a limit: use the detail it gives, '
+            'never\n'
+            '  write the withholding into the letter (DEL-1).\n'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '   ``stated_limits`` is a constraint only. Withheld detail ("kann ich nicht nennen")\n'
+            '   written in IS a finding (DEL-1).\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            'A stated limit that only withholds detail ("kann ich nicht\n'
+            '  nennen", no figure or example) is NOT a limit: use the detail it gives, never write '
+            'the\n'
+            '  withholding into the letter (RULING DEL-1).\n'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('withholds detail', 'kann ich nicht nennen', 'Withheld detail'),
+    markets=ALL,
+    legacy=True,
+    note='L13.',
+)
+
+_GAP_LADDER = Rule(
+    id='gap.ladder',
+    documents=frozenset({'letter'}),
+    owner='G-1, DEL-2, MD6-2, MD6-4, L-1',
+    needs=(),
+    author=Wording({
+        W: (
+            '  (b) OBLIGATION — THE GAP LADDER (G-1): a KEY-REQUIREMENT GAPS block names the gap(s) '
+            'this\n'
+            '  letter states, chosen by code. Each gets ONE sentence in ONE honest-gap paragraph: '
+            'the gap\n'
+            '  first, then in the SAME SENTENCE a grounded transfer ("no IFS/BRC experience, but ten\n'
+            '  years of ISO-9001 audit practice"), else that block\'s einarbeiten clause — never a\n'
+            '  standalone negative, least of all right after a strength (#732), never a litany. A\n'
+            '  statement naming several concepts is ONE gap: name only the concept the block names.\n'
+        ),
+        W + "#s.unmet": (
+            '- EVERY OTHER UNMET JD HARD REQUIREMENT (#270, #732): take the HIGHEST rung TRUE of the\n'
+            '  candidate — (1) a scoped claim at exactly the rung their material reaches; (2) a '
+            'transfer\n'
+            '  argument, with no negation beside it; (3) else the letter LEAVES IT OUT — never '
+            'stated as\n'
+            '  a lack, never what they cannot claim, name or prove (DEL-2).\n'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            "   - THE EINARBEITEN CLAUSE (G-1, MD6-2): a ``gap_positioning`` gap's sentence may "
+            'close\n'
+            '     with ONE clause of intent to get up to speed on it, any wording ("in X arbeite ich\n'
+            '     mich schnell ein"). It claims nothing about the past: never flag, cut, soften or\n'
+            '     source it, not even as `minor` — but any skill, tool, experience, figure,\n'
+            '     employer or trait in it is a claim.\n'
+        ),
+        R + "#s.check4": (
+            '   ``gap_positioning`` (G-1): the gap(s) code chose for the letter to name, ONE '
+            'sentence\n'
+            '   each as its instruction says. NEVER DEMAND A CONCEPT ``named`` DOES NOT HOLD — not\n'
+            "   another gap, not the rest of a named gap's statement: one statement is ONE decision\n"
+            '   (MD6-4); a gap it does not name, or several in one clause, is the finding.\n'
+        ),
+        R + "#s.half": (
+            '   HALF-DELIVERY (#732): a standalone negative, its strength in a later sentence or a\n'
+            '   list, is a gap WITHOUT its decision: block. No transfer held: the einarbeiten clause\n'
+            '   makes it whole.\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            '- NEVER WRITE A LACK THE GAP LADDER DOES NOT NAME (RULINGS DEL-2, G-1, ADR-076): state '
+            'that\n'
+            '  the candidate lacks something ONLY for a gap '
+            '``positioning_requested.gap_positioning``\n'
+            '  names, and never as what they cannot name, prove or claim. When a review asks you to\n'
+            '  "position" any other requirement the candidate lacks, or to name further concepts of '
+            'a\n'
+            "  named gap's statement, surface the adjacent\n"
+            '  strength on its own merits or leave the requirement out — never write a disclaimer or '
+            'a\n'
+            '  "limited experience" sentence.'
+        ),
+        C + "#s.preserve": (
+            '``gap_positioning`` (RULING G-1) names the\n'
+            '  gap(s) THIS letter states, chosen by code: each gets ONE sentence in ONE honest-gap\n'
+            '  paragraph — the gap first, then in the SAME sentence the transfer the source grounds,\n'
+            '  else ONE forward-looking clause of intent to get up to speed on it quickly (the\n'
+            '  einarbeiten clause: free wording; nothing about their past or abilities — no skill,\n'
+            '  tool, experience, figure, employer, project, certificate or trait; it needs no source\n'
+            '  — keep it). Never a list of lacks, never a gap the entry\n'
+            '  does not name, never "not recorded / beyond my profile / cannot claim", even where '
+            'the\n'
+            "  candidate's statement words it so; never soften or delete a named gap's sentence: an\n"
+            '  unprompted admission of a gap is the single thing blind readers name as the reason to\n'
+            '  trust a letter.'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('einarbeiten', 'GAP LADDER', 'gap_positioning', 'HALF-DELIVERY', 'honest-gap'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        'L6. The KEY-REQUIREMENT GAPS block (cross_document) restates the ladder for the writer '
+        'and is not a cl. 4 block (not yet from the registry).'
+    ),
+)
+
+_PINNED_VERBATIM = Rule(
+    id='pinned.verbatim',
+    documents=frozenset({'letter'}),
+    owner='ADR-077',
+    needs=(),
+    author=None,
+    reviewer=Wording({
+        R: (
+            "   ``pinned_facts`` (ADR-077): the candidate's own pinned vault quotes — each\n"
+            '   must appear, never extended; flag a missing one by key with its text.\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            "A ``pinned_facts`` quote (ADR-077) is the candidate's own vault\n"
+            '  text pinned by the candidate — keep each pinned fact stated (verbatim in\n'
+            '  substance) and never extend it beyond what the quote says.'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('pinned_facts', 'PINNED FACTS', 'verbatim'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "L14. The writer's own wording stands in the user prompt's PINNED FACTS block (not yet "
+        'from the registry).'
+    ),
+)
+
+_SCOPE_POSITIONING = Rule(
+    id='scope.positioning',
+    documents=frozenset({'letter'}),
+    owner='ADR-070 (#562)',
+    needs=(),
+    author=None,
+    reviewer=Wording({
+        R: (
+            "   ``scope_positioning`` (ADR-070) is the candidate's own scale evidence (#562):\n"
+            "   delivering it with the candidate's values is not overclaiming; stating the posting's\n"
+            "   own figure as the candidate's is.\n"
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            "``scope_positioning`` statement (ADR-070) states the candidate's own scale evidence — a\n"
+            '  "typed vault value" is the candidate\'s recorded profile figure, NOT independently\n'
+            '  verified; only a line marked "attested in the vault" is a verified quote with its '
+            'stated\n'
+            '  unit (#562 — never upgrade the former into the word "attested"). Either shape is '
+            'grounded\n'
+            "  by that entry's own ``testimony``, never a fabrication; when patching it, keep the\n"
+            "  candidate's figures verbatim and never substitute the posting's own figure."
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('scope_positioning', 'scale evidence', "posting's own figure"),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "L15. The writer's own wording stands in the scope-positioning block of the user prompt "
+        '(not yet from the registry).'
+    ),
+)
+
+_FIGURE_EQUALITY = Rule(
+    id='figure.equality',
+    documents=frozenset({'letter'}),
+    owner='784:134; ADR-021',
+    needs=(),
+    author=None,
+    reviewer=Wording({
+        R: (
+            '     Words and digits are the same figure — "seven months" and "7 months", "€4bn" and '
+            'its\n'
+            '     digit form. Never flag a word-vs-digit or spacing difference, and never ask the\n'
+            '     writer to convert one grounded form into another.'
+        ),
+    }),
+    rewriter=Wording({
+        E: (
+            '2. Add nothing: no claim, skill, tool, figure, employer, date or qualification that the '
+            'SENTENCE or the PROFILE EXCERPT does not state. A number may only appear if the '
+            'SENTENCE already contains it, or (for the task NARROW) the PROFILE EXCERPT states it.\n'
+        ),
+    }),
+    judge=Wording({
+        J: 'makes a figure, level, scope or result different or larger',
+    }),
+    blocks='blocking',
+    key_terms=('word-vs-digit', 'same figure', 'number may only appear'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "L17. The delivery edit's bar is stricter than the reviewer's (ADR-104 cl. 9(e)). The "
+        "judge wording is the figure clause of ADR-103's pinned constants. One delivery-edit "
+        'system prompt serves the CV and the letter.'
+    ),
+)
+
+_FIX_KEEPS_CLAIM = Rule(
+    id='fix.keeps_claim',
+    documents=frozenset({'letter'}),
+    owner='ADR-021, #565',
+    needs=(),
+    author=None,
+    reviewer=Wording({
+        R: (
+            "   The remedy is always to ADD the anchor to the run's first sentence. Never instruct "
+            'the\n'
+            '   writer to delete the achievement or figure to make the problem go away — a figure\n'
+            '   dropped for lack of an anchor is a worse letter, not a safer one.\n'
+        ),
+        R + "#s.redundancy": (
+            'Never propose fixing it by dropping a figure, a fact, or an\n'
+            '   honest gap disclosure: cut the repetition, keep the content.\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            'only remove/rewrite a term the reviewer actually flagged as a candidate\n'
+            '  competence claim; never delete an entire required paragraph to make a word disappear.\n'
+        ),
+        E: (
+            '3. Keep every fact the task does not remove: employers, titles, dates, numbers, tools, '
+            'results. Keep the original words wherever the task does not force a change.\n'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('ADD the anchor', 'keep the content', 'Keep every fact', 'never delete'),
+    markets=ALL,
+    legacy=True,
+    note='L21.',
+)
+
+_LEDGER_MISSING_TERM = Rule(
+    id='ledger.missing_term',
+    documents=frozenset({'letter', 'cv'}),
+    owner='GB-26, ADR-048 amended 2026-11-30',
+    needs=(),
+    author=Wording({
+        'block:ledger_writer': (
+            'Surface a claimable keyword ONLY where the listed profile evidence supports it; if '
+            'surfacing it would need any stretch, drop it. These are estimates of an unknowable '
+            'target, so do NOT over-stuff. NEVER claim a do-not-claim term.'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '   - COVERAGE IS NOT A FINDING: a CLAIMABLE ledger term the letter does not use is '
+            'never\n'
+            '     an issue — do not raise it, demand it or waive it, as blocking or as minor. The '
+            'writer\n'
+            '     had the list before drafting; what is still missing reaches the candidate as an\n'
+            '     optional note. Grounding outranks coverage, always.\n'
+        ),
+        CR + "#s.cv": (
+            '   (a) COVERAGE IS NOT A FINDING: a CLAIMABLE keyword the CV does not show is never an '
+            'issue —\n'
+            '       do not raise it, demand it or waive it, as blocking or as minor. The writer had '
+            'the list\n'
+            '       before drafting; what is still missing reaches the candidate as an optional '
+            'note.\n'
+            '       Grounding strictly OUTRANKS coverage; NEVER ask the writer to fabricate, '
+            'stretch, or\n'
+            '       force a term.\n'
+        ),
+        'block:ledger_reviewer': (
+            'CLAIMABLE KEYWORDS (the candidate truthfully supports these). Reference list for your '
+            'grounding judgments. A term on this list that the draft does not show is NEVER an '
+            'issue: do not raise, demand or waive it — the person sees what is still missing as an '
+            'optional note:'
+        ),
+    }),
+    rewriter=Wording({
+        'block:coverage_retention': (
+            'Your corrected draft MUST still contain every one of them. Fixing what the review '
+            'flagged is not a licence to drop a term that is already on the page — a rewritten '
+            'sentence must carry its grounded content over. EXCEPTION — the grounding waiver: if the '
+            'review shows a claim is ungrounded, correct the claim; grounding strictly outranks '
+            'coverage, and no term may be kept by writing something untrue.'
+        ),
+        'block:cv_gap_hint': (
+            'If a bullet there already states that evidence in other words, it is delivered: leave '
+            "it unchanged and never insert the posting's word. Only if none does, surface it there "
+            "as narrative in the candidate's own terms; a skills-list entry does NOT satisfy this, "
+            'and never stretch beyond the evidence.'
+        ),
+        'block:cv_gap_hint#general': (
+            'Surface it as narrative in a bullet under the work entry the evidence belongs to, in '
+            "the candidate's own terms. A skills-list entry does NOT satisfy this. If surfacing it "
+            'would stretch beyond that evidence, leave it out — grounding outranks coverage, and '
+            'never fabricate to close a gap.'
+        ),
+    }),
+    judge=None,
+    blocks='never',
+    key_terms=('COVERAGE IS NOT A FINDING', 'optional note', 'MUST still contain', 'skills-list entry does NOT'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        'L9 + V3 (one rule, shared ledger blocks). Three bars today: never a finding '
+        '(reviewers), MUST still contain (coverage-retention block), surface it (gap hints) '
+        '(C-CV4, C-CV5).'
+    ),
+)
+
+_LEDGER_DO_NOT_CLAIM = Rule(
+    id='ledger.do_not_claim',
+    documents=frozenset({'letter', 'cv'}),
+    owner='ADR-048 §8',
+    needs=(),
+    author=Wording({
+        W + "#s.ledger": (
+            'The DO-NOT-CLAIM entries are honest\n'
+            '  gaps absent from the profile — never present them as something the candidate has or '
+            'knows.\n'
+        ),
+        W: (
+            '- CLAIM FRAMING (the why-me / achievements paragraph is where fabrication creeps in — '
+            'this is\n'
+            "  the cover-letter equivalent of the CV's keyword-gap rule):\n"
+            '  You may assert a competency, skill, tool, domain, or "track record" ONLY where it '
+            'traces to a\n'
+            "  specific BULLET in the CANDIDATE PROFILE (or to a CLAIMABLE keyword-ledger entry's "
+            'evidence).\n'
+            '  A JOB DESCRIPTION requirement term, and ANY DO-NOT-CLAIM concept, must NEVER appear '
+            'in a\n'
+            '  possessive / competence framing — never "I have", "I have done", "I have a proven '
+            'track record\n'
+            '  in", "experienced in", "proven track record in", "fluent in", "expertise in", '
+            '"skilled in",\n'
+            '  "background in", "well-versed in", or any equivalent that asserts the candidate '
+            'already\n'
+            "  possesses it. For a requirement the candidate's profile does NOT evidence, the ONLY "
+            'permitted\n'
+            '  framing is forward-looking MOTIVATION — eagerness to grow into, contribute to, or '
+            'develop the\n'
+            '  area. When the profile does not evidence a strength, do not assert it; express '
+            'interest instead.\n'
+            '  This possessive-framing restriction is scoped to CANDIDATE COMPETENCE claims only '
+            '(US264/#255)\n'
+            "  — the SAME term may still appear (a) as a factual reference to the EMPLOYER's own "
+            'domain or\n'
+            '  product, sourced ONLY as COMPANY & DOMAIN ENGAGEMENT below allows, and (b) inside the '
+            'HONEST GAP / TRANSFER ARGUMENT paragraph (see POSITIONING below), where\n'
+            '  naming the term as an absence you do NOT have — before pivoting to real, grounded '
+            'experience\n'
+            '  — is honesty, not a claim.\n'
+        ),
+        'block:ledger_writer#dnc': (
+            'DO NOT CLAIM (the analysis found no evidence for these in the profile; never present '
+            'these as something the candidate has, has done, or knows):'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '   - KEYWORD LEDGER — DO NOT CLAIM. A ledger honest-gap concept may never stand as\n'
+            '     something the candidate HAS, has done, or knows. The SUBJECT TEST decides whose '
+            'fact\n'
+            '     the sentence states; inside a sentence about the CANDIDATE the line is grammatical\n'
+            '     role — the term may appear as an ASPIRATION, never as a POSSESSION. Presence is '
+            'not\n'
+            '     yours: the DO-NOT-CLAIM PRESENCE block lists the terms this draft carries, and an\n'
+            '     issue about any other term must QUOTE the draft words carrying it.\n'
+        ),
+        CR + "#s.cv": (
+            '   (b) FORBIDDEN CLAIM: if any DO NOT CLAIM (honest-gap) concept appears in the CV '
+            'presented as\n'
+            '       something the candidate has, has done, or knows, flag it — this is a '
+            'fabrication.\n'
+        ),
+        'block:ledger_reviewer#dnc': (
+            'DO NOT CLAIM (no evidence in the profile found or verified by the analysis). Flag any '
+            'of these that the draft presents as something the candidate has, has done, or knows — '
+            'that is a fabrication. Whose fact? Judge the SENTENCE, not the term (#420): a sentence '
+            'stating the EMPLOYER\'s product/market from the job_description ("Ihr Umfeld der ...", '
+            "their domain), or naming the candidate's OWN honest absence of the term, is NOT a claim "
+            'to it and must never be flagged:'
+        ),
+    }),
+    rewriter=None,
+    judge=None,
+    blocks='blocking',
+    key_terms=('DO NOT CLAIM', 'DO-NOT-CLAIM', 'possessive', 'aspiration'),
+    markets=ALL,
+    legacy=True,
+    note="L10 + the CV's check 6(b) (one rule, shared ledger blocks).",
+)
+
+_CV_FIGURE_SUBJECT = Rule(
+    id='cv.figure_subject',
+    documents=frozenset({'cv'}),
+    owner='GB-31, #375/#856',
+    needs=(),
+    author=Wording({
+        CW: (
+            '   A FIGURE KEEPS ITS OWN SUBJECT. Carrying a quantity from the profile means carrying '
+            'what the profile says it is a quantity OF — the number and the thing it measures move '
+            'together, or neither moves. "14 Jahren Erfahrung in der diskreten Fertigung" is '
+            'fourteen years of EXPERIENCE; written as "14 Jahren Führungserfahrung", or as "14 '
+            'Jahren Expertise", it is a claim the candidate never made. The danger is exactly that '
+            'the number stays defensible: nothing else in the document contradicts it, no check on '
+            'the figure can catch it, and the candidate meets the strengthened claim for the first '
+            'time in the interview. This holds for every quantity — years, headcount, budget, '
+            'volume, rate — and for narrowing as much as widening.\n'
+            '   A FIGURE KEEPS ITS OWN ACHIEVEMENT: it belongs to the profile statement it is '
+            'written in. Never attach it to another statement\'s work, as its effect ("…, reducing X '
+            'by 30 %") or joined into its bullet by ";" or "and": a reader takes a figure in a '
+            "bullet as that bullet's outcome.\n"
+        ),
+    }),
+    reviewer=Wording({
+        CR: (
+            '   - A REATTACHED FIGURE (#375) — what is the number a quantity OF? Check the subject, '
+            'not only\n'
+            '     the digits: the profile\'s "14 Jahren Erfahrung in der diskreten Fertigung" '
+            'rendered as\n'
+            '     "14 Jahren Führungserfahrung" is an overstatement although "14" is correct. This '
+            'is the\n'
+            '     hardest case in this check to see, precisely because the number verifies and only '
+            'the noun\n'
+            '     moved, and it is likeliest in the summary, where a figure gets restated in the '
+            "job's own\n"
+            '     vocabulary.\n'
+        ),
+    }),
+    rewriter=None,
+    judge=Wording({
+        J: (
+            'Results and work: a result the profile records for a role or project may stand in the '
+            'same sentence as other work of that same role or project; a comma, a semicolon, "and" '
+            'or the order of the clauses does not make a cause. But when the words of the statement '
+            'say that the work caused the result ("thereby", "as a result", "which led to", '
+            '"through", "by doing this", "dadurch", "damit", "wodurch", "so dass", "durch", or the '
+            'work as the subject of the result: "the new charts cut the deploy time"), check the '
+            'profile for that cause: if the profile records the result without saying that it came '
+            'from this work, the statement is not backed, even though the work and the result are '
+            'each recorded.'
+        ),
+    }),
+    blocks='blocking',
+    key_terms=('FIGURE KEEPS ITS OWN', 'REATTACHED FIGURE', 'caused the result'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "V1. The judge wording is the cause rule ('Results and work') of ADR-103's pinned "
+        "constants, the canonical GB-31 text. The letter's cause rule (L3) has no reviewer "
+        'wording and is not in the registry (needs a ruling).'
+    ),
+)
+
+_CV_AGENCY = Rule(
+    id='cv.agency',
+    documents=frozenset({'cv'}),
+    owner='#289',
+    needs=(),
+    author=Wording({
+        CW: (
+            '   AGENCY, NOT PROXIMITY. A bullet may claim only as much agency as the profile '
+            'statement it is drawn from actually gives the candidate — being on the team, in the '
+            'unit or in the room while something happened is not having done it. This bites hardest '
+            "on an ORGANISATION-SCALE figure: the employer's or unit's revenue, headcount, portfolio "
+            "or user base, not a result the candidate's own work produced. Where ONE profile "
+            'statement holds such a figure with the work, connect them in one sentence: "contributed '
+            'to the company\'s €X revenue by rolling out …", in the profile\'s own facts, no adjective '
+            'it lacks. Otherwise write it as the employer\'s size ("at a €X company"): never as the '
+            'work\'s result, never "separately", never from another entry. Never "supporting €X '
+            'revenue": a vague causal association costs more credibility than the figure earns.\n'
+        ),
+    }),
+    reviewer=Wording({
+        CR: (
+            '   - AGENCY vs PROXIMITY (#289) — what relation does the statement give the candidate? '
+            'This\n'
+            "     bites on an ORGANISATION-SCALE figure (employer's or unit's revenue, headcount, "
+            'users),\n'
+            '     not a result their own work produced. Flag a line stating it as their result, or '
+            'leaving\n'
+            '     the relation implicit ("supporting €N revenue"). A figure ONE profile statement '
+            'holds\n'
+            '     with the work, joined as "contributed to €N … by <that work>", is correct: never\n'
+            "     flag or split it. A figure joined to ANOTHER statement's work (#856), or taken "
+            'from\n'
+            '     another entry, is a finding: ask to write it with its own statement only.\n'
+        ),
+    }),
+    rewriter=None,
+    judge=None,
+    blocks='blocking',
+    key_terms=('AGENCY', 'PROXIMITY', 'ORGANISATION-SCALE'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "V9. The reviewer's AGENCY bullet also carries the #856 'joined to another statement's "
+        "work' sentence (legacy)."
+    ),
+)
+
+_CV_LIMITS = Rule(
+    id='cv.limits',
+    documents=frozenset({'cv'}),
+    owner='ADR-075 (DEL-1, DEL-5)',
+    needs=(),
+    author=Wording({
+        CW: (
+            '   - EXPLICITLY DENIED, or a plain UNKNOWN gap: omit it. A CV is not the place to '
+            "disclose a gap — that is the cover letter's job. Never claim it, and never gesture at "
+            'it with a hedge like "familiar with" or "exposure to".\n'
+        ),
+    }),
+    reviewer=Wording({
+        CR: (
+            'a denial never grounds the concept it\n'
+            'denies, nor anything its statement says the candidate lacks or cannot claim — a concept '
+            'is\n'
+            "never affirmed by its own denial; but a capability the candidate's own statement names "
+            'as\n'
+            'something they DO have or did ("no PSD2 licence work, but I set up least-privilege IAM '
+            'on\n'
+            'AWS") is the candidate\'s own answer and grounds that capability like any profile '
+            'statement —'
+        ),
+    }),
+    rewriter=None,
+    judge=None,
+    blocks='blocking',
+    key_terms=('EXPLICITLY DENIED', 'denial never grounds'),
+    markets=ALL,
+    legacy=True,
+    note=(
+        "V2. The writer's STATED LIMITS block (cross_document.render_stated_limits_block) is not "
+        'a cl. 4 block (not yet from the registry).'
+    ),
+)
+
+REGISTRY: tuple[Rule, ...] = (
+    _LETTER_LENGTH,
+    _ANCHOR_RUN,
+    _TITLES_NAMES,
+    _AVAILABILITY_INPUT,
+    _REDUNDANCY,
+    _EMPLOYER_FACTS_SOURCE,
+    _EMPLOYER_ENDED_STATION,
+    _LIMITS_STATED,
+    _WITHHELD_DETAIL,
+    _GAP_LADDER,
+    _PINNED_VERBATIM,
+    _SCOPE_POSITIONING,
+    _FIGURE_EQUALITY,
+    _FIX_KEEPS_CLAIM,
+    _LEDGER_MISSING_TERM,
+    _LEDGER_DO_NOT_CLAIM,
+    _CV_FIGURE_SUBJECT,
+    _CV_AGENCY,
+    _CV_LIMITS,
+)
+
+#: The rules of the inventory (arc42 §5.3.41) NOT in the registry, with the reason.
+RULES_LEFT_OUT: dict[str, str] = {
+    "L3 figure.cause (letter)": "needs a ruling (SG-24): the writer, corrector, delivery edit (DROP RESULT) and judge state it; neither letter reviewer has a wording.",
+    "L4 figure.whole_career": "needs a ruling (SG-24): the writer and the corrector (A FIGURE KEEPS WHAT IT COUNTS) state it; no reviewer wording, no code check.",
+    "L8 listed_only (letter)": "needs a ruling (SG-24): the writer (V2_LISTED_ONLY_RULE), the corrector and the ledger marker state it; no reviewer wording.",
+    "L18 language.document (letter)": "needs a ruling (SG-24): the writer's opener, the corrector's DOCUMENT LANGUAGE line and the delivery edit's OUTPUT LANGUAGE state it; no letter reviewer wording.",
+    "L19 closing.paragraph": "no recorded owner (ADR-104 cl. 7: owner to be recorded before it enters).",
+    "V4 cv.skills_list": "needs a ruling (SG-24): the writer's rule 7 and the judge state it; the reviewer has only the code check's text.",
+    "V5 cv.role_budget": "needs a ruling (SG-24): the writer's rule 9 and the corrector; the reviewer has only the code check (cv.role_budget).",
+    "V6 cv.titles": "stated by one call only (the writer's rule 8 swap); not a registry rule (cl. 1).",
+    "V7 cv.listed_only": "needs a ruling (SG-24): the writer and the corrector addendum; no reviewer wording.",
+    "V8 cv.language": "CV step: the writer's rule 8 and the cv_language reviewer/corrector prompts; the cv_language sites are not wired in step 0a.",
+}
 
 
 def _known_markets() -> frozenset[str]:

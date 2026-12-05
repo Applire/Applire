@@ -1,0 +1,215 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# This file is part of Applire.
+#
+# Applire is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as published
+# by the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Applire is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with Applire. If not, see <https://www.gnu.org/licenses/>.
+
+
+"""Step 0a's anchor table (ADR-104 cl. 7): where each rule's legacy part stands in
+today's prompts, so the assembled prompts stay byte-identical while the sentences come
+from the registry.
+
+A :class:`Span` names a rule's part at a location (``registry.py`` holds the text) and
+how to find its place in the BASE text the v2 prompt is assembled from: the v1
+constant (v1 keeps its copies, cl. 2 ``pipelines``) or a role-text template. ``start``
+/ ``end`` are the part's first and last words in the assembled prompt; ``base_start``
+/ ``base_end`` where they differ in the base (a v2 wording that replaced a v1 one).
+``mode`` ``after`` / ``before`` inserts a v2-only part next to a base anchor.
+
+This table is the ONE module allowed to carry fragments of rule sentences besides the
+registry and the v1 constants (the manifest of the drift lint, cl. 5(b)). Step 0b
+retires a family's rows when its parts move into the ``system_block``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from applire.rules.compile import RuleSet, default_rule_set
+from applire.rules.model import is_system_slot, parse_location
+from applire.rules.render import Splice, render_for_site, splice
+
+# Locations (sites before '#' share one text; see model.parse_location).
+W = "cover_letter:writer|letter_condense:writer"
+R = "cover_letter:reviewer|letter_terminal_review:reviewer"
+T = "letter_terminal_review:reviewer"
+C = "cover_letter:corrector|letter_terminal_review:corrector"
+E = "review_delivery:edit"
+J = "statement_check:letter|statement_check:cv"
+CW = "cv:writer"
+CR = "cv_tailoring:reviewer|cv_terminal_review:reviewer"
+
+
+@dataclass(frozen=True)
+class Span:
+    rule: str
+    audience: str
+    location: str
+    start: str
+    end: str
+    base_start: str | None = None
+    base_end: str | None = None
+    mode: str = "replace"
+
+    @property
+    def key(self) -> str:
+        _sites, slot = parse_location(self.location)
+        return f"{self.rule}#{slot}" if slot else self.rule
+
+    def splice_op(self) -> Splice:
+        return Splice(self.key, self.base_start or self.start, self.base_end or self.end, self.mode)
+
+
+#: In assembly order per site. A row whose ``mode`` inserts next to an anchor that a
+#: later row replaces comes first, so a reworded part (step 0b) never hides it.
+SPANS: tuple[Span, ...] = (
+    # ── letter writer (base: v1 SYSTEM_PROMPT rules + v2's role-text inserts) ──
+    Span("ledger.do_not_claim", "author", W + "#s.ledger",
+         "The DO-NOT-CLAIM entries are honest", "has or knows.\n"),
+    Span("ledger.do_not_claim", "author", W,
+         "- CLAIM FRAMING (the why-me", "is honesty, not a claim.\n"),
+    Span("anchor.run", "author", W,
+         "- POSITION ANCHORING — ONE ANCHOR PER EMPLOYER RUN", "mechanical, not careful.\n"),
+    Span("titles.names", "author", W,
+         "- THE CANDIDATE'S OWN JOB TITLES ARE NAMES", "TARGET ROLE line in PRE-GENERATION INPUTS.)\n"),
+    Span("availability.input", "author", W,
+         "- AVAILABILITY ONLY FROM INPUT", "nothing\n  more.\n",
+         base_start="- Include Eintrittstermin in body", base_end="if availability is provided.\n"),
+    Span("letter.length", "author", W,
+         "- Keep the letter body within the WORD BUDGET", "is ever hard-coded here).\n"),
+    Span("employer.facts_source", "author", W,
+         "  * COMPANY & DOMAIN ENGAGEMENT:", "achievement neither states.\n"),
+    Span("availability.input", "author", W + "#s.testimony",
+         "  * AVAILABILITY / CONCURRENT COMMITMENTS:", "beyond what PRE-GENERATION INPUTS states.\n"),
+    Span("redundancy", "author", W,
+         "And never\n    re-state content", "one fact, one paragraph.\n"),
+    Span("limits.stated", "author", W,
+         "- STATED LIMITS — BOTH DIRECTIONS", "never belongs in the honest-gap paragraph."),
+    Span("withheld.detail", "author", W,
+         "A statement that only withholds detail (\"kann", "into the letter (DEL-1).\n"),
+    Span("gap.ladder", "author", W,
+         "  (b) OBLIGATION — THE GAP LADDER (G-1)", "the concept the block names.\n"),
+    Span("gap.ladder", "author", W + "#s.unmet",
+         "- EVERY OTHER UNMET JD HARD REQUIREMENT", "name or prove (DEL-2).\n"),
+    # ── letter reviewers, loop and terminal (base: v1 REVIEW / TERMINAL prompts) ──
+    Span("letter.length", "reviewer", T,
+         "A RENDER MEASURE block accompanies the letter", "\"too long / too short\" finding.\n"),
+    Span("figure.equality", "reviewer", R,
+         "     Words and digits are the same figure", "grounded form into another."),
+    Span("limits.stated", "reviewer", R,
+         "   - AN INVENTED LIMIT IS AN UNGROUNDED CLAIM", "grounded, not limited.\n"),
+    Span("gap.ladder", "reviewer", R,
+         "   - THE EINARBEITEN CLAUSE (G-1, MD6-2)", "or trait in it is a claim.\n"),
+    Span("anchor.run", "reviewer", R,
+         "2. WRONG OR MISSING OWNER.", "ask the paragraph question of it.\n"),
+    Span("fix.keeps_claim", "reviewer", R,
+         "   The remedy is always to ADD the anchor", "not a safer one.\n"),
+    Span("employer.ended_station", "reviewer", T,
+         "   ``candidate_record`` grounds the PAST", "with its dates.\n",
+         base_start="3. INVENTED EMPLOYER FACT.", base_end="like an invented candidate fact.\n", mode="after"),
+    Span("employer.facts_source", "reviewer", R,
+         "3. INVENTED EMPLOYER FACT.", "like an invented candidate fact.\n"),
+    Span("scope.positioning", "reviewer", R,
+         "   ``scope_positioning`` (ADR-070) is the candidate's own scale evidence", "as the candidate's is.\n"),
+    Span("availability.input", "reviewer", R,
+         "   Availability, a notice period or a start date belongs in it ONLY when", "never ask for one.",
+         base_start="(interest + call to action), never a bare terminal line.\n",
+         base_end="(interest + call to action), never a bare terminal line.\n", mode="after"),
+    Span("pinned.verbatim", "reviewer", R,
+         "   ``pinned_facts`` (ADR-077): the candidate's own pinned vault quotes", "by key with its text.\n"),
+    Span("gap.ladder", "reviewer", R + "#s.check4",
+         "   ``gap_positioning`` (G-1): the gap(s) code chose", "is the finding.\n"),
+    Span("withheld.detail", "reviewer", R,
+         "   ``stated_limits`` is a constraint only.", "IS a finding (DEL-1).\n"),
+    Span("gap.ladder", "reviewer", R + "#s.half",
+         "   HALF-DELIVERY (#732)", "makes it whole.\n"),
+    Span("ledger.missing_term", "reviewer", R,
+         "   - COVERAGE IS NOT A FINDING:", "Grounding outranks coverage, always.\n"),
+    Span("ledger.do_not_claim", "reviewer", R,
+         "   - KEYWORD LEDGER — DO NOT CLAIM.", "QUOTE the draft words carrying it.\n"),
+    Span("redundancy", "reviewer", R,
+         "6. REDUNDANCY.", "blocking like any other."),
+    Span("fix.keeps_claim", "reviewer", R + "#s.redundancy",
+         "Never propose fixing it by dropping a figure", "keep the content.\n"),
+    # ── letter corrector, all three mounts (base: v1 COVER_LETTER_REFINEMENT_PROMPT) ──
+    Span("gap.ladder", "rewriter", C,
+         "- NEVER WRITE A LACK THE GAP LADDER DOES NOT NAME", "\"limited experience\" sentence."),
+    Span("withheld.detail", "rewriter", C,
+         "A stated limit that only withholds detail (\"kann ich nicht", "(RULING DEL-1).\n"),
+    Span("gap.ladder", "rewriter", C + "#s.preserve",
+         "``gap_positioning`` (RULING G-1) names the", "the reason to\n  trust a letter."),
+    Span("pinned.verbatim", "rewriter", C,
+         "A ``pinned_facts`` quote (ADR-077)", "beyond what the quote says."),
+    Span("scope.positioning", "rewriter", C,
+         "``scope_positioning`` statement (ADR-070)", "never substitute the posting's own figure."),
+    Span("fix.keeps_claim", "rewriter", C,
+         "only remove/rewrite a term the reviewer actually flagged", "to make a word disappear.\n"),
+    Span("employer.facts_source", "rewriter", C,
+         "  When ADDING company/domain engagement", "will be flagged; #420)."),
+    Span("anchor.run", "rewriter", C,
+         "- ANCHOR EVERY POSITION-OWNED ACHIEVEMENT", "WITH its correct anchor instead.\n"),
+    Span("limits.stated", "rewriter", C,
+         "- NEVER INVENT A LIMIT.", "as untrue as an inflation.\n"),
+    Span("availability.input", "rewriter", C,
+         "- NO AVAILABILITY WITHOUT INPUT", "write the closing without it.\n",
+         base_start="- LISTED-ONLY TERMS (ruling V-1)", base_end="- LISTED-ONLY TERMS (ruling V-1)", mode="before"),
+    # ── the delivery edits (base: the role-text template in prompts/review_rewrite) ──
+    Span("figure.equality", "rewriter", E,
+         "2. Add nothing:", "PROFILE EXCERPT states it.\n",
+         base_start="<<figure.equality>>", base_end="<<figure.equality>>"),
+    Span("fix.keeps_claim", "rewriter", E,
+         "3. Keep every fact the task does not remove", "does not force a change.\n",
+         base_start="<<fix.keeps_claim>>", base_end="<<fix.keeps_claim>>"),
+    # ── CV writer (base: v1 cv_tailoring.SYSTEM_PROMPT + v2's role-text inserts) ──
+    Span("cv.limits", "author", CW,
+         "   - EXPLICITLY DENIED, or a plain UNKNOWN gap:", "\"exposure to\".\n"),
+    Span("cv.figure_subject", "author", CW,
+         "   A FIGURE KEEPS ITS OWN SUBJECT.", "as that bullet's outcome.\n"),
+    Span("cv.agency", "author", CW,
+         "   AGENCY, NOT PROXIMITY.", "than the figure earns.\n"),
+    # ── CV reviewers, loop and terminal (base: v1 review_cv_tailoring._CHECKS) ──
+    Span("cv.figure_subject", "reviewer", CR,
+         "   - A REATTACHED FIGURE (#375)", "vocabulary.\n"),
+    Span("cv.agency", "reviewer", CR,
+         "   - AGENCY vs PROXIMITY (#289)", "with its own statement only.\n"),
+    Span("ledger.missing_term", "reviewer", CR + "#s.cv",
+         "   (a) COVERAGE IS NOT A FINDING:", "force a term.\n"),
+    Span("ledger.do_not_claim", "reviewer", CR + "#s.cv",
+         "   (b) FORBIDDEN CLAIM:", "this is a fabrication.\n"),
+    Span("cv.limits", "reviewer", CR,
+         "a denial never grounds the concept it\n", "like any profile statement —",
+         base_start="text inside STATED LIMITS or any denial record\n",
+         base_end="affirmed by its own denial —"),
+)
+
+
+def ops_for(site: str) -> list[Splice]:
+    """The splice operations of ``site``'s system prompt, in table order."""
+    out: list[Splice] = []
+    for span in SPANS:
+        sites, slot = parse_location(span.location)
+        if site in sites and is_system_slot(slot):
+            out.append(span.splice_op())
+    return out
+
+
+def assemble(site: str, base: str, rule_set: RuleSet | None = None, *, kind: str | None = None) -> str:
+    """``site``'s system prompt: ``base`` with the registry's parts for the site spliced in.
+    ``rule_set`` is the generation's; without one, the default configuration of ``kind``."""
+    if rule_set is None:
+        if kind is None:
+            raise ValueError("assemble needs a rule_set or a document kind")
+        rule_set = default_rule_set(kind)
+    return splice(base, render_for_site(rule_set, site), ops_for(site))
