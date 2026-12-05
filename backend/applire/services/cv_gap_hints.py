@@ -551,16 +551,17 @@ def _issue_text(concept: UnderclaimedConcept) -> str:
     a term could push the corrector into stretching the evidence, which is the
     over-claim this whole direction exists to avoid making worse.
     """
+    # ADR-104 cl. 4: the instruction sentences are the ``ledger.missing_term`` entry's
+    # rewriter wording; the row (concept, where, evidence) stays here.
+    from applire.rules import block_text
+
     if concept.evidence_entry:
         # ADR-100 tier (WP3): the scan read words, the backing sits in this entry —
         # a Hint the corrector confirms against the bullets, never a "not evidenced".
         return (
             f'No bullet uses the posting\'s words for "{concept.concept}"; the candidate\'s '
-            f"verified evidence for it is recorded under {concept.evidence_entry}. If a bullet "
-            "there already states that evidence in other words, it is delivered: leave it "
-            "unchanged and never insert the posting's word. Only if none does, surface it "
-            "there as narrative in the candidate's own terms; a skills-list entry does NOT "
-            "satisfy this, and never stretch beyond the evidence."
+            f"verified evidence for it is recorded under {concept.evidence_entry}. "
+            + block_text("ledger.missing_term", "block:cv_gap_hint", kind="cv")
         )
     where = (
         f'the CV claims "{concept.concept}" but no work-entry or project bullet shows it'
@@ -590,10 +591,7 @@ def _issue_text(concept: UnderclaimedConcept) -> str:
     )
     return (
         f"{where} — a hiring reviewer reads this requirement as unmet.{evidence} "
-        "Surface it as narrative in a bullet under the work entry the evidence belongs "
-        "to, in the candidate's own terms. A skills-list entry does NOT satisfy this. "
-        "If surfacing it would stretch beyond that evidence, leave it out — grounding "
-        "outranks coverage, and never fabricate to close a gap."
+        + block_text("ledger.missing_term", "block:cv_gap_hint#general", kind="cv")
     )
 
 
