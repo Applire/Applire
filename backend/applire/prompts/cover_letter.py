@@ -37,6 +37,7 @@ matching the letter_data schema. The user prompt provides all context.
 """
 
 import json
+import sys
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -384,7 +385,7 @@ def build_system_prompt(
     rules = rules.replace(_V1_OVERSTATE_ANCHOR, _V1_OVERSTATE_ANCHOR + _V2_TARGET_RULE)
     rules = rules + "\n- " + V2_CLOSING_RULE + "\n- " + V2_LISTED_ONLY_RULE + "\n"
     rules = assemble(site, rules, rule_set or default_rule_set("letter", language=language))
-    return _V2_OPENER.format(name=language_name(language)) + _V2_SCHEMA + "\n" + rules
+    return sys.intern(_V2_OPENER.format(name=language_name(language)) + _V2_SCHEMA + "\n" + rules)
 
 
 #: How many positions / bullets per position the CANDIDATE PROFILE block carries.
