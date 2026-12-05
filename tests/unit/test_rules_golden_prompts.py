@@ -1,0 +1,157 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""ADR-104 cl. 7, step 0a — THE PROOF: every assembled system and user prompt of the
+fixture documents equals the pre-step prompt byte for byte.
+
+The golden prompts in ``tests/fixtures/rules_golden/`` were captured from the
+pre-step code (6eb5d908, v0.47.0-beta) by this same module with
+``RULES_GOLDEN_CAPTURE=1``, before the first code change of the rule registry:
+
+    RULES_GOLDEN_CAPTURE=1 LLM_PROVIDER=mistral DATABASE_URL=sqlite+aiosqlite:///:memory: \\
+        PYTHONPATH=backend python3 -m pytest tests/unit/test_rules_golden_prompts.py -p no:cacheprovider
+
+A capture run writes the files and passes; every other run compares. The driver
+(``_rules_golden_chains``) runs the v2 letter and CV chains in-process with a
+recording provider (real ``review_and_refine`` on every loop, the truth round, the
+condense, the terminal review) and the delivery-edit builders directly. Each call is
+stored as the SHA-256 and length of its system and user prompt; the texts are stored
+once each, so a failure prints the first differing call and its diff.
+Synthetic personas; no provider call leaves the process.
+"""
+from __future__ import annotations
+
+import difflib
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+import pytest_asyncio
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+_here = Path(__file__).parent
+_backend = _here.parent.parent / "backend"
+for p in (str(_backend), str(_here)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import _rules_golden_chains as chains  # noqa: E402
+
+GOLDEN_DIR = _here.parent / "fixtures" / "rules_golden"
+CAPTURE = os.environ.get("RULES_GOLDEN_CAPTURE") == "1"
+
+SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders")
+
+
+@pytest.fixture(autouse=True)
+def _v2_with_the_shared_context(monkeypatch):
+    """The production shape: both pipelines v2, the shared context at its default arm c."""
+    monkeypatch.setenv("LETTER_PIPELINE", "v2")
+    monkeypatch.setenv("CV_PIPELINE", "v2")
+    monkeypatch.setenv("PROMPT_CONTEXT", "c")
+
+
+@pytest_asyncio.fixture
+async def db():
+    from applire.db.session import Base
+    import applire.models  # noqa: F401
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        yield session
+    await engine.dispose()
+
+
+async def run_scenario(name: str, db) -> list[dict]:
+    if name == "letter_en":
+        return await chains.capture_letter(db, language="en", pre_gen={})
+    if name == "letter_de_availability":
+        return await chains.capture_letter(
+            db, language="de",
+            pre_gen={"availability": "3 Monate Kündigungsfrist",
+                     "motivation": "Die Integrationsplattform der Nordlicht Therapeutics SE reizt mich."})
+    if name == "cv_en":
+        return await chains.capture_cv(db, language="en")
+    if name == "cv_de":
+        return await chains.capture_cv(db, language="de")
+    if name == "builders":
+        return chains.capture_builders()
+    raise KeyError(name)
+
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def serialise(name: str, calls: list[dict]) -> dict:
+    texts: dict[str, str] = {}
+    rows = []
+    for c in calls:
+        row = {"kind": c["kind"], "site": c["site"]}
+        for part in ("system", "prompt"):
+            h = _sha(c[part])
+            texts[h] = c[part]
+            row[f"{part}_sha256"] = h
+            row[f"{part}_chars"] = len(c[part])
+        rows.append(row)
+    return {"scenario": name, "captured_from": "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a",
+            "calls": rows, "texts": texts}
+
+
+def load(name: str) -> dict:
+    return json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", SCENARIOS)
+async def test_every_assembled_prompt_is_byte_identical_to_the_pre_step_prompt(name, db):
+    calls = await run_scenario(name, db)
+    got = serialise(name, calls)
+    path = GOLDEN_DIR / f"{name}.json"
+    if CAPTURE:
+        GOLDEN_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(got, ensure_ascii=False, indent=1, sort_keys=True) + "\n",
+                        encoding="utf-8")
+        return
+    want = load(name)
+    assert len(got["calls"]) == len(want["calls"]), (
+        f"{name}: {len(got['calls'])} calls now, {len(want['calls'])} before — "
+        f"sites now {[c['site'] for c in got['calls']]}"
+    )
+    for i, (g, w) in enumerate(zip(got["calls"], want["calls"])):
+        assert g["site"] == w["site"], f"{name} call {i}: site {g['site']} != {w['site']}"
+        for part in ("system", "prompt"):
+            if g[f"{part}_sha256"] != w[f"{part}_sha256"]:
+                diff = "\n".join(difflib.unified_diff(
+                    want["texts"][w[f"{part}_sha256"]].splitlines(),
+                    got["texts"][g[f"{part}_sha256"]].splitlines(),
+                    "pre-step", "now", lineterm="", n=2))
+                pytest.fail(f"{name} call {i} ({g['site']}): the {part} prompt changed\n{diff[:6000]}")
+
+
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_the_golden_capture_reaches_every_contributing_call(name):
+    """The fixture is a proof only of what it exercised: name the calls it holds."""
+    if CAPTURE:
+        pytest.skip("capture run")
+    sites = {c["site"] for c in load(name)["calls"]}
+    expected = {
+        "letter_en": {"cover_letter:writer", "cover_letter:reviewer", "cover_letter:corrector",
+                      "letter_terminal_review:reviewer", "letter_terminal_review:corrector",
+                      "letter_condense:writer", None},
+        "letter_de_availability": {"cover_letter:writer", "cover_letter:reviewer",
+                                   "cover_letter:corrector", "letter_terminal_review:reviewer",
+                                   "letter_terminal_review:corrector", "letter_condense:writer", None},
+        "cv_en": {"cv:writer", "cv_tailoring:reviewer", "cv_tailoring:corrector",
+                  "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
+        "cv_de": {"cv:writer", "cv_tailoring:reviewer", "cv_tailoring:corrector",
+                  "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
+        "builders": set(),
+    }[name]
+    missing = expected - sites
+    assert not missing, f"{name}: the capture never reached {missing}"
