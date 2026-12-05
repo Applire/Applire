@@ -37,7 +37,10 @@ matching the letter_data schema. The user prompt provides all context.
 """
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # pragma: no cover
+    from applire.rules import RuleSet
 
 SYSTEM_PROMPT = """You are an expert DACH career coach writing a professional Bewerbungsschreiben (German cover letter).
 Output ONLY a single valid JSON object. No markdown, no explanation, no prose outside the JSON.
@@ -330,15 +333,10 @@ V2_LISTED_ONLY_RULE = (
     "ownership or an outcome (\"verantwortete X\", \"I led X\", \"X reduced …\")."
 )
 
+#: v1's availability rule; v2's wording (784:L31: v1's one-line rule was violated in the
+#: writer's FIRST draft on 14 of 41 Ministral v2 gate letters, 5c2f056b) is the registry
+#: entry ``availability.input`` (ADR-104 step 0a), spliced in its place.
 _V1_AVAILABILITY_RULE = "- Include Eintrittstermin in body only if availability is provided.\n"
-_V2_AVAILABILITY_RULE = (
-    "- AVAILABILITY ONLY FROM INPUT: state when the candidate could start — availability, a\n"
-    "  notice period (Kündigungsfrist), a start date (Eintrittstermin), \"flexible\" or\n"
-    "  \"immediate\" — ONLY when the user message gives a Kündigungsfrist / frühester Eintritt\n"
-    "  line or an AVAILABILITY TESTIMONY block, and then only as given. Without either, the\n"
-    "  letter says nothing about it: the closing needs interest and a call to action, nothing\n"
-    "  more.\n"
-)
 
 _V1_OVERSTATE_ANCHOR = "never overstate the seniority/impact the candidate data supports.\n"
 #: Hazelnut adversarial re-run + W3-3 arm (2026-10-17): ministral wrote a recorded 99.9 %
@@ -351,21 +349,8 @@ _V2_TARGET_RULE = (
     "    \"not_yet_reached\" lists lines the candidate confirmed are not reached yet: an aim, never a result.\n"
 )
 
-_V2_TITLES_RULE_TAIL = (
-    "  for the position it is listed under — or one of that position's recorded alternate\n"
-    "  forms (the RECORDED NAME FORMS block, when present), choosing the form written in the\n"
-    "  document language where one exists. A title is a name — copy the chosen form exactly;\n"
-    "  never translate, shorten, generalise, upgrade or downgrade it yourself (where the profile\n"
-    "  records two, \"Fertigungsmeister / Schichtleiter\", the whole string or one of its named\n"
-    "  halves is correct). The same holds for employer, institution and degree names.\n"
-    "  CROSS-LANGUAGE (the candidate data is in another language than the letter): a position\n"
-    "  with ONE recorded title and no form in the letter language gets its title translated\n"
-    "  into the letter language, at the same level (\"Produktionsleiter\" -> \"Production\n"
-    "  Manager\", never \"Head of\"); employer, institution, degree, certification and\n"
-    "  vocational-qualification names stay exactly as recorded. Every other word of a recorded\n"
-    "  fact is written in the letter language — a recorded term or abbreviation of the other\n"
-    "  language (\"KVP\", \"Vertretung\") is said in the letter language's own words."
-)
+#: W1-2 (#709/#716): the v2 titles rule (recorded alternate forms, cross-language) is the
+#: registry entry ``titles.names`` (ADR-104 step 0a), spliced over v1's titles bullet.
 
 
 def _v1_rules() -> str:
@@ -374,25 +359,31 @@ def _v1_rules() -> str:
     return sep.lstrip("\n") + rules
 
 
-def build_system_prompt(language: str | None, *, pipeline: str = "v1") -> str:
+def build_system_prompt(
+    language: str | None,
+    *,
+    pipeline: str = "v1",
+    rule_set: "RuleSet | None" = None,
+    site: str = "cover_letter:writer",
+) -> str:
     """The letter writer's system prompt for ``pipeline`` and the document language.
 
     ``v1`` returns :data:`SYSTEM_PROMPT` itself, unchanged, for every language.
     ``v2`` = the language-stating opener + the code-owned-field schema + v1's rules
-    with the titles rule widened to the recorded alternate forms (W1-2). The
-    condense calls use this same prompt (``services/cover_letter._condense_call``)."""
+    with the document rules (ADR-104) spliced in from ``rule_set`` (the generation's;
+    the default configuration when ``None``). The condense calls use this same prompt
+    (``services/cover_letter._condense_call``) with ``site="letter_condense:writer"``."""
     if pipeline != "v2":
         return SYSTEM_PROMPT
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
     from applire.services.letter_v2 import language_name
 
     rules = _v1_rules()
-    assert _V1_TITLES_RULE_TAIL in rules, "the titles rule moved — re-anchor _V1_TITLES_RULE_TAIL"
-    rules = rules.replace(_V1_TITLES_RULE_TAIL, _V2_TITLES_RULE_TAIL)
     assert _V1_OVERSTATE_ANCHOR in rules, "the overstate rule moved — re-anchor _V1_OVERSTATE_ANCHOR"
     rules = rules.replace(_V1_OVERSTATE_ANCHOR, _V1_OVERSTATE_ANCHOR + _V2_TARGET_RULE)
-    assert _V1_AVAILABILITY_RULE in rules, "the availability rule moved — re-anchor _V1_AVAILABILITY_RULE"
-    rules = rules.replace(_V1_AVAILABILITY_RULE, _V2_AVAILABILITY_RULE)
     rules = rules + "\n- " + V2_CLOSING_RULE + "\n- " + V2_LISTED_ONLY_RULE + "\n"
+    rules = assemble(site, rules, rule_set or default_rule_set("letter", language=language))
     return _V2_OPENER.format(name=language_name(language)) + _V2_SCHEMA + "\n" + rules
 
 
@@ -512,6 +503,7 @@ def build_cover_letter_prompt(
     recorded_name_forms_block: str | None = None,
     tool_durations_block: str | None = None,
     employer_record: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> str:
     """Build the user-turn prompt for the LLM.
 
@@ -643,7 +635,15 @@ def build_cover_letter_prompt(
     # it reads as a constraint on the CANDIDATE PROFILE material, not the JD.
     # letter_pages is interpolated here (never hard-coded) so SYSTEM_PROMPT can
     # point at this line instead of stating a literal page count (ADR-051 §1).
-    if word_budget:
+    if rule_set is not None:
+        # ADR-104 cl. 3: the per-document values the rules name, from the generation's
+        # DocumentFacts (the letter.length entry's author wording at ``#facts``).
+        from applire.rules import render_for_site
+
+        facts_block = render_for_site(rule_set, "cover_letter:writer").facts_block
+        if facts_block:
+            lines += ["", facts_block]
+    elif word_budget:
         if letter_pages:
             page_word = "page" if letter_pages == 1 else "pages"
             budget_line = (

@@ -204,6 +204,7 @@ import json
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from applire.rules import RuleSet
     from applire.services.cv_budget import BudgetResult
 
 SYSTEM_PROMPT = """\
@@ -587,7 +588,7 @@ V2_TITLE_PHRASE_RULE = (
 )
 assert SYSTEM_PROMPT.count(_V2_RULE5_ANCHOR) == 1, "rule 5 moved \u2014 re-anchor _V2_RULE5_ANCHOR"
 
-V2_SYSTEM_PROMPT = (
+_V2_WRITER_BASE = (
     SYSTEM_PROMPT.replace(_V2_RULE5_ANCHOR, V2_TITLE_PHRASE_RULE).replace(_V2_RULE3_ANCHOR, _V2_RULE3_ANCHOR + " " + V2_NOT_YET_REACHED_RULE)
     .replace(_V2_RULE7_ANCHOR, _V2_RULE7_ANCHOR + " " + V2_PRODUCT_MODULES_RULE)
     .replace(_V1_FACTS_PARAGRAPH, _V2_FACTS_PARAGRAPH)
@@ -596,6 +597,19 @@ V2_SYSTEM_PROMPT = (
     .replace(_V2_RULE2_ANCHOR, _V2_RULE2_ANCHOR + " " + V2_LISTED_ONLY_RULE)
     .replace(_RULE8_JOB_TITLES, "employers (GxP")
 )
+
+
+def v2_system_prompt(rule_set: "RuleSet | None" = None) -> str:
+    """The v2 CV writer's system prompt: v1's text with its v2 role-text swaps and the
+    document rules of ``rule_set`` spliced in (ADR-104 step 0a; byte-identical)."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble("cv:writer", _V2_WRITER_BASE, rule_set or default_rule_set("cv"))
+
+
+#: The default configuration's render (what every generation reads in step 0a).
+V2_SYSTEM_PROMPT = v2_system_prompt()
 
 #: #767 — the v2 writer's response as a JSON schema (``LLM_STRUCTURED_OUTPUT=auto``;
 #: a host that refuses it falls back to JSON mode on its own, #756). Mirrors
