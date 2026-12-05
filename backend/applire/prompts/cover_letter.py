@@ -975,6 +975,7 @@ def render_measure_block(
     word_budget: int,
     page_count: int | None,
     letter_pages: int,
+    rule_set: "RuleSet | None" = None,
 ) -> str:
     """ADR-076 amended 2026-08-29 (3-L1, #547 residual): the RENDER MEASURE
     block — a per-round, code-computed FACT (ADR-062 clause 1), wired into
@@ -1016,10 +1017,11 @@ def render_measure_block(
                 "SHORTEN the body."
             )
     else:
-        lines.append(
-            "Your patch must not lengthen the body — replace, never append, "
-            f"never add a paragraph; keep the body at or under {word_budget} words."
-        )
+        # ADR-104 family 1: the rewriter's one length wording, the upper bound read from
+        # the generation's facts (the same number the writer and the reviewer read).
+        from applire.rules import block_text
+
+        lines.append(block_text("letter.length", "block:render_measure", rule_set=rule_set, kind="letter"))
     lines.append("")
     lines.append(
         "Meet the ceiling by tightening wording, never by dropping one of these:"

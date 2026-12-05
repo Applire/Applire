@@ -502,15 +502,23 @@ async def shorten_letter(
         raise ActionNotApplicable("the letter is within its page norm")
     params = check.get("details_params") or {}
     region = params.get("region") or "DACH"
-    norm = REGION_NORMS.get(region) or next(iter(REGION_NORMS.values()))
     language = await _language(kind, record, db)
+    # ADR-104 family 1 (SG-25): the word target is the letter's upper bound — the
+    # operator's setting or the region norm — read through the document facts.
+    from applire.rules import DocumentFacts
+    from applire.services.letter_v2 import letter_pipeline
+
+    norm = DocumentFacts.for_document(
+        "letter", language=language, pipeline=letter_pipeline(),
+        market=region if region in REGION_NORMS else None,
+    )
     data = _apply_section_overrides(record.letter_data or {}, record.section_overrides or {})
     before = "\n\n".join(p for p in ((data.get("body") or {}).get("paragraphs") or []) if isinstance(p, str))
     pins = await _letter_pin_quotes(record, db)
     condensed = await _condense_call(
         provider,
         build_condense_prompt(
-            data, norm.letter_body_word_budget, int(params.get("pages") or 2),
+            data, norm.word_budget, int(params.get("pages") or 2),
             letter_pages=norm.letter_pages, language=language,
             # ADR-077 cl. 2/3: a pinned sentence survives the shortening — by
             # instruction here, refused below when the result drops one.

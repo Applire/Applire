@@ -45,7 +45,8 @@ It was reading, out of English prose, exactly the field the reviewer now sets.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Sequence
 
 from applire.prompts.review_severity import SEVERITY_BLOCKING, SEVERITY_MINOR
 
@@ -221,6 +222,29 @@ def normalize_issues(raw_issues: object) -> list[ReviewIssue]:
             note=note.strip() if isinstance(note, str) else "",
         ))
     return issues
+
+
+def issue_text(raw: object) -> str:
+    """The prose half of one raw issue entry (what :class:`ReviewIssue` keeps as ``text``)."""
+    return _coerce_text(raw)
+
+
+def is_advice_text(text: str, advice_tags: Sequence[str]) -> bool:
+    """True when ``text`` starts with the tag of an ``advice`` registry entry (ADR-104
+    cl. 5(e)): the closed form the entry's reviewer wording asks for."""
+    head = text.lstrip()
+    return any(head.startswith(tag) for tag in advice_tags)
+
+
+def demote_advice(issues: list[ReviewIssue], advice_tags: Sequence[str]) -> list[ReviewIssue]:
+    """``issues`` with every advice-tagged one read as ``minor``. The class is the
+    registry's, not the model's: a tagged issue never opens a round or holds."""
+    if not advice_tags:
+        return issues
+    return [
+        replace(i, severity=SEVERITY_MINOR) if is_advice_text(i.text, advice_tags) else i
+        for i in issues
+    ]
 
 
 def _self_refuting_containment(issue: str) -> bool:

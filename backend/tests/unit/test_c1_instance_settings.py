@@ -185,6 +185,94 @@ async def test_get_lists_the_closed_panel_set_and_never_a_secret_value(env, monk
     assert not {"qualification", "qualification_reason", "qualification_as_of"} & set(luna)
 
 
+# --- the letter word range (ADR-104 cl. 7 item 1, SG-25; family 1) ----------------
+
+
+@pytest.mark.asyncio
+async def test_the_letter_word_range_is_two_int_keys_defaulting_to_the_region_norm(env):
+    _, client, _, _ = env
+    body = (await client.get("/api/admin/settings")).json()
+    lo, hi = _item(body, "LETTER_BODY_MIN_WORDS"), _item(body, "LETTER_BODY_MAX_WORDS")
+    assert (lo["group"], lo["kind"], hi["group"], hi["kind"]) == ("letter", "int", "letter", "int")
+    assert (lo["value"], hi["value"]) == (200, 300)  # DACH norm (ADR-051)
+    assert lo["source"] == hi["source"] == "default"
+    assert lo["env_value"] is None and lo["env_is_set"] is False
+
+
+@pytest.mark.asyncio
+async def test_a_panel_range_is_what_the_next_generation_reads(env):
+    from applire.rules import DocumentFacts
+
+    _, client, _, _ = env
+    r = await _put(client, {"LETTER_BODY_MIN_WORDS": 180, "LETTER_BODY_MAX_WORDS": 260})
+    assert r.status_code == 200, r.text
+    assert (_item(r.json(), "LETTER_BODY_MIN_WORDS")["value"], _item(r.json(), "LETTER_BODY_MAX_WORDS")["value"]) == (180, 260)
+    assert _item(r.json(), "LETTER_BODY_MAX_WORDS")["source"] == "panel"
+    facts = DocumentFacts.for_document("letter", language="de", pipeline="v2")
+    assert (facts.word_floor, facts.word_budget) == (180, 260)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes", [
+    {"LETTER_BODY_MAX_WORDS": "260"},       # a numeric string is not a whole number
+    {"LETTER_BODY_MAX_WORDS": True},        # nor is a boolean
+    {"LETTER_BODY_MAX_WORDS": 260.5},
+    {"LETTER_BODY_MAX_WORDS": 49},          # below the accepted 50-1000
+    {"LETTER_BODY_MIN_WORDS": 1001},
+])
+async def test_a_word_bound_must_be_a_whole_number_in_range(env, changes):
+    db, client, _, _ = env
+    r = await _put(client, changes)
+    assert r.status_code == 422 and r.json()["detail"]["error_code"] == "invalid_setting_value", r.text
+    assert (await db.execute(select(InstanceSetting))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes", [
+    {"LETTER_BODY_MAX_WORDS": 180},                                # below the norm's floor 200
+    {"LETTER_BODY_MIN_WORDS": 320},                                # above the norm's budget 300
+    {"LETTER_BODY_MIN_WORDS": 250, "LETTER_BODY_MAX_WORDS": 250},  # equal is not a range
+])
+async def test_an_inverted_range_is_refused_with_its_reason(env, changes):
+    db, client, _, _ = env
+    r = await _put(client, changes)
+    detail = r.json()["detail"]
+    assert r.status_code == 422 and detail["error_code"] == "invalid_setting_value", r.text
+    assert detail["reason"] == "range_inverted" and detail["key"] in changes
+    assert (await db.execute(select(InstanceSetting))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_a_reset_that_would_invert_the_range_is_refused(env):
+    _, client, _, _ = env
+    assert (await _put(client, {"LETTER_BODY_MIN_WORDS": 350, "LETTER_BODY_MAX_WORDS": 400})).status_code == 200
+    # resetting the upper bound alone would leave 350 over the norm's 300
+    r = await client.delete("/api/admin/settings/LETTER_BODY_MAX_WORDS", headers=ORIGIN)
+    assert r.status_code == 422 and r.json()["detail"]["reason"] == "range_inverted", r.text
+    r = await client.delete("/api/admin/settings/LETTER_BODY_MIN_WORDS", headers=ORIGIN)
+    assert r.status_code == 200, r.text
+    assert _item(r.json(), "LETTER_BODY_MIN_WORDS")["value"] == 200
+
+
+@pytest.mark.parametrize("env_values,ok", [
+    ({}, True), ({"LETTER_BODY_MIN_WORDS": ""}, True),
+    ({"LETTER_BODY_MIN_WORDS": "250", "LETTER_BODY_MAX_WORDS": "400"}, True),
+    ({"LETTER_BODY_MAX_WORDS": "150"}, False),      # below the norm's floor: inverted
+    ({"LETTER_BODY_MAX_WORDS": "2000"}, False),     # outside 50-1000
+    ({"LETTER_BODY_MIN_WORDS": "abc"}, False),
+])
+def test_the_environment_range_is_checked_at_startup(monkeypatch, env_values, ok):
+    from applire.config import InvalidSettingError, Settings
+
+    for k, v in env_values.items():
+        monkeypatch.setenv(k, v)
+    if ok:
+        Settings()
+    else:
+        with pytest.raises((InvalidSettingError, ValueError), match="LETTER_BODY|letter"):
+            Settings()
+
+
 # --- the provider probe mode (ADR-093 amended 2026-11-06) --------------------------
 
 

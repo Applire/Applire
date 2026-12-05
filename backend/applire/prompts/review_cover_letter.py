@@ -454,15 +454,18 @@ def build_terminal_review_prompt(
         document_language: R2-5 (T-1 = A) — the letter's pinned language; names
                     the language of each issue's ``note``. ``None`` = no line.
     """
+    # v2 (ADR-104 family 1): the range is the letter.length rule's, stated in the
+    # system prompt from the generation's facts; the measure line carries the count.
+    budget = "" if rule_set is not None else f", word budget: {word_budget}"
     if page_count is not None:
         measure = (
             f"measured pages: {page_count}, page norm: {letter_pages}; "
-            f"body words: {word_count}, word budget: {word_budget}"
+            f"body words: {word_count}{budget}"
         )
     else:
         measure = (
             f"page measure unavailable for this round (page norm: {letter_pages}); "
-            f"body words: {word_count}, word budget: {word_budget}"
+            f"body words: {word_count}{budget}"
         )
     if condense_exhausted:
         measure += (
@@ -472,16 +475,14 @@ def build_terminal_review_prompt(
     from applire.prompts.review_severity import note_language_line
 
     if rule_set is not None:
-        # ADR-104 step 0a: the letter.length entry's reviewer wording at ``#user``.
-        from applire.rules import render_for_site
-
-        length_rule = render_for_site(rule_set, "letter_terminal_review:reviewer").parts.get(
-            "letter.length#user", ""
-        )
+        # ADR-104 family 1: the length rule (a non-blocking point outside the range) is
+        # the reviewer's system wording; this line is the measure, counted by code.
+        measure_line = f"RENDER MEASURE (counted by code): {measure}.\n\n"
     else:  # v1 keeps its copy (ADR-104 cl. 2)
-        length_rule = (
-            "Length is enforced by a bounded condense mechanism that has already run — "
-            "NEVER raise a length, word-count or page-count finding."
+        measure_line = (
+            f"RENDER MEASURE (context only): {measure}. Length is enforced by a bounded "
+            "condense mechanism that has already run — NEVER raise a length, word-count "
+            "or page-count finding.\n\n"
         )
     return (
         "Terminal review: the letter below is the COMPOSED artifact exactly as it "
@@ -490,7 +491,7 @@ def build_terminal_review_prompt(
         f"CANDIDATE SOURCE (source of truth):\n{source_material}\n\n"
         f"COMPOSED COVER LETTER (the delivered letter):\n"
         f"{json.dumps(composed_json, ensure_ascii=False, indent=2)}\n\n"
-        f"RENDER MEASURE (context only): {measure}. {length_rule}\n\n"
+        f"{measure_line}"
         "Does the letter body contain only claims grounded in the source — no invented "
         "dates, employers, titles, achievements, or metrics? Also check any "
         "'positioning_requested' block in the CANDIDATE SOURCE: is every REQUIRED "

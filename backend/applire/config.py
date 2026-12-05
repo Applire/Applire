@@ -21,7 +21,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import Field, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from applire.constants import (
@@ -159,6 +159,12 @@ PROVIDER_API_KEY_FIELDS = (
 def has_unprintable_key_char(value: str) -> bool:
     """True when ``value`` holds a character outside printable ASCII ``\x21``-``\x7e``."""
     return any(not ("\x21" <= ch <= "\x7e") for ch in value)
+
+
+#: The accepted range of either letter word bound (ADR-104 cl. 7 item 1). Below 50
+#: words a letter body is no letter; above 1000 no one-page norm holds it, and the
+#: page condense cuts it back anyway.
+LETTER_BODY_WORDS_BOUNDS: tuple[int, int] = (50, 1000)
 
 
 class InvalidSettingError(Exception):
@@ -373,9 +379,47 @@ class Settings(BaseSettings):
     # `none` (default) admits everything and records nothing. An unknown value
     # reads as `none` and warns at start (adv-K F3).
     allowance_policy: str = "none"
+    # ADR-104 cl. 7 item 1 (SG-24, SG-25): the cover letter body's word range, set by
+    # the instance's operator. Unset (None) = the region norm (norms.py, ADR-051).
+    # Panel-editable (ADR-093). Read ONCE per generation by
+    # rules.facts.DocumentFacts, never by a prompt module.
+    letter_body_min_words: int | None = None
+    letter_body_max_words: int | None = None
     allowance_applications_per_month: int = 10
     allowance_imports_per_month: int = 3
     allowance_tokens_per_day: int = 10_000_000
+
+    @field_validator("letter_body_min_words", "letter_body_max_words", mode="before")
+    @classmethod
+    def _letter_words_is_a_bound(cls, value: object, info: ValidationInfo) -> int | None:
+        """Empty = the region norm. Otherwise a whole number of words within
+        ``LETTER_BODY_WORDS_BOUNDS``; anything else stops the start, naming the setting."""
+        text = str(value if value is not None else "").strip()
+        if text == "":
+            return None
+        lo, hi = LETTER_BODY_WORDS_BOUNDS
+        if text.isdigit() and lo <= int(text) <= hi:
+            return int(text)
+        raise InvalidSettingError(
+            f"{info.field_name.upper()} must be a whole number of words from {lo} to {hi}, "
+            "or empty for the region norm. Fix it in your .env / environment and restart."
+        )
+
+    @model_validator(mode="after")
+    def _letter_word_range_is_a_range(self) -> "Settings":
+        """The effective lower bound stays below the effective upper bound (either side
+        may be the region norm)."""
+        from applire.norms import DEFAULT_REGION, REGION_NORMS
+
+        norm = REGION_NORMS[DEFAULT_REGION]
+        lo = self.env_value("letter_body_min_words") or norm.letter_body_word_floor
+        hi = self.env_value("letter_body_max_words") or norm.letter_body_word_budget
+        if lo >= hi:
+            raise InvalidSettingError(
+                "LETTER_BODY_MIN_WORDS must be below LETTER_BODY_MAX_WORDS (an unset one is "
+                "the region norm). Fix it in your .env / environment and restart."
+            )
+        return self
 
     @field_validator("allowance_policy", mode="before")
     @classmethod

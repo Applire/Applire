@@ -60,7 +60,7 @@ from applire.models.instance_settings import InstanceSetting
 logger = logging.getLogger("applire.instance_settings")
 
 Source = Literal["panel", "env", "default"]
-Kind = Literal["enum", "string", "bool", "secret"]
+Kind = Literal["enum", "string", "bool", "secret", "int"]
 
 #: ADR-009's selectable providers — ``mock`` is never offered on the panel.
 PROVIDERS: tuple[str, ...] = ("mistral", "openrouter", "requesty", "anthropic", "openai", "ollama")
@@ -77,6 +77,13 @@ KEY_REQUIRED: dict[str, bool] = {
     "ollama": False,
 }
 BOOL_KEYS = frozenset({"SCRAPER_FETCH_LINKEDIN_GUEST_PAGES", "RETENTION_ENABLED"})
+#: ADR-104 cl. 7 item 1 (SG-25): whole-number keys, each with its accepted range. The
+#: letter word range is also checked as a RANGE: the lower bound stays below the upper
+#: one after every write and every reset (either side may be the region norm).
+INT_KEYS: dict[str, tuple[int, int]] = {
+    "LETTER_BODY_MIN_WORDS": _config.LETTER_BODY_WORDS_BOUNDS,
+    "LETTER_BODY_MAX_WORDS": _config.LETTER_BODY_WORDS_BOUNDS,
+}
 
 
 def _probe_modes() -> tuple[str, ...]:
@@ -130,7 +137,7 @@ class KeyMeta:
     key: str
     field: str
     kind: Kind
-    group: Literal["llm", "scraper", "retention", "ops"]
+    group: Literal["llm", "scraper", "retention", "ops", "letter"]
     provider: str | None
     secret: bool
 
@@ -149,6 +156,8 @@ def _meta_for(key: str) -> KeyMeta:
         kind = "enum"
     elif key in BOOL_KEYS:
         kind = "bool"
+    elif key in INT_KEYS:
+        kind = "int"
     else:
         kind = "string"
     if key.startswith(("LLM_",)) or provider:
@@ -157,6 +166,8 @@ def _meta_for(key: str) -> KeyMeta:
         group = "scraper"
     elif key.startswith("OPS_"):
         group = "ops"
+    elif key.startswith("LETTER_"):
+        group = "letter"
     else:
         group = "retention"
     return KeyMeta(key=key, field=key.lower(), kind=kind, group=group, provider=provider, secret=entry.secret)
@@ -243,6 +254,8 @@ def unreadable_secrets() -> frozenset[str]:
 def _coerce(meta: KeyMeta, value: Any) -> Any:
     if meta.kind == "bool":
         return bool(value)
+    if meta.kind == "int":
+        return int(value)
     return str(value)
 
 
@@ -478,6 +491,8 @@ def _env_value(meta: KeyMeta) -> Any:
     value = settings.env_value(meta.field)
     if meta.kind == "bool":
         return bool(value)
+    if meta.kind == "int":
+        return value  # None = unset (the region norm)
     return "" if value is None else str(value)
 
 
@@ -526,6 +541,12 @@ async def build_response(db: AsyncSession) -> dict[str, Any]:
             item["env_value"] = None
             item["is_set"] = bool((effective(meta.field) or "").strip())
             item["env_is_set"] = bool(str(env_val).strip())
+        elif meta.kind == "int":
+            # the effective bound: the override, the environment, else the region norm
+            item["value"] = letter_word_range()[0 if key == "LETTER_BODY_MIN_WORDS" else 1]
+            item["env_value"] = env_val
+            item["is_set"] = True
+            item["env_is_set"] = env_val is not None
         else:
             item["value"] = effective(meta.field) if meta.kind == "bool" else str(effective(meta.field) or "")
             if meta.kind == "bool":
@@ -563,6 +584,13 @@ def _validate(key: str, value: Any) -> Any:
                 key=key, reason="mandatory_in_cloud",
             )
         return value
+    if meta.kind == "int":
+        lo, hi = INT_KEYS[key]
+        if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
+            raise SettingsError(
+                "invalid_setting_value", 422, f"Expected a whole number from {lo} to {hi}.", key=key
+            )
+        return value
     if not isinstance(value, str):
         raise SettingsError("invalid_setting_value", 422, "Expected a string.", key=key)
     value = value.strip()
@@ -585,6 +613,43 @@ def _validate(key: str, value: Any) -> Any:
             message = "Not a selectable provider." if key == "LLM_PROVIDER" else "Not one of the choices."
             raise SettingsError("invalid_setting_value", 422, message, key=key)
     return value
+
+
+def letter_word_range(
+    *, set_values: Mapping[str, Any] | None = None, removed: frozenset[str] = frozenset()
+) -> tuple[int, int]:
+    """The effective ``(lower, upper)`` letter body bounds — after ``set_values`` and
+    with the ``removed`` overrides gone, when given. An unset bound is the region norm
+    (``rules.facts.letter_word_range`` is the one reader of the norm)."""
+    from applire.rules.facts import letter_word_range as _range
+
+    def bound(key: str) -> int | None:
+        if set_values and key in set_values:
+            return set_values[key]
+        field = key.lower()
+        if key in removed:
+            return settings.env_value(field)
+        return getattr(settings, field)
+
+    return _range(bound("LETTER_BODY_MIN_WORDS"), bound("LETTER_BODY_MAX_WORDS"))
+
+
+def _refuse_inverted_range(
+    *, set_values: Mapping[str, Any], removed: frozenset[str] = frozenset()
+) -> None:
+    if not (set(set_values) | set(removed)) & set(INT_KEYS):
+        return
+    from applire.rules.model import RegistryError
+
+    try:
+        letter_word_range(set_values=set_values, removed=removed)
+    except RegistryError:
+        raise SettingsError(
+            "invalid_setting_value", 422,
+            "The lower word bound must stay below the upper one (an unset bound is the region norm).",
+            key=sorted((set(set_values) | set(removed)) & set(INT_KEYS))[0],
+            reason="range_inverted",
+        ) from None
 
 
 def _provider_key_secret_set() -> bool:
@@ -637,6 +702,7 @@ async def apply_changes(
     # instance that is already unready is not refused).
     if "LLM_PROVIDER" in clean:
         _refuse_unready(_unready_after(set_values=clean))
+    _refuse_inverted_range(set_values=clean)
 
     if any(META[k].secret for k in clean):
         await _ensure_instance_secret(db)
@@ -716,6 +782,8 @@ async def reset(db: AsyncSession, *, actor_id: uuid.UUID, key: str) -> None:
     if meta is None:
         raise SettingsError("unknown_setting", 404, "Unknown setting.", key=key)
     row = await db.get(InstanceSetting, key)
+    if row is not None and meta.kind == "int":
+        _refuse_inverted_range(set_values={}, removed=frozenset({key}))
     if row is not None and meta.group == "llm":
         before = _unready_after(set_values={})
         after = _unready_after(set_values={}, removed=frozenset({key}))

@@ -294,14 +294,38 @@ def body_word_count(letter_data: dict | None) -> int:
     return sum(len(p.split()) for p in _body_paragraphs(letter_data))
 
 
-def _render_word_floor_block(word_count: int, word_floor: int, rule_set: Any = None) -> str:
-    """The WORD FLOOR CHECK block: the ``letter.length`` entry's reviewer wording
-    (ADR-104 cl. 4); the floor is the document fact, the count this round's measure.
-    ``word_floor`` is the caller's trigger and equals the fact in every market's norm."""
-    from applire.rules import block_text
+def _render_word_floor_block(word_count: int, word_floor: int) -> str:
+    """v1 ONLY (ADR-104 cl. 2, ruling Q-R4): the WORD FLOOR CHECK block, v1's own copy.
+    v2 has no floor demand since family 1 (SG-24: length is never blocking)."""
+    return (
+        "WORD FLOOR CHECK (deterministic, ADR-051 norm registry — never a hard-coded number in "
+        f"this prompt):\nThe current draft body is {word_count} words, under this letter's "
+        f"{word_floor}-word floor. This is a real issue ONLY when genuinely selectable, "
+        "grounded evidence was left out of the letter. Flag it and name the issue 'insufficient "
+        "selected evidence', instructing the writer to add MORE content already grounded in the "
+        "CANDIDATE SOURCE. NEVER instruct padding with generic filler and NEVER invent content "
+        "to reach the floor — a thin, honest letter is preferable to a padded or fabricated one."
+    )
 
-    return block_text("letter.length", "block:word_floor", rule_set=rule_set, kind="letter",
-                      values={"word_count": word_count})
+
+#: The per-round measure line of the v2 reviewers (ADR-104 family 1): the body's word
+#: count, counted by code. The rule (the range, the class) is the reviewer's system
+#: wording of ``letter.length``; this line is only the fact it is applied to.
+BODY_WORDS_LINE = "BODY WORDS (counted by code on this draft): {count}"
+
+
+def body_words_reviewer_prompt_fn(base_fn):
+    """Wrap a v2 letter ``reviewer_prompt_fn`` so every round carries the CURRENT draft's
+    body word count (ADR-104 family 1). A prompt that already carries the final round's
+    RENDER MEASURE (which states the count) gets no second line."""
+
+    def fn(source: str, draft: dict) -> str:
+        prompt = base_fn(source, draft)
+        if "RENDER MEASURE (counted by code)" in prompt:
+            return prompt
+        return f"{prompt}\n\n{BODY_WORDS_LINE.format(count=body_word_count(draft))}"
+
+    return fn
 
 
 # ---------------------------------------------------------------------------
@@ -325,8 +349,9 @@ def within_word_budget(letter_data: dict | None, word_budget: int) -> bool:
     return body_word_count(letter_data) <= word_budget
 
 
-def word_floor_reviewer_prompt_fn(base_fn, word_floor: int, rule_set: Any = None):
-    """Wrap a ``reviewer_prompt_fn`` so every ADR-021 review iteration carries a
+def word_floor_reviewer_prompt_fn(base_fn, word_floor: int):
+    """v1 ONLY (ADR-104 cl. 2; v2 removed it in family 1, SG-24). Wrap a
+    ``reviewer_prompt_fn`` so every ADR-021 review iteration carries a
     deterministic WORD FLOOR CHECK against the CURRENT draft (#272 Task 6).
 
     ADR-051 sets an upper bound only (``letter_body_word_budget``), so a thin
@@ -344,7 +369,7 @@ def word_floor_reviewer_prompt_fn(base_fn, word_floor: int, rule_set: Any = None
         prompt = base_fn(source, draft)
         count = body_word_count(draft)
         if count < word_floor:
-            prompt = f"{prompt}\n\n{_render_word_floor_block(count, word_floor, rule_set)}"
+            prompt = f"{prompt}\n\n{_render_word_floor_block(count, word_floor)}"
         return prompt
 
     return fn

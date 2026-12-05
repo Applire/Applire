@@ -201,14 +201,16 @@ class OpsHealthResponse(BaseModel):
 # NEVER a secret value — a secret is reported as ``is_set`` only (ADR-093 cl. 4).
 # ===========================================================================
 
-SettingKind = Literal["enum", "string", "bool", "secret"]
-SettingGroup = Literal["llm", "scraper", "retention", "ops"]
+SettingKind = Literal["enum", "string", "bool", "secret", "int"]
+SettingGroup = Literal["llm", "scraper", "retention", "ops", "letter"]
 #: Where the effective value comes from (ADR-093 cl. 3, ruling C1-2):
 #: ``panel`` = an admin override stored in the database (wins over env);
 #: ``env`` = the operator set it in the environment / ``.env``;
 #: ``default`` = neither — the code default (``settings_registry``).
 SettingSource = Literal["panel", "env", "default"]
-SettingValue = str | bool
+#: ``int`` since ADR-104 family 1: the letter word range (``kind == "int"``, bounds in
+#: ``instance_settings.INT_KEYS``); a JSON integer, never a numeric string.
+SettingValue = str | bool | int
 
 
 class InstanceSettingItem(BaseModel):
@@ -303,7 +305,7 @@ class InstanceSettingsUpdate(_Strict):
     """``PUT /api/admin/settings`` — applied atomically (all or nothing).
 
     ``changes`` maps a registry key to its new value: ``str`` for enum/string/
-    secret, ``bool`` for bool. A secret cannot be set to ``""`` here — removing
+    secret, ``bool`` for bool, ``int`` for int. A secret cannot be set to ``""`` here — removing
     an override is ``DELETE /api/admin/settings/{key}``.
     """
 

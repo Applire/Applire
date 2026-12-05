@@ -192,9 +192,12 @@ def test_v2_titles_rule_allows_recorded_alternate_forms_only():
     assert "recorded alternate" in v2
     assert "never translate, shorten, generalise, upgrade or downgrade it yourself" in v2
     # v1's rules are carried otherwise unchanged; v2 adds exactly TWO top-level rules,
-    # the F1 closing rule (2026-10-18) and the listed-only rule (ruling V-1, build 2)
+    # the F1 closing rule (2026-10-18) and the listed-only rule (ruling V-1, build 2),
+    # and drops ONE: the WORD BUDGET pointer (ADR-104 family 1 — the author's length
+    # wording is the user prompt's WORD RANGE line)
     assert v2.count("- GROUNDING CONTRACT") == 1
-    assert SYSTEM_PROMPT.split("Rules:")[1].count("\n- ") + 2 == v2.split("Rules:")[1].count("\n- ")
+    assert "WORD BUDGET" not in v2 and "WORD BUDGET" in SYSTEM_PROMPT
+    assert SYSTEM_PROMPT.split("Rules:")[1].count("\n- ") + 2 - 1 == v2.split("Rules:")[1].count("\n- ")
 
 
 def test_condense_prompt_names_the_language_on_v2_only():
@@ -953,7 +956,7 @@ async def test_seam_condenses_carry_the_retained_terms_on_v2_only(db, monkeypatc
 # ── RULING W3-3: v2 sizes the page from this delivery's own render ──────────
 def _norm():
     from types import SimpleNamespace
-    return SimpleNamespace(letter_pages=1, letter_body_word_budget=300)
+    return SimpleNamespace(letter_pages=1, word_budget=300)  # the facts' name (family 1)
 
 
 def _m(pages, words, overflow=None):

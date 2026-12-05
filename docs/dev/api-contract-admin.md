@@ -50,6 +50,7 @@ provider is visible at `GET /api/ops/health` (`llm_provider`) and on the dashboa
 | `SCRAPER_FETCH_LINKEDIN_GUEST_PAGES` | scraper | bool | — | #726, default **true** (ruling E-3) |
 | `RETENTION_ENABLED` | retention | bool | — | #738, default **true** |
 | `LLM_KEY_MODE` | llm | enum | — | `choices`: `instance` (default), `user` (ADR-096). Switching to `user` without `PROVIDER_KEY_SECRET` in the environment answers `409 provider_key_secret_missing`. `GET`/`PUT` responses carry `key_mode: {mode, secret_set, users_without_payer, users_with_grant, users_with_key}` |
+| `LETTER_BODY_MIN_WORDS` / `LETTER_BODY_MAX_WORDS` | letter | int | — | ADR-104 cl. 7 item 1 (SG-25): the letter body's word range, each a whole number 50–1000. `value` is the **effective** bound: the override, else the environment, else the region norm (DACH 200 / 300; `source: "default"`, `env_value: null`). The lower bound must stay below the upper one after every write and every reset. The writer is told the range; outside it the reviewers raise a non-blocking point (SG-24). The page norm still bounds the letter: an upper bound above what fits on the page is cut back by the page condense |
 | `OPS_PROVIDER_PROBE` | ops | enum | — | `choices`: `off`, `reachability`, `credit`, `both`; default **both** (ADR-093 amended 2026-11-06). Which halves of the ops provider probe run; `reachability` spends a small model call per probe interval, `credit` reads a balance for free where `providers[].balance_check` is true |
 
 Base URLs, timeouts, reasoning knobs and every other setting stay **env-only**. A base URL decides where every CV is sent, so it is not a panel field (ADR-093 cl. 2).
@@ -76,7 +77,8 @@ One row per selectable provider: the effective `model`, plus `key_required`, `ha
 ### 2.5 Writes
 
 - `PUT` reads the body as raw JSON `{"changes": {KEY: value}}` with 1–20 keys and no other top-level key. It is deliberately **not** validated by FastAPI: its default 422 echoes the failing `input`, which for this body would be the secrets. Every refusal is `invalid_setting_value` / `unknown_setting` with `detail.key` only.
-- `PUT` applies all `changes` atomically. It validates every key against §2.1. Enums are checked against `choices`, bools must be JSON booleans, and strings are trimmed with a 1–200 char limit. A secret cannot be `""`; to remove an override, use `DELETE`.
+- `PUT` applies all `changes` atomically. It validates every key against §2.1. Enums are checked against `choices`, bools must be JSON booleans, ints must be JSON integers within the key's range (never a numeric string or a boolean), and strings are trimmed with a 1–200 char limit. A secret cannot be `""`; to remove an override, use `DELETE`.
+- A write or a `DELETE` that would leave `LETTER_BODY_MIN_WORDS` at or above `LETTER_BODY_MAX_WORDS` (an unset bound counts as the region norm) is refused with 422 `invalid_setting_value`, `detail.key` and `detail.reason: "range_inverted"`.
 - Setting `LLM_PROVIDER` to a provider whose key is required and not effective (after this request's own changes) is refused with **409 `provider_not_ready`** and `detail.provider`. To switch and enter the key in one step, send both in one `PUT`.
 - Every changed key writes one audit row (`settings.changed`, §3.2) in the same transaction.
 - **Effect timing (ADR-093 cl. 5, ruling C1-4):** the web process applies the change immediately. Every other process (MCP stdio, the retention worker, further web workers) picks it up at its next request, tool call or run, at most 2 s later for web workers. **Work already running keeps the settings it started with.** A generation, its review loop, self-audit and critic all run on the provider that was current when the request started.
@@ -174,7 +176,7 @@ The UI translates `linkedin_guest_fetch_disabled` like the other `jd_*` codes.
 | `error_code` | HTTP | Where | Meaning |
 |---|---|---|---|
 | `unknown_setting` | 422 (`PUT`) / 404 (`DELETE`) | settings | key not in §2.1; `detail.key` |
-| `invalid_setting_value` | 422 | `PUT /api/admin/settings` | wrong type, not in `choices`, empty secret, too long; `detail.key` |
+| `invalid_setting_value` | 422 | `PUT /api/admin/settings`, `DELETE /api/admin/settings/{key}` (`range_inverted` only) | wrong type, not in `choices`, empty secret, too long, an int outside its range; `detail.key`. An inverted letter word range adds `detail.reason: "range_inverted"` |
 | `provider_not_ready` | 409 | `PUT /api/admin/settings`, `DELETE /api/admin/settings/{key}` | `PUT`: `LLM_PROVIDER` → a provider with no usable key. `DELETE`: removing the override would leave the active provider without one (ruling MD2-17). `detail.provider` + `detail.key` (the missing key, e.g. `ANTHROPIC_API_KEY`). `openai` needs a key unless `OPENAI_BASE_URL` is set |
 | `settings_secret_unavailable` | 503 | `PUT` with a secret | the instance secret is not loaded (cannot encrypt). Never written in plain text. |
 | `invalid_cursor` | 422 | `GET /api/admin/audit` | tampered or foreign cursor |
@@ -185,6 +187,8 @@ The UI translates `linkedin_guest_fetch_disabled` like the other `jd_*` codes.
 C1-2 **ruled A** (MD2-1): a panel override wins, with a source badge and a reset via `DELETE`. C1-4 **ruled A** (MD2-2): in-flight work keeps its provider. C1-1 **ruled A** (founder): the key is stored in the DB, Fernet-encrypted with the instance secret. C1-3 **ruled A** (founder): scope as in §5.3; OFF is allowed with more than one user, audited, with a banner.
 
 ## 9. Change log
+
+- 2026-12-05 (Sorbet, ADR-104 family 1, SG-25): CONTRACT-CHANGE `LETTER_BODY_MIN_WORDS` and `LETTER_BODY_MAX_WORDS` join the panel set: `kind` gains `int`, `group` gains `letter`, `value` / `env_value` / `changes` values may be JSON integers. `invalid_setting_value` gains `detail.reason: "range_inverted"`, also on `DELETE`. The panel card is not built yet (a collector line, mocked first).
 
 - 2026-11-13 (Sorbet WP-K, ADR-096 phase 1): CONTRACT-CHANGE `LLM_KEY_MODE` joins the panel set; responses gain `key_mode`. `llm_usage` gains `payer` (`instance` \| `user` \| `system`).
 

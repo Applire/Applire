@@ -46,53 +46,44 @@ from applire.rules.model import ALL, Rule, Wording, validate_registry
 _LETTER_LENGTH = Rule(
     id='letter.length',
     documents=frozenset({'letter'}),
-    owner='ADR-051 (region norm registry); SG-24/SG-25 decide the length family (step 1)',
+    owner='SG-24, SG-25 (ADR-104 cl. 7 item 1); the numbers: ADR-051 region norm or the operator setting',
     needs=('word_budget', 'word_floor', 'letter_pages', 'letter_pages_word'),
     author=Wording({
-        W: (
-            '- Keep the letter body within the WORD BUDGET given in the user message — that line '
-            'also\n'
-            "  states the region's page norm (ADR-051 §1: no page/word number is ever hard-coded "
-            'here).\n'
-        ),
         'cover_letter:writer#facts': (
-            'WORD BUDGET: at most {{fact:word_budget}} words of body text — the letter must fit the '
-            "region's {{fact:letter_pages}}-{{fact:letter_pages_word}} norm."
+            'WORD RANGE: the letter body has {{fact:word_floor}} to {{fact:word_budget}} words, '
+            "and the letter must fit the region's {{fact:letter_pages}}-{{fact:letter_pages_word}} "
+            'norm. Reach the lower bound only with grounded content from the profile; a shorter, '
+            'honest letter is better than one padded to a number.'
         ),
     }),
     reviewer=Wording({
-        T: (
-            'A RENDER MEASURE block accompanies the letter as context only. Length is enforced by a\n'
-            'bounded condense mechanism that has already run — NEVER raise a length, word-count,\n'
-            'page-count, or "too long / too short" finding.\n'
-        ),
-        T + "#user": (
-            'Length is enforced by a bounded condense mechanism that has already run — NEVER raise a '
-            'length, word-count or page-count finding.'
-        ),
-        'block:word_floor': (
-            'WORD FLOOR CHECK (deterministic, ADR-051 norm registry — never a hard-coded number in '
-            'this prompt):\n'
-            "The current draft body is {{round:word_count}} words, under this letter's "
-            '{{fact:word_floor}}-word floor. This is a real issue ONLY when genuinely selectable, '
-            "grounded evidence was left out of the letter. Flag it and name the issue 'insufficient "
-            "selected evidence', instructing the writer to add MORE content already grounded in the "
-            'CANDIDATE SOURCE. NEVER instruct padding with generic filler and NEVER invent content '
-            'to reach the floor — a thin, honest letter is preferable to a padded or fabricated one.'
+        R: (
+            'LENGTH IS A POINT, NEVER A BLOCKING ISSUE: the letter body is meant to have '
+            '{{fact:word_floor}} to {{fact:word_budget}} words. Code counts the body and gives you '
+            'the count (BODY WORDS or RENDER MEASURE). When the count is outside that range, raise '
+            'ONE issue with severity "minor" whose text begins with "[letter.length]" and states '
+            'the count and the range. Length is never "blocking", never a reason to reject the '
+            'letter, and never a request to add content: a thin, honest letter is better than a '
+            'padded one.\n\n'
         ),
     }),
-    rewriter=None,
+    rewriter=Wording({
+        'block:render_measure': (
+            'Your patch must not lengthen the body — replace, never append, never add a '
+            'paragraph; keep the body at or under {{fact:word_budget}} words.'
+        ),
+    }),
     judge=None,
-    blocks='blocking',
-    key_terms=('WORD BUDGET', 'word floor', 'word-count', 'page norm'),
+    blocks='advice',
+    key_terms=('WORD RANGE', 'WORD BUDGET', 'word floor', 'word-count', 'page norm', '[letter.length]'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
-        "L1. Legacy class = the loop's (the WORD FLOOR block asks for a flag); the terminal "
-        "reviewer is told never to raise one (collision C-R1). The corrector's RENDER MEASURE "
-        'block is a per-round measure and stays in prompts/cover_letter.render_measure_block '
-        "(not yet from the registry); the condense's own word target stays in "
-        'build_condense_prompt.'
+        "Family 1 (length): one wording per audience. The author is told the range (user "
+        "prompt), both reviewers the same range from the same facts with the class advice, "
+        "the corrector's RENDER MEASURE the upper bound; the condense's word target reads "
+        "the upper bound in code (build_condense_prompt). Removed: the WORD FLOOR wrapper "
+        "and the final reviewer's ban on length findings (system and user prompt)."
     ),
 )
 

@@ -247,6 +247,9 @@ from applire.services.review_issues import (
     ReviewSettle,
     approved_flag,
     measure_reviewer_issues,
+    demote_advice,
+    is_advice_text,
+    issue_text as _issue_text,
     normalize_issues,
 )
 from applire.services.signal_disposition import ExhaustionDisposition, get_signal_disposition
@@ -369,6 +372,7 @@ async def review_and_refine(
     final_review: bool = False,
     anchor_text: Callable[[dict[str, Any]], str] | None = None,
     anchor_ledger: Sequence[dict[str, Any]] | None = None,
+    advice_tags: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Run a reviewer-guided retry loop over an LLM generator output.
 
@@ -546,6 +550,11 @@ async def review_and_refine(
                 Cost: +1 call per such document, +2 when an anchor fails.
         anchor_ledger: Optional (GB-16): the keyword ledger — a "missing" anchor verifies
                 only when no form of its ledger row is in the document.
+        advice_tags: Optional (ADR-104 cl. 5(e), family 1): the tags of the registry
+                entries whose class is ``advice`` (``RuleSet.advice_tags()``). An issue
+                that starts with one is read as ``minor`` whatever severity the model
+                gave it, so it opens no round and holds nothing; it settles as one of
+                the verdict's ``minor_issues``. Empty (default): nothing is demoted.
         final_review: Optional (GARH, founder ruling Q9-1…Q9-7; WP-C Sorbet invite gate).
                   ``False`` (default) keeps ADR-021's shape: ``max_retries`` reviewer
                   rounds, and an exhausted loop settles on the last corrector output
@@ -976,7 +985,9 @@ async def review_and_refine(
 
     def _read_verdict(review: dict) -> tuple[bool, list, list]:
         approved = approved_flag(review.get("approved"))  # N-4: "false" is not an approval
-        issues = normalize_issues(review.get("issues", []))
+        # ADR-104 cl. 5(e): an issue of an `advice` registry entry (it starts with the
+        # entry's tag) is a non-blocking point whatever severity the model gave it.
+        issues = demote_advice(normalize_issues(review.get("issues", [])), advice_tags)
         blocking = [i for i in issues if i.is_blocking]
         # adv/holds N-1: an "approval" that still lists an issue the reviewer itself
         # marked blocking is a rejection — the blocking text stays a finding, never
@@ -987,6 +998,7 @@ async def review_and_refine(
         if isinstance(raw_issues, list) and any(
             isinstance(e, dict) and isinstance(e.get("severity"), str)
             and e["severity"].strip().lower() == "blocking"
+            and not is_advice_text(_issue_text(e), advice_tags)
             for e in raw_issues
         ):
             approved = False

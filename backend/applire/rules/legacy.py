@@ -87,6 +87,8 @@ SPANS: tuple[Span, ...] = (
     Span("availability.input", "author", W,
          "- AVAILABILITY ONLY FROM INPUT", "nothing\n  more.\n",
          base_start="- Include Eintrittstermin in body", base_end="if availability is provided.\n"),
+    # family 1: the writer's pointer to the WORD BUDGET line goes (no W part): the
+    # author's one length wording is the user prompt's WORD RANGE line.
     Span("letter.length", "author", W,
          "- Keep the letter body within the WORD BUDGET", "is ever hard-coded here).\n"),
     Span("employer.facts_source", "author", W,
@@ -104,8 +106,13 @@ SPANS: tuple[Span, ...] = (
     Span("gap.ladder", "author", W + "#s.unmet",
          "- EVERY OTHER UNMET JD HARD REQUIREMENT", "name or prove (DEL-2).\n"),
     # ── letter reviewers, loop and terminal (base: v1 REVIEW / TERMINAL prompts) ──
+    # family 1: the final reviewer's ban on length findings is replaced by the reviewer
+    # wording; the drafting reviewer gets the same wording ahead of its checks.
     Span("letter.length", "reviewer", T,
-         "A RENDER MEASURE block accompanies the letter", "\"too long / too short\" finding.\n"),
+         "A RENDER MEASURE block accompanies the letter", "\"too long / too short\" finding.\n\n"),
+    Span("letter.length", "reviewer", "cover_letter:reviewer",
+         "AUTHORITY — three sources, each authoritative", "AUTHORITY — three sources, each authoritative",
+         mode="before"),
     Span("figure.equality", "reviewer", R,
          "     Words and digits are the same figure", "grounded form into another."),
     Span("limits.stated", "reviewer", R,

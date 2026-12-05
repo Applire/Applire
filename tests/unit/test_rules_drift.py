@@ -204,8 +204,9 @@ def test_a_the_site_table_names_an_audience_for_every_document_site():
             assert site.audience is None, key
 
 
-@pytest.mark.xfail(strict=True, reason="length family (SG-24/SG-25, step 1): ADR-104 cl. 2 names "
-                   "the condense a rewriter; it reads the writer's system prompt until then")
+@pytest.mark.xfail(strict=True, reason="ADR-104 cl. 2 names the condense a rewriter; it reads the "
+                   "writer's system prompt until then. Not family 1: its brief keeps the condense's "
+                   "trigger, page measure and prompt, only its word target reads the upper bound")
 def test_a_the_condense_is_a_rewriter_site():
     assert site_audience("letter_condense:writer") == "rewriter"
 
@@ -216,35 +217,121 @@ def _numbers(text: str) -> list[int]:
     return [int(n) for n in re.findall(r"\b\d+\b", text)]
 
 
-@pytest.mark.parametrize("region", sorted(REGION_NORMS))
-def test_c_the_length_numbers_are_the_norm_registrys_for_every_region(region):
-    from applire.rules import block_text
+#: An operator's range (SF-RULES.8: the one-bar test runs with an override set). Both
+#: numbers differ from every region's norm, so a number read from anywhere else shows.
+_OVERRIDE = {"letter_body_min_words": 180, "letter_body_max_words": 260}
 
+
+@pytest.fixture(params=[None, "override"], ids=["norm", "override"])
+def word_range(request):
+    """``None`` = the region norm; ``"override"`` = the operator's range, set through
+    the ADR-093 admin overlay (the path a panel write takes)."""
+    from applire import config as app_config
+
+    if request.param is None:
+        yield None
+        return
+    app_config.set_overlay_latest(_OVERRIDE)
+    try:
+        yield (_OVERRIDE["letter_body_min_words"], _OVERRIDE["letter_body_max_words"])
+    finally:
+        app_config.set_overlay_latest({})
+
+
+def _length_text(rs, audience: str) -> str:
+    w = next(r for r in rs.rules if r.id == "letter.length").wording(audience)
+    return " ".join(fill(t, rs) for t in w.by_location.values())
+
+
+@pytest.mark.parametrize("region", sorted(REGION_NORMS))
+def test_c_the_length_numbers_are_the_norm_registrys_for_every_region(region, word_range):
     facts = DocumentFacts.for_document("letter", language="en", pipeline="v2", market=region)
     rs = compile_rules("letter", facts)
     norm = REGION_NORMS[region]
+    lo, hi = word_range or (norm.letter_body_word_floor, norm.letter_body_word_budget)
+    assert (facts.word_floor, facts.word_budget) == (lo, hi)
     author = render_for_site(rs, "cover_letter:writer").facts_block
-    assert _numbers(author) == [norm.letter_body_word_budget, norm.letter_pages]
-    floor = block_text("letter.length", "block:word_floor", rule_set=rs, values={"word_count": 0})
-    assert norm.letter_body_word_floor in _numbers(floor)
-    for site in ("cover_letter:writer", "letter_terminal_review:reviewer"):
-        system = " ".join(v for k, v in render_for_site(rs, site).parts.items()
-                          if k.split("#")[0] == "letter.length" and is_system_slot(k.partition("#")[2] or None))
-        assert not set(_numbers(system)) - {51, 1}, f"{site}: a hard-coded number in the length rule"
+    assert _numbers(author) == [lo, hi, norm.letter_pages]
+    for site in ("cover_letter:reviewer", "letter_terminal_review:reviewer"):
+        part = " ".join(v for k, v in render_for_site(rs, site).parts.items()
+                        if k.split("#")[0] == "letter.length")
+        assert _numbers(part) == [lo, hi], site
+    assert _numbers(_length_text(rs, "rewriter")) == [hi]
+    # no wording carries a number of its own: every digit comes from a fact
+    for a in AUDIENCES:
+        w = next(r for r in REGISTRY if r.id == "letter.length").wording(a)
+        for text in (w.by_location.values() if w else ()):
+            assert not re.findall(r"\d", re.sub(r"\{\{fact:[a-z_]+\}\}", "", text)), a
 
 
-@pytest.mark.xfail(strict=True, reason="length family (SG-24/SG-25, step 1): today the author hears "
-                   "the ceiling only, the reviewer the floor only, the rewriter neither from the registry")
-def test_c_author_reviewer_and_rewriter_state_the_same_range():
-    from applire.rules import block_text
+def test_c_author_reviewer_and_rewriter_state_the_same_range(word_range):
+    """Family 1 (SG-25): the author and the reviewer state the same range, the rewriter
+    (the corrector's RENDER MEASURE) and the condense the same upper bound — one fact."""
+    from applire.prompts.cover_letter import build_condense_prompt, render_measure_block
 
     rs = default_rule_set("letter")
     author = set(_numbers(render_for_site(rs, "cover_letter:writer").facts_block))
-    reviewer = set(_numbers(block_text("letter.length", "block:word_floor", rule_set=rs,
-                                       values={"word_count": 0})))
-    rewriter = set(_numbers(" ".join(render_for_site(rs, "cover_letter:corrector").parts.values())))
+    reviewer = set(_numbers(_length_text(rs, "reviewer")))
+    measure = render_measure_block(word_count=0, word_budget=rs.facts.word_budget, page_count=None,
+                                   letter_pages=rs.facts.letter_pages, rule_set=rs)
+    rewriter = set(_numbers(next(ln for ln in measure.splitlines() if "patch must not lengthen" in ln)))
+    assert set(_numbers(measure.splitlines()[0])) == {0, rs.facts.word_budget}  # the measure line
+    condense = build_condense_prompt({"body": {"paragraphs": ["x"]}}, rs.facts.word_budget, 2,
+                                     letter_pages=rs.facts.letter_pages)
     want = {rs.facts.word_floor, rs.facts.word_budget}
-    assert want <= author and want <= reviewer and want <= rewriter
+    if word_range:
+        assert want == set(word_range)
+    assert want <= author and want <= reviewer
+    assert rewriter == {rs.facts.word_budget}
+    assert f"AT MOST {rs.facts.word_budget} words" in condense
+
+
+#: SF-RULES.8: the only readers of the norm's word numbers. ``config`` checks the
+#: operator's environment range at startup, before the registry can be imported.
+_NORM_WORD_READERS = {"norms.py", "config.py"}
+
+
+def test_c_no_module_reads_the_norms_word_numbers_but_the_registry():
+    import ast
+
+    root = _backend / "applire"
+    hits = []
+    for path in root.rglob("*.py"):
+        rel = path.relative_to(root).as_posix()
+        if rel in _NORM_WORD_READERS or rel.startswith("rules/"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and node.attr in (
+                    "letter_body_word_budget", "letter_body_word_floor"):
+                hits.append(f"{rel}:{node.lineno}")
+    assert not hits, f"read the word range from DocumentFacts (rules.facts), not the norm: {hits}"
+
+
+_BOUND_PATTERNS = (r"(\d+) to (\d+) words", r"at or under (\d+) words", r"AT MOST (\d+) words",
+                   r"word budget (\d+)", r"WORD BUDGET: at most (\d+)")
+
+
+@pytest.mark.asyncio
+async def test_c_one_bar_reaches_every_call_of_a_generation_with_an_override_set(db, monkeypatch):
+    """SF-RULES.8: with the operator's range set (the admin overlay), every word bound any
+    call of one real letter generation states is that range — none is the norm's."""
+    from applire import config as app_config
+
+    app_config.set_overlay_latest(_OVERRIDE)
+    try:
+        calls, _ = await _run("letter", db)
+    finally:
+        app_config.set_overlay_latest({})
+    seen: dict[str, set[int]] = {}
+    for c in calls:
+        text = f"{c['system']}\n{c['prompt']}"
+        for pat in _BOUND_PATTERNS:
+            for m in re.finditer(pat, text):
+                seen.setdefault(c["site"], set()).update(int(g) for g in m.groups())
+    assert seen, "no call stated a word bound"
+    assert set().union(*seen.values()) == {180, 260}, seen
+    assert {"cover_letter:writer", "cover_letter:reviewer", "letter_terminal_review:reviewer",
+            "letter_condense:writer"} <= set(seen), sorted(seen)
 
 
 #: (rule, the case the author's instruction names, the same case in the reviewer's bar),
@@ -382,13 +469,167 @@ async def test_e_a_blocking_entrys_finding_opens_a_round(rule_id):
 
 
 def test_e_every_entry_has_a_class_the_loop_knows():
-    assert {r.blocks for r in REGISTRY} <= {"blocking", "never"}, "no `advice` entry exists in step 0a"
+    assert {r.blocks for r in REGISTRY} <= {"blocking", "advice", "never"}
     assert [r.id for r in REGISTRY if r.blocks == "never"] == ["ledger.missing_term"]
+    assert [r.id for r in REGISTRY if r.blocks == "advice"] == ["letter.length"]  # family 1, SG-24
 
 
-@pytest.mark.xfail(strict=True, reason="length family (step 1): the loop reads a finding's severity, not "
-                   "its rule; a `never` entry's finding still opens a round until findings carry the "
-                   "rule id and the class is rendered from `blocks`")
+#: Q-F2 (main session, family 1): a test-only second ``advice`` entry must behave like
+#: ``letter.length`` — the loop reads the class from the registry, never the one id.
+_TEST_ADVICE = None
+
+
+def _test_advice_rule():
+    from applire.rules.model import Rule, Wording
+
+    return Rule(
+        id="test.advice", documents=frozenset({"letter"}), owner="TEST (family 1, Q-F2)", needs=(),
+        author=None,
+        reviewer=Wording({"block:test_advice": "A test-only point, never blocking."}),
+        rewriter=None, judge=None, blocks="advice", key_terms=(), legacy=False,
+    )
+
+
+def _rule_set_with_test_advice():
+    return compile_rules("letter", DocumentFacts.for_document("letter", language="en", pipeline="v2"),
+                         registry=(*REGISTRY, _test_advice_rule()), registry_token="test:family1")
+
+
+def test_e_the_advice_tags_are_every_advice_entry_of_the_compiled_set():
+    assert default_rule_set("letter").advice_tags() == ("[letter.length]",)
+    assert set(_rule_set_with_test_advice().advice_tags()) == {"[letter.length]", "[test.advice]"}
+
+
+async def _rounds_with_advice(rule_id: str, severity: str, tags) -> tuple[int, list]:
+    """Every verdict of a 3-round budget raises a point of ``rule_id``; returns the
+    corrector calls and the settle report."""
+    from applire.services.reviewer import review_and_refine
+
+    point = {"severity": severity, "issue": f"[{rule_id}] the body has 142 words; the range is 200 to 300"}
+    provider = _Scripted([{"approved": False, "feedback": "length", "issues": [point]}] * 3)
+    settles: list = []
+    await review_and_refine(
+        source="src", draft={"summary": "d0"},
+        generator_prompt_fn=lambda d, f, s: f"correct {d['summary']}", generator_system="gen",
+        reviewer_prompt_fn=lambda s, d: d["summary"], reviewer_system="rev",
+        provider=provider, max_retries=2, advice_tags=tags, on_settle=settles.append,
+    )
+    return provider.corrector_calls, settles
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rule_id", ["letter.length", "test.advice"])
+@pytest.mark.parametrize("severity", ["blocking", "major", "minor"])
+async def test_e_an_advice_entrys_point_opens_no_round_and_is_reported_as_advice(rule_id, severity):
+    rounds, settles = await _rounds_with_advice(rule_id, severity, _rule_set_with_test_advice().advice_tags())
+    assert rounds == 0
+    (settle,) = settles
+    assert settle.blocking_issues == ()
+    assert [t for t in settle.minor_issues if t.startswith(f"[{rule_id}]")]
+
+
+@pytest.mark.asyncio
+async def test_e_an_approval_listing_only_an_advice_point_stays_an_approval():
+    """adv/holds N-1 reads an approval that lists a blocking issue as a rejection; an
+    advice-tagged point is not such an issue, whatever severity the model wrote."""
+    from applire.services.reviewer import review_and_refine
+
+    point = {"severity": "blocking", "issue": "[letter.length] the body has 142 words"}
+    provider = _Scripted([{"approved": True, "feedback": "", "issues": [point]}])
+    settles: list = []
+    await review_and_refine(
+        source="src", draft={"summary": "d0"},
+        generator_prompt_fn=lambda d, f, s: "x", generator_system="gen",
+        reviewer_prompt_fn=lambda s, d: d["summary"], reviewer_system="rev",
+        provider=provider, max_retries=2, advice_tags=default_rule_set("letter").advice_tags(),
+        on_settle=settles.append,
+    )
+    (settle,) = settles
+    assert (settle.path, settle.approved, provider.corrector_calls) == ("approved", True, 0)
+    assert settle.minor_issues == (point["issue"],)
+
+
+@pytest.mark.asyncio
+async def test_e_without_the_tags_the_same_point_opens_a_round():
+    """The control of the test above: the demotion is the tags', not the script's."""
+    rounds, _ = await _rounds_with_advice("letter.length", "blocking", ())
+    assert rounds == 2  # every verdict re-raises it, to the budget
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_test_entry", [False, True], ids=["registry", "registry+test.advice"])
+async def test_e_a_length_point_on_every_round_of_a_real_generation_changes_no_round(
+        monkeypatch, with_test_entry):
+    """(e) on the real chain: both letter reviewers raise a length point (severity
+    blocking) on EVERY verdict, and with the test entry its point as well. The round
+    count of every loop equals the run without them, and the points reach the stored
+    final-review report as non-blocking observations (ADR-099)."""
+    import applire.rules.registry as registry_mod
+    from applire.services import terminal_review_outcome as tro
+
+    if with_test_entry:
+        monkeypatch.setattr(registry_mod, "REGISTRY", (*REGISTRY, _test_advice_rule()))
+    points = ["[letter.length] the body has 142 words; the range is 200 to 300"]
+    if with_test_entry:
+        points.append("[test.advice] a test-only point")
+
+    async def run(add_points: bool):
+        outcomes: list = []
+        real_provider = chains._letter_provider
+        real_with = tro.with_repeated_demands
+
+        def provider_with_points(rec, language):
+            provider = real_provider(rec, language)
+            inner = provider.aparse_json.side_effect
+
+            async def aparse(prompt, system=None, **kw):
+                out = await inner(prompt, system=system, **kw)
+                site = rec.calls[-1]["site"]
+                if add_points and site in ("cover_letter:reviewer", "letter_terminal_review:reviewer"):
+                    out = {**out, "issues": [*out.get("issues", []),
+                                             *({"severity": "blocking", "issue": p} for p in points)]}
+                return out
+
+            provider.aparse_json.side_effect = aparse
+            return provider
+
+        def recording_with(outcome, record, delivered):
+            got = real_with(outcome, record, delivered)
+            outcomes.append(got)
+            return got
+
+        from applire.db.session import Base
+
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+        try:
+            async with async_sessionmaker(engine, expire_on_commit=False)() as db:
+                with monkeypatch.context() as m:
+                    m.setattr(chains, "_letter_provider", provider_with_points)
+                    m.setattr(tro, "with_repeated_demands", recording_with)
+                    calls, _ = await _run("letter", db)
+        finally:
+            await engine.dispose()
+        counts: dict[str, int] = {}
+        for c in calls:
+            counts[c["site"] or "none"] = counts.get(c["site"] or "none", 0) + 1
+        return counts, outcomes
+
+    base, _ = await run(False)
+    with_points, outcomes = await run(True)
+    assert with_points == base
+    outcome = next(o for o in outcomes if o is not None)
+    assert not [t for t in outcome.blocking_issues if t.startswith("[")]
+    for p in points:
+        assert p in outcome.minor_issues
+    check = tro.build_terminal_review_check(outcome, document="cover_letter")
+    assert check.status != "fail"
+
+
+@pytest.mark.xfail(strict=True, reason="the loop obeys a tagged `advice` finding since family 1 "
+                   "(advice_tags); a `never` entry's finding still opens a round until its family "
+                   "renders the class into its reviewer wording and the loop reads it")
 @pytest.mark.asyncio
 async def test_e_a_never_entrys_finding_opens_no_round():
     assert await _rounds_for_a_finding_of("ledger.missing_term", "blocking") == 0

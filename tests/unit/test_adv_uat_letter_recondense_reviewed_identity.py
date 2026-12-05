@@ -205,6 +205,7 @@ async def _invoke(
     `review_and_refine` invocation, consumed in order.
     """
     from applire.norms import REGION_NORMS
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
     from applire.services.cover_letter import _terminal_review_letter
     from applire.services.review_issues import ReviewSettle
 
@@ -263,7 +264,7 @@ async def _invoke(
             provider=provider,
             corrector_prompt_fn=lambda prev, fb, src: "corrector prompt stub",
             wrap_reviewer=lambda base_fn: base_fn,
-            norm=REGION_NORMS["DACH"],
+            norm=DocumentFacts.for_document("letter", language="de", pipeline="v2"),
             profile=None,
             cv_data={"contact": {}},
             pre_gen={},

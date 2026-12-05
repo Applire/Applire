@@ -70,6 +70,12 @@ class RuleSet:
     def ids(self) -> tuple[str, ...]:
         return tuple(r.id for r in self.rules)
 
+    def advice_tags(self) -> tuple[str, ...]:
+        """``[<id>]`` of every entry whose effective class here is ``advice`` (ADR-104
+        cl. 5(e), family 1): an issue a reviewer starts with one of these is read as a
+        non-blocking point whatever severity it carries (``reviewer.review_and_refine``)."""
+        return tuple(f"[{r.id}]" for r in self.rules if r.blocks == "advice")
+
     def get(self, rule_id: str) -> ResolvedRule | None:
         for r in self.rules:
             if r.id == rule_id:
@@ -151,16 +157,18 @@ def compile_rules(
                    registry_token=token)
 
 
-_DEFAULTS: dict[tuple[str, str, str], RuleSet] = {}
+_DEFAULTS: dict[DocumentFacts, RuleSet] = {}
 
 
 def default_rule_set(kind: str, *, language: str | None = "en", pipeline: str = "v2") -> RuleSet:
     """The default configuration's rule set for a document of ``kind`` in the default
     market — what a module constant and a code-written block read when no generation's
     ``RuleSet`` is at hand (step 0a: every entry applies in every market)."""
-    key = (kind, (language or "").lower(), pipeline)
-    rs = _DEFAULTS.get(key)
+    # Keyed by the facts, not by the arguments: the operator's word range (SG-25) is
+    # read here on every call, so a changed setting compiles a new set.
+    facts = DocumentFacts.for_document(kind, language=language, pipeline=pipeline)
+    rs = _DEFAULTS.get(facts)
     if rs is None:
-        rs = compile_rules(kind, DocumentFacts.for_document(kind, language=language, pipeline=pipeline))
-        _DEFAULTS[key] = rs
+        rs = compile_rules(kind, facts)
+        _DEFAULTS[facts] = rs
     return rs

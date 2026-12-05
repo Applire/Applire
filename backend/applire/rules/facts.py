@@ -52,6 +52,39 @@ FACT_KEYS: tuple[str, ...] = (
 )
 
 
+def _configured_letter_words() -> tuple[int | None, int | None]:
+    """The operator's letter word bounds in force in this context (ADR-093: the admin
+    override, else the environment); ``None`` = unset."""
+    from applire.config import settings
+
+    return settings.letter_body_min_words, settings.letter_body_max_words
+
+
+def letter_word_range(
+    lower: int | None,
+    upper: int | None,
+    *,
+    market: str | None = None,
+    norms: dict[str, Any] | None = None,
+) -> tuple[int, int]:
+    """``(lower, upper)`` bound of the letter body in words (ADR-104 cl. 7 item 1, SG-25):
+    the operator's setting where one is set, else the market's region norm (ADR-051).
+    The one place a letter word number is read; every call of a letter reads it through
+    :class:`DocumentFacts`. Raises when the range is inverted."""
+    from applire.norms import DEFAULT_REGION, REGION_NORMS
+
+    table = REGION_NORMS if norms is None else norms
+    m = DEFAULT_REGION if market is None else market
+    if m not in table:
+        raise RegistryError(f"no region norm for market {m!r} (no fallback to {DEFAULT_REGION})")
+    norm = table[m]
+    lo = lower if lower else norm.letter_body_word_floor
+    hi = upper if upper else norm.letter_body_word_budget
+    if lo >= hi:
+        raise RegistryError(f"letter word range {lo}-{hi}: the lower bound must be below the upper one")
+    return lo, hi
+
+
 @dataclass(frozen=True)
 class DocumentFacts:
     kind: str
@@ -104,13 +137,14 @@ class DocumentFacts:
         if m not in table:
             raise RegistryError(f"no region norm for market {m!r} (no fallback to {DEFAULT_REGION})")
         norm = table[m]
+        floor, budget = letter_word_range(*_configured_letter_words(), market=m, norms=table)
         return cls(
             kind=kind,
             pipeline=pipeline,
             language=(language or "").strip().lower(),
             market=m,
-            word_budget=norm.letter_body_word_budget,
-            word_floor=norm.letter_body_word_floor,
+            word_budget=budget,
+            word_floor=floor,
             letter_pages=norm.letter_pages,
         )
 
