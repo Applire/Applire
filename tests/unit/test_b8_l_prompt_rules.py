@@ -41,6 +41,6 @@ def test_v2_final_review_check_3_names_the_ended_station():
 
 def test_the_loop_hands_out_the_amended_v2_prompts():
     _rev, terminal, corrector = letter_loop_prompts(True)
-    assert terminal is V2_TERMINAL_REVIEW_SYSTEM_PROMPT and corrector is V2_COVER_LETTER_REFINEMENT_PROMPT
+    assert terminal == V2_TERMINAL_REVIEW_SYSTEM_PROMPT and corrector == V2_COVER_LETTER_REFINEMENT_PROMPT
     _rev, terminal, corrector = letter_loop_prompts(False)
-    assert terminal is TERMINAL_REVIEW_SYSTEM_PROMPT and corrector is COVER_LETTER_REFINEMENT_PROMPT
+    assert terminal == TERMINAL_REVIEW_SYSTEM_PROMPT and corrector == COVER_LETTER_REFINEMENT_PROMPT

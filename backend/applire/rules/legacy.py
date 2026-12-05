@@ -35,7 +35,6 @@ retires a family's rows when its parts move into the ``system_block``.
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 
 from applire.rules.compile import RuleSet, default_rule_set
@@ -213,6 +212,4 @@ def assemble(site: str, base: str, rule_set: RuleSet | None = None, *, kind: str
         if kind is None:
             raise ValueError("assemble needs a rule_set or a document kind")
         rule_set = default_rule_set(kind)
-    # Interned: equal bytes are one object, so a generation's prompt IS the module
-    # constant whenever its rules render the same (callers and tests compare with ``is``).
-    return sys.intern(splice(base, render_for_site(rule_set, site), ops_for(site)))
+    return splice(base, render_for_site(rule_set, site), ops_for(site))

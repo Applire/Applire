@@ -146,7 +146,6 @@
 # Used by: services/cv.py → reviewer.review_and_refine
 
 import json
-import sys
 from typing import TYPE_CHECKING
 
 from applire.prompts.review_severity import review_output_schema
@@ -646,7 +645,7 @@ def _v2_checks(rule_set: "RuleSet | None", site: str) -> str:
 
 
 def v2_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
-    return sys.intern(
+    return (
         _AUDITOR_INTRO
         + _V2_SHAPE_NOTE_PROSE
         + _V2_BUDGET_RULE
@@ -654,11 +653,11 @@ def v2_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
         + "\n"
         + _MANDATE_PROSE
         + _schema_and_closer(structural_fields=False)
-    )  # interned: equal bytes are the module constant itself
+    )
 
 
 def v2_terminal_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
-    return sys.intern(
+    return (
         _AUDITOR_INTRO
         + _V2_SHAPE_NOTE_TERMINAL
         + _V2_BUDGET_RULE
