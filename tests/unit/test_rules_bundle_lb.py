@@ -165,10 +165,40 @@ def test_f9_the_letter_reviewers_ledger_rows_carry_the_marker_and_the_cvs_do_not
     assert "  - SQL [forms: SQL]\n" in cv + "\n"
 
 
+# ── family 10: DO NOT CLAIM ───────────────────────────────────────────────────
+
+def test_f10_the_corrector_states_the_bar_and_v1_does_not():
+    p = _letter_prompts()
+    for name in ("corrector", "corrector_final"):
+        assert p[name].count("- DO NOT CLAIM (ADR-048 §8):") == 1, name
+        flat = _flat(p[name])
+        assert flat.index("- DO NOT CLAIM (ADR-048 §8):") < flat.index("- A FIGURE KEEPS WHAT IT COUNTS")
+    assert all("DO NOT CLAIM (ADR-048 §8)" not in v1 for v1 in _v1_prompts())
+
+
+def test_f10_every_audience_names_has_done_knows_and_the_allowed_forms():
+    author, reviewer, rewriter = (_all("ledger.do_not_claim", a) for a in ("author", "reviewer", "rewriter"))
+    for text in (author, reviewer, rewriter):
+        assert re.search(r"has, has done,? or knows", text)
+    assert "ASPIRATION" in reviewer and "aspiration" in rewriter
+    assert "job_description" in rewriter and "gap_positioning" in rewriter
+    assert "EMPLOYER" in author and "EMPLOYER" in reviewer
+
+
+def test_f10_the_presence_blocks_rule_sentences_come_from_the_entry():
+    from applire.services.keyword_ledger import render_forbidden_presence_block
+
+    rule = block_text("ledger.do_not_claim", "block:dnc_presence", kind="letter")
+    for present in ([], ["PSD2"]):
+        block = render_forbidden_presence_block(present, default_rule_set("letter"))
+        assert block.endswith("\n\n" + rule)
+    assert "never as a POSSESSION" in rule and "QUOTE" in rule
+
+
 # ── what L-B leaves alone ─────────────────────────────────────────────────────
 
 def test_no_l_b_entry_has_a_judge_wording():
-    for rule_id in ("ledger.missing_term", "ledger.listed_only"):
+    for rule_id in ("ledger.missing_term", "ledger.listed_only", "ledger.do_not_claim"):
         assert _rule(rule_id).wording("judge") is None, rule_id
 
 

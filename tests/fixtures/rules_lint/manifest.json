@@ -409,7 +409,6 @@
  "services/keyword_ledger.py::assert_claimable_backed::employer.ended_station::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "services/keyword_ledger.py::forbidden_presence_reviewer_prompt_fn::ledger.do_not_claim::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "services/keyword_ledger.py::refresh_persist_and_rescore::employer.ended_station::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
- "services/keyword_ledger.py::render_forbidden_presence_block::ledger.do_not_claim::5gram": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "services/keyword_ledger.py::render_forbidden_presence_block::ledger.do_not_claim::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "services/keyword_ledger.py::render_ledger_prompt_block::cv.agency::5gram": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "services/keyword_ledger.py::render_ledger_prompt_block::cv.limits::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",

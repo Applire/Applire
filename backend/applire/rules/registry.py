@@ -1004,14 +1004,42 @@ _LEDGER_DO_NOT_CLAIM = Rule(
             "their domain), or naming the candidate's OWN honest absence of the term, is NOT a claim "
             'to it and must never be flagged:'
         ),
+        # bundle L-B (family 10): the rule sentences of the DO-NOT-CLAIM PRESENCE block
+        # (keyword_ledger.render_forbidden_presence_block, letter only), moved here.
+        'block:dnc_presence': (
+            'Presence is therefore settled and is NOT yours to determine. For a term listed above, '
+            'judge ONLY how it is used: the SUBJECT TEST decides whose fact the sentence states, and '
+            'in a sentence about the CANDIDATE the term may appear as an ASPIRATION (wanting to grow '
+            'into it) but never as a POSSESSION (asserting it is already held). Never file a '
+            'DO-NOT-CLAIM issue about a term that is not listed above and that you cannot QUOTE from '
+            'the draft.\n'
+            'The scan folds ENGLISH verb forms only, so a German inflection or compound can defeat '
+            'it. If a DO NOT CLAIM term really does appear in a form the scan missed, you may still '
+            'raise it — your issue MUST then quote the exact words of the draft that carry it.'
+        ),
     }),
-    rewriter=None,
+    rewriter=Wording({
+        # bundle L-B (family 10): the letter corrector had no wording of this rule; it read
+        # only the reviewer's ledger block in the shared source.
+        C: (
+            '- DO NOT CLAIM (ADR-048 §8): a DO NOT CLAIM term of the KEYWORD LEDGER never stands as\n'
+            '  something the candidate has, has done or knows — also not in a sentence you rewrite to\n'
+            "  meet a finding. It may stand only as the employer's own domain from\n"
+            '  ``job_description``, as an aspiration, or as the gap ``gap_positioning`` names. Meet a\n'
+            '  finding about one by removing the claim, never by rewording it into another\n'
+            '  possession.\n'
+        ),
+    }),
     judge=None,
     blocks='blocking',
     key_terms=('DO NOT CLAIM', 'DO-NOT-CLAIM', 'possessive', 'aspiration'),
     markets=ALL,
-    legacy=True,
-    note="L10 + the CV's check 6(b) (one rule, shared ledger blocks).",
+    legacy=False,
+    note=(
+        "L10 + the CV's check 6(b) (one rule, shared ledger blocks). Bundle L-B (family 10): "
+        "the letter corrector states the bar (C); the DO-NOT-CLAIM PRESENCE block's rule "
+        'sentences come from block:dnc_presence (letter only). The CV is byte-identical (C-B).'
+    ),
 )
 
 _LEDGER_LISTED_ONLY = Rule(

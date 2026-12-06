@@ -2343,7 +2343,7 @@ def forbidden_terms_in_draft(
     ]
 
 
-def render_forbidden_presence_block(present_terms: list[str]) -> str:
+def render_forbidden_presence_block(present_terms: list[str], rule_set: Any = None) -> str:
     """The reviewer's DO-NOT-CLAIM PRESENCE block — the fact, then the two
     judgements that remain (ADR-021 amended 2026-08-13, clauses 4 and 5).
 
@@ -2353,6 +2353,7 @@ def render_forbidden_presence_block(present_terms: list[str]) -> str:
     forbidden list at all (:func:`forbidden_presence_reviewer_prompt_fn`).
     """
     # ADR-084 embedding point 18 (Form B).
+    from applire.rules import block_text
     from applire.services.untrusted_text import items_note
 
     lines = [
@@ -2367,22 +2368,15 @@ def render_forbidden_presence_block(present_terms: list[str]) -> str:
         lines.append("  (none — the scan finds no DO NOT CLAIM term in this draft.)")
     lines += [
         "",
-        "Presence is therefore settled and is NOT yours to determine. For a term "
-        "listed above, judge ONLY how it is used: the SUBJECT TEST decides whose "
-        "fact the sentence states, and in a sentence about the CANDIDATE the term "
-        "may appear as an ASPIRATION (wanting to grow into it) but never as a "
-        "POSSESSION (asserting it is already held). Never file a DO-NOT-CLAIM "
-        "issue about a term that is not listed above and that you cannot QUOTE "
-        "from the draft.",
-        "The scan folds ENGLISH verb forms only, so a German inflection or "
-        "compound can defeat it. If a DO NOT CLAIM term really does appear in a "
-        "form the scan missed, you may still raise it — your issue MUST then "
-        "quote the exact words of the draft that carry it.",
+        # ADR-104 cl. 4 (bundle L-B, family 10): the ``ledger.do_not_claim`` entry's words.
+        block_text("ledger.do_not_claim", "block:dnc_presence", rule_set=rule_set, kind="letter"),
     ]
     return "\n".join(lines)
 
 
-def forbidden_presence_reviewer_prompt_fn(base_fn, keyword_ledger: list[dict[str, Any]] | None):
+def forbidden_presence_reviewer_prompt_fn(
+    base_fn, keyword_ledger: list[dict[str, Any]] | None, rule_set: Any = None,
+):
     """Wrap a ``reviewer_prompt_fn`` so every round carries which DO-NOT-CLAIM
     terms the CURRENT draft actually contains (ADR-021 amended 2026-08-13).
 
@@ -2411,7 +2405,7 @@ def forbidden_presence_reviewer_prompt_fn(base_fn, keyword_ledger: list[dict[str
             len(forbidden),
             present,
         )
-        return f"{prompt}\n\n{render_forbidden_presence_block(present)}"
+        return f"{prompt}\n\n{render_forbidden_presence_block(present, rule_set)}"
 
     return fn
 

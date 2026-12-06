@@ -197,10 +197,13 @@ SPANS: tuple[Span, ...] = (
     Span("titles.names", "rewriter", C,
          "- THE CANDIDATE'S OWN JOB TITLES ARE NAMES (#321, R-2)", "with the recorded form it names.\n",
          base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
-    # bundle L-B (family 9): the listed-only bullet (was in the v2 role text), ahead of
-    # A FIGURE KEEPS WHAT IT COUNTS.
+    # bundle L-B (families 9 and 10): the listed-only bullet (was in the v2 role text) and
+    # the corrector's DO NOT CLAIM wording, both ahead of A FIGURE KEEPS WHAT IT COUNTS.
     Span("ledger.listed_only", "rewriter", C,
          "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked", "responsibility, ownership or outcome.\n",
+         base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
+    Span("ledger.do_not_claim", "rewriter", C,
+         "- DO NOT CLAIM (ADR-048 §8):", "into another\n  possession.\n",
          base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
     # ── the delivery edits (base: the role-text template in prompts/review_rewrite) ──
     Span("figure.equality", "rewriter", E,

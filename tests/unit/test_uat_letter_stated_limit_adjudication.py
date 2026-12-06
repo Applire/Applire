@@ -254,7 +254,7 @@ class TestTheLetterWiresItAsTheSixthWrapper:
         assert "stated_limit_adjudication_reviewer_prompt_fn" in ret, ret[:200]
         # and it composes on top of the do-not-claim presence wrapper rather than
         # replacing it
-        assert "fn = forbidden_presence_reviewer_prompt_fn(fn, keyword_ledger)" in wrap
+        assert "fn = forbidden_presence_reviewer_prompt_fn(fn, keyword_ledger, letter_rules)" in wrap
 
 
 class TestThe732PositioningRules:

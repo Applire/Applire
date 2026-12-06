@@ -2390,7 +2390,7 @@ async def _render_cover_letter_body(
                     # substitute for supplying the answer. Positive direction only —
                     # the fold is English-only, so a term the scan misses stays
                     # raisable, at the price of a quote.
-                    fn = forbidden_presence_reviewer_prompt_fn(fn, keyword_ledger)
+                    fn = forbidden_presence_reviewer_prompt_fn(fn, keyword_ledger, letter_rules)
                     # #731 (2026-09-20 founder UAT): a SIXTH deterministic wrapper —
                     # the CLAIMABLE-side twin of the wrapper above. A denial of
                     # "vector databases" cannot floor a ledger row labelled "RAG
