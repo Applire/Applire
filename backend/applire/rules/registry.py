@@ -435,6 +435,10 @@ _EMPLOYER_FACTS_SOURCE = Rule(
     }),
     rewriter=Wording({
         C: (
+            '  An employer fact you add or keep comes only from ``job_description`` or the\n'
+            "  candidate's own record of this employer (``candidate_record``, G-2): never a product,\n"
+            '  market, history or achievement neither states, also when a finding asks for more\n'
+            '  engagement.\n'
             '  When ADDING company/domain engagement, write it as its OWN sentence whose subject is\n'
             '  the EMPLOYER ("Rheinwerk fertigt ... — genau dieses Umfeld reizt mich."), then state\n'
             "  the candidate's motivation separately. Never embed the employer's domain phrase "
@@ -448,8 +452,11 @@ _EMPLOYER_FACTS_SOURCE = Rule(
     blocks='blocking',
     key_terms=('COMPANY & DOMAIN ENGAGEMENT', 'INVENTED EMPLOYER FACT', 'candidate_record'),
     markets=ALL,
-    legacy=True,
-    note='L20.',
+    legacy=False,
+    note=(
+        'L20. Bundle L-A (family 13): the corrector states the source bar (it only had the '
+        '"own sentence" form, #420), so it never adds an employer fact neither source states.'
+    ),
 )
 
 _EMPLOYER_ENDED_STATION = Rule(

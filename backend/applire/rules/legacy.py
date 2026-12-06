@@ -169,8 +169,10 @@ SPANS: tuple[Span, ...] = (
          "  A position at the target employer marked", "past work with its dates.\n",
          base_start="- NEVER DELETE OR REDUCE THE CLOSING PARAGRAPH",
          base_end="- NEVER DELETE OR REDUCE THE CLOSING PARAGRAPH", mode="before"),
+    # bundle L-A (family 13): the source bar ahead of the "own sentence" form.
     Span("employer.facts_source", "rewriter", C,
-         "  When ADDING company/domain engagement", "will be flagged; #420)."),
+         "  An employer fact you add or keep", "will be flagged; #420).",
+         base_start="  When ADDING company/domain engagement", base_end="will be flagged; #420)."),
     Span("anchor.run", "rewriter", C,
          "- ANCHOR EVERY POSITION-OWNED ACHIEVEMENT", "WITH its correct anchor instead.\n"),
     Span("limits.stated", "rewriter", C,

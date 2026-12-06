@@ -143,3 +143,23 @@ def test_f11_the_employer_record_still_carries_the_author_sentence():
     assert line.endswith(block_text("employer.ended_station", "block:employer_record", kind="letter"))
 
 
+# ── family 13: employer facts only from the posting or the record (G-2) ───────
+
+def test_f13_every_audience_names_both_sources():
+    for audience in ("author", "reviewer", "rewriter"):
+        text = _at("employer.facts_source", audience)
+        assert re.search(r"JOB DESCRIPTION|job_description", text), audience
+        assert re.search(r"OWN RECORD OF\s+THIS EMPLOYER|candidate_record", text), audience
+
+
+def test_f13_the_corrector_never_adds_an_employer_fact_neither_source_states():
+    text = _at("employer.facts_source", "rewriter")
+    assert "never a product, market, history or achievement neither states" in text
+    assert "also when a finding asks for more engagement" in text
+
+
+# ── the judge stays pinned ───────────────────────────────────────────────────
+
+def test_no_bundle_la_entry_speaks_to_the_judge():
+    for rid in ("titles.names", "availability.input", "employer.ended_station", "employer.facts_source"):
+        assert _rule(rid).judge is None, rid
