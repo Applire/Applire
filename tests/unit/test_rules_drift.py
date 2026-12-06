@@ -348,6 +348,7 @@ SAME_CASE = [
     ("redundancy", r"one fact, one paragraph", r"same fact"),
     ("ledger.do_not_claim", r"has, has done, or knows", r"has, has done, or knows"),
     ("ledger.listed_only", r"list of tools or methods", r"list of tools or methods"),
+    ("figure.cause", r"caused the result", r"caused the result"),  # bundle L-D (family 3)
     ("cv.figure_subject", r"14 Jahren Führungserfahrung", r"14 Jahren Führungserfahrung"),
     ("cv.agency", r"ORGANISATION-SCALE", r"ORGANISATION-SCALE"),
     ("cv.limits", r"EXPLICITLY DENIED", r"denial never grounds"),
@@ -420,7 +421,10 @@ def test_d_the_four_shared_fragments_stand_in_both_pinned_constants(name):
 
 def test_d_every_registry_judge_wording_is_verbatim_in_both_pinned_constants():
     judged = [r for r in REGISTRY if r.judge is not None]
-    assert {r.id for r in judged} == {"anchor.run", "limits.stated", "figure.equality", "cv.figure_subject"}
+    # bundle L-D (family 3): figure.cause and figure.whole_career entered with their judge
+    # fragments (the cause rule and the placement clause, verbatim in both constants).
+    assert {r.id for r in judged} == {"anchor.run", "limits.stated", "figure.equality", "cv.figure_subject",
+                                      "figure.cause", "figure.whole_career"}
     for r in judged:
         for text in r.judge.by_location.values():
             assert text in sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV, r.id
@@ -644,6 +648,7 @@ INVENTORY = {
     "employer.ended_station": {"letter"}, "limits.stated": {"letter"}, "withheld.detail": {"letter"},
     "gap.ladder": {"letter"}, "pinned.verbatim": {"letter"}, "scope.positioning": {"letter"},
     "figure.equality": {"letter"}, "fix.keeps_claim": {"letter"},
+    "figure.cause": {"letter"}, "figure.whole_career": {"letter"},  # bundle L-D (family 3, SG-24)
     "ledger.missing_term": {"letter", "cv"}, "ledger.do_not_claim": {"letter", "cv"},
     "ledger.listed_only": {"letter"},  # bundle L-B (family 9): L8 entered with its reviewer wording
     "cv.figure_subject": {"cv"}, "cv.agency": {"cv"}, "cv.limits": {"cv"},
@@ -658,7 +663,7 @@ def test_every_left_out_row_names_its_reason_and_is_not_in_the_registry():
     from applire.rules.registry import RULES_LEFT_OUT
 
     ids = {r.id for r in REGISTRY}
-    assert len(RULES_LEFT_OUT) == 9  # bundle L-B: L8 listed_only (letter) entered
+    assert len(RULES_LEFT_OUT) == 7  # bundle L-B: L8 listed_only entered; L-D: L3, L4 entered
     for row, reason in RULES_LEFT_OUT.items():
         assert reason.strip(), row
         assert row.split()[1] not in ids, row

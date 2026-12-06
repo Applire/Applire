@@ -647,8 +647,8 @@ _V2_CLOSING_HEAD = (
 _V1_CORRECTOR_ANCHOR = "- Preserve the language, tone, structure, and every part the reviewer did not flag.\n"
 #: The corrector's v2-only role text. The registry's corrector bullets (NO AVAILABILITY
 #: WITHOUT INPUT, the job titles, LISTED-ONLY TERMS and DO NOT CLAIM) are spliced in
-#: before it. A FIGURE KEEPS WHAT IT COUNTS (784:134) is not in the registry: the reviewer
-#: does not state it (SG-24, "needs a ruling"; figure family, bundle L-D).
+#: before it. A FIGURE KEEPS WHAT IT COUNTS (784:134) is the registry entry
+#: ``figure.whole_career`` (bundle L-D), assembled over this base text.
 _V2_CORRECTOR_ROLE_RULES = (
     # 784:134 (Hazelnut build 8, case B of the build-6 delivery): consolidating a
     # repetition, the last correction wrote the candidate's career-wide "zehn Jahre

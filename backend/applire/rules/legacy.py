@@ -113,6 +113,10 @@ SPANS: tuple[Span, ...] = (
     Span("ledger.listed_only", "author", W,
          "LISTED-ONLY TERMS: a KEYWORD LEDGER row marked", "\"X reduced …\").",
          base_start="<<ledger.listed_only>>", base_end="<<ledger.listed_only>>"),
+    # bundle L-D (family 3): the writer's cause rule takes GB-31's bar.
+    Span("figure.cause", "author", W,
+         "- A FIGURE KEEPS ITS OWN ACHIEVEMENT (#856", "keep them together.\n",
+         base_start="- A FIGURE KEEPS ITS OWN ACHIEVEMENT (#856)", base_end="keep them together.\n"),
     # ── letter reviewers, loop and terminal (base: v1 REVIEW / TERMINAL prompts) ──
     # family 1: the final reviewer's ban on length findings is replaced by the reviewer
     # wording; the drafting reviewer gets the same wording ahead of its checks.
@@ -121,6 +125,15 @@ SPANS: tuple[Span, ...] = (
     Span("letter.length", "reviewer", "cover_letter:reviewer",
          "AUTHORITY — three sources, each authoritative", "AUTHORITY — three sources, each authoritative",
          mode="before"),
+    # bundle L-D (family 3, SG-24): cause and whole-career wordings after the FIGURES bullet.
+    Span("figure.whole_career", "reviewer", R,
+         "   - A FIGURE KEEPS WHAT IT COUNTS (784:134): a figure the source", "as the source states it.\n",
+         base_start="ask for a qualitative\n     statement instead.\n",
+         base_end="ask for a qualitative\n     statement instead.\n", mode="after"),
+    Span("figure.cause", "reviewer", R,
+         "   - A FIGURE WITH A FOREIGN CAUSE (GB-31)", "never to drop the\n     figure.\n",
+         base_start="ask for a qualitative\n     statement instead.\n",
+         base_end="ask for a qualitative\n     statement instead.\n", mode="after"),
     Span("figure.equality", "reviewer", R,
          "     Words and digits are the same figure", "grounded form into another."),
     Span("limits.stated", "reviewer", R,
@@ -205,6 +218,10 @@ SPANS: tuple[Span, ...] = (
     Span("ledger.do_not_claim", "rewriter", C,
          "- DO NOT CLAIM (ADR-048 §8):", "into another\n  possession.\n",
          base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
+    # bundle L-D (family 3): A FIGURE KEEPS WHAT IT COUNTS, byte-identical (the rows above
+    # insert before it, so it comes last).
+    Span("figure.whole_career", "rewriter", C,
+         _FIGURE_COUNTS, "in its own sentence as it stood.\n"),
     # ── the delivery edits (base: the role-text template in prompts/review_rewrite) ──
     Span("figure.equality", "rewriter", E,
          "2. Add nothing:", "PROFILE EXCERPT states it.\n",

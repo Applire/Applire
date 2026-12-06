@@ -853,6 +853,100 @@ _FIGURE_EQUALITY = Rule(
     ),
 )
 
+_FIGURE_CAUSE = Rule(
+    id='figure.cause',
+    documents=frozenset({'letter'}),
+    owner='GB-31, #856',
+    needs=(),
+    author=Wording({
+        W: (
+            '- A FIGURE KEEPS ITS OWN ACHIEVEMENT (#856, GB-31): a result the profile records for a role\n'
+            '  or project may stand in the same sentence as other work of that same role or project.\n'
+            '  Never write that the work CAUSED the result ("thereby", "through", "which led to",\n'
+            '  "dadurch", "These integrations shortened …") unless the profile says the result came\n'
+            '  from that work, and never put a figure into a sentence about another role\'s or\n'
+            '  project\'s work.\n'
+            '  Where one line holds both the work and its result, keep them together.\n'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '   - A FIGURE WITH A FOREIGN CAUSE (GB-31): a result the source records for a role or\n'
+            '     project may stand beside other work of that same role or project; a comma, "and" or\n'
+            '     the order of the clauses does not make a cause. Flag, and QUOTE, a sentence whose\n'
+            '     words say the work caused the result ("thereby", "through", "which led to", "dadurch",\n'
+            '     the work as the result\'s subject) when the source records the result without that\n'
+            '     cause, and\n'
+            '     a figure written into a sentence about another role\'s or project\'s work. The remedy\n'
+            '     is to drop the cause wording or give the figure its own sentence, never to drop the\n'
+            '     figure.\n'
+        ),
+    }),
+    rewriter=None,
+    judge=Wording({
+        "statement_check:letter": (
+            'Results and work: a result the profile records for a role or project may stand in the '
+            'same sentence as other work of that same role or project; a comma, a semicolon, "and" '
+            'or the order of the clauses does not make a cause. But when the words of the statement '
+            'say that the work caused the result ("thereby", "as a result", "which led to", '
+            '"through", "by doing this", "dadurch", "damit", "wodurch", "so dass", "durch", or the '
+            'work as the subject of the result: "the new charts cut the deploy time"), check the '
+            'profile for that cause: if the profile records the result without saying that it came '
+            'from this work, the statement is not backed, even though the work and the result are '
+            'each recorded.'
+        ),
+    }),
+    blocks='blocking',
+    key_terms=('FOREIGN CAUSE', 'KEEPS ITS OWN ACHIEVEMENT', 'caused the result'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        "L3. Bundle L-D (family 3): enters with a reviewer wording (SG-24). The writer's wording "
+        "takes GB-31's bar (C-L5: it was stricter than the judge). The judge wording is the cause "
+        "rule of the LETTER constant of ADR-103 (pinned, unchanged). The delivery edit's DROP RESULT "
+        "and the letter figure finding (letter_figure_findings, family 2) keep their predicates."
+    ),
+)
+
+_FIGURE_WHOLE_CAREER = Rule(
+    id='figure.whole_career',
+    documents=frozenset({'letter'}),
+    owner='784:134',
+    needs=(),
+    author=None,
+    reviewer=Wording({
+        R: (
+            '   - A FIGURE KEEPS WHAT IT COUNTS (784:134): a figure the source states for the whole\n'
+            '     career ("insgesamt", "in total", "overall", years of experience across roles) written\n'
+            '     into one employer\'s or one role\'s sentence, or a figure stated under one employer\n'
+            '     written into another employer\'s sentence, counts something else: flag it and QUOTE it.\n'
+            '     The remedy is to give the figure its own sentence as the source states it.\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            '- A FIGURE KEEPS WHAT IT COUNTS (784:134): when you merge, shorten or de-duplicate\n'
+            '  sentences, every figure and duration stays attached to what it measured. A figure the\n'
+            '  letter states for the whole career ("insgesamt", "in total", "overall") is never\n'
+            '  written into one employer\'s or one role\'s sentence, and a figure stated under one\n'
+            '  employer never moves into another employer\'s sentence. If joining two sentences would\n'
+            '  change what a figure counts, keep the figure in its own sentence as it stood.\n'
+        ),
+    }),
+    judge=Wording({
+        "statement_check:letter": 'places work at a different employer, project or role than the profile does',
+    }),
+    blocks='blocking',
+    key_terms=('WHAT IT COUNTS', 'whole career', 'insgesamt'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        "L4. Bundle L-D (family 3): enters with a reviewer wording (SG-24); the corrector's bullet "
+        "(was review_cover_letter._V2_CORRECTOR_ROLE_RULES) moves byte-identical. The judge wording "
+        "is the placement clause of the LETTER constant (pinned). No code check."
+    ),
+)
+
 _FIX_KEEPS_CLAIM = Rule(
     id='fix.keeps_claim',
     documents=frozenset({'letter'}),
@@ -1297,6 +1391,8 @@ REGISTRY: tuple[Rule, ...] = (
     _PINNED_VERBATIM,
     _SCOPE_POSITIONING,
     _FIGURE_EQUALITY,
+    _FIGURE_CAUSE,
+    _FIGURE_WHOLE_CAREER,
     _FIX_KEEPS_CLAIM,
     _LEDGER_MISSING_TERM,
     _LEDGER_DO_NOT_CLAIM,
@@ -1308,8 +1404,6 @@ REGISTRY: tuple[Rule, ...] = (
 
 #: The rules of the inventory (arc42 §5.3.41) NOT in the registry, with the reason.
 RULES_LEFT_OUT: dict[str, str] = {
-    "L3 figure.cause (letter)": "needs a ruling (SG-24): the writer, corrector, delivery edit (DROP RESULT) and judge state it; neither letter reviewer has a wording.",
-    "L4 figure.whole_career": "needs a ruling (SG-24): the writer and the corrector (A FIGURE KEEPS WHAT IT COUNTS) state it; no reviewer wording, no code check.",
     "L18 language.document (letter)": "needs a ruling (SG-24): the writer's opener, the corrector's DOCUMENT LANGUAGE line and the delivery edit's OUTPUT LANGUAGE state it; no letter reviewer wording.",
     "L19 closing.paragraph": "no recorded owner (ADR-104 cl. 7: owner to be recorded before it enters).",
     "V4 cv.skills_list": "needs a ruling (SG-24): the writer's rule 7 and the judge state it; the reviewer has only the code check's text.",
