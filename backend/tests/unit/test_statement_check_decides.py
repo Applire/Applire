@@ -411,3 +411,46 @@ def test_a_language_line_with_the_stored_level_or_already_flagged_is_not_added()
 def test_a_denied_term_named_as_the_persons_own_beside_a_promise_still_holds(text):
     out = stc.apply_denied_term_rule([_result(text, verdict="grounded", key=None)], LEDGER)
     assert out[0].verdict.detail_key == "deniedTermNamed"
+
+
+# ── MD-RR23: a statement that is only the einarbeiten clause is not asked ──────
+
+@pytest.mark.parametrize("text", [
+    "I will get up to speed on it quickly.",
+    "I am ready to get up to speed on Storyline quickly.",
+    "and I will get up to speed on roadmap and delivery planning quickly.",
+    "I get up to speed on Power BI quickly.",
+    "in Business Cases für Investitionsentscheidungen arbeite ich mich schnell ein.",
+    "In HL7 werde ich mich schnell einarbeiten.",
+    "Ich werde mich in die Validierung nach DIN EN ISO einarbeiten.",
+    "…; in Replenishment Planning werde ich mich zügig einarbeiten.",
+])
+def test_a_lone_learning_clause_is_not_applicable_and_not_asked(text):
+    prov = ScriptedProvider({}, default="not_backed")
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        [_result(text, verdict="grounded", key=None, location="body.paragraphs[2]")], document_kind="cover_letter",
+        document_language="en", profile=PROFILE, provider=prov, letter_data={}))
+    assert prov.calls == [] and unchecked == 0
+    assert out[0].verdict.verdict == "not_applicable" and out[0].verdict.detail_key == "learningClause"
+
+
+@pytest.mark.parametrize("text", [
+    "I will get up to speed on X; I led X for 2 years.",             # a second clause claims it
+    "I will get up to speed on Kubernetes, which I ran for two years.",
+    "I will get up to speed on the 3 platforms quickly.",             # a figure
+    "I led the rollout and will get up to speed on Helm quickly.",   # a claim before the clause
+    "My Rise courses give me a foundation from which I will get up to speed on Storyline.",
+    "I am a fast learner.",                                          # no learning verb with an object
+    "Mit HL7 habe ich nicht gearbeitet; darin werde ich mich schnell einarbeiten.",  # the gap too
+    "In Kubernetes habe ich Cluster betrieben und werde mich schnell einarbeiten.",
+    "Ich werde mich in die Plattform einarbeiten, die ich betrieben habe.",
+    "Kubernetes habe ich betrieben und in Helm werde ich mich schnell einarbeiten.",  # a claim before it
+    "I will get up to speed on the platform I built.",               # a claim inside the object
+])
+def test_a_learning_clause_beside_a_claim_still_goes_to_the_judge(text):
+    assert not stc.is_lone_learning_clause(text)
+    prov = ScriptedProvider({}, default="not_backed")
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [_result(text, verdict="grounded", key=None, location="body.paragraphs[2]")], document_kind="cover_letter",
+        document_language="en", profile=PROFILE, provider=prov, letter_data={}))
+    assert prov.calls and out[0].verdict.verdict == "unbacked"
