@@ -850,6 +850,13 @@ _LEDGER_MISSING_TERM = Rule(
             'surfacing it would need any stretch, drop it. These are estimates of an unknowable '
             'target, so do NOT over-stuff. NEVER claim a do-not-claim term.'
         ),
+        # the letter condense's retained-terms list (F1, Hazelnut delivery run 2026-10-18).
+        'block:retained_terms': (
+            'Keep a term only where it sits inside a sentence that carries its evidence (the '
+            'employer, the action, the result). Never gather terms into a list or an enumeration, '
+            'and never move them into the closing paragraph; if a term loses its sentence while '
+            'shortening, drop the term.'
+        ),
     }),
     reviewer=Wording({
         R: (
@@ -879,6 +886,16 @@ _LEDGER_MISSING_TERM = Rule(
         ),
     }),
     rewriter=Wording({
+        # bundle L-B (family 4, C-L4): the letter corrector's keep list is the
+        # condense's soft list; the CV keeps its wording until C-B (the CV is byte-identical).
+        'block:coverage_retention#letter': (
+            'Keep each of them only where it sits inside a sentence that carries its evidence (the '
+            'employer, the action, the result): a sentence you rewrite carries its grounded term '
+            'over. Never gather terms into a list or an enumeration, and never move them into the '
+            'closing paragraph; if a term loses its sentence while you shorten or correct, drop the '
+            'term — the person sees what is still missing as an optional note. Grounding strictly '
+            'outranks coverage: no term may be kept by writing something untrue.'
+        ),
         'block:coverage_retention': (
             'Your corrected draft MUST still contain every one of them. Fixing what the review '
             'flagged is not a licence to drop a term that is already on the page — a rewritten '
@@ -903,11 +920,14 @@ _LEDGER_MISSING_TERM = Rule(
     blocks='never',
     key_terms=('COVERAGE IS NOT A FINDING', 'optional note', 'MUST still contain', 'skills-list entry does NOT'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
-        'L9 + V3 (one rule, shared ledger blocks). Three bars today: never a finding '
-        '(reviewers), MUST still contain (coverage-retention block), surface it (gap hints) '
-        '(C-CV4, C-CV5).'
+        'L9 + V3 (one rule, shared ledger blocks). Bundle L-B (family 4, C-L4): the letter '
+        'states one bar in every audience — a claimable term is a hint, used only inside a '
+        'sentence that carries its evidence; its absence is never a finding. The letter '
+        'corrector\'s keep list (block:coverage_retention#letter) is the condense\'s soft list '
+        '(block:retained_terms, moved here from prompts/cover_letter). The CV keeps "MUST still '
+        'contain" and its gap hints until C-B (C-CV4, C-CV5); the CV prompts are byte-identical.'
     ),
 )
 

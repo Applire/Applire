@@ -2443,8 +2443,12 @@ def render_coverage_retention_block(entries: list[dict[str, Any]], rule_set: Any
             items_note("concept terms and surface forms"),
             *forms,
             "",
-            # ADR-104 cl. 4: the ``ledger.missing_term`` entry's rewriter wording.
-            block_text("ledger.missing_term", "block:coverage_retention", rule_set=rule_set, kind="letter"),
+            # ADR-104 cl. 4: the ``ledger.missing_term`` entry's rewriter wording; the
+            # letter's is the soft list (bundle L-B, family 4, C-L4), the CV's is unchanged.
+            block_text("ledger.missing_term",
+                       "block:coverage_retention#letter"
+                       if getattr(rule_set, "kind", "letter") == "letter" else "block:coverage_retention",
+                       rule_set=rule_set, kind="letter"),
         ]
     )
 

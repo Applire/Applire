@@ -292,24 +292,22 @@ _V1_TITLES_RULE_TAIL = (
 #: condense moved every term into one list in the closing. Replay of the logged
 #: condense (Luna, 6 + 6): that block 4/6 closings with >= 8 terms; the same block plus
 #: a placement rule 3/6; THIS soft list 0/6, 6/6 on one page, 17-18 of 19 terms kept.
-_V2_RETAINED_TERMS_PLACEMENT = (
-    "Keep a term only where it sits inside a sentence that carries its evidence (the "
-    "employer, the action, the result). Never gather terms into a list or an enumeration, "
-    "and never move them into the closing paragraph; if a term loses its sentence while "
-    "shortening, drop the term."
-)
+#: The placement rule is the registry entry ``ledger.missing_term`` (block:retained_terms,
+#: bundle L-B); the letter corrector's keep list states the same bar.
 
 
-def render_condense_retained_terms(concepts: list[str]) -> str:
+def render_condense_retained_terms(concepts: list[str], rule_set: "RuleSet | None" = None) -> str:
     """The v2 condense's view of the coverage it already has (c53686b6, reworded for
     F1): the terms as a SOFT, code-scanned list plus the placement rule — never the
     corrector's "must still contain every one" block. "" when there are none."""
     concepts = [c for c in concepts if isinstance(c, str) and c.strip()]
     if not concepts:
         return ""
+    from applire.rules import block_text
+
     return (
         "JOB-POSTING TERMS ALREADY IN THIS LETTER (code scan): " + ", ".join(concepts)
-        + ".\n" + _V2_RETAINED_TERMS_PLACEMENT
+        + ".\n" + block_text("ledger.missing_term", "block:retained_terms", rule_set=rule_set, kind="letter")
     )
 
 
