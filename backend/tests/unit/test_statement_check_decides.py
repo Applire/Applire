@@ -215,6 +215,39 @@ def test_the_denied_term_rule_leaves_these(text, verdict, key):
     assert stc.apply_denied_term_rule([r], LEDGER) == [r]
 
 
+# MD-RR21 (2026-12-06): the gap ladder's own taught forms are the person's denial or a
+# learning clause — "X is new to me" (12 of 13 deniedTermNamed verdicts in 180 measured
+# letter chains) and the einarbeiten examples with the object first.
+@pytest.mark.parametrize("text", [
+    "Kubernetes is new to me, but I ran Docker in production for three years.",
+    "Kubernetes and Helm are new to me, but I ran Docker.",
+    "Kubernetes is still new to me; Docker I ran for years.",
+    "Kubernetes is new to my experience, but the platform work I did carries over.",
+    "Kubernetes ist neu für mich, aber Docker habe ich drei Jahre betrieben.",
+    "Kubernetes ist für mich neu; Docker betreibe ich seit Jahren.",
+    "Mit Kubernetes habe ich noch nicht gearbeitet; in Kubernetes werde ich mich schnell einarbeiten.",
+    "Mit Kubernetes habe ich noch nicht gearbeitet; in Kubernetes arbeite ich mich schnell ein.",
+    "Mit Helm habe ich gearbeitet, und in Kubernetes werde ich mich zügig einarbeiten.",
+    "Docker habe ich betrieben, und in Kubernetes arbeite ich mich gerne ein.",
+])
+def test_the_denied_term_rule_leaves_the_taught_gap_forms(text):
+    r = _result(text, verdict="grounded", key=None)
+    assert stc.apply_denied_term_rule([r], LEDGER) == [r]
+
+
+@pytest.mark.parametrize("text", [
+    "Kubernetes is new to me, but I ran Kubernetes for three years.",       # the second occurrence claims it
+    "Kubernetes is new to the team, and I led its rollout.",                 # "new to" someone else
+    "Kubernetes ist im Team neu, und ich habe die Einführung geleitet.",     # "neu" without "für mich"
+    "Kubernetes ist neu für mich, aber Kubernetes-Cluster habe ich betrieben.",
+    "In Kubernetes habe ich Cluster betrieben und werde mich schnell einarbeiten.",  # the object holds a claim
+    "In Kubernetes werde ich mich schnell einarbeiten, nachdem ich Kubernetes betrieben habe.",
+])
+def test_the_denied_term_rule_still_holds_the_term_named_as_the_persons_own(text):
+    out = stc.apply_denied_term_rule([_result(text, verdict="grounded", key=None)], LEDGER)
+    assert (out[0].verdict.verdict, out[0].verdict.detail_key) == ("unbacked", "deniedTermNamed")
+
+
 # ── the audit: incomplete when unchecked; the new keys cross the schema ─────
 
 CV = {"summary": "Backend engineer building Python services.", "work_history": [

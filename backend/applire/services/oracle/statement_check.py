@@ -756,7 +756,8 @@ def _denied_forms(keyword_ledger: list[dict[str, Any]] | None) -> list[tuple[str
 #: myself with / become familiar with" followed by the term, with nothing between but
 #: articles and a coordinated list ("on roadmap and delivery planning"). DE: "mich in /
 #: mit <object> einarbeiten / vertraut machen" and "mir <object> aneignen", the term inside
-#: the object. Closed lists; anything else — a bare "will", "build up", an unclear clause —
+#: the object, or the object first ("in X werde ich mich … einarbeiten", "in X arbeite ich
+#: mich … ein"). Closed lists; anything else — a bare "will", "build up", an unclear clause —
 #: holds (fail-closed: the rule rests on what the person said).
 _LEARN_EN = re.compile(
     r"\b(?:learn|learning|get up to speed (?:on|with)|getting up to speed (?:on|with)|"
@@ -766,7 +767,13 @@ _COORD = frozenset({"and", "or", "&"})
 _LEARN_DE = re.compile(
     r"\bmich\s+(?:in|mit)\s+(?P<obj>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?"
     r"(?:einarbeiten|einzuarbeiten|vertraut\s+machen|vertraut\s+zu\s+machen)\b"
-    r"|\bmir\s+(?P<obj2>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich)\s+)?(?:aneignen|anzueignen)\b")
+    r"|\bmir\s+(?P<obj2>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich)\s+)?(?:aneignen|anzueignen)\b"
+    # MD-RR21 (2026-12-06): the einarbeiten clause's taught word orders (EINARBEITEN_EXAMPLES),
+    # the object first: "in X werde ich mich schnell einarbeiten", "in X arbeite ich mich … ein".
+    r"|\bin\s+(?P<obj3>[^,;:.]{1,80}?)\s+(?:werde|will|möchte|kann|würde)\s+ich\s+mich\s+"
+    r"(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?(?:einarbeiten|vertraut\s+machen)\b"
+    r"|\bin\s+(?P<obj4>[^,;:.]{1,80}?)\s+arbeite\s+ich\s+mich\s+"
+    r"(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?ein\b")
 _NEW_CLAIM = re.compile(r"\b(?:ich|habe|hat|bin|war|wurde|i|i've|i'm)\b")
 
 
@@ -789,7 +796,7 @@ def _in_learning_clause(text: str, start: int, end: int) -> bool:
             return True
     # DE: the term inside the object of "mich in … einarbeiten" / "mir … aneignen"
     for m in _LEARN_DE.finditer(folded):
-        name = "obj" if m.group("obj") is not None else "obj2"
+        name = next(g for g in ("obj", "obj2", "obj3", "obj4") if m.group(g) is not None)
         s, e = m.span(name)
         if s <= start and end <= e and not _NEW_CLAIM.search(folded[s:e]):
             return True
