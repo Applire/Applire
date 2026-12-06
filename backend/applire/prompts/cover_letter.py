@@ -884,6 +884,13 @@ def _language_name(language: str) -> str:
     return language_name(language)
 
 
+def _rule_block(rule_id: str, location: str, **values: str) -> str:
+    """A code-written block's rule text from the registry (ADR-104 cl. 4)."""
+    from applire.rules import block_text
+
+    return block_text(rule_id, location, kind="letter", values=values)
+
+
 def build_condense_prompt(
     letter_data: dict[str, Any], word_budget: int, page_count: int, letter_pages: int,
     pinned_quotes: list[str] | None = None,
@@ -939,9 +946,8 @@ def build_condense_prompt(
         # condense-regenerate has no deterministic backstop — a miss is
         # reported, never silently accepted).
         *([
-            "- The candidate's PINNED FACTS — each of these user-pinned quotes "
-            "must remain stated (verbatim in substance): "
-            + "; ".join(f'"{q}"' for q in pinned_quotes)
+            _rule_block("pinned.verbatim", "block:pinned_condense",
+                        quotes="; ".join(f'"{q}"' for q in pinned_quotes))
         ] if pinned_quotes else []),
         *([
             # ADR-094 clause L3 (v2, adversarial probe B 2026-10-17): every fact stays

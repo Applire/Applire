@@ -34,7 +34,6 @@
  "prompts/cover_letter.py::_V1_TITLES_RULE_TAIL::titles.names::key_term": "v1 copy (ADR-104 cl. 2: v1 keeps its copies until US368)",
  "prompts/cover_letter.py::_V2_SCHEMA::employer.facts_source::5gram": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "prompts/cover_letter.py::_V2_TARGET_RULE::availability.input::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
- "prompts/cover_letter.py::build_condense_prompt::pinned.verbatim::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "prompts/cover_letter.py::build_condense_prompt::redundancy::key_term": "legacy copy, not yet from the registry (step 0a): moves with its family in step 0b",
  "prompts/cover_letter.py::build_cover_letter_prompt::availability.input::5gram": "v1 copy (ADR-104 cl. 2: v1 keeps its copies until US368)",
  "prompts/cover_letter.py::build_cover_letter_prompt::availability.input::key_term": "v1 copy (ADR-104 cl. 2: v1 keeps its copies until US368)",

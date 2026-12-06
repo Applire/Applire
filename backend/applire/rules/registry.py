@@ -771,8 +771,31 @@ _PINNED_VERBATIM = Rule(
     documents=frozenset({'letter'}),
     owner='ADR-077',
     needs=(),
-    author=None,
+    # bundle L-E: the PINNED FACTS writer block's rule text (per language), the condense's
+    # keep line and the positioning instruction; the quotes stay code (pin_reach).
+    author=Wording({
+        'block:pinned_writer#en': (
+            'PINNED FACTS (user-selected, REQUIRED):\n'
+            'The candidate pinned these facts — each MUST appear in the letter, woven naturally, '
+            "quoting the fact's own wording as closely as the sentence allows. State only what the "
+            'quote states; never extend or inflate it.'
+        ),
+        'block:pinned_writer#de': (
+            'PINNED FACTS (vom Kandidaten angeheftet, VERPFLICHTEND):\n'
+            'Der Kandidat hat diese Fakten angeheftet — jeder MUSS im Anschreiben erscheinen, '
+            'natürlich eingewoben, so nah am Wortlaut des Zitats wie der Satz erlaubt. Nur '
+            'wiedergeben, was das Zitat aussagt; niemals erweitern oder aufblähen.'
+        ),
+        'block:pinned_condense': (
+            "- The candidate's PINNED FACTS — each of these user-pinned quotes must remain stated "
+            '(verbatim in substance): {{round:quotes}}'
+        ),
+    }),
     reviewer=Wording({
+        'block:pinned_instruction': (
+            'The candidate PINNED these facts — each must appear in the letter, woven naturally, '
+            'never extended: {{round:quotes}}'
+        ),
         R: (
             "   ``pinned_facts`` (ADR-077): the candidate's own pinned vault quotes — each\n"
             '   must appear, never extended; flag a missing one by key with its text.\n'
@@ -789,10 +812,12 @@ _PINNED_VERBATIM = Rule(
     blocks='blocking',
     key_terms=('pinned_facts', 'PINNED FACTS', 'verbatim'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
-        "L14. The writer's own wording stands in the user prompt's PINNED FACTS block (not yet "
-        'from the registry).'
+        "L14. Bundle L-E: the writer's PINNED FACTS block (EN/DE), the condense's keep line and "
+        "the positioning instruction read their rule text from here, byte-identical; the quotes, "
+        "the entry labels and which pins are active stay code (pin_reach). The CV header and "
+        'the CV corrector reference block move with the CV bundles.'
     ),
 )
 

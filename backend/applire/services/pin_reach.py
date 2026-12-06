@@ -98,22 +98,12 @@ _BLOCK_HEADER_CV = {
         "umformulierter Pin gilt als fehlend."
     ),
 }
-_BLOCK_HEADER_LETTER = {
-    "en": (
-        "PINNED FACTS (user-selected, REQUIRED):\n"
-        "The candidate pinned these facts — each MUST appear in the letter, "
-        "woven naturally, quoting the fact's own wording as closely as the "
-        "sentence allows. State only what the quote states; never extend or "
-        "inflate it."
-    ),
-    "de": (
-        "PINNED FACTS (vom Kandidaten angeheftet, VERPFLICHTEND):\n"
-        "Der Kandidat hat diese Fakten angeheftet — jeder MUSS im Anschreiben "
-        "erscheinen, natürlich eingewoben, so nah am Wortlaut des Zitats wie "
-        "der Satz erlaubt. Nur wiedergeben, was das Zitat aussagt; niemals "
-        "erweitern oder aufblähen."
-    ),
-}
+def _letter_block_header(lang: str) -> str:
+    """The letter's PINNED FACTS header: the registry entry ``pinned.verbatim`` (ADR-104,
+    bundle L-E); the pins themselves stay here."""
+    from applire.rules import block_text
+
+    return block_text("pinned.verbatim", f"block:pinned_writer#{lang}", kind="letter")
 
 
 def _entry_label(pin: FactPin, profile: MasterProfileData) -> str:
@@ -164,8 +154,7 @@ def render_pinned_facts_block(
     if audience == "corrector":
         lines = [_BLOCK_HEADER_CV_CORRECTOR]
     else:
-        header = _BLOCK_HEADER_CV if target == "cv" else _BLOCK_HEADER_LETTER
-        lines = [header[lang]]
+        lines = [_BLOCK_HEADER_CV[lang] if target == "cv" else _letter_block_header(lang)]
     for pin in selected:
         lines.append(f'- "{pin.quote}" ({_entry_label(pin, profile)})')
     return "\n".join(lines)
@@ -278,13 +267,13 @@ def pinned_facts_positioning_entry(pins: Iterable[FactPin]) -> dict | None:
     selected = active_pins(pins, "letter")
     if not selected:
         return None
+    from applire.rules import block_text
+
     quotes = "; ".join(f'"{p.quote}"' for p in selected)
     return {
         "required": True,
-        "instruction": (
-            "The candidate PINNED these facts — each must appear in the "
-            f"letter, woven naturally, never extended: {quotes}"
-        ),
+        "instruction": block_text("pinned.verbatim", "block:pinned_instruction", kind="letter",
+                                  values={"quotes": quotes}),
     }
 
 
