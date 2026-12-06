@@ -347,6 +347,7 @@ SAME_CASE = [
     ("employer.ended_station", r"present-tense", r"present tense"),
     ("redundancy", r"one fact, one paragraph", r"same fact"),
     ("ledger.do_not_claim", r"has, has done, or knows", r"has, has done, or knows"),
+    ("ledger.listed_only", r"list of tools or methods", r"list of tools or methods"),
     ("cv.figure_subject", r"14 Jahren Führungserfahrung", r"14 Jahren Führungserfahrung"),
     ("cv.agency", r"ORGANISATION-SCALE", r"ORGANISATION-SCALE"),
     ("cv.limits", r"EXPLICITLY DENIED", r"denial never grounds"),
@@ -644,6 +645,7 @@ INVENTORY = {
     "gap.ladder": {"letter"}, "pinned.verbatim": {"letter"}, "scope.positioning": {"letter"},
     "figure.equality": {"letter"}, "fix.keeps_claim": {"letter"},
     "ledger.missing_term": {"letter", "cv"}, "ledger.do_not_claim": {"letter", "cv"},
+    "ledger.listed_only": {"letter"},  # bundle L-B (family 9): L8 entered with its reviewer wording
     "cv.figure_subject": {"cv"}, "cv.agency": {"cv"}, "cv.limits": {"cv"},
 }
 
@@ -656,7 +658,7 @@ def test_every_left_out_row_names_its_reason_and_is_not_in_the_registry():
     from applire.rules.registry import RULES_LEFT_OUT
 
     ids = {r.id for r in REGISTRY}
-    assert len(RULES_LEFT_OUT) == 10
+    assert len(RULES_LEFT_OUT) == 9  # bundle L-B: L8 listed_only (letter) entered
     for row, reason in RULES_LEFT_OUT.items():
         assert reason.strip(), row
         assert row.split()[1] not in ids, row

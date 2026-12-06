@@ -645,14 +645,11 @@ _V2_CLOSING_HEAD = (
     "   genuine paragraph (interest + call to action), never a bare terminal line.\n"
 )
 _V1_CORRECTOR_ANCHOR = "- Preserve the language, tone, structure, and every part the reviewer did not flag.\n"
-#: The corrector's v2-only role text. Its first v2 bullet, NO AVAILABILITY WITHOUT INPUT
-#: (784:L31), is the registry entry ``availability.input`` and is spliced in before
-#: these. LISTED-ONLY (V-1) and A FIGURE KEEPS WHAT IT COUNTS (784:134) are not in the
-#: registry: the reviewer states neither (SG-24, "needs a ruling", ADR-104 step 0a).
+#: The corrector's v2-only role text. The registry's corrector bullets (NO AVAILABILITY
+#: WITHOUT INPUT, the job titles and LISTED-ONLY TERMS) are spliced in
+#: before it. A FIGURE KEEPS WHAT IT COUNTS (784:134) is not in the registry: the reviewer
+#: does not state it (SG-24, "needs a ruling"; figure family, bundle L-D).
 _V2_CORRECTOR_ROLE_RULES = (
-    "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked\n"
-    "  [listed only — no role bullet or story states it] may be named in a list of tools or\n"
-    "  methods, never narrated as a responsibility, ownership or outcome.\n"
     # 784:134 (Hazelnut build 8, case B of the build-6 delivery): consolidating a
     # repetition, the last correction wrote the candidate's career-wide "zehn Jahre
     # ISO-9001-Auditpraxis" into the sentence about the role that started later. The

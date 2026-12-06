@@ -51,6 +51,10 @@ J = "statement_check:letter|statement_check:cv"
 CW = "cv:writer"
 CR = "cv_tailoring:reviewer|cv_terminal_review:reviewer"
 
+#: The corrector's v2 role text keeps A FIGURE KEEPS WHAT IT COUNTS (figure family, L-D);
+#: the registry's corrector bullets are inserted ahead of it.
+_FIGURE_COUNTS = "- A FIGURE KEEPS WHAT IT COUNTS (784:134)"
+
 
 @dataclass(frozen=True)
 class Span:
@@ -105,6 +109,10 @@ SPANS: tuple[Span, ...] = (
          "  (b) OBLIGATION — THE GAP LADDER (G-1)", "the concept the block names.\n"),
     Span("gap.ladder", "author", W + "#s.unmet",
          "- EVERY OTHER UNMET JD HARD REQUIREMENT", "name or prove (DEL-2).\n"),
+    # bundle L-B (family 9): the v2 writer's listed-only rule (was V2_LISTED_ONLY_RULE).
+    Span("ledger.listed_only", "author", W,
+         "LISTED-ONLY TERMS: a KEYWORD LEDGER row marked", "\"X reduced …\").",
+         base_start="<<ledger.listed_only>>", base_end="<<ledger.listed_only>>"),
     # ── letter reviewers, loop and terminal (base: v1 REVIEW / TERMINAL prompts) ──
     # family 1: the final reviewer's ban on length findings is replaced by the reviewer
     # wording; the drafting reviewer gets the same wording ahead of its checks.
@@ -145,6 +153,11 @@ SPANS: tuple[Span, ...] = (
          "   HALF-DELIVERY (#732)", "makes it whole.\n"),
     Span("ledger.missing_term", "reviewer", R,
          "   - COVERAGE IS NOT A FINDING:", "Grounding outranks coverage, always.\n"),
+    # bundle L-B (family 9, SG-24): the reviewer's listed-only wording, after DO NOT CLAIM.
+    Span("ledger.listed_only", "reviewer", R,
+         "   - LISTED-ONLY TERMS (ruling V-1). A CLAIMABLE", "a term to be\n     added.\n",
+         base_start="QUOTE the draft words carrying it.\n",
+         base_end="QUOTE the draft words carrying it.\n", mode="after"),
     Span("ledger.do_not_claim", "reviewer", R,
          "   - KEYWORD LEDGER — DO NOT CLAIM.", "QUOTE the draft words carrying it.\n"),
     Span("redundancy", "reviewer", R,
@@ -179,11 +192,16 @@ SPANS: tuple[Span, ...] = (
          "- NEVER INVENT A LIMIT.", "as untrue as an inflation.\n"),
     Span("availability.input", "rewriter", C,
          "- NO AVAILABILITY WITHOUT INPUT", "closing without it.\n",
-         base_start="- LISTED-ONLY TERMS (ruling V-1)", base_end="- LISTED-ONLY TERMS (ruling V-1)", mode="before"),
+         base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
     # bundle L-A (family 6): the corrector writes and keeps titles (R-2, #321).
     Span("titles.names", "rewriter", C,
          "- THE CANDIDATE'S OWN JOB TITLES ARE NAMES (#321, R-2)", "with the recorded form it names.\n",
-         base_start="- LISTED-ONLY TERMS (ruling V-1)", base_end="- LISTED-ONLY TERMS (ruling V-1)", mode="before"),
+         base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
+    # bundle L-B (family 9): the listed-only bullet (was in the v2 role text), ahead of
+    # A FIGURE KEEPS WHAT IT COUNTS.
+    Span("ledger.listed_only", "rewriter", C,
+         "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked", "responsibility, ownership or outcome.\n",
+         base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
     # ── the delivery edits (base: the role-text template in prompts/review_rewrite) ──
     Span("figure.equality", "rewriter", E,
          "2. Add nothing:", "PROFILE EXCERPT states it.\n",

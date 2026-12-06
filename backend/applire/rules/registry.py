@@ -1014,6 +1014,51 @@ _LEDGER_DO_NOT_CLAIM = Rule(
     note="L10 + the CV's check 6(b) (one rule, shared ledger blocks).",
 )
 
+_LEDGER_LISTED_ONLY = Rule(
+    id='ledger.listed_only',
+    documents=frozenset({'letter'}),
+    owner='V-1 = B (787:L11), V-1b',
+    needs=(),
+    author=Wording({
+        W: (
+            'LISTED-ONLY TERMS: a KEYWORD LEDGER row marked [listed only — no role bullet or story '
+            'states it] is a term the candidate lists without saying what they did with it. You may '
+            'NAME it inside a list of tools or methods; never narrate it as a responsibility, an '
+            'ownership or an outcome ("verantwortete X", "I led X", "X reduced …").'
+        ),
+    }),
+    reviewer=Wording({
+        # bundle L-B (family 9, SG-24): the reviewer states the author's rule. The
+        # reviewer's KEYWORD LEDGER block carries the marker on the rows it applies to.
+        R: (
+            '   - LISTED-ONLY TERMS (ruling V-1). A CLAIMABLE ledger row marked [listed only — no role\n'
+            '     bullet or story states it] is a term the candidate lists without saying what they did\n'
+            '     with it. Named inside a list of tools or methods it is correct; narrated as a\n'
+            '     responsibility, an ownership or an outcome ("verantwortete X", "I led X", "X reduced\n'
+            "     …\") it overstates — flag the sentence, quoting it. Never ask for such a term to be\n"
+            '     added.\n'
+        ),
+    }),
+    rewriter=Wording({
+        C: (
+            '- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked\n'
+            '  [listed only — no role bullet or story states it] may be named in a list of tools or\n'
+            '  methods, never narrated as a responsibility, ownership or outcome.\n'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('LISTED-ONLY TERMS',),
+    markets=ALL,
+    legacy=False,
+    note=(
+        'L8 (letter). Left out in step 0a (SG-24, reviewer wording owed); enters in bundle L-B '
+        '(family 9) with a reviewer wording. The marker (keyword_ledger.LISTED_ONLY_MARKER) is the '
+        'fact, stamped by the vault re-check (V-1b); the writer and the corrector texts are '
+        "unchanged. The CV's rule (V7) joins in C-B."
+    ),
+)
+
 _CV_FIGURE_SUBJECT = Rule(
     id='cv.figure_subject',
     documents=frozenset({'cv'}),
@@ -1177,6 +1222,7 @@ REGISTRY: tuple[Rule, ...] = (
     _FIX_KEEPS_CLAIM,
     _LEDGER_MISSING_TERM,
     _LEDGER_DO_NOT_CLAIM,
+    _LEDGER_LISTED_ONLY,
     _CV_FIGURE_SUBJECT,
     _CV_AGENCY,
     _CV_LIMITS,
@@ -1186,7 +1232,6 @@ REGISTRY: tuple[Rule, ...] = (
 RULES_LEFT_OUT: dict[str, str] = {
     "L3 figure.cause (letter)": "needs a ruling (SG-24): the writer, corrector, delivery edit (DROP RESULT) and judge state it; neither letter reviewer has a wording.",
     "L4 figure.whole_career": "needs a ruling (SG-24): the writer and the corrector (A FIGURE KEEPS WHAT IT COUNTS) state it; no reviewer wording, no code check.",
-    "L8 listed_only (letter)": "needs a ruling (SG-24): the writer (V2_LISTED_ONLY_RULE), the corrector and the ledger marker state it; no reviewer wording.",
     "L18 language.document (letter)": "needs a ruling (SG-24): the writer's opener, the corrector's DOCUMENT LANGUAGE line and the delivery edit's OUTPUT LANGUAGE state it; no letter reviewer wording.",
     "L19 closing.paragraph": "no recorded owner (ADR-104 cl. 7: owner to be recorded before it enters).",
     "V4 cv.skills_list": "needs a ruling (SG-24): the writer's rule 7 and the judge state it; the reviewer has only the code check's text.",

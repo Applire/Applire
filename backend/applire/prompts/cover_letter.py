@@ -323,13 +323,9 @@ V2_CLOSING_RULE = (
 #: period / start date with no input. The rule now names the forms and the only two
 #: sources. v2 only.
 #: Founder ruling V-1 = B (787:L11): the KEYWORD LEDGER's listed-only marker is the
-#: fact (keyword_ledger.LISTED_ONLY_MARKER); this is the letter's rule. v2 only.
-V2_LISTED_ONLY_RULE = (
-    "LISTED-ONLY TERMS: a KEYWORD LEDGER row marked [listed only — no role bullet or story "
-    "states it] is a term the candidate lists without saying what they did with it. You may "
-    "NAME it inside a list of tools or methods; never narrate it as a responsibility, an "
-    "ownership or an outcome (\"verantwortete X\", \"I led X\", \"X reduced …\")."
-)
+#: fact (keyword_ledger.LISTED_ONLY_MARKER); the letter's rule is the registry entry
+#: ``ledger.listed_only`` (bundle L-B), spliced in at this placeholder. v2 only.
+_V2_LISTED_ONLY_SLOT = "<<ledger.listed_only>>"
 
 #: v1's availability rule; v2's wording (784:L31: v1's one-line rule was violated in the
 #: writer's FIRST draft on 14 of 41 Ministral v2 gate letters, 5c2f056b) is the registry
@@ -380,7 +376,7 @@ def build_system_prompt(
     rules = _v1_rules()
     assert _V1_OVERSTATE_ANCHOR in rules, "the overstate rule moved — re-anchor _V1_OVERSTATE_ANCHOR"
     rules = rules.replace(_V1_OVERSTATE_ANCHOR, _V1_OVERSTATE_ANCHOR + _V2_TARGET_RULE)
-    rules = rules + "\n- " + V2_CLOSING_RULE + "\n- " + V2_LISTED_ONLY_RULE + "\n"
+    rules = rules + "\n- " + V2_CLOSING_RULE + "\n- " + _V2_LISTED_ONLY_SLOT + "\n"
     rules = assemble(site, rules, rule_set or default_rule_set("letter", language=language))
     return _V2_OPENER.format(name=language_name(language)) + _V2_SCHEMA + "\n" + rules
 

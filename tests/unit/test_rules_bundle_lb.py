@@ -125,9 +125,55 @@ def test_f4_every_letter_audience_states_one_bar():
     assert re.search(r"never\s+an issue", reviewer)
 
 
+# ── family 9: listed-only terms (V-1, SG-24) ──────────────────────────────────
+
+def test_f9_every_audience_states_name_never_narrate():
+    for audience in ("author", "reviewer", "rewriter"):
+        text = _all("ledger.listed_only", audience)
+        assert "list of tools or methods" in text, audience
+        assert re.search(r"responsibility, (an )?ownership or (an )?outcome", text), audience
+        assert "[listed only — no role bullet or story states it]" in text, audience
+    assert LISTED_ONLY_MARKER in _all("ledger.listed_only", "reviewer")
+
+
+def test_f9_the_letter_prompts_carry_the_rule_once_and_v1_does_not():
+    p = _letter_prompts()
+    for name in ("writer", "condense"):
+        assert p[name].count("LISTED-ONLY TERMS: a KEYWORD LEDGER row marked") == 1, name
+    for name in ("reviewer", "terminal"):
+        assert p[name].count("LISTED-ONLY TERMS (ruling V-1). A CLAIMABLE") == 1, name
+    for name in ("corrector", "corrector_final"):
+        assert p[name].count("- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked") == 1, name
+    assert all("LISTED-ONLY" not in v1 for v1 in _v1_prompts())
+
+
+def test_f9_the_corrector_role_text_holds_no_private_copy():
+    from applire.prompts import review_cover_letter as rcl
+
+    assert "LISTED-ONLY" not in rcl._V2_CORRECTOR_ROLE_RULES
+    assert rcl._V2_CORRECTOR_ROLE_RULES.startswith("- A FIGURE KEEPS WHAT IT COUNTS (784:134)")
+
+
+def test_f9_the_letter_reviewers_ledger_rows_carry_the_marker_and_the_cvs_do_not():
+    from applire.services.keyword_ledger import render_ledger_reviewer_block
+
+    letter = render_ledger_reviewer_block(_LEDGER, default_rule_set("letter"))
+    cv = render_ledger_reviewer_block(_LEDGER, default_rule_set("cv"))
+    assert f"  - SQL [forms: SQL] {LISTED_ONLY_MARKER}" in letter
+    assert "  - Python [forms: Python]\n" in letter + "\n"  # an unmarked row stays unmarked
+    assert LISTED_ONLY_MARKER not in cv
+    assert "  - SQL [forms: SQL]\n" in cv + "\n"
+
+
 # ── what L-B leaves alone ─────────────────────────────────────────────────────
 
 def test_no_l_b_entry_has_a_judge_wording():
-    for rule_id in ("ledger.missing_term",):
+    for rule_id in ("ledger.missing_term", "ledger.listed_only"):
         assert _rule(rule_id).wording("judge") is None, rule_id
 
+
+def test_the_cv_listed_only_rule_waits_for_c_b():
+    from applire.rules.registry import RULES_LEFT_OUT
+
+    assert "V7 cv.listed_only" in RULES_LEFT_OUT
+    assert _rule("ledger.listed_only").documents == frozenset({"letter"})

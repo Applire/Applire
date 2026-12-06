@@ -1909,6 +1909,8 @@ def render_ledger_reviewer_block(
     from applire.rules import block_text
     from applire.services.untrusted_text import items_note
 
+    letter = getattr(rule_set, "kind", "letter") == "letter"
+
     lines: list[str] = [
         "KEYWORD LEDGER (ADR-048) — reference for your grounding judgments and the "
         "DO NOT CLAIM check. Grounding strictly OUTRANKS coverage.",
@@ -1950,8 +1952,13 @@ def render_ledger_reviewer_block(
                     f"reading {unheld} overstates; never ask to keep or add it]{cited}"
                 )
                 continue
+            # Bundle L-B (family 9, ADR-104): the letter reviewer states the listed-only
+            # rule, so its rows carry the writer's marker (the fact, V-1b). The CV's view
+            # is unchanged until C-B.
+            listed = (f" {LISTED_ONLY_MARKER}" if letter and entry.get("listed_only") is True
+                      else "")
             lines.append(
-                f"  - {entry.get('concept', '')} [forms: {forms}]{cited}"
+                f"  - {entry.get('concept', '')} [forms: {forms}]{listed}{cited}"
                 f"{_in_place_of_line(entry, 'reviewer')}"
             )
     else:
