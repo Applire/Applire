@@ -95,3 +95,27 @@ def test_f6_the_name_finding_takes_its_rule_sentence_from_the_entry():
     assert m.text().startswith('"Schwarzwald" is not a name the candidate recorded for Schwarzwald Präzision GmbH')
 
 
+# ── family 8: availability only from input (784:L31) ─────────────────────────
+
+def test_f8_every_audience_says_only_as_given():
+    for audience in ("author", "reviewer", "rewriter"):
+        assert re.search(r"(then )?only as given", _at("availability.input", audience)), audience
+    assert '"flexible" and "immediate"' in _at("availability.input", "reviewer")
+
+
+def test_f8_the_code_finding_takes_its_rule_sentence_from_the_entry():
+    from applire.services.cover_letter import _letter_v2_findings
+
+    letter = {"body": {"paragraphs": ["Dear Sir or Madam,",
+                                      "My notice period is three months, so I could start on 1 April."]}}
+    found = [f for f in _letter_v2_findings(letter, profile_json={}, keyword_ledger=[], denied_concepts=[],
+                                            availability_given=False) if f.family == "availability"]
+    assert len(found) == 1
+    rule = block_text("availability.input", "block:availability_finding", kind="letter")
+    assert rule and found[0].text.endswith(rule)
+    assert "notice period is three months" in found[0].text
+    given = [f for f in _letter_v2_findings(letter, profile_json={}, keyword_ledger=[], denied_concepts=[],
+                                            availability_given=True) if f.family == "availability"]
+    assert given == []  # the predicate is unchanged: a given availability is no finding
+
+

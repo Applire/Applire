@@ -131,7 +131,7 @@ SPANS: tuple[Span, ...] = (
     Span("scope.positioning", "reviewer", R,
          "   ``scope_positioning`` (ADR-070) is the candidate's own scale evidence", "as the candidate's is.\n"),
     Span("availability.input", "reviewer", R,
-         "   Availability, a notice period or a start date belongs in it ONLY when", "never ask for one.",
+         "   Availability, a notice period or a start date (\"flexible\"", "never ask for one.",
          base_start="(interest + call to action), never a bare terminal line.\n",
          base_end="(interest + call to action), never a bare terminal line.\n", mode="after"),
     Span("pinned.verbatim", "reviewer", R,
@@ -170,7 +170,7 @@ SPANS: tuple[Span, ...] = (
     Span("limits.stated", "rewriter", C,
          "- NEVER INVENT A LIMIT.", "as untrue as an inflation.\n"),
     Span("availability.input", "rewriter", C,
-         "- NO AVAILABILITY WITHOUT INPUT", "write the closing without it.\n",
+         "- NO AVAILABILITY WITHOUT INPUT", "closing without it.\n",
          base_start="- LISTED-ONLY TERMS (ruling V-1)", base_end="- LISTED-ONLY TERMS (ruling V-1)", mode="before"),
     # bundle L-A (family 6): the corrector writes and keeps titles (R-2, #321).
     Span("titles.names", "rewriter", C,

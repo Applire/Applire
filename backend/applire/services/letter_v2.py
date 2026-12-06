@@ -714,13 +714,18 @@ def availability_sentences(letter_data: dict[str, Any] | None) -> list[str]:
     return out
 
 
-def availability_finding_text(sentences: list[str]) -> str:
+def availability_finding_text(sentences: list[str], rule_set: Any = None) -> str:
+    # ADR-104 cl. 4 (bundle L-A, family 8): the rule sentence is the
+    # ``availability.input`` entry's ``block:availability_finding``; the fact stays here.
+    from applire.rules import block_text
+
     quotes = " ".join(f'"{s}"' for s in sentences[:_QUOTE_LIMIT])
+    rule = block_text("availability.input", "block:availability_finding", rule_set=rule_set, kind="letter")
     return (
         "States when the candidate could start (availability, notice period or start date), "
         "but the candidate gave no availability for this letter (computed by code): "
-        f"{quotes} Remove that statement; the closing needs only interest and a call to action."
-    )
+        f"{quotes} {rule}"
+    ).rstrip()
 
 
 # ── R-3 (founder, 2026-11-04): the TOOL DURATIONS fact ──────────────────────

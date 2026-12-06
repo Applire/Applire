@@ -3418,7 +3418,7 @@ def _letter_v2_findings(
 
         stated_availability = availability_sentences(letter_data)
         if stated_availability:
-            out.append(LetterFinding("availability", availability_finding_text(stated_availability)))
+            out.append(LetterFinding("availability", availability_finding_text(stated_availability, rule_set)))
     return out
 
 

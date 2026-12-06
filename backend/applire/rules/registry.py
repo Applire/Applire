@@ -345,11 +345,10 @@ _AVAILABILITY_INPUT = Rule(
     }),
     reviewer=Wording({
         R: (
-            '   Availability, a notice period or a start date belongs in it ONLY when\n'
-            "   ``positioning_requested`` carries an ``availability`` entry or the candidate's "
-            'stated\n'
-            '   inputs give one; without either, such a sentence is an INVENTED candidate fact —\n'
-            '   flag it, and never ask for one.'
+            '   Availability, a notice period or a start date ("flexible" and "immediate" included)\n'
+            "   belongs in it ONLY when ``positioning_requested`` carries an ``availability`` entry or\n"
+            "   the candidate's stated inputs give one, and then only as given; without either, such a\n"
+            '   sentence is an INVENTED candidate fact — flag it, and never ask for one.'
         ),
     }),
     rewriter=Wording({
@@ -357,16 +356,26 @@ _AVAILABILITY_INPUT = Rule(
             '- NO AVAILABILITY WITHOUT INPUT (784:L31): never add or keep a sentence about when the\n'
             '  candidate could start — availability, a notice period (Kündigungsfrist), a start date\n'
             '  (Eintrittstermin), "flexible" timing — unless the CANDIDATE SOURCE gives one (a\n'
-            "  ``positioning_requested.availability`` entry or the candidate's stated availability).\n"
-            '  When a review asks for one without such input, write the closing without it.\n'
+            "  ``positioning_requested.availability`` entry or the candidate's stated availability),\n"
+            '  and then only as given. When a review asks for one without such input, write the\n'
+            '  closing without it.\n'
+        ),
+        'block:availability_finding': (
+            'A sentence about when the candidate could start stands only where the input gives one. '
+            'Remove that statement; the closing needs only interest and a call to action.'
         ),
     }),
     judge=None,
     blocks='blocking',
     key_terms=('Kündigungsfrist', 'Eintrittstermin', 'notice period', 'availability'),
     markets=ALL,
-    legacy=True,
-    note='L7. The availability entry of letter_v2 (code) is not a cl. 4 block and keeps its text.',
+    legacy=False,
+    note=(
+        'L7. The availability entry of letter_v2 (code) is not a cl. 4 block and keeps its text. '
+        'Bundle L-A (family 8): reviewer and corrector say "and then only as given" like the '
+        'author; the reviewer names "flexible" and "immediate"; the code finding\'s rule sentence '
+        '(letter_v2.availability_finding_text) comes from block:availability_finding.'
+    ),
 )
 
 _REDUNDANCY = Rule(
