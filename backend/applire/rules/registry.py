@@ -653,6 +653,29 @@ _GAP_LADDER = Rule(
             '  standalone negative, least of all right after a strength (#732), never a litany. A\n'
             '  statement naming several concepts is ONE gap: name only the concept the block names.\n'
         ),
+        # bundle L-C (family 7): the G-1 sentence rule of the KEY-REQUIREMENT GAPS block and of
+        # the gap_positioning instruction (cross_document.gap_ladder_rule). In the 240 measured
+        # chains the statement check held the transfer stated as an inference ("my mentoring
+        # provides a foundation for …"), the einarbeiten clause joined to a transfer or standing
+        # alone, and a "next step" the person's statement did not hold. MD6-2 keeps "a transfer
+        # goes BEFORE the clause": a sentence may hold both; the clause never rests on it.
+        'block:gap_sentence': (
+            'the gap first, as a plain fact about the work ("Mit X habe ich noch nicht '
+            'gearbeitet", "X is new to me"), then — in the SAME sentence — the transfer: a '
+            'capability the profile records, stated as the recorded fact ("…, but I mentor two '
+            'engineers"), never as a claim that it prepares them, gives them a foundation or '
+            'carries over ("my mentoring gives me a foundation for X" is a claim no record holds).'
+        ),
+        'block:clause_free': (
+            'The einarbeiten clause never rests on the transfer ("a foundation from which I will '
+            'get up to speed", "so that experience carries over as I get up to speed" make it a '
+            'claim about their abilities), and it never stands as a sentence of its own.'
+        ),
+        'block:scope_own_frame': (
+            'Where their statement holds no step frame of its own ("150 habe ich nicht geführt"), '
+            'the sentence keeps their words as they stand and adds no "next step", "nächster '
+            'Schritt", "wäre" or "would be" of yours.'
+        ),
         W + "#s.unmet": (
             '- EVERY OTHER UNMET JD HARD REQUIREMENT (#270, #732): take the HIGHEST rung TRUE of the\n'
             '  candidate — (1) a scoped claim at exactly the rung their material reaches; (2) a '
@@ -702,7 +725,9 @@ _GAP_LADDER = Rule(
             '``gap_positioning`` (RULING G-1) names the\n'
             '  gap(s) THIS letter states, chosen by code: each gets ONE sentence in ONE honest-gap\n'
             '  paragraph — the gap first, then in the SAME sentence the transfer the source grounds,\n'
-            '  else ONE forward-looking clause of intent to get up to speed on it quickly (the\n'
+            '  stated as the recorded fact (never a claim that it prepares them or gives them a\n'
+            '  foundation), else ONE forward-looking clause of intent to get up to speed on it\n'
+            '  quickly, inside that sentence and never resting on the transfer (the\n'
             '  einarbeiten clause: free wording; nothing about their past or abilities — no skill,\n'
             '  tool, experience, figure, employer, project, certificate or trait; it needs no source\n'
             '  — keep it). Never a list of lacks, never a gap the entry\n'
@@ -717,10 +742,13 @@ _GAP_LADDER = Rule(
     blocks='blocking',
     key_terms=('einarbeiten', 'GAP LADDER', 'gap_positioning', 'HALF-DELIVERY', 'honest-gap'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
-        'L6. The KEY-REQUIREMENT GAPS block (cross_document) restates the ladder for the writer '
-        'and is not a cl. 4 block (not yet from the registry).'
+        'L6. Bundle L-C (family 7): the G-1 sentence rule that the KEY-REQUIREMENT GAPS block and '
+        'the gap_positioning instruction carry (cross_document.gap_ladder_rule) reads its rule '
+        'sentences from this entry (block:gap_sentence, block:clause_free, '
+        'block:scope_own_frame); the corrector\'s PRESERVE bullet states the same bar. The '
+        'einarbeiten carve-out (EINARBEITEN_CLAUSE_RULE) and every predicate are unchanged.'
     ),
 )
 
