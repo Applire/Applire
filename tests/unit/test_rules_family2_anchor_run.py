@@ -107,6 +107,22 @@ def test_the_reviewer_may_not_ask_for_the_name_in_a_later_sentence():
     assert "or where the run names the WRONG owner" in text
 
 
+def test_a_claim_from_another_employers_entry_is_wrong_owned_without_a_figure():
+    """MD-RR17 delta 1 (g108): a responsibility drifted, figure-free, into the
+    neighbouring employer's run. One bar in every audience that states the rule."""
+    texts = _wordings("anchor.run")
+    bar = "claim from another employer's entry"
+    for where in ("author@cover_letter:writer|letter_condense:writer",
+                  "reviewer@cover_letter:reviewer|letter_terminal_review:reviewer",
+                  "rewriter@cover_letter:corrector|letter_terminal_review:corrector"):
+        assert bar in texts[where], where
+        assert re.search(r"(even when it carries|even) no figure|carries no figure", texts[where]), where
+    reviewer = texts["reviewer@cover_letter:reviewer|letter_terminal_review:reviewer"]
+    assert "inside a run is a wrong-owner finding, even when it carries no figure" in reviewer
+    # it sits in the no-figure half, 2b
+    assert reviewer.index(bar) > reviewer.index("2b. NO FIGURE")
+
+
 def test_the_closer_states_the_run_bar_and_keeps_the_figure_guards():
     closer = _flat(block_text("anchor.run", "block:figure_closer", kind="letter"))
     assert "paragraph run whose first sentence names the employer" in closer
