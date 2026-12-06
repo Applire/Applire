@@ -3379,7 +3379,7 @@ def _letter_v2_findings(
         from applire.services.letter_v2 import letter_name_findings
 
         for m in letter_name_findings(letter_data, profile_json or {}):
-            out.append(LetterFinding("names", m.text(), subjects=(m.span,)))
+            out.append(LetterFinding("names", m.text(rule_set), subjects=(m.span,)))
     except Exception as _exc:  # pragma: no cover - a check never breaks generation
         logger.warning("letter v2: name findings failed (%s)", type(_exc).__name__)
         clog.debug("letter v2: name findings failed", exc_info=True)

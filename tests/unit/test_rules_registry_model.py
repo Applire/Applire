@@ -119,7 +119,8 @@ def test_the_production_registry_holds_only_owned_sg24_clean_entries_in_known_ma
         assert rule.owner.strip()
         assert rule.markets == ALL, f"{rule.id}: step 0a gives every entry ALL (amendment cl. 2)"
         # cl. 7: step 0a held today's sentences; a family's step replaces its entry's
-        moved = {"letter.length", "anchor.run"}  # family 1 (SG-24/SG-25), family 2 (#565)
+        moved = {"letter.length", "anchor.run",
+                 "titles.names"}  # family 1 (SG-24/SG-25), family 2 (#565), bundle L-A
         assert rule.legacy is (rule.id not in moved), f"{rule.id}: legacy until its family moves it"
         assert rule.pipelines == frozenset({"v2"}), f"{rule.id}: v2 only (cl. 2)"
 

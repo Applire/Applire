@@ -536,12 +536,17 @@ class NameMembership:
     stored: str
     aliases: tuple[str, ...]
 
-    def text(self) -> str:
+    def text(self, rule_set: Any = None) -> str:
+        # ADR-104 cl. 4 (bundle L-A, family 6): the rule sentence is the ``titles.names``
+        # entry's ``block:name_finding``; the fact (span, recorded forms) stays here.
+        from applire.rules import block_text
+
         options = " or one of " + ", ".join(f'"{a}"' for a in self.aliases) if self.aliases else ""
+        rule = block_text("titles.names", "block:name_finding", rule_set=rule_set, kind="letter")
         return (
             f'"{self.span}" is not a name the candidate recorded for {self.stored}; '
-            f'use "{self.stored}"{options}.'
-        )
+            f'use "{self.stored}"{options}. {rule}'
+        ).rstrip()
 
 
 def letter_name_findings(

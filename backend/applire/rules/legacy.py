@@ -172,6 +172,10 @@ SPANS: tuple[Span, ...] = (
     Span("availability.input", "rewriter", C,
          "- NO AVAILABILITY WITHOUT INPUT", "write the closing without it.\n",
          base_start="- LISTED-ONLY TERMS (ruling V-1)", base_end="- LISTED-ONLY TERMS (ruling V-1)", mode="before"),
+    # bundle L-A (family 6): the corrector writes and keeps titles (R-2, #321).
+    Span("titles.names", "rewriter", C,
+         "- THE CANDIDATE'S OWN JOB TITLES ARE NAMES (#321, R-2)", "with the recorded form it names.\n",
+         base_start="- LISTED-ONLY TERMS (ruling V-1)", base_end="- LISTED-ONLY TERMS (ruling V-1)", mode="before"),
     # ── the delivery edits (base: the role-text template in prompts/review_rewrite) ──
     Span("figure.equality", "rewriter", E,
          "2. Add nothing:", "PROFILE EXCERPT states it.\n",

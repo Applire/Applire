@@ -269,27 +269,53 @@ _TITLES_NAMES = Rule(
             'claim, and must never be flagged as one. But where the letter does name the role the '
             'candidate holds or held at one of their own positions, that name must be one of the '
             "titles above (or the CV's form listed with it), for that same position, character for "
-            'character. A title assembled out of a responsibility, an achievement, a certification '
-            'or a ledger term is ungrounded even though every word of it appears somewhere in the '
-            'vault: set approved=false and name the recorded title the writer must use instead.'
+            'character — or, where the letter is written in another language than the profile and '
+            'that position has ONE recorded title and no form in the letter language, that title '
+            'translated into the letter language at the same level ("Produktionsleiter" -> '
+            '"Production Manager", never "Head of"; R-2). A title assembled out of a '
+            'responsibility, an achievement, a certification or a ledger term is ungrounded even '
+            'though every word of it appears somewhere in the vault: set approved=false and name '
+            'the recorded title the writer must use instead.'
         ),
         'block:role_titles#both': (
             'This holds in BOTH directions. A title that understates the recorded one is as false as '
             "one that inflates it — the employer's own record is what a reference call or an "
             'Arbeitszeugnis returns, and the CV, built from this same vault, states the recorded '
-            "title. Titles are names: never ask for one to be translated into the letter's language, "
-            'and never ask for a title this list does not carry.'
+            "title. Titles are names: never ask for a title this list does not carry, and ask for "
+            'a translation only where the rule above makes one (one recorded title, no form in the '
+            'letter language), at the same level. Employer, institution and degree names stay as '
+            'recorded.'
         ),
     }),
-    rewriter=None,
+    rewriter=Wording({
+        C: (
+            "- THE CANDIDATE'S OWN JOB TITLES ARE NAMES (#321, R-2): a title you write or keep for\n"
+            "  the role the candidate holds or held at one of their own positions is that position's\n"
+            '  recorded title or one of its recorded alternate forms — or, where the letter is in\n'
+            '  another language than the profile and the position has ONE recorded title and no form\n'
+            '  in the letter language, that title translated into the letter language at the same\n'
+            '  level. Never a title built from a responsibility, an achievement, a certification or a\n'
+            '  ledger term, and never one that understates or inflates the recorded title; where no\n'
+            '  recorded title fits, describe the work. Employer, institution and degree names stay as\n'
+            '  recorded. Meet a title or name finding with the recorded form it names.\n'
+        ),
+        'block:name_finding': (
+            'An employer or institution name is a name: write the recorded name or one of its '
+            'recorded alternate forms, never a translation, a shortening or a description of it.'
+        ),
+    }),
     judge=None,
     blocks='blocking',
     key_terms=('RECORDED JOB TITLES', 'title is a name', 'never translate'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
         'L11. The reviewer reads it only through the RECORDED JOB TITLES block '
-        '(cover_letter_positioning.render_role_titles_block).'
+        '(cover_letter_positioning.render_role_titles_block). Bundle L-A (family 6): the '
+        'reviewer block states the author\'s cross-language rule (R-2, ADR-094 am. 2026-11-23) '
+        'instead of "character for character" alone and no longer forbids the translation R-2 '
+        'makes; the corrector gets a wording (it writes and keeps titles); the W2-3 name '
+        'finding (letter_v2.NameMembership) takes its rule sentence from block:name_finding.'
     ),
 )
 
