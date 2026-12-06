@@ -647,7 +647,7 @@ INVENTORY = {
     "availability.input": {"letter"}, "redundancy": {"letter"}, "employer.facts_source": {"letter"},
     "employer.ended_station": {"letter"}, "limits.stated": {"letter"}, "withheld.detail": {"letter"},
     "gap.ladder": {"letter"}, "pinned.verbatim": {"letter"}, "scope.positioning": {"letter"},
-    "figure.equality": {"letter", "cv"}, "fix.keeps_claim": {"letter"},  # bundle L-D (Q-R2)
+    "figure.equality": {"letter", "cv"}, "fix.keeps_claim": {"letter", "cv"},  # bundle L-D (Q-R2)
     "figure.cause": {"letter"}, "figure.whole_career": {"letter"},  # bundle L-D (family 3, SG-24)
     "ledger.missing_term": {"letter", "cv"}, "ledger.do_not_claim": {"letter", "cv"},
     "ledger.listed_only": {"letter"},  # bundle L-B (family 9): L8 entered with its reviewer wording

@@ -218,6 +218,10 @@ SPANS: tuple[Span, ...] = (
     Span("ledger.do_not_claim", "rewriter", C,
          "- DO NOT CLAIM (ADR-048 §8):", "into another\n  possession.\n",
          base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
+    # bundle L-D (family 14): the corrector's fix bar, ahead of A FIGURE KEEPS WHAT IT COUNTS.
+    Span("fix.keeps_claim", "rewriter", C + "#s.fix",
+         "- A FINDING IS MET BY FIXING THE CLAIM (ADR-021, #565)", "still goes, as above.\n",
+         base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
     # bundle L-D (family 3): A FIGURE KEEPS WHAT IT COUNTS, byte-identical (the rows above
     # insert before it, so it comes last).
     Span("figure.whole_career", "rewriter", C,

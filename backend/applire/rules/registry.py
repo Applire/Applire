@@ -950,7 +950,7 @@ _FIGURE_WHOLE_CAREER = Rule(
 
 _FIX_KEEPS_CLAIM = Rule(
     id='fix.keeps_claim',
-    documents=frozenset({'letter'}),
+    documents=frozenset({'letter', 'cv'}),
     owner='ADR-021, #565',
     needs=(),
     author=None,
@@ -967,6 +967,15 @@ _FIX_KEEPS_CLAIM = Rule(
         ),
     }),
     rewriter=Wording({
+        # bundle L-D (family 14): the reviewer's bar ("never instruct the writer to delete the
+        # achievement or figure") stated to the corrector, ahead of A FIGURE KEEPS WHAT IT COUNTS.
+        C + "#s.fix": (
+            '- A FINDING IS MET BY FIXING THE CLAIM (ADR-021, #565): remove or narrow only the part a\n'
+            '  finding names — the unsupported word, the cause, the wrong owner — and keep the claim\n'
+            '  with its recorded facts (work, figure, employer, dates). Never delete a whole sentence\n'
+            '  or achievement to make a finding go away unless the finding asks for exactly that; a\n'
+            '  claimed possession the source does not record still goes, as above.\n'
+        ),
         C: (
             'only remove/rewrite a term the reviewer actually flagged as a candidate\n'
             '  competence claim; never delete an entire required paragraph to make a word disappear.\n'
@@ -980,8 +989,9 @@ _FIX_KEEPS_CLAIM = Rule(
     blocks='blocking',
     key_terms=('ADD the anchor', 'keep the content', 'Keep every fact', 'never delete'),
     markets=ALL,
-    legacy=True,
-    note='L21.',
+    legacy=False,
+    note=('L21. Bundle L-D (family 14, Q-R2): documents {letter, cv}; the corrector states the '
+          "reviewer's bar (block C#s.fix); every other wording byte-identical."),
 )
 
 _LEDGER_MISSING_TERM = Rule(
