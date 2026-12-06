@@ -52,7 +52,7 @@ CAPTURED_FROM = {
     "blocks": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a; "
               "re-captured at family 2 (employer run): block:figure_ownership, "
               "block:letter_figure_finding; at bundle L-A (family 6): block:role_titles; at bundle "
-              "L-B (family 4): block:coverage_retention (the letter's soft list)",
+              "L-B (family 4): block:coverage_retention (the letter's soft list; its middle form, MD-RR20)",
     # ADR-104 cl. 7 item 1 (family 1, the letter's length) and item 2 (family 2, the employer
     # run): re-captured; every other call of these scenarios is byte-identical to the
     # 6eb5d908 capture.
@@ -62,7 +62,7 @@ CAPTURED_FROM = {
                  "final review, truth round); at the family-2 re-measure (MD-RR17): the writer and condense "
                  "systems, both reviewer systems (check 2b), every corrector system"
                  "; at bundle L-A (families 6, 8, 11, 13): both reviewer systems (titles, availability, ended station), every corrector system (titles, availability, ended station, employer facts), every reviewer and corrector user prompt (the RECORDED JOB TITLES block)"
-                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list)",
+                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list; its middle form, MD-RR20)",
     "letter_de_availability": "6eb5d908, re-captured at family 1 (length): writer system+user, both "
                               "reviewers system+user, condense system; at family 2 (employer run): "
                               "both reviewers system+user (check 2, the figure closer), every "
@@ -70,7 +70,7 @@ CAPTURED_FROM = {
                               "re-measure (MD-RR17): the writer and condense systems, both reviewer "
                               "systems (check 2b), every corrector system"
                               "; at bundle L-A (families 6, 8, 11, 13): both reviewer systems (titles, availability, ended station), every corrector system (titles, availability, ended station, employer facts), every reviewer and corrector user prompt (the RECORDED JOB TITLES block)"
-                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list)",
+                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list; its middle form, MD-RR20)",
 }
 
 
