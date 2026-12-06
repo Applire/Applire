@@ -119,3 +119,27 @@ def test_f8_the_code_finding_takes_its_rule_sentence_from_the_entry():
     assert given == []  # the predicate is unchanged: a given availability is no finding
 
 
+# ── family 11: an ended station grounds the past (784:142, G-2) ───────────────
+
+def test_f11_both_reviewers_and_the_corrector_read_the_ended_station():
+    rcl = _prompts()
+    rev = _rule("employer.ended_station").wording("reviewer").by_location
+    (text,) = rev.values()
+    assert rcl.V2_REVIEW_SYSTEM_PROMPT.count(text) == 1
+    assert rcl.V2_TERMINAL_REVIEW_SYSTEM_PROMPT.count(text) == 1
+    (corr,) = _rule("employer.ended_station").wording("rewriter").by_location.values()
+    assert rcl.V2_COVER_LETTER_REFINEMENT_PROMPT.count(corr) == 1
+    for where, t in (("author", _at("employer.ended_station", "author", "block:employer_record")),
+                     ("reviewer", _flat(text)), ("rewriter", _flat(corr))):
+        assert re.search(r"past", t) and re.search(r"dates", t), where
+        assert re.search(r"(as it is )?today", t), where
+
+
+def test_f11_the_employer_record_still_carries_the_author_sentence():
+    from applire.services.cover_letter_positioning import render_employer_record
+
+    line = render_employer_record([{"role": "Engineer", "company": "Acme GmbH", "start_date": "2014",
+                                    "end_date": "2018", "ended": True}])
+    assert line.endswith(block_text("employer.ended_station", "block:employer_record", kind="letter"))
+
+

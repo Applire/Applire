@@ -123,7 +123,8 @@ SPANS: tuple[Span, ...] = (
          "2. WRONG OR MISSING OWNER.", "ask the paragraph question of it.\n"),
     Span("fix.keeps_claim", "reviewer", R,
          "   The remedy is always to ADD the anchor", "not a safer one.\n"),
-    Span("employer.ended_station", "reviewer", T,
+    # bundle L-A (family 11): both reviewers, inserted after check 3 (was T only).
+    Span("employer.ended_station", "reviewer", R,
          "   ``candidate_record`` grounds the PAST", "with its dates.\n",
          base_start="3. INVENTED EMPLOYER FACT.", base_end="like an invented candidate fact.\n", mode="after"),
     Span("employer.facts_source", "reviewer", R,
@@ -163,6 +164,11 @@ SPANS: tuple[Span, ...] = (
          "``scope_positioning`` statement (ADR-070)", "never substitute the posting's own figure."),
     Span("fix.keeps_claim", "rewriter", C,
          "only remove/rewrite a term the reviewer actually flagged", "to make a word disappear.\n"),
+    # bundle L-A (family 11): the ended-station sentence closes the engagement bullet.
+    Span("employer.ended_station", "rewriter", C,
+         "  A position at the target employer marked", "past work with its dates.\n",
+         base_start="- NEVER DELETE OR REDUCE THE CLOSING PARAGRAPH",
+         base_end="- NEVER DELETE OR REDUCE THE CLOSING PARAGRAPH", mode="before"),
     Span("employer.facts_source", "rewriter", C,
          "  When ADDING company/domain engagement", "will be flagged; #420)."),
     Span("anchor.run", "rewriter", C,

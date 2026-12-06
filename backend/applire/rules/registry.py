@@ -465,7 +465,7 @@ _EMPLOYER_ENDED_STATION = Rule(
         ),
     }),
     reviewer=Wording({
-        T: (
+        R: (
             '   ``candidate_record`` grounds the PAST: a position marked ``"ended": true`` supports\n'
             '   what the candidate did there, within its dates, never a claim in the present tense\n'
             '   that they know the employer as it is today — its way of working, its systems, its\n'
@@ -473,16 +473,24 @@ _EMPLOYER_ENDED_STATION = Rule(
             '   Flag such a sentence here; the remedy is to state the past work with its dates.\n'
         ),
     }),
-    rewriter=None,
+    rewriter=Wording({
+        C: (
+            '  A position at the target employer marked ``"ended": true`` in ``candidate_record``\n'
+            '  grounds what the candidate did there, in the past tense and within its dates — never a\n'
+            '  sentence that they know the employer as it is today (its way of working, its systems,\n'
+            '  its team). Meet such a finding by stating the past work with its dates.\n'
+        ),
+    }),
     judge=None,
     blocks='blocking',
     key_terms=('ENDED', 'present tense', 'present-tense'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
         "L12. The author wording stands in the writer's THE CANDIDATE'S OWN RECORD OF THIS "
-        "EMPLOYER line (cover_letter_positioning.render_employer_record); the reviewer's in the "
-        'terminal round only.'
+        "EMPLOYER line (cover_letter_positioning.render_employer_record). Bundle L-A (family "
+        "11): the reviewer wording reaches both reviewers (was the terminal round only), and "
+        'the corrector gets one (it writes the engagement and motivation sentences).'
     ),
 )
 

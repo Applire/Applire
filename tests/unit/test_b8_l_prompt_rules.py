@@ -36,7 +36,13 @@ def test_v2_final_review_check_3_names_the_ended_station():
     j = V2_TERMINAL_REVIEW_SYSTEM_PROMPT.index("4. REQUIRED CONTENT NOT DELIVERED")
     assert i < V2_TERMINAL_REVIEW_SYSTEM_PROMPT.index(tail) < j
     assert tail not in TERMINAL_REVIEW_SYSTEM_PROMPT  # v1 unchanged
-    assert tail not in V2_REVIEW_SYSTEM_PROMPT  # the drafting reviewer is not in scope
+    # Bundle L-A (ADR-104 cl. 7 item 11): the drafting reviewer reads the same sentence,
+    # in the same place — MD8-7 took L-1 option A (final review only) and left option C
+    # (the drafting reviewer as well) as an unmeasured collector line; L-A measures it.
+    assert V2_REVIEW_SYSTEM_PROMPT.count(tail) == 1
+    i = V2_REVIEW_SYSTEM_PROMPT.index("3. INVENTED EMPLOYER FACT")
+    j = V2_REVIEW_SYSTEM_PROMPT.index("4. REQUIRED CONTENT NOT DELIVERED")
+    assert i < V2_REVIEW_SYSTEM_PROMPT.index(tail) < j
 
 
 def test_the_loop_hands_out_the_amended_v2_prompts():
