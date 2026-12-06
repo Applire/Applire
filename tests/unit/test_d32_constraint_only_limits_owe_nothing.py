@@ -39,5 +39,5 @@ def test_the_constraint_only_entry_says_the_limits_are_owed_nothing():
 
 def test_the_required_entry_keeps_its_positioning_contract():
     # the owed (ADR-075) entry is unchanged: still required, still the shared constraint
-    assert cl._STATED_LIMITS_CONSTRAINT not in cl._STATED_LIMITS_NOT_OWED
+    assert cl._STATED_LIMITS_CONSTRAINT not in cl._stated_limits_not_owed()
     assert "an honest denial names the adjacent strengths" in cl._STATED_LIMITS_CONSTRAINT

@@ -898,20 +898,20 @@ _STATED_LIMITS_CONSTRAINT = (
 # wrote both denials in. Replayed on those reviewer rounds (gpt-6-luna, n=37 per arm):
 # a demand for a limit sentence 4/37 -> 1/37 (round 184: 4/13 -> 0/13); the
 # terminal reviewer on the two-denial draft flagged them 0/5 -> 2/5.
-_STATED_LIMITS_NOT_OWED = (
-    "CONSTRAINT ONLY — owed nothing. These are the candidate's own words about what "
-    "they cannot claim, and the ONLY limits the vault holds. The letter discloses "
-    "none of them beyond the gap(s) ``gap_positioning`` names (RULING G-1): no "
-    "further disclosure, no gap, no \"no (further) experience\" sentence drawn from "
-    "one, and a review never demands one — a letter that writes one has a finding. A draft must "
-    "not contradict one — and must not invent one either. A concept named inside a "
-    "statement as something the candidate DOES have is a strength, not a limit: claim "
-    "it plainly. Everything the Keyword Ledger marks claimable stays fully claimable "
-    "unless a statement here denies it. "
+#: RULING DEL-1: the withholding sentence of the stated-limits entry.
+_WITHHOLDING_NOT_OWED = (
     "A statement that only withholds detail (\"kann ich nicht nennen\", no figure or "
     "example given) is NOT a limit: use the detail it gives, and never write the "
     "withholding into the letter (RULING DEL-1)."
 )
+
+
+def _stated_limits_not_owed() -> str:
+    """ADR-104 bundle L-C (family 5): the instruction is the ``limits.stated`` entry's
+    wording (was the constant ``_STATED_LIMITS_NOT_OWED``), then DEL-1's sentence."""
+    from applire.rules import block_text
+
+    return block_text("limits.stated", "block:not_owed", kind="letter") + " " + _WITHHOLDING_NOT_OWED
 
 
 def _constraining_stated_limits_entry(limits: list[str]) -> dict:
@@ -923,7 +923,7 @@ def _constraining_stated_limits_entry(limits: list[str]) -> dict:
     never contradict a limit, never invent one. It carries no ``required`` flag,
     so reviewer check 4 does not demand content that does not exist.
     """
-    return {"limits": limits, "instruction": _STATED_LIMITS_NOT_OWED}
+    return {"limits": limits, "instruction": _stated_limits_not_owed()}
 
 
 # `build_stated_limits_entry` — DELETED 2026-11-04 (RULING G-1, ADR-075 amended).

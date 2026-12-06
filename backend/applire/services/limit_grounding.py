@@ -189,11 +189,14 @@ class UngroundedLimit:
     paragraph_index: int
 
     def issue_text(self) -> str:
+        # ADR-104 bundle L-C (family 5): the instruction is the ``limits.stated`` entry's.
+        from applire.rules import block_text
+
         return (
             f"Invented limit: the letter states that the candidate lacks "
-            f"'{self.concept}', and no stated limit of theirs says so. Remove that "
-            f"denial and keep the grounded evidence it throws away. Sentence: "
-            f"\"{self.sentence}\""
+            f"'{self.concept}', and no stated limit of theirs says so. "
+            + block_text("limits.stated", "block:invented_limit_finding", kind="letter")
+            + f" Sentence: \"{self.sentence}\""
         )
 
 

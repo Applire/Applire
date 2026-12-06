@@ -529,6 +529,19 @@ _LIMITS_STATED = Rule(
             'it, and\n'
             '  never belongs in the honest-gap paragraph.'
         ),
+        # bundle L-C (family 5): the stated-limits entry of ``positioning_requested`` when no
+        # limit is a gap this posting asks about (cover_letter._constraining_stated_limits_entry).
+        'block:not_owed': (
+            "CONSTRAINT ONLY — owed nothing. These are the candidate's own words about what "
+            'they cannot claim, and the ONLY limits the vault holds. The letter discloses '
+            'none of them beyond the gap(s) ``gap_positioning`` names (RULING G-1): no '
+            'further disclosure, no gap, no "no (further) experience" sentence drawn from '
+            'one, and a review never demands one — a letter that writes one has a finding. A draft must '
+            'not contradict one — and must not invent one either. A concept named inside a '
+            'statement as something the candidate DOES have is a strength, not a limit: claim '
+            'it plainly. Everything the Keyword Ledger marks claimable stays fully claimable '
+            'unless a statement here denies it.'
+        ),
     }),
     reviewer=Wording({
         R: (
@@ -545,6 +558,8 @@ _LIMITS_STATED = Rule(
             'ISO-9001\n'
             '     audit practice"); those named strengths are grounded, not limited.\n'
         ),
+        # bundle L-C (family 5): the code finding's instruction (limit_grounding.UngroundedLimit).
+        'block:invented_limit_finding': 'Remove that denial and keep the grounded evidence it throws away.',
     }),
     rewriter=Wording({
         C: (
@@ -572,11 +587,12 @@ _LIMITS_STATED = Rule(
     blocks='blocking',
     key_terms=('STATED LIMITS', 'INVENTED LIMIT', 'SCOPED CLAIM'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
-        "L5. The judge wording is the said-not-have clause of ADR-103's pinned constants. "
-        'limit_grounding.py and services/cover_letter._STATED_LIMITS_NOT_OWED are not cl. 4 '
-        'blocks and keep their text.'
+        "L5. The judge wording is the said-not-have clause of ADR-103's pinned constants "
+        '(pinned, unchanged). Bundle L-C (family 5): the stated-limits entry for limits no '
+        'gap names (was cover_letter._STATED_LIMITS_NOT_OWED) and the invented-limit code '
+        'finding (limit_grounding) read their sentences from this entry; predicates unchanged.'
     ),
 )
 

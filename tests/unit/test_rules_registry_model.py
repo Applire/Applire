@@ -122,7 +122,8 @@ def test_the_production_registry_holds_only_owned_sg24_clean_entries_in_known_ma
         # family 1 (SG-24/SG-25), family 2 (#565), bundle L-A, bundle L-B
         moved = {"letter.length", "anchor.run",
                  "titles.names", "availability.input", "employer.ended_station", "employer.facts_source",
-                 "ledger.missing_term", "ledger.listed_only", "ledger.do_not_claim"}
+                 "ledger.missing_term", "ledger.listed_only", "ledger.do_not_claim",
+                 "limits.stated"}
         assert rule.legacy is (rule.id not in moved), f"{rule.id}: legacy until its family moves it"
         assert rule.pipelines == frozenset({"v2"}), f"{rule.id}: v2 only (cl. 2)"
 
