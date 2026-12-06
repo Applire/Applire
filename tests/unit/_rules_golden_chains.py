@@ -571,7 +571,8 @@ def capture_blocks() -> list[dict[str, Any]]:
             concept="Apache Kafka", evidence=evidence, fit_weight=1.0, surface_forms=("Kafka",),
             tag_only=tag_only, evidence_entry=entry)))
     borrowed = [{"raw": "30 %", "foreign_owner_labels": ["Nordlicht Therapeutics SE"],
-                 "sentence": "At Kestrel Logistik GmbH I cut costs by 30 %."}]
+                 "sentence": "At Kestrel Logistik GmbH I cut costs by 30 %.",
+                 "placed_by": "sentence", "placed_label": "Kestrel Logistik GmbH"}]
     with mock.patch.object(fg, "letter_figure_findings", return_value=borrowed):
         findings = svc._letter_v2_findings(
             {"body": {"paragraphs": ["Dear Hiring Manager,", "At Kestrel Logistik GmbH I cut costs by 30 %."]}},

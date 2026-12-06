@@ -47,13 +47,22 @@ SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders"
 #: ``blocks`` was added after the first wiring commit and captured from an archive of
 #: the pre-step tree (``git archive d0c22e84``: the code of 6eb5d908 plus this driver).
 CAPTURED_FROM = {
-    "blocks": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a",
-    # ADR-104 cl. 7 item 1 (family 1, the letter's length): re-captured; every other call
-    # of these scenarios is byte-identical to the 6eb5d908 capture.
+    # ADR-104 cl. 7 item 2 (family 2, the employer run): the figure-ownership block (its
+    # closer) and the letter-figure finding re-captured; every other block byte-identical.
+    "blocks": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a; "
+              "re-captured at family 2 (employer run): block:figure_ownership, "
+              "block:letter_figure_finding",
+    # ADR-104 cl. 7 item 1 (family 1, the letter's length) and item 2 (family 2, the employer
+    # run): re-captured; every other call of these scenarios is byte-identical to the
+    # 6eb5d908 capture.
     "letter_en": "6eb5d908, re-captured at family 1 (length): writer system+user, both reviewers "
-                 "system+user, condense system",
+                 "system+user, condense system; at family 2 (employer run): both reviewers "
+                 "system+user (check 2, the figure closer), every corrector system (drafting, "
+                 "final review, truth round)",
     "letter_de_availability": "6eb5d908, re-captured at family 1 (length): writer system+user, both "
-                              "reviewers system+user, condense system",
+                              "reviewers system+user, condense system; at family 2 (employer run): "
+                              "both reviewers system+user (check 2, the figure closer), every "
+                              "corrector system (drafting, final review, truth round)",
 }
 
 
