@@ -811,8 +811,11 @@ def test_the_reviewer_block_states_the_fact_and_the_narrow_instruction():
     # the #299 laundering trap, stated as a requirement rather than implied: a
     # rewritten claim that survives WITHOUT naming its employer escapes this
     # guard (no figure left) and the Oracle's find_foreign_owner (fail open on
-    # unanchored claims) alike.
-    assert "MUST name" in block
+    # unanchored claims) alike. ADR-104 family 2 (#565): the requirement is the
+    # employer RUN's — the run's first sentence names the employer — not the
+    # claim's own sentence, which made the corrector repeat the name.
+    assert "paragraph run whose first sentence names the employer it belongs to" in block
+    assert "in its own sentence" not in block
 
 
 def test_the_block_is_empty_when_there_is_no_ownership_fact_to_state():

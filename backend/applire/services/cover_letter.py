@@ -3344,10 +3344,18 @@ def _letter_v2_findings(
         fix = block_text("anchor.run", "block:letter_figure_finding", rule_set=rule_set, kind="letter")
         for f in letter_figure_findings(letter_data, profile_json or {}):
             owners = ", ".join(f.get("foreign_owner_labels") or []) or "another position"
+            # ADR-104 family 2: say what the predicate found — the sentence (or the
+            # letter, naming one employer) places the figure under another employer —
+            # never "this sentence does not name that employer", which the corrector
+            # read as a demand for the name in a later sentence of an anchored run.
+            placed = f.get("placed_label") or "another employer"
+            where = (f"this letter names only {placed}, which places it there"
+                     if f.get("placed_by") == "letter"
+                     else f"this sentence places it under {placed}")
             out.append(LetterFinding(
                 "figure",
                 f"Figure '{f['raw']}' is recorded in the candidate's profile only under "
-                f"{owners}, and this sentence does not name that employer. {fix} "
+                f"{owners}, but {where}. {fix} "
                 f'Sentence: "{f["sentence"]}"',
                 subjects=(str(f["raw"]),),
             ))

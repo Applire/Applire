@@ -123,30 +123,31 @@ _ANCHOR_RUN = Rule(
             '2. WRONG OR MISSING OWNER. An achievement, responsibility, or figure belonging to one\n'
             '   specific employer must be attributable to it, and the unit is the EMPLOYER RUN '
             'inside\n'
-            "   one PARAGRAPH, not the sentence (#565). The run's first sentence names the employer;\n"
-            '   later sentences of the SAME paragraph may refer back ("Dort", "There"); the carry\n'
-            '   never crosses a paragraph break. Flag misattribution, a paragraph stating a\n'
-            '   position-owned claim that names no employer at all, and a paragraph switching '
-            'employer\n'
-            '   without naming the new one — never a back-referring sentence inside an '
-            'already-anchored\n'
-            '   run. The two halves reach you with different evidence:\n'
+            '   one PARAGRAPH, not the sentence (#565). The run names its employer once, in its first\n'
+            '   sentence, at or before the first claim it owns; later sentences of the SAME paragraph\n'
+            '   may refer back ("Dort", "There"); the carry never crosses a paragraph break, so a new\n'
+            '   paragraph names the employer again. Raise a finding only where the RUN names no owner\n'
+            '   for a position-owned claim, where a back-reference crosses a paragraph break (a\n'
+            '   paragraph switching employer without naming the new one), or where the run names the\n'
+            '   WRONG owner. A later sentence of a run that already names its employer is anchored:\n'
+            '   never flag it, and never ask for the name in that sentence. The two halves reach you\n'
+            '   with different evidence:\n'
             '   2a. A FIGURE. The FIGURE OWNERSHIP block settles anchor PRESENCE, per SENTENCE: '
             'where\n'
             "       it names the employer a figure's own sentence names, you may NOT report that\n"
             '       figure as unanchored. Whether that is the RIGHT employer, against the same '
             "line's\n"
             '       owner list, stays yours. Where it states no anchor nothing is settled — the\n'
-            "       sentence may be carrying its paragraph's anchor; judge as 2b.\n"
+            "       sentence may be carrying its paragraph's anchor; judge the run, as 2b.\n"
             '   2b. NO FIGURE — a tenure, a title, a scope of duty, an outcome stated without a\n'
             '       number. No block covers this half, and 2a being answered says nothing about it;\n'
             '       ask the paragraph question of it.\n'
         ),
         'block:figure_closer': (
-            'Any claim the writer rewrites MUST name, in its own sentence, the employer it belongs '
-            'to — an unanchored claim escapes every check that runs after you. Never ask for a '
-            'figure to be invented, moved to a position this list does not name, or added to reach a '
-            'number.'
+            'A claim the writer re-anchors stands in a paragraph run whose first sentence names the '
+            'employer it belongs to; a later sentence of that run refers back and needs no name of '
+            'its own. Never ask for a figure to be invented, moved to a position this list does not '
+            'name, or added to reach a number.'
         ),
     }),
     rewriter=Wording({
@@ -164,7 +165,11 @@ _ANCHOR_RUN = Rule(
             '  "There"). Do NOT repeat the name in every sentence; do NOT let a back-reference cross '
             'a\n'
             '  paragraph break, and do NOT patch NEW content into a paragraph whose run belongs to a\n'
-            '  different employer — open a new paragraph, or name the employer again. An unanchored\n'
+            '  different employer — open a new paragraph, or name the employer again. Meet a finding\n'
+            "  about a missing employer at the first sentence of the claim's run — also when the\n"
+            '  finding quotes a later sentence — and a finding about a wrong employer by moving the\n'
+            '  claim into a run that names its owner, or opening one; never by adding the name to a\n'
+            '  later sentence of a run that already names it. An unanchored\n'
             '  PARAGRAPH is the one shape nothing downstream can check: in a letter naming more than '
             'one\n'
             '  employer, the post-generation attribution guards FAIL OPEN on a sentence that names '
@@ -178,7 +183,8 @@ _ANCHOR_RUN = Rule(
             '  sidestep this rule; restore it WITH its correct anchor instead.\n'
         ),
         'block:letter_figure_finding': (
-            'Re-anchor the claim to the employer it belongs to, or drop the borrowed figure and keep '
+            'Put the claim in a paragraph run whose first sentence names the employer it belongs to '
+            '(move it there, or open that run with the name), or drop the borrowed figure and keep '
             'the rest.'
         ),
     }),
@@ -193,8 +199,15 @@ _ANCHOR_RUN = Rule(
     blocks='blocking',
     key_terms=('employer run', 'paragraph run', 'anchor', 'back-reference', 'Dort'),
     markets=ALL,
-    legacy=True,
-    note="L2. The judge wording is the placement fragment of ADR-103's pinned constants.",
+    legacy=False,
+    note=(
+        "L2. The judge wording is the placement fragment of ADR-103's pinned constants. "
+        "Family 2 (employer run): every audience says the judge's bar — the run names its "
+        "employer once, in its first sentence; later sentences refer back; a new paragraph "
+        "names it again. The author wording already said it and is unchanged. Removed: the "
+        "figure closer's 'in its own sentence' and the code finding's 'this sentence does not "
+        "name that employer' (per-sentence demands, C-L3/C-R2)."
+    ),
 )
 
 _TITLES_NAMES = Rule(

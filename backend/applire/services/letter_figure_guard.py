@@ -1007,7 +1007,12 @@ def letter_figure_findings(letter_data: dict[str, Any], profile: Any) -> list[di
 
     Same machinery, same firing rule (``_guard_paragraph`` per paragraph; its
     rewritten text is discarded). Each finding: ``raw``, ``kind``, ``sentence``,
-    ``foreign_owners``, ``paragraph_index``. Pure; never logs a removal."""
+    ``foreign_owners``, ``paragraph_index``, ``foreign_owner_labels``, and where the
+    letter PLACES the figure (ADR-104 family 2, the employer run): ``placed_by`` —
+    ``"sentence"`` when the sentence itself names one employer, ``"letter"`` when the
+    letter names only one — and ``placed_label``, that employer's name. Read after the
+    firing rule, never part of it: the finding's text says what the predicate found
+    instead of asking for a name in the sentence. Pure; never logs a removal."""
     body = (letter_data or {}).get("body") or {}
     paragraphs = body.get("paragraphs") if isinstance(body, dict) else None
     if not paragraphs:
@@ -1028,6 +1033,14 @@ def letter_figure_findings(letter_data: dict[str, Any], profile: Any) -> list[di
             d["foreign_owner_labels"] = sorted(
                 {labels.get(o, "another position") for o in d["foreign_owners"]}
             )
+            placed = _find_employer_anchor(d["sentence"], candidates)
+            if placed is not None:
+                d["placed_by"] = "sentence"
+            elif len(letter_named_ids) == 1:
+                placed, d["placed_by"] = next(iter(letter_named_ids)), "letter"
+            else:  # pragma: no cover - the firing rule fires on one of the two only
+                d["placed_by"] = None
+            d["placed_label"] = labels.get(placed, "another employer") if placed else None
         findings.extend(dropped)
     return findings
 
