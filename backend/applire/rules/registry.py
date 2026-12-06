@@ -386,26 +386,40 @@ _REDUNDANCY = Rule(
     author=Wording({
         W: (
             'And never\n'
-            '    re-state content another paragraph of the letter already covers — one fact, one '
-            'paragraph.\n'
+            '    state the same fact, achievement or figure twice, in two paragraphs or twice in one —\n'
+            '    one fact, one place. Within a paragraph that has named an employer or a project, a\n'
+            '    back-reference ("there", "dort", "in that role") carries a later mention of it.\n'
         ),
     }),
     reviewer=Wording({
         R: (
             '6. REDUNDANCY. Flag any place where the letter states the same fact, achievement or\n'
-            '   employer name more than once — one measure or project restated in two paragraphs, or '
-            'a\n'
-            '   name repeated where a back-reference would carry it. A failure of this check is\n'
+            '   figure more than once — in two paragraphs or twice in one — or repeats a name where a\n'
+            '   back-reference ("there", "dort", "in that role") would carry it. A back-reference to\n'
+            '   something already stated is the remedy, never a finding. A failure of this check is\n'
             '   blocking like any other.'
         ),
     }),
-    rewriter=None,
+    rewriter=Wording({
+        C + "#s.redundancy": (
+            '- A REDUNDANCY FINDING (#668) is met by keeping the fact ONCE, in the sentence that\n'
+            '  states it with its employer and figures, and cutting the other mention or turning it\n'
+            '  into a back-reference ("there", "dort", "in that role"). Never drop the fact itself or\n'
+            '  one of its figures to remove a repeat.\n'
+        ),
+    }),
     judge=None,
     blocks='blocking',
-    key_terms=('one fact, one paragraph', 'REDUNDANCY', 'same fact'),
+    key_terms=('one fact, one place', 'REDUNDANCY', 'same fact', 'back-reference'),
     markets=ALL,
-    legacy=True,
-    note='L16.',
+    legacy=False,
+    note=(
+        'L16. Bundle L-E: the writer states the reviewer\'s bar (the same fact, in two '
+        'paragraphs or twice in one; a back-reference carries a later mention), the reviewer '
+        'names the back-reference as the remedy and never a finding, and the corrector gets the '
+        'fix shape (keep the fact once with its figures). The CV redundancy entry (Q-R5) waits '
+        'for C-B.'
+    ),
 )
 
 _EMPLOYER_FACTS_SOURCE = Rule(

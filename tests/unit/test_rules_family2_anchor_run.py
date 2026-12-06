@@ -137,11 +137,13 @@ def test_the_rewriter_meets_an_anchor_finding_at_the_runs_first_sentence():
 
 
 def test_the_redundancy_pair_agrees_and_redundancy_keeps_its_wording():
-    """Check 6 (#668) flags "a name repeated where a back-reference would carry it";
-    family 2 leaves it as it was and asks for nothing check 6 would flag."""
+    """Check 6 (#668) flags a name repeated where a back-reference would carry it (bundle
+    L-E reworded it: "repeats a name where a back-reference … would carry it"); family 2
+    asks for nothing check 6 would flag."""
     red = _wordings("redundancy")
-    reviewer = next(t for k, t in red.items() if k.startswith("reviewer@"))
-    assert "a name repeated where a back-reference would carry it" in reviewer
+    reviewer = " ".join(next(t for k, t in red.items() if k.startswith("reviewer@")).split())
+    assert "repeats a name where a back-reference" in reviewer
+    assert "would carry it" in reviewer
     anchor = _wordings("anchor.run")
     assert "never ask for the name in that sentence" in \
         anchor["reviewer@cover_letter:reviewer|letter_terminal_review:reviewer"]

@@ -100,7 +100,8 @@ SPANS: tuple[Span, ...] = (
     Span("availability.input", "author", W + "#s.testimony",
          "  * AVAILABILITY / CONCURRENT COMMITMENTS:", "beyond what PRE-GENERATION INPUTS states.\n"),
     Span("redundancy", "author", W,
-         "And never\n    re-state content", "one fact, one paragraph.\n"),
+         "And never\n    state the same fact", "a later mention of it.\n",
+         base_start="And never\n    re-state content", base_end="one fact, one paragraph.\n"),
     Span("limits.stated", "author", W,
          "- STATED LIMITS — BOTH DIRECTIONS", "never belongs in the honest-gap paragraph."),
     Span("withheld.detail", "author", W,
@@ -221,6 +222,10 @@ SPANS: tuple[Span, ...] = (
     # bundle L-D (family 14): the corrector's fix bar, ahead of A FIGURE KEEPS WHAT IT COUNTS.
     Span("fix.keeps_claim", "rewriter", C + "#s.fix",
          "- A FINDING IS MET BY FIXING THE CLAIM (ADR-021, #565)", "still goes, as above.\n",
+         base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
+    # bundle L-E (redundancy, #668): the fix shape of a redundancy finding.
+    Span("redundancy", "rewriter", C + "#s.redundancy",
+         "- A REDUNDANCY FINDING (#668)", "to remove a repeat.\n",
          base_start=_FIGURE_COUNTS, base_end=_FIGURE_COUNTS, mode="before"),
     # bundle L-D (family 3): A FIGURE KEEPS WHAT IT COUNTS, byte-identical (the rows above
     # insert before it, so it comes last).

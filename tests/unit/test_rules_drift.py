@@ -345,7 +345,7 @@ SAME_CASE = [
     ("titles.names", r"title is a name", r"Titles are names"),
     ("employer.facts_source", r"JOB DESCRIPTION", r"job_description"),
     ("employer.ended_station", r"present-tense", r"present tense"),
-    ("redundancy", r"one fact, one paragraph", r"same fact"),
+    ("redundancy", r"same fact", r"same fact"),  # bundle L-E: the writer states the reviewer's bar
     ("ledger.do_not_claim", r"has, has done, or knows", r"has, has done, or knows"),
     ("ledger.listed_only", r"list of tools or methods", r"list of tools or methods"),
     ("figure.cause", r"caused the result", r"caused the result"),  # bundle L-D (family 3)
