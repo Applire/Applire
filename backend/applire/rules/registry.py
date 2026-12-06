@@ -40,7 +40,7 @@ or the CV step before it enters.
 
 from __future__ import annotations
 
-from applire.rules.legacy import C, CR, CW, E, J, R, T, W
+from applire.rules.legacy import C, CR, CW, E, EDITORS, J, R, T, W
 from applire.rules.model import ALL, Rule, Wording, validate_registry
 
 _LETTER_LENGTH = Rule(
@@ -889,6 +889,78 @@ _SCOPE_POSITIONING = Rule(
     ),
 )
 
+_LANGUAGE_DOCUMENT = Rule(
+    id='language.document',
+    documents=frozenset({'letter'}),
+    owner='ADR-094 cl. L (US369), W1-2',
+    needs=(),
+    author=Wording({
+        'block:language_opener': (
+            'You are an expert DACH career coach writing a cover letter whose document language is {{round:name}}. Every sentence of the letter body is written in {{round:name}} — whatever language the job description, the candidate profile, the testimony or these instructions are written in. A name — an employer, product, tool, standard or certification — keeps its recorded form in every language; only descriptive words are translated.\n'
+        ),
+        'block:condense_language': (
+            'Write every sentence in {{round:name}}.'
+        ),
+    }),
+    reviewer=Wording({
+        R: (
+            '   - THE DOCUMENT LANGUAGE (L18). Every sentence of the letter body is written in the\n'
+            '     document language, whatever language the job description, the profile or the\n'
+            '     testimony is written in: a sentence or clause in another language is a finding —\n'
+            '     QUOTE it and ask for it in the document language, same facts. A name — an employer,\n'
+            '     product, tool, standard or certification — keeps its recorded form in every\n'
+            '     language: in that form it is never a language finding, and a name rewritten into a\n'
+            '     form the source does not record (a translated employer or product name) is one.\n'
+        ),
+        'block:language_check': (
+            'Each of these sentences is a blocking issue: ask for it in {{round:name}}, same facts. '
+            'Names (employers, titles, products, certifications) are not sentences and are never '
+            'part of this finding.'
+        ),
+        'block:language_check#whole': (
+            'The letter as a whole is written in the wrong language. That is a blocking issue: set '
+            'approved=false and ask for the whole letter in {{round:name}}, same facts, same '
+            'structure.'
+        ),
+    }),
+    rewriter=Wording({
+        'block:document_language': (
+            'DOCUMENT LANGUAGE: {{round:name}}. Every sentence of the letter body you return is '
+            'written in {{round:name}}. A name — an employer, product, tool, standard or '
+            'certification — keeps its recorded form in every language; only descriptive words are '
+            'translated.'
+        ),
+        'block:language_finding': (
+            'Rewrite these sentence(s) in {{round:name}}, same facts: {{round:quotes}}'
+        ),
+        'block:language_finding#whole': (
+            'The whole letter is not written in {{round:name}}: rewrite every sentence in '
+            '{{round:name}}, keeping every fact, figure and paragraph.'
+        ),
+        E: (
+            'Write in the OUTPUT LANGUAGE.'
+        ),
+        EDITORS: (
+            'Write in the OUTPUT LANGUAGE, the language the passage is already in; never translate.'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('THE DOCUMENT LANGUAGE (L18)', 'keeps its recorded form'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        "L18. Bundle L-E: enters with a reviewer wording (SG-24, under check 5 beside the code "
+        "check's block). One bar for every audience: every body sentence in the document "
+        "language, and a name keeps its recorded form (job titles are titles.names, W1-2). The "
+        "writer's opener and the corrector's DOCUMENT LANGUAGE line state the names sentence; "
+        "the condense line, the code check's block and finding sentences, the delivery edit's "
+        "rule 4 and the editors' never-translate move byte-identical. The predicate "
+        "(utils.language_detection.item_language_mismatch) is unchanged. MD-Q14 stays a ruled "
+        "known limit."
+    ),
+)
+
 _FIGURE_EQUALITY = Rule(
     id='figure.equality',
     documents=frozenset({'letter', 'cv'}),
@@ -1472,6 +1544,7 @@ REGISTRY: tuple[Rule, ...] = (
     _GAP_LADDER,
     _PINNED_VERBATIM,
     _SCOPE_POSITIONING,
+    _LANGUAGE_DOCUMENT,
     _FIGURE_EQUALITY,
     _FIGURE_CAUSE,
     _FIGURE_WHOLE_CAREER,
@@ -1486,7 +1559,6 @@ REGISTRY: tuple[Rule, ...] = (
 
 #: The rules of the inventory (arc42 §5.3.41) NOT in the registry, with the reason.
 RULES_LEFT_OUT: dict[str, str] = {
-    "L18 language.document (letter)": "needs a ruling (SG-24): the writer's opener, the corrector's DOCUMENT LANGUAGE line and the delivery edit's OUTPUT LANGUAGE state it; no letter reviewer wording.",
     "L19 closing.paragraph": "no recorded owner (ADR-104 cl. 7: owner to be recorded before it enters).",
     "V4 cv.skills_list": "needs a ruling (SG-24): the writer's rule 7 and the judge state it; the reviewer has only the code check's text.",
     "V5 cv.role_budget": "needs a ruling (SG-24): the writer's rule 9 and the corrector; the reviewer has only the code check (cv.role_budget).",

@@ -47,6 +47,9 @@ R = "cover_letter:reviewer|letter_terminal_review:reviewer"
 T = "letter_terminal_review:reviewer"
 C = "cover_letter:corrector|letter_terminal_review:corrector"
 E = "review_delivery:edit"
+#: The passage editors (``prompts/review_rewrite``): one text for the CV and the letter
+#: (ADR-066), assembled from the letter's default configuration like the delivery edit.
+EDITORS = "review_rewrite:editor|review_rewrite:letter_editor"
 J = "statement_check:letter|statement_check:cv"
 CW = "cv:writer"
 CR = "cv_tailoring:reviewer|cv_terminal_review:reviewer"
@@ -168,6 +171,11 @@ SPANS: tuple[Span, ...] = (
     Span("ledger.missing_term", "reviewer", R,
          "   - COVERAGE IS NOT A FINDING:", "Grounding outranks coverage, always.\n"),
     # bundle L-B (family 9, SG-24): the reviewer's listed-only wording, after DO NOT CLAIM.
+    # bundle L-E (L18, SG-24): the document language, the last bullet of check 5.
+    Span("language.document", "reviewer", R,
+         "   - THE DOCUMENT LANGUAGE (L18).", "(a translated employer or product name) is one.\n",
+         base_start="QUOTE the draft words carrying it.\n",
+         base_end="QUOTE the draft words carrying it.\n", mode="after"),
     Span("ledger.listed_only", "reviewer", R,
          "   - LISTED-ONLY TERMS (ruling V-1). A CLAIMABLE", "a term to be\n     added.\n",
          base_start="QUOTE the draft words carrying it.\n",
@@ -232,6 +240,9 @@ SPANS: tuple[Span, ...] = (
     Span("figure.whole_career", "rewriter", C,
          _FIGURE_COUNTS, "in its own sentence as it stood.\n"),
     # ── the delivery edits (base: the role-text template in prompts/review_rewrite) ──
+    Span("language.document", "rewriter", E, "Write in the OUTPUT LANGUAGE.", "Write in the OUTPUT LANGUAGE."),
+    Span("language.document", "rewriter", EDITORS,
+         "Write in the OUTPUT LANGUAGE, the language the passage is already in;", "never translate."),
     Span("figure.equality", "rewriter", E,
          "2. Add nothing:", "PROFILE EXCERPT states it.\n",
          base_start="<<figure.equality>>", base_end="<<figure.equality>>"),

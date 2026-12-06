@@ -254,14 +254,19 @@ Rules:
 #      of its recorded alternate forms, picked for the document language — never a
 #      free translation.
 
-_V2_OPENER = (
-    "You are an expert DACH career coach writing a cover letter whose document "
-    "language is {name}. Every sentence of the letter body is written in {name} — "
-    "whatever language the job description, the candidate profile, the testimony "
-    "or these instructions are written in.\n"
+#: The opener's language sentence is the registry entry ``language.document`` (ADR-104,
+#: bundle L-E, ``block:language_opener``); the output-format line stays here.
+_V2_OPENER_FORMAT = (
     "Output ONLY a single valid JSON object. No markdown, no explanation, no prose "
     "outside the JSON.\n"
 )
+
+
+def _v2_opener(name: str, rule_set: "RuleSet | None") -> str:
+    from applire.rules import block_text
+
+    return block_text("language.document", "block:language_opener", rule_set=rule_set, kind="letter",
+                      values={"name": name}) + _V2_OPENER_FORMAT
 
 _V2_SCHEMA = """
 The JSON must match this schema exactly:
@@ -378,7 +383,7 @@ def build_system_prompt(
     rules = rules.replace(_V1_OVERSTATE_ANCHOR, _V1_OVERSTATE_ANCHOR + _V2_TARGET_RULE)
     rules = rules + "\n- " + V2_CLOSING_RULE + "\n- " + _V2_LISTED_ONLY_SLOT + "\n"
     rules = assemble(site, rules, rule_set or default_rule_set("letter", language=language))
-    return _V2_OPENER.format(name=language_name(language)) + _V2_SCHEMA + "\n" + rules
+    return _v2_opener(language_name(language), rule_set) + _V2_SCHEMA + "\n" + rules
 
 
 #: How many positions / bullets per position the CANDIDATE PROFILE block carries.
@@ -931,7 +936,7 @@ def build_condense_prompt(
             # language" let the 10-12 weak-tier condense switch an English letter
             # to German (it ran on the German-opening writer system prompt).
             "Keep the same JSON structure, tone, recipient and factual claims. "
-            f"Write every sentence in {_language_name(language)}."
+            + _rule_block("language.document", "block:condense_language", name=_language_name(language))
         ] if language else [
             "Keep the same JSON structure, the same language, tone, recipient and factual claims.",
         ]),

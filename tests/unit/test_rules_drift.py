@@ -347,7 +347,8 @@ SAME_CASE = [
     ("employer.ended_station", r"present-tense", r"present tense"),
     ("redundancy", r"same fact", r"same fact"),
     ("pinned.verbatim", r"never extend", r"never extended"),  # bundle L-E
-    ("scope.positioning", r"posting's own figure", r"posting's own figure"),  # bundle L-E  # bundle L-E: the writer states the reviewer's bar
+    ("scope.positioning", r"posting's own figure", r"posting's own figure"),  # bundle L-E
+    ("language.document", r"recorded form", r"recorded form"),  # bundle L-E (L18, SG-24)  # bundle L-E: the writer states the reviewer's bar
     ("ledger.do_not_claim", r"has, has done, or knows", r"has, has done, or knows"),
     ("ledger.listed_only", r"list of tools or methods", r"list of tools or methods"),
     ("figure.cause", r"caused the result", r"caused the result"),  # bundle L-D (family 3)
@@ -649,6 +650,7 @@ INVENTORY = {
     "availability.input": {"letter"}, "redundancy": {"letter"}, "employer.facts_source": {"letter"},
     "employer.ended_station": {"letter"}, "limits.stated": {"letter"}, "withheld.detail": {"letter"},
     "gap.ladder": {"letter"}, "pinned.verbatim": {"letter"}, "scope.positioning": {"letter", "cv"},
+    "language.document": {"letter"},  # bundle L-E (L18, SG-24)
     "figure.equality": {"letter", "cv"}, "fix.keeps_claim": {"letter", "cv"},  # bundle L-D (Q-R2)
     "figure.cause": {"letter"}, "figure.whole_career": {"letter"},  # bundle L-D (family 3, SG-24)
     "ledger.missing_term": {"letter", "cv"}, "ledger.do_not_claim": {"letter", "cv"},
@@ -665,9 +667,9 @@ def test_every_left_out_row_names_its_reason_and_is_not_in_the_registry():
     from applire.rules.registry import RULES_LEFT_OUT
 
     ids = {r.id for r in REGISTRY}
-    assert len(RULES_LEFT_OUT) == 7  # bundle L-B: L8 listed_only entered; L-D: L3, L4 entered
+    assert len(RULES_LEFT_OUT) == 6  # L-B: L8 entered; L-D: L3, L4; L-E: L18
     for row, reason in RULES_LEFT_OUT.items():
         assert reason.strip(), row
         assert row.split()[1] not in ids, row
     sg24 = [row for row, reason in RULES_LEFT_OUT.items() if "SG-24" in reason]
-    assert len(sg24) >= 4, "the author-without-reviewer rows wait on a ruling, not an invented wording"
+    assert len(sg24) >= 3, "the author-without-reviewer rows wait on a ruling, not an invented wording"

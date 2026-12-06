@@ -174,18 +174,12 @@ def render_letter_language_block(fact: LetterLanguageFact) -> str:
         f"not an opinion): the document language is {name}. "
         f"{len(fact.foreign)} of {fact.checked} body sentences are NOT written in {name}.",
     ]
-    if fact.majority_foreign:
-        lines.append(
-            f"The letter as a whole is written in the wrong language. That is a "
-            f"blocking issue: set approved=false and ask for the whole letter in {name}, "
-            "same facts, same structure."
-        )
-    else:
-        lines.append(
-            f"Each of these sentences is a blocking issue: ask for it in {name}, "
-            "same facts. Names (employers, titles, products, certifications) are not "
-            "sentences and are never part of this finding."
-        )
+    from applire.rules import block_text
+
+    # ADR-104 bundle L-E: the rule sentences are the registry entry ``language.document``.
+    lines.append(block_text("language.document",
+                            "block:language_check#whole" if fact.majority_foreign else "block:language_check",
+                            kind="letter", values={"name": name}))
     for f in fact.foreign[:_QUOTE_LIMIT]:
         lines.append(f'  - "{f.sentence}"')
     if len(fact.foreign) > _QUOTE_LIMIT:
@@ -228,12 +222,15 @@ def letter_language_issues_fn(
         if fact.clean:
             return []
         name = language_name(fact.language)
+        from applire.rules import block_text
+
         quotes = " ".join(f'"{f.sentence}"' for f in fact.foreign[:_QUOTE_LIMIT])
         scope = (
-            f"The whole letter is not written in {name}: rewrite every sentence in {name}, "
-            "keeping every fact, figure and paragraph."
+            block_text("language.document", "block:language_finding#whole", kind="letter",
+                       values={"name": name})
             if fact.majority_foreign
-            else f"Rewrite these sentence(s) in {name}, same facts: {quotes}"
+            else block_text("language.document", "block:language_finding", kind="letter",
+                            values={"name": name, "quotes": quotes})
         )
         return [
             ReviewIssue(

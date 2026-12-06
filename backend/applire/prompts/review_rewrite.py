@@ -48,6 +48,16 @@ each per round — ``tests/files/review_rewrite/cases.json``):**
 
 from __future__ import annotations
 
+def _editor_prompt(base: str) -> str:
+    """A passage editor's system prompt with the document rules spliced in (ADR-104,
+    bundle L-E: the never-translate sentence is ``language.document``). One text serves
+    the CV and the letter editors; it is assembled from the letter's default configuration."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble("review_rewrite:letter_editor", base, default_rule_set("letter"))
+
+
 REVIEW_REWRITE_SYSTEM_PROMPT = """\
 You remove wording from one passage of a job-application document — a CV section or \
 one paragraph of a cover letter. The candidate's profile does not back that wording \
@@ -87,6 +97,7 @@ markers. Add no heading and no blank line. Write in the OUTPUT LANGUAGE, the lan
 the passage is already in; never translate.
 7. Output only the edited passage exactly as it should now read: no commentary, no \
 quotation marks around it, no markdown."""
+REVIEW_REWRITE_SYSTEM_PROMPT = _editor_prompt(REVIEW_REWRITE_SYSTEM_PROMPT)
 
 
 
@@ -132,6 +143,7 @@ Write in the OUTPUT LANGUAGE, the language the passage is already in; never \
 translate.
 6. Output only the edited passage exactly as it should now read: no commentary, no \
 quotation marks around it, no markdown."""
+REVIEW_FIGURE_REWRITE_SYSTEM_PROMPT = _editor_prompt(REVIEW_FIGURE_REWRITE_SYSTEM_PROMPT)
 
 
 #: Layout description per passage kind — rule 6 points at it. Keyed by the

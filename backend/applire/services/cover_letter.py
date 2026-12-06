@@ -2479,9 +2479,13 @@ async def _render_cover_letter_body(
                         _name = language_name(detected_language)
                         from applire.prompts.cover_letter import V2_CLOSING_RULE
 
+                        from applire.rules import block_text as _block_text
+
+                        _doc_lang = _block_text("language.document", "block:document_language",
+                                                rule_set=letter_rules, kind="letter",
+                                                values={"name": _name})
                         block = (
-                            f"{block}\n\nDOCUMENT LANGUAGE: {_name}. Every sentence of the "
-                            f"letter body you return is written in {_name}.\n\n"
+                            f"{block}\n\n{_doc_lang}\n\n"
                             f"CLOSING: {V2_CLOSING_RULE}"
                         )
                     return f"{prompt}\n\n{block}"
@@ -3445,11 +3449,15 @@ def _v2_checks_fn(compose_fn, *, profile_json, keyword_ledger, denied_concepts, 
         if not fact.clean:
             name = language_name(fact.language)
             quotes = " ".join(f'"{f.sentence}"' for f in fact.foreign[:3])
+            from applire.rules import block_text as _block_text
+
+            # ADR-104 bundle L-E: the remedy is the registry entry ``language.document``.
             remedy = (
-                f"The whole letter is not written in {name}: rewrite every sentence in "
-                f"{name}, keeping every fact, figure and paragraph."
+                _block_text("language.document", "block:language_finding#whole", kind="letter",
+                            values={"name": name})
                 if fact.majority_foreign
-                else f"Rewrite these sentence(s) in {name}, same facts: {quotes}"
+                else _block_text("language.document", "block:language_finding", kind="letter",
+                                 values={"name": name, "quotes": quotes})
             )
             out.append(CheckFinding(
                 check="letter.language",
