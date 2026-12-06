@@ -886,14 +886,16 @@ _LEDGER_MISSING_TERM = Rule(
         ),
     }),
     rewriter=Wording({
-        # bundle L-B (family 4, C-L4): the letter corrector's keep list is the
-        # condense's soft list; the CV keeps its wording until C-B (the CV is byte-identical).
+        # bundle L-B (family 4, C-L4; middle form, MD-RR20): a kept sentence carries its
+        # term over; a cut sentence's term moves only into a kept sentence that carries its
+        # evidence. The CV keeps its wording until C-B (the CV is byte-identical).
         'block:coverage_retention#letter': (
-            'Keep each of them only where it sits inside a sentence that carries its evidence (the '
-            'employer, the action, the result): a sentence you rewrite carries its grounded term '
-            'over. Never gather terms into a list or an enumeration, and never move them into the '
-            'closing paragraph; if a term loses its sentence while you shorten or correct, drop the '
-            'term — the person sees what is still missing as an optional note. Grounding strictly '
+            'Keep each of them: a sentence you keep or rewrite carries its grounded term over. '
+            'When you cut a sentence, move each grounded term it carried into a sentence you keep, '
+            'but only where it then sits inside a sentence that carries its evidence (the employer, '
+            'the action, the result); if no kept sentence does, drop the term — the person sees '
+            'what is still missing as an optional note. Never gather terms into a list or an '
+            'enumeration, and never move them into the closing paragraph. Grounding strictly '
             'outranks coverage: no term may be kept by writing something untrue.'
         ),
         'block:coverage_retention': (

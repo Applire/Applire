@@ -97,6 +97,10 @@ def test_f4_the_letter_correctors_keep_list_is_the_condenses_soft_list():
     flat = _flat(block)
     assert "inside a sentence that carries its evidence" in flat
     assert "drop the term" in flat and "no term may be kept by writing something untrue" in flat
+    # middle form (MD-RR20): a kept sentence keeps its term; a cut sentence's term moves
+    # only into a kept sentence that carries its evidence.
+    assert "a sentence you keep or rewrite carries its grounded term over" in flat
+    assert "move each grounded term it carried into a sentence you keep" in flat
 
 
 def test_f4_the_cv_keeps_its_keep_list_until_c_b():
