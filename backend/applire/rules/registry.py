@@ -608,6 +608,12 @@ _WITHHELD_DETAIL = Rule(
             'never\n'
             '  write the withholding into the letter (DEL-1).\n'
         ),
+        # bundle L-C (family 12): the same bar in the stated-limits entry.
+        'block:not_owed': (
+            'A statement that only withholds detail ("kann ich nicht nennen", no figure or '
+            'example given) is NOT a limit: use the detail it gives, and never write the '
+            'withholding into the letter (RULING DEL-1).'
+        ),
     }),
     reviewer=Wording({
         R: (
@@ -627,8 +633,8 @@ _WITHHELD_DETAIL = Rule(
     blocks='blocking',
     key_terms=('withholds detail', 'kann ich nicht nennen', 'Withheld detail'),
     markets=ALL,
-    legacy=True,
-    note='L13.',
+    legacy=False,
+    note='L13. Bundle L-C (family 12): the stated-limits entry reads its DEL-1 sentence from here.',
 )
 
 _GAP_LADDER = Rule(

@@ -898,20 +898,13 @@ _STATED_LIMITS_CONSTRAINT = (
 # wrote both denials in. Replayed on those reviewer rounds (gpt-6-luna, n=37 per arm):
 # a demand for a limit sentence 4/37 -> 1/37 (round 184: 4/13 -> 0/13); the
 # terminal reviewer on the two-denial draft flagged them 0/5 -> 2/5.
-#: RULING DEL-1: the withholding sentence of the stated-limits entry.
-_WITHHOLDING_NOT_OWED = (
-    "A statement that only withholds detail (\"kann ich nicht nennen\", no figure or "
-    "example given) is NOT a limit: use the detail it gives, and never write the "
-    "withholding into the letter (RULING DEL-1)."
-)
-
-
 def _stated_limits_not_owed() -> str:
-    """ADR-104 bundle L-C (family 5): the instruction is the ``limits.stated`` entry's
-    wording (was the constant ``_STATED_LIMITS_NOT_OWED``), then DEL-1's sentence."""
+    """ADR-104 bundle L-C (families 5 and 12): the instruction is the ``limits.stated`` and
+    ``withheld.detail`` entries' wordings (was the constant ``_STATED_LIMITS_NOT_OWED``)."""
     from applire.rules import block_text
 
-    return block_text("limits.stated", "block:not_owed", kind="letter") + " " + _WITHHOLDING_NOT_OWED
+    return (block_text("limits.stated", "block:not_owed", kind="letter") + " "
+            + block_text("withheld.detail", "block:not_owed", kind="letter"))
 
 
 def _constraining_stated_limits_entry(limits: list[str]) -> dict:
