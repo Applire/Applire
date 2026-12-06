@@ -105,7 +105,7 @@
    "system_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
  ],
- "captured_from": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a; re-captured at family 2 (employer run): block:figure_ownership, block:letter_figure_finding; at bundle L-A (family 6): block:role_titles",
+ "captured_from": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a; re-captured at family 2 (employer run): block:figure_ownership, block:letter_figure_finding; at bundle L-A (family 6): block:role_titles; at bundle L-B (family 4): block:coverage_retention (the letter's soft list)",
  "scenario": "blocks",
  "texts": {
   "34e4bebffb82c9ab6870221f4a08aa7c7f4361d263710fedba432512e659a3b7": "the CV does not carry \"Apache Kafka\" in any work-entry or project bullet — a hiring reviewer reads this requirement as unmet. Surface it as narrative in a bullet under the work entry the evidence belongs to, in the candidate's own terms. A skills-list entry does NOT satisfy this. If surfacing it would stretch beyond that evidence, leave it out — grounding outranks coverage, and never fabricate to close a gap.",

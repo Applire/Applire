@@ -62,7 +62,8 @@ CAPTURED_FROM = {
                  "final review, truth round); at the family-2 re-measure (MD-RR17): the writer and condense "
                  "systems, both reviewer systems (check 2b), every corrector system"
                  "; at bundle L-A (families 6, 8, 11, 13): both reviewer systems (titles, availability, ended station), every corrector system (titles, availability, ended station, employer facts), every reviewer and corrector user prompt (the RECORDED JOB TITLES block)"
-                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list)",
+                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list)"
+                 "; at bundle L-C (family 7): the writer user prompt, every reviewer and corrector user prompt (the gap ladder's sentence rule), every corrector system (PRESERVE)",
     "letter_de_availability": "6eb5d908, re-captured at family 1 (length): writer system+user, both "
                               "reviewers system+user, condense system; at family 2 (employer run): "
                               "both reviewers system+user (check 2, the figure closer), every "
@@ -70,7 +71,8 @@ CAPTURED_FROM = {
                               "re-measure (MD-RR17): the writer and condense systems, both reviewer "
                               "systems (check 2b), every corrector system"
                               "; at bundle L-A (families 6, 8, 11, 13): both reviewer systems (titles, availability, ended station), every corrector system (titles, availability, ended station, employer facts), every reviewer and corrector user prompt (the RECORDED JOB TITLES block)"
-                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list)",
+                 "; at bundle L-B (families 4, 9, 10): both reviewer systems (listed-only), every corrector system (DO NOT CLAIM), every corrector user prompt (the keep list)"
+                 "; at bundle L-C (family 7): the writer user prompt, every reviewer and corrector user prompt (the gap ladder's sentence rule), every corrector system (PRESERVE)",
 }
 
 
