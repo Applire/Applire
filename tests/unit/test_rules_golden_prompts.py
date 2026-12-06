@@ -58,11 +58,14 @@ CAPTURED_FROM = {
     "letter_en": "6eb5d908, re-captured at family 1 (length): writer system+user, both reviewers "
                  "system+user, condense system; at family 2 (employer run): both reviewers "
                  "system+user (check 2, the figure closer), every corrector system (drafting, "
-                 "final review, truth round)",
+                 "final review, truth round); at the family-2 re-measure (MD-RR17): the writer and condense "
+                 "systems, both reviewer systems (check 2b), every corrector system",
     "letter_de_availability": "6eb5d908, re-captured at family 1 (length): writer system+user, both "
                               "reviewers system+user, condense system; at family 2 (employer run): "
                               "both reviewers system+user (check 2, the figure closer), every "
-                              "corrector system (drafting, final review, truth round)",
+                              "corrector system (drafting, final review, truth round); at the family-2 "
+                              "re-measure (MD-RR17): the writer and condense systems, both reviewer "
+                              "systems (check 2b), every corrector system",
 }
 
 
