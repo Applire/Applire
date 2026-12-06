@@ -346,7 +346,8 @@ SAME_CASE = [
     ("employer.facts_source", r"JOB DESCRIPTION", r"job_description"),
     ("employer.ended_station", r"present-tense", r"present tense"),
     ("redundancy", r"same fact", r"same fact"),
-    ("pinned.verbatim", r"never extend", r"never extended"),  # bundle L-E  # bundle L-E: the writer states the reviewer's bar
+    ("pinned.verbatim", r"never extend", r"never extended"),  # bundle L-E
+    ("scope.positioning", r"posting's own figure", r"posting's own figure"),  # bundle L-E  # bundle L-E: the writer states the reviewer's bar
     ("ledger.do_not_claim", r"has, has done, or knows", r"has, has done, or knows"),
     ("ledger.listed_only", r"list of tools or methods", r"list of tools or methods"),
     ("figure.cause", r"caused the result", r"caused the result"),  # bundle L-D (family 3)
@@ -647,7 +648,7 @@ INVENTORY = {
     "letter.length": {"letter"}, "anchor.run": {"letter"}, "titles.names": {"letter"},
     "availability.input": {"letter"}, "redundancy": {"letter"}, "employer.facts_source": {"letter"},
     "employer.ended_station": {"letter"}, "limits.stated": {"letter"}, "withheld.detail": {"letter"},
-    "gap.ladder": {"letter"}, "pinned.verbatim": {"letter"}, "scope.positioning": {"letter"},
+    "gap.ladder": {"letter"}, "pinned.verbatim": {"letter"}, "scope.positioning": {"letter", "cv"},
     "figure.equality": {"letter", "cv"}, "fix.keeps_claim": {"letter", "cv"},  # bundle L-D (Q-R2)
     "figure.cause": {"letter"}, "figure.whole_career": {"letter"},  # bundle L-D (family 3, SG-24)
     "ledger.missing_term": {"letter", "cv"}, "ledger.do_not_claim": {"letter", "cv"},

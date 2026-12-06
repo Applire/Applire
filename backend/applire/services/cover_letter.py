@@ -2010,16 +2010,14 @@ async def _render_cover_letter_body(
                     # ADR-070 clause 3: the reviewer requires it (check 4), the corrector
                     # preserves it, and the "testimony" field grounds its figures for
                     # check 1 (a positioning testimony is a valid FIGURES source there).
+                    from applire.rules import block_text as _block_text
+
                     positioning_requested["scope_positioning"] = {
                         "testimony": scope_positioning_block,
                         "required": True,
-                        "instruction": (
-                            "REQUIRED content: state the candidate's real, attested scope "
-                            "honestly — grounded ONLY in the typed values and attested "
-                            "quote in 'testimony' above, as exactly what their stated "
-                            "unit/semantics say. NEVER state or imply the posting's own "
-                            "figure as something the candidate has done, led, or held. "
-                            "Its absence from the letter body is a review issue."
+                        "instruction": _block_text(
+                            "scope.positioning", "block:scope_instruction", rule_set=letter_rules,
+                            kind="letter",
                         ),
                     }
 

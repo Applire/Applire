@@ -823,11 +823,41 @@ _PINNED_VERBATIM = Rule(
 
 _SCOPE_POSITIONING = Rule(
     id='scope.positioning',
-    documents=frozenset({'letter'}),
+    documents=frozenset({'letter', 'cv'}),
     owner='ADR-070 (#562)',
     needs=(),
-    author=None,
+    # bundle L-E: the SCOPE POSITIONING block's rule text (one text for the CV and the
+    # letter writers, ADR-066) and the letter's positioning instruction.
+    author=Wording({
+        'block:scope_header': (
+            "=== POSITIONING: SCOPE (ADR-070) — the candidate's own scale evidence ===\n"
+            'The posting states a quantified scope requirement (team scope / budget). The\n'
+            "candidate's REAL scale evidence is listed below — it is the strongest available\n"
+            "answer to the posting's scale question, and it is REQUIRED content: state it\n"
+            'honestly and prominently, as exactly what its own unit/semantics say it is.\n'
+            "NEVER state or imply the posting's own figure as something the candidate has\n"
+            "done, led, or held — the posting's number is the employer's question; the\n"
+            "values below are the candidate's answer.\n"
+            'Each line below is labelled exactly what it is (#562): "typed vault value" is the\n'
+            'candidate\'s own recorded figure, NOT independently verified; only "attested in the\n'
+            'vault" is a verified quote — never call a typed value "attested".\n'
+            'For a CV: EVERY line below is carried in its matching role, its figure kept\n'
+            'verbatim. An "attested in the vault" line is a DIFFERENT fact from the typed\n'
+            'team size beside it (e.g. a whole site covered as deputy) — it gets its own\n'
+            'statement in that role, never dropped because the typed value already answers\n'
+            'the scale question: a fact the letter states and the CV omits reads to the\n'
+            'reader as a contradiction (786:242). For a cover letter: fold ONE honest,\n'
+            'specific statement of this scale into the positioning/motivation content.\n'
+        ),
+    }),
     reviewer=Wording({
+        'block:scope_instruction': (
+            "REQUIRED content: state the candidate's real, attested scope honestly — grounded ONLY "
+            "in the typed values and attested quote in 'testimony' above, as exactly what their "
+            "stated unit/semantics say. NEVER state or imply the posting's own figure as something "
+            'the candidate has done, led, or held. Its absence from the letter body is a review '
+            'issue.'
+        ),
         R: (
             "   ``scope_positioning`` (ADR-070) is the candidate's own scale evidence (#562):\n"
             "   delivering it with the candidate's values is not overclaiming; stating the posting's\n"
@@ -850,10 +880,12 @@ _SCOPE_POSITIONING = Rule(
     blocks='blocking',
     key_terms=('scope_positioning', 'scale evidence', "posting's own figure"),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
-        "L15. The writer's own wording stands in the scope-positioning block of the user prompt "
-        '(not yet from the registry).'
+        "L15. Bundle L-E: the SCOPE POSITIONING block (CV and letter writers, one text) and the "
+        "letter's positioning instruction read their rule text from here, byte-identical; which "
+        "ledger rows, labels and figures the block lists stays code (scope_requirements). "
+        "documents {letter, cv}: the block serves both writers; the CV prompts are byte-identical."
     ),
 )
 

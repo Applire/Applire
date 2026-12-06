@@ -125,7 +125,7 @@ def test_the_production_registry_holds_only_owned_sg24_clean_entries_in_known_ma
                  "ledger.missing_term", "ledger.listed_only", "ledger.do_not_claim",
                  "limits.stated", "withheld.detail", "gap.ladder",
                  "figure.cause", "figure.whole_career", "figure.equality", "fix.keeps_claim",
-                 "redundancy", "pinned.verbatim"}
+                 "redundancy", "pinned.verbatim", "scope.positioning"}
         assert rule.legacy is (rule.id not in moved), f"{rule.id}: legacy until its family moves it"
         assert rule.pipelines == frozenset({"v2"}), f"{rule.id}: v2 only (cl. 2)"
 
