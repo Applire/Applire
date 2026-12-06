@@ -820,7 +820,7 @@ _SCOPE_POSITIONING = Rule(
 
 _FIGURE_EQUALITY = Rule(
     id='figure.equality',
-    documents=frozenset({'letter'}),
+    documents=frozenset({'letter', 'cv'}),
     owner='784:134; ADR-021',
     needs=(),
     author=None,
@@ -845,11 +845,12 @@ _FIGURE_EQUALITY = Rule(
     blocks='blocking',
     key_terms=('word-vs-digit', 'same figure', 'number may only appear'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
         "L17. The delivery edit's bar is stricter than the reviewer's (ADR-104 cl. 9(e)). The "
         "judge wording is the figure clause of ADR-103's pinned constants. One delivery-edit "
-        'system prompt serves the CV and the letter.'
+        'system prompt serves the CV and the letter. Bundle L-D (Q-R2): documents {letter, cv}; '
+        'every wording byte-identical (the CV reviewers are measured in C-A).'
     ),
 )
 
