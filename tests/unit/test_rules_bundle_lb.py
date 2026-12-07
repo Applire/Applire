@@ -154,15 +154,15 @@ def test_f9_the_corrector_role_text_holds_no_private_copy():
     assert rcl._V2_CORRECTOR_ROLE_RULES.startswith("- A FIGURE KEEPS WHAT IT COUNTS (784:134)")
 
 
-def test_f9_the_letter_reviewers_ledger_rows_carry_the_marker_and_the_cvs_do_not():
+def test_f9_the_letter_and_cv_reviewers_ledger_rows_carry_the_marker():
+    # bundle C-B: the CV reviewers state the listed-only rule too, so their rows carry the marker
     from applire.services.keyword_ledger import render_ledger_reviewer_block
 
     letter = render_ledger_reviewer_block(_LEDGER, default_rule_set("letter"))
     cv = render_ledger_reviewer_block(_LEDGER, default_rule_set("cv"))
-    assert f"  - SQL [forms: SQL] {LISTED_ONLY_MARKER}" in letter
-    assert "  - Python [forms: Python]\n" in letter + "\n"  # an unmarked row stays unmarked
-    assert LISTED_ONLY_MARKER not in cv
-    assert "  - SQL [forms: SQL]\n" in cv + "\n"
+    for view in (letter, cv):
+        assert f"  - SQL [forms: SQL] {LISTED_ONLY_MARKER}" in view
+        assert "  - Python [forms: Python]\n" in view + "\n"  # an unmarked row stays unmarked
 
 
 # ── family 10: DO NOT CLAIM ───────────────────────────────────────────────────
@@ -202,8 +202,8 @@ def test_no_l_b_entry_has_a_judge_wording():
         assert _rule(rule_id).wording("judge") is None, rule_id
 
 
-def test_the_cv_listed_only_rule_waits_for_c_b():
+def test_the_cv_listed_only_rule_joined_in_c_b():
     from applire.rules.registry import RULES_LEFT_OUT
 
-    assert "V7 cv.listed_only" in RULES_LEFT_OUT
-    assert _rule("ledger.listed_only").documents == frozenset({"letter"})
+    assert "V7 cv.listed_only" not in RULES_LEFT_OUT
+    assert _rule("ledger.listed_only").documents == frozenset({"letter", "cv"})

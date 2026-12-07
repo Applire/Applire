@@ -40,7 +40,10 @@ def _without_bundle_ca(text: str) -> str:
 
     rules = {x.id: x for x in REGISTRY}
     for rid, loc in (("cv.figure_subject", "cv_tailoring:reviewer|cv_terminal_review:reviewer#s.cause"),
-                     ("cv.limits", "cv_tailoring:reviewer|cv_terminal_review:reviewer#s.invented")):
+                     ("cv.limits", "cv_tailoring:reviewer|cv_terminal_review:reviewer#s.invented"),
+                     # bundle C-B: the skills-list and listed-only paragraphs
+                     ("cv.skills_list", "cv_tailoring:reviewer|cv_terminal_review:reviewer#s.skills"),
+                     ("ledger.listed_only", "cv_tailoring:reviewer|cv_terminal_review:reviewer#s.cv")):
         part = rules[rid].reviewer.by_location[loc]
         assert text.count(part) == 1, rid
         text = text.replace(part, "")

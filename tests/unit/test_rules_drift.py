@@ -355,6 +355,11 @@ SAME_CASE = [
     ("cv.figure_subject", r"14 Jahren Führungserfahrung", r"14 Jahren Führungserfahrung"),
     ("cv.agency", r"ORGANISATION-SCALE", r"ORGANISATION-SCALE"),
     ("cv.limits", r"EXPLICITLY DENIED", r"denial never grounds"),
+    # bundle C-B (SG-24 rows entered with their reviewer wordings)
+    ("cv.skills_list", r"Every skill you name in a bullet", r"a skill a bullet names is also in the list"),
+    ("cv.role_budget", r"ROLE BULLET BUDGETS", r"ROLE BULLET BUDGETS"),
+    ("cv.redundancy", r"nested bullets ONCE|nested project", r"nested under it"),
+    ("cv.language", r"copied exactly, never translated", r"stay unchanged|copied verbatim"),
 ]
 
 
@@ -427,7 +432,8 @@ def test_d_every_registry_judge_wording_is_verbatim_in_both_pinned_constants():
     # bundle L-D (family 3): figure.cause and figure.whole_career entered with their judge
     # fragments (the cause rule and the placement clause, verbatim in both constants).
     assert {r.id for r in judged} == {"anchor.run", "limits.stated", "figure.equality", "cv.figure_subject",
-                                      "figure.cause", "figure.whole_career"}
+                                      "figure.cause", "figure.whole_career",
+                                      "cv.skills_list"}  # bundle C-B: the skill-backing sentence
     # bundle C-A: a wording at the CV judge alone (cv.figure_subject's no-figure line, O-8)
     # stands in the CV constant (v4+C1); every other judge wording in both constants.
     from applire.rules.model import parse_location
@@ -662,8 +668,9 @@ INVENTORY = {
     "figure.equality": {"letter", "cv"}, "fix.keeps_claim": {"letter", "cv"},  # bundle L-D (Q-R2)
     "figure.cause": {"letter"}, "figure.whole_career": {"letter"},  # bundle L-D (family 3, SG-24)
     "ledger.missing_term": {"letter", "cv"}, "ledger.do_not_claim": {"letter", "cv"},
-    "ledger.listed_only": {"letter"},  # bundle L-B (family 9): L8 entered with its reviewer wording
+    "ledger.listed_only": {"letter", "cv"},  # bundle L-B (family 9): L8 entered; bundle C-B: V7 joins
     "cv.figure_subject": {"cv"}, "cv.agency": {"cv"}, "cv.limits": {"cv"},
+    "cv.skills_list": {"cv"}, "cv.role_budget": {"cv"}, "cv.redundancy": {"cv"}, "cv.language": {"cv"},  # bundle C-B
     "point.class": {"letter", "cv"},  # family P (MD-SG28): the class call's audience
 }
 
@@ -676,9 +683,9 @@ def test_every_left_out_row_names_its_reason_and_is_not_in_the_registry():
     from applire.rules.registry import RULES_LEFT_OUT
 
     ids = {r.id for r in REGISTRY}
-    assert len(RULES_LEFT_OUT) == 6  # L-B: L8 entered; L-D: L3, L4; L-E: L18
+    assert len(RULES_LEFT_OUT) == 2  # L-B: L8 entered; L-D: L3, L4; L-E: L18; C-B: V4, V5, V7, V8
     for row, reason in RULES_LEFT_OUT.items():
         assert reason.strip(), row
         assert row.split()[1] not in ids, row
-    sg24 = [row for row, reason in RULES_LEFT_OUT.items() if "SG-24" in reason]
-    assert len(sg24) >= 3, "the author-without-reviewer rows wait on a ruling, not an invented wording"
+    # bundle C-B: the last SG-24 rows (V4, V5, V7) entered with reviewer wordings; V8 is wired
+    assert not [row for row, reason in RULES_LEFT_OUT.items() if "SG-24" in reason]
