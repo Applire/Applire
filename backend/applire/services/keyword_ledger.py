@@ -1953,10 +1953,9 @@ def render_ledger_reviewer_block(
                 )
                 continue
             # Bundle L-B (family 9, ADR-104): the letter reviewer states the listed-only
-            # rule, so its rows carry the writer's marker (the fact, V-1b). The CV's view
-            # is unchanged until C-B.
-            listed = (f" {LISTED_ONLY_MARKER}" if letter and entry.get("listed_only") is True
-                      else "")
+            # rule, so its rows carry the writer's marker (the fact, V-1b); bundle C-B: the
+            # CV reviewers state it too, so the CV's view carries it as well.
+            listed = f" {LISTED_ONLY_MARKER}" if entry.get("listed_only") is True else ""
             lines.append(
                 f"  - {entry.get('concept', '')} [forms: {forms}]{listed}{cited}"
                 f"{_in_place_of_line(entry, 'reviewer')}"
