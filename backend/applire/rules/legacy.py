@@ -316,6 +316,8 @@ SPANS: tuple[Span, ...] = (
          "A project's evidence lives in its nested bullets ONCE", "the entry keeps its other facts."),
     Span("ledger.listed_only", "author", CW + "#s.cv",
          "A ledger row marked [listed only", "in a bullet or in the summary."),
+    Span("cv.language", "author", CW,
+         "8. LANGUAGE. Write all prose", "leave the name untouched."),
     # ── bundle C-B: reviewers (the budget rule is a block: review_cv_tailoring._budget_rule) ──
     Span("cv.skills_list", "reviewer", CR + "#s.skills",
          "SKILLS LIST CAP AND BULLET SKILLS", "4 and 6(b).\n",
@@ -325,6 +327,8 @@ SPANS: tuple[Span, ...] = (
     Span("ledger.listed_only", "reviewer", CR + "#s.cv",
          "   LISTED-ONLY TERMS (ruling V-1). A CLAIMABLE row", "such a term to be added.\n",
          base_start="this is a fabrication.\n", base_end="this is a fabrication.\n", mode="after"),
+    Span("cv.language", "reviewer", "cv_language:reviewer",
+         "Crucial boundary (this is where models slip):\n", "language-pass defect, not a translation.\n"),
     # ── bundle C-B: correctors ──
     Span("cv.role_budget", "rewriter", CC,
          "a bullet over\n  a role's budget", "is yours to cut or merge."),
@@ -332,6 +336,8 @@ SPANS: tuple[Span, ...] = (
          "- ONE HOME PER FACT:", "at least one bullet of its own.\n"),
     Span("ledger.listed_only", "rewriter", CC,
          "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked", "or outcome.\n"),
+    Span("cv.language", "rewriter", "cv_language:corrector",
+         "VERBATIM LABELS: within a skill name", "is a defect, not a fix.\n"),
 )
 
 

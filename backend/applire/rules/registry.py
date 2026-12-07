@@ -1795,6 +1795,102 @@ _CV_REDUNDANCY = Rule(
     ),
 )
 
+_CV_LANGUAGE = Rule(
+    id='cv.language',
+    documents=frozenset({'cv'}),
+    owner='ADR-094 cl. L (US369), MD6-11',
+    needs=(),
+    author=Wording({
+        'cv:writer': (
+            '8. LANGUAGE. Write all prose — summary, bullets, skill entries — in the OUTPUT LANGUAGE '
+            "stated in the user message, translating from the profile's language where needed. "
+            'Translating is not inventing.\n'
+            '   The test for any single term: **does it NAME something, or DESCRIBE something?** A '
+            'name is copied exactly, never translated, expanded or "corrected" — products, systems, '
+            'standards, certifications, methods with proper names, employers (GxP, MES, SMED, ISO '
+            '9001, SAP PP, Kaizen — and equally one you do not recognise). A description is ordinary '
+            'language and is translated (Team Leadership, Art Direction, Prozessoptimierung). Where '
+            'a term is a name wrapped in descriptive words, translate only the descriptive words and '
+            'leave the name untouched.'
+        ),
+    }),
+    reviewer=Wording({
+        'cv_language:reviewer': (
+            'Crucial boundary (this is where models slip):\n'
+            '- Discipline, competency and skill PHRASES are ordinary language and MUST be in the\n'
+            '  required language — e.g. "Brand Identity", "Art Direction", "Motion Design",\n'
+            '  "Campaign Development", "Team Leadership" must be translated, not kept.\n'
+            '- Only genuinely language-invariant PROPER NOUNS stay unchanged: company names,\n'
+            '  product/tool/framework/technology names (Figma, Adobe Photoshop, Python, AWS, React),\n'
+            "  certifications' official names, dates and numeric metrics.\n"
+            '  A product or tool name is a NAMED ARTEFACT — something a company ships, sells or\n'
+            '  installs, and that keeps that name in every language. A FIELD OF WORK or a\n'
+            '  CAPABILITY described in ordinary English words is not one, however technical it\n'
+            '  sounds: "Large Language Models", "Agentic Systems", "Data Integrity", "Continuous\n'
+            '  Improvement" are competency phrases and MUST be translated. The test is not "does\n'
+            '  this sound technical" — it is "could I install it, buy it, or look it up in a\n'
+            '  vendor\'s catalogue".\n'
+            '- ESTABLISHED LOANWORDS and POSTING TERMS ARE the required language (a third boundary —\n'
+            "  here models slip the other way): an English term the required language's business\n"
+            '  usage has adopted as-is, and the compounds built on it (in German e.g. Lean\n'
+            '  Management, Shopfloor-Management, Shopfloor-Board, Lean-Multiplikator, Key-User,\n'
+            '  Rollout, Roadmap, Change Management, Stakeholder-Management), is correct as written —\n'
+            '  the test is whether a native business text or job posting in that language uses it\n'
+            "  unchanged. Every term in POSTING TERMS (the job posting's own words, when given) is\n"
+            '  correct as written too. Never flag or translate either one: "Schlankes Management"\n'
+            '  for Lean Management is a language-pass defect. An English phrase or sentence that\n'
+            '  is not such a term is still translated.\n'
+            '- The skills list may already carry the SAME competency twice, once in each language\n'
+            '  ("Große Sprachmodelle" next to "Large Language Models") — the candidate\'s records\n'
+            '  grew in two languages. Translate the foreign one anyway, and use the EXACT wording\n'
+            '  the required-language entry already uses, so the two become identical. Producing a\n'
+            "  duplicate here is correct and expected: the document's own dedup removes it. Leaving\n"
+            '  the foreign entry to avoid the duplicate is the defect.\n'
+            '- VERBATIM LABELS (a second, narrower boundary — this is ALSO where models slip): a\n'
+            '  skill name, certification name, employer name, job title, or named system/product may\n'
+            '  need its ordinary descriptive words translated, but a domain acronym riding inside it\n'
+            '  IS the name, not shorthand to spell out. GxP, GMP, ALCOA+, CSV, LIMS, MES, ITIL (and '
+            'an\n'
+            "  unfamiliar one you don't recognise) are copied verbatim, never expanded or "
+            '"corrected"\n'
+            '  into their full words — do not flag them as untranslated, and do not accept a draft\n'
+            '  that has spelled one out. "GxP Compliance & Computer System Validation" is CORRECT in\n'
+            '  every required language; "Good Practice Compliance & Computer System Validation" is a\n'
+            '  language-pass defect, not a translation.\n'
+        ),
+    }),
+    rewriter=Wording({
+        'cv_language:corrector': (
+            'VERBATIM LABELS: within a skill name, certification name, employer name, job title, or\n'
+            'named system/product, a domain acronym — GxP, GMP, ALCOA+, CSV, LIMS, MES, ITIL, or an\n'
+            'unfamiliar one — IS the name; copy it exactly and never expand it into its full words\n'
+            "even while translating the label's ordinary descriptive words around it. If a previous\n"
+            'draft already spelled one out (e.g. "Good Practice" for "GxP"), restore the acronym\n'
+            'form — that is a correction, not a translation.\n'
+            'ESTABLISHED LOANWORDS and POSTING TERMS stay exactly as written, even where the '
+            'feedback\n'
+            "names one: an English term the required language's business usage has adopted as-is and\n"
+            'its compounds (in German e.g. Lean Management, Shopfloor-Board, Key-User, Rollout), and\n'
+            'every term in POSTING TERMS (the job posting\'s own words). Translating one ("Schlankes\n'
+            'Management") is a defect, not a fix.\n'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('VERBATIM LABELS', 'ESTABLISHED LOANWORDS'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        'V8. Bundle C-B: the cv_language sites are wired (review_cv_language assembles both '
+        "system prompts); every text moves byte-identical. Same bar as the letter's "
+        'language.document: every line in the document language, a name keeps its recorded form, '
+        'descriptions are translated. Named difference: the letter reviewer calls a name '
+        'rewritten out of its recorded form a finding; the CV language reviewer says only that '
+        'proper nouns stay unchanged (VERBATIM LABELS covers expanded acronyms). Not reworded in '
+        "C-B (no line under the cap); gate run 2's reading list."
+    ),
+)
+
 _POINT_CLASS = Rule(
     id='point.class',
     documents=frozenset({'letter', 'cv'}),
@@ -1868,6 +1964,7 @@ REGISTRY: tuple[Rule, ...] = (
     _CV_SKILLS_LIST,
     _CV_ROLE_BUDGET,
     _CV_REDUNDANCY,
+    _CV_LANGUAGE,
     _POINT_CLASS,
 )
 
@@ -1875,7 +1972,6 @@ REGISTRY: tuple[Rule, ...] = (
 RULES_LEFT_OUT: dict[str, str] = {
     "L19 closing.paragraph": "no recorded owner (ADR-104 cl. 7: owner to be recorded before it enters).",
     "V6 cv.titles": "stated by one call only (the writer's rule 8 swap); not a registry rule (cl. 1).",
-    "V8 cv.language": "CV step: the writer's rule 8 and the cv_language reviewer/corrector prompts; the cv_language sites are not wired in step 0a.",
 }
 
 

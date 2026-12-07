@@ -102,6 +102,8 @@ from applire.schemas.cv import (
 from applire.prompts.review_cv_language import (
     CV_LANGUAGE_REFINEMENT_PROMPT,
     CV_LANGUAGE_REVIEW_SYSTEM_PROMPT,
+    cv_language_refinement_prompt,
+    cv_language_review_system_prompt,
     build_cv_language_refinement_prompt,
     build_cv_language_review_prompt,
     language_pass_posting_terms,
@@ -1140,6 +1142,7 @@ async def _review_cv_language(
     chain_id: str = "cv_language",
     checks_fn=None,
     posting_terms: tuple[str, ...] = (),
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """Enforce that the tailored CV's prose + skill tags are entirely in the target-job
     language (ADR-038), retrying via the ADR-021 review_and_refine loop. The tailoring
@@ -1180,9 +1183,10 @@ async def _review_cv_language(
         source=language_name(output_language),
         draft=draft,
         generator_prompt_fn=generator_fn,
-        generator_system=CV_LANGUAGE_REFINEMENT_PROMPT,
+        # bundle C-B (ADR-104, V8): rendered per call from the generation's rule set
+        generator_system=cv_language_refinement_prompt(rule_set),
         reviewer_prompt_fn=reviewer_fn,
-        reviewer_system=CV_LANGUAGE_REVIEW_SYSTEM_PROMPT,
+        reviewer_system=cv_language_review_system_prompt(rule_set),
         provider=provider,
         max_retries=CV_LANGUAGE_REVIEW_MAX_RETRIES,
         generator_max_tokens=CV_GENERATION_MAX_TOKENS,
@@ -1472,6 +1476,7 @@ async def _second_language_round(
     v2_shape_check: bool,
     cv_id: Any = None,
     posting_terms: tuple[str, ...] = (),
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """ADR-099 cl. 9 (UAT-3f): ONE more ``cv_language`` pass, bounded by its own
     retry budget, when the composed CV still fails the document-language check.
@@ -1528,6 +1533,7 @@ async def _second_language_round(
             chain_id="cv_language_second",
             checks_fn=_checks,
             posting_terms=posting_terms,
+            rule_set=rule_set,
         )
     except Exception as exc:
         record_review_degradation("cv_language_second", "review", type(exc).__name__, 1)
@@ -1549,6 +1555,7 @@ async def _terminal_language_recheck(
     round_no: int = 0,
     v2_shape_check: bool = False,
     posting_terms: tuple[str, ...] = (),
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """#759 (ADR-076 clause 3 / ADR-038 amended 2026-10-08) — the language pass is
     the LAST prose writer again.
@@ -1594,6 +1601,7 @@ async def _terminal_language_recheck(
             chain_id="cv_language_recheck",
             checks_fn=checks_fn,
             posting_terms=posting_terms,
+            rule_set=rule_set,
         )
     except Exception as exc:
         # #786 (WP-T): the whole pass failed — recorded like a failed review step.
@@ -5403,6 +5411,7 @@ async def _render_cv_background(
                     preseed=preseed_plan,
                     checks_fn=language_checks,
                     posting_terms=language_terms,
+                    rule_set=cv_rules,
                 )
                 v2_terminal = None
                 if pipeline == PIPELINE_V2:
@@ -5448,6 +5457,7 @@ async def _render_cv_background(
                     v2_shape_check=v2_terminal is not None,
                     cv_id=cv_id,
                     posting_terms=language_terms,
+                    rule_set=cv_rules,
                 )
                 if v2_terminal is not None and prose_draft is not _pre_second:
                     prose_draft = carry_v2_fields(prose_draft, _pre_second)
@@ -7389,6 +7399,7 @@ async def _terminal_review(
             round_no=rounds,
             v2_shape_check=v2 is not None,
             posting_terms=posting_terms,
+            rule_set=v2.rule_set if v2 is not None else None,
         )
         if v2 is not None:
             settled = carry_v2_fields(settled, handed_to_recheck)
