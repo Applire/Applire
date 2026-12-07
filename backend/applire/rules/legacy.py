@@ -87,6 +87,9 @@ class Span:
 
 #: In assembly order per site. A row whose ``mode`` inserts next to an anchor that a
 #: later row replaces comes first, so a reworded part (step 0b) never hides it.
+_SK_ANCHOR = "A skill with no basis in the profile is omitted, however loudly the JD asks for it."
+_SCOPE_END = "A term the KEYWORD LEDGER lists as CLAIMABLE is\nnever a forbidden claim.\n"
+
 SPANS: tuple[Span, ...] = (
     # ── letter writer (base: v1 SYSTEM_PROMPT rules + v2's role-text inserts) ──
     Span("ledger.do_not_claim", "author", W + "#s.ledger",
@@ -301,6 +304,17 @@ SPANS: tuple[Span, ...] = (
          "a denial never grounds the concept it\n", "like any profile statement —",
          base_start="text inside STATED LIMITS or any denial record\n",
          base_end="affirmed by its own denial —"),
+    # ── bundle C-B (CV lists): writer ──
+    Span("cv.skills_list", "author", CW,
+         "   - Every skill you name in a bullet", "appear in the skills list.\n"),
+    Span("cv.skills_list", "author", CW + "#s.backing",
+         " A skill or tool may be backed by the profile's", "not only by its skills list.",
+         base_start=_SK_ANCHOR, base_end=_SK_ANCHOR, mode="after"),
+    # ── bundle C-B: reviewers (the budget rule is a block: review_cv_tailoring._budget_rule) ──
+    Span("cv.skills_list", "reviewer", CR + "#s.skills",
+         "SKILLS LIST CAP AND BULLET SKILLS", "4 and 6(b).\n",
+         base_start=_SCOPE_END, base_end=_SCOPE_END, mode="after"),
+    # ── bundle C-B: correctors ──
 )
 
 

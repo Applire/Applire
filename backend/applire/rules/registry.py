@@ -1616,6 +1616,56 @@ _CV_LIMITS = Rule(
     ),
 )
 
+_CV_SKILLS_LIST = Rule(
+    id='cv.skills_list',
+    documents=frozenset({'cv'}),
+    owner='MD-SG22 (SG-24)',
+    needs=(),
+    author=Wording({
+        'cv:writer': (
+            '   - Every skill you name in a bullet must also appear in the skills list.\n'
+        ),
+        'cv:writer#s.backing': (
+            " A skill or tool may be backed by the profile's work descriptions or a role's "
+            'technologies, not only by its skills list.'
+        ),
+        'block:skills_cap': (
+            'SKILLS LIST CAP: at most {{round:cap}} entries, the most relevant to this job first.'
+        ),
+    }),
+    reviewer=Wording({
+        'cv_tailoring:reviewer|cv_terminal_review:reviewer#s.skills': (
+            'SKILLS LIST CAP AND BULLET SKILLS (writer rule 7): the list holds at most its cap of '
+            'entries,\n'
+            'and a skill a bullet names is also in the list. Code counts both and hands the writer a\n'
+            'finding of its own; neither is yours to raise, and never ask to add, drop or keep a '
+            'skills\n'
+            'entry for either. Whether an entry is grounded stays the question of checks 1, 4 and '
+            '6(b).\n'
+        ),
+    }),
+    rewriter=None,
+    judge=Wording({
+        'statement_check:letter|statement_check:cv': (
+            "A skill or tool may be backed by the work descriptions or a role's technologies, not "
+            'only by the skills list.'
+        ),
+    }),
+    blocks='blocking',
+    key_terms=('SKILLS LIST CAP', 'Every skill you name in a bullet'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        'V4. Bundle C-B: enters with a reviewer wording (SG-24). One bar: the list holds at most '
+        "its cap (CV_MAX_SKILLS, the VAULT FIELDS block's cap line moved here as "
+        'block:skills_cap), every skill a bullet names is listed (writer rule 7), and a skill or '
+        "tool may be backed by the work descriptions or a role's technologies, not only by the "
+        "skills list (the judge's pinned CV sentence, cl. 8; the writer now states it). The "
+        "reviewer is told both counts are code's (cv.skills_cap, cv.skill_named_in_bullet; "
+        'predicates and finding texts unchanged).'
+    ),
+)
+
 _POINT_CLASS = Rule(
     id='point.class',
     documents=frozenset({'letter', 'cv'}),
@@ -1686,13 +1736,13 @@ REGISTRY: tuple[Rule, ...] = (
     _CV_FIGURE_SUBJECT,
     _CV_AGENCY,
     _CV_LIMITS,
+    _CV_SKILLS_LIST,
     _POINT_CLASS,
 )
 
 #: The rules of the inventory (arc42 §5.3.41) NOT in the registry, with the reason.
 RULES_LEFT_OUT: dict[str, str] = {
     "L19 closing.paragraph": "no recorded owner (ADR-104 cl. 7: owner to be recorded before it enters).",
-    "V4 cv.skills_list": "needs a ruling (SG-24): the writer's rule 7 and the judge state it; the reviewer has only the code check's text.",
     "V5 cv.role_budget": "needs a ruling (SG-24): the writer's rule 9 and the corrector; the reviewer has only the code check (cv.role_budget).",
     "V6 cv.titles": "stated by one call only (the writer's rule 8 swap); not a registry rule (cl. 1).",
     "V7 cv.listed_only": "needs a ruling (SG-24): the writer and the corrector addendum; no reviewer wording.",

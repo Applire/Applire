@@ -725,9 +725,10 @@ def build_v2_fields_block(
             f"(or its name in the OUTPUT LANGUAGE); level — \"{lg.get('level') or ''}\" (translate the words only; keep every code and qualifier it states, add none)"
         )
     if skills_cap:
-        lines.append(
-            f"SKILLS LIST CAP: at most {skills_cap} entries, the most relevant to this job first."
-        )
+        from applire.rules.render import block_text
+
+        # bundle C-B (ADR-104, V4): the cap sentence is cv.skills_list's; the number stays here
+        lines.append(block_text("cv.skills_list", "block:skills_cap", kind="cv", values={"cap": skills_cap}))
     if required_vault_skills:
         lines.append(
             f"{JD_REQUIRED_SKILLS_HEAD} — each must be findable in the skills list, "
