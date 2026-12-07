@@ -1513,15 +1513,26 @@ _CV_AGENCY = Rule(
             '     another entry, is a finding: ask to write it with its own statement only.\n'
         ),
     }),
-    rewriter=None,
+    rewriter=Wording({
+        CC: (
+            '- AGENCY, NOT PROXIMITY (#289): a finding that a line states an organisation-scale '
+            'figure\n'
+            "  (the employer's or unit's revenue, headcount, users) as the candidate's result is met "
+            'by\n'
+            '  writing it as the employer\'s size ("at a €X company") or, where ONE profile statement\n'
+            '  holds it with the work, as "contributed to €X … by <that work>". Keep the work and '
+            'the\n'
+            '  figure.\n'
+        ),
+    }),
     judge=None,
     blocks='blocking',
     key_terms=('AGENCY', 'PROXIMITY', 'ORGANISATION-SCALE'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
         "V9. The reviewer's AGENCY bullet also carries the #856 'joined to another statement's "
-        "work' sentence (legacy)."
+        "work' sentence (legacy). Bundle C-A: both CV correctors gain a wording."
     ),
 )
 
