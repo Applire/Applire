@@ -428,10 +428,17 @@ def test_d_every_registry_judge_wording_is_verbatim_in_both_pinned_constants():
     # fragments (the cause rule and the placement clause, verbatim in both constants).
     assert {r.id for r in judged} == {"anchor.run", "limits.stated", "figure.equality", "cv.figure_subject",
                                       "figure.cause", "figure.whole_career"}
+    # bundle C-A: a wording at the CV judge alone (cv.figure_subject's no-figure line, O-8)
+    # stands in the CV constant (v4+C1); every other judge wording in both constants.
+    from applire.rules.model import parse_location
+
     for r in judged:
-        for text in r.judge.by_location.values():
-            assert text in sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV, r.id
-            assert text in sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER, r.id
+        for loc, text in r.judge.by_location.items():
+            sites, _slot = parse_location(loc)
+            if "statement_check:cv" in sites:
+                assert text in sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV, r.id
+            if "statement_check:letter" in sites:
+                assert text in sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER, r.id
     for name, frag in FRAGMENTS.items():
         assert any(frag in t or t in frag for r in judged for t in r.judge.by_location.values()), name
 

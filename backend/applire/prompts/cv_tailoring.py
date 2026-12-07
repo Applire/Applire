@@ -848,9 +848,23 @@ assert CV_TAILORING_REFINEMENT_PROMPT.count(_V1_OUTPUT_BULLET) == 1
 
 #: The v2 corrector (drafting and terminal loops): the v1 corrector with the two
 #: sentences v2 makes false replaced, plus the v2 addendum.
-V2_TAILORING_REFINEMENT_PROMPT = (
+_V2_REFINEMENT_BASE = (
     CV_TAILORING_REFINEMENT_PROMPT.replace(_V1_DELIVERED_BULLET_TAIL, _V2_DELIVERED_BULLET_TAIL)
     .replace(_V1_REJOIN_SENTENCE, _V2_REJOIN_SENTENCE)
     .replace(_V1_CUT_SENTENCE, "")
     .replace(_V1_OUTPUT_BULLET, V2_REFINEMENT_ADDENDUM.strip("\n") + "\n" + _V1_OUTPUT_BULLET)
 )
+
+
+def v2_refinement_prompt(rule_set: "RuleSet | None" = None, site: str = "cv_tailoring:corrector") -> str:
+    """The v2 CV corrector's system prompt (drafting or terminal ``site``): the base above
+    with the document rules of ``rule_set`` spliced in ahead of its output bullet (ADR-104,
+    bundle C-A)."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble(site, _V2_REFINEMENT_BASE, rule_set or default_rule_set("cv"))
+
+
+#: The default configuration's render (both sites render the same text).
+V2_TAILORING_REFINEMENT_PROMPT = v2_refinement_prompt()

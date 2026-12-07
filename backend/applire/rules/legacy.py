@@ -55,6 +55,10 @@ J = "statement_check:letter|statement_check:cv"
 P = "terminal_point_class:classifier"
 CW = "cv:writer"
 CR = "cv_tailoring:reviewer|cv_terminal_review:reviewer"
+#: Both CV correctors (drafting and terminal) share one system text (bundle C-A).
+CC = "cv_tailoring:corrector|cv_terminal_review:corrector"
+#: The CV corrector's output bullet: the registry's corrector bullets go ahead of it.
+_CV_OUTPUT = "- Output ONLY the corrected prose JSON"
 
 #: The corrector's v2 role text keeps A FIGURE KEEPS WHAT IT COUNTS (figure family, L-D);
 #: the registry's corrector bullets are inserted ahead of it.
@@ -254,8 +258,10 @@ SPANS: tuple[Span, ...] = (
     # ── CV writer (base: v1 cv_tailoring.SYSTEM_PROMPT + v2's role-text inserts) ──
     Span("cv.limits", "author", CW,
          "   - EXPLICITLY DENIED, or a plain UNKNOWN gap:", "\"exposure to\".\n"),
+    # bundle C-A: the achievement sentence takes GB-31's bar (the base text keeps v1's).
     Span("cv.figure_subject", "author", CW,
-         "   A FIGURE KEEPS ITS OWN SUBJECT.", "as that bullet's outcome.\n"),
+         "   A FIGURE KEEPS ITS OWN SUBJECT.", "another role's or project's work.\n",
+         base_start="   A FIGURE KEEPS ITS OWN SUBJECT.", base_end="as that bullet's outcome.\n"),
     Span("cv.agency", "author", CW,
          "   AGENCY, NOT PROXIMITY.", "than the figure earns.\n"),
     # ── CV reviewers, loop and terminal (base: v1 review_cv_tailoring._CHECKS) ──
@@ -267,6 +273,14 @@ SPANS: tuple[Span, ...] = (
          "   (a) COVERAGE IS NOT A FINDING:", "force a term.\n"),
     Span("ledger.do_not_claim", "reviewer", CR + "#s.cv",
          "   (b) FORBIDDEN CLAIM:", "this is a fabrication.\n"),
+    # bundle C-A: the foreign-cause paragraph after check 5's framing remedy.
+    Span("cv.figure_subject", "reviewer", CR + "#s.cause",
+         "   A FIGURE WITH A FOREIGN CAUSE (GB-31)", "never to drop the figure.\n",
+         base_start='the opposite defect and is equally damaging.\n', base_end='the opposite defect and is equally damaging.\n', mode="after"),
+    # ── CV correctors, drafting and terminal (base: v2 cv_tailoring refinement prompt) ──
+    Span("cv.figure_subject", "rewriter", CC,
+         "- A FIGURE KEEPS ITS SUBJECT AND ITS CAUSE (#375, GB-31)", "away or make it vaguer.\n",
+         base_start=_CV_OUTPUT, base_end=_CV_OUTPUT, mode="before"),
     Span("cv.limits", "reviewer", CR,
          "a denial never grounds the concept it\n", "like any profile statement —",
          base_start="text inside STATED LIMITS or any denial record\n",

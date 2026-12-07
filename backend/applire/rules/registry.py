@@ -40,7 +40,7 @@ or the CV step before it enters.
 
 from __future__ import annotations
 
-from applire.rules.legacy import C, CR, CW, E, EDITORS, J, P, R, T, W
+from applire.rules.legacy import C, CC, CR, CW, E, EDITORS, J, P, R, T, W
 from applire.rules.model import ALL, Rule, Wording, validate_registry
 
 _LETTER_LENGTH = Rule(
@@ -1401,10 +1401,12 @@ _CV_FIGURE_SUBJECT = Rule(
             'the figure can catch it, and the candidate meets the strengthened claim for the first '
             'time in the interview. This holds for every quantity — years, headcount, budget, '
             'volume, rate — and for narrowing as much as widening.\n'
-            '   A FIGURE KEEPS ITS OWN ACHIEVEMENT: it belongs to the profile statement it is '
-            'written in. Never attach it to another statement\'s work, as its effect ("…, reducing X '
-            'by 30 %") or joined into its bullet by ";" or "and": a reader takes a figure in a '
-            "bullet as that bullet's outcome.\n"
+            '   A FIGURE KEEPS ITS OWN ACHIEVEMENT (#856, GB-31): a result the profile records for a '
+            'role or project may stand in the same bullet as other work of that same role or '
+            'project; a comma, ";" or "and" does not make a cause. Never write that the work CAUSED '
+            'the result ("thereby", "through", "which led to", "dadurch", "…, reducing X by 30 %", '
+            "the work as the result's subject) unless the profile says the result came from that "
+            "work, and never put a figure into a bullet about another role's or project's work.\n"
         ),
     }),
     reviewer=Wording({
@@ -1421,8 +1423,29 @@ _CV_FIGURE_SUBJECT = Rule(
             "job's own\n"
             '     vocabulary.\n'
         ),
+        CR + '#s.cause': (
+            '   A FIGURE WITH A FOREIGN CAUSE (GB-31): a result the profile records for a role or\n'
+            '   project may stand beside other work of that same role or project; a comma, ";", '
+            '"and" or\n'
+            '   the order of the clauses does not make a cause. Flag, and QUOTE, a line whose words '
+            'say\n'
+            '   the work caused the result ("thereby", "through", "which led to", "dadurch", "…,\n'
+            '   reducing X by 30 %", the work as the result\'s subject) when the profile records the\n'
+            "   result without that cause, and a figure written into a bullet about another role's "
+            'or\n'
+            "   project's work. The remedy is to drop the cause wording or give the figure its own\n"
+            '   bullet, never to drop the figure.\n'
+        ),
     }),
-    rewriter=None,
+    rewriter=Wording({
+        CC: (
+            '- A FIGURE KEEPS ITS SUBJECT AND ITS CAUSE (#375, GB-31): a finding about what a figure\n'
+            '  counts or what caused it is met by writing the subject the profile states, dropping\n'
+            '  the cause wording ("thereby", "through", "…, reducing X by 30 %"), or giving the\n'
+            '  figure its own bullet under its own role or project. Never drop the figure, round it\n'
+            '  away or make it vaguer.\n'
+        ),
+    }),
     judge=Wording({
         J: (
             'Results and work: a result the profile records for a role or project may stand in the '
@@ -1435,15 +1458,23 @@ _CV_FIGURE_SUBJECT = Rule(
             'from this work, the statement is not backed, even though the work and the result are '
             'each recorded.'
         ),
+        'statement_check:cv#s.no_figure': (
+            'Work the person said has no figure: a statement that gives that work a result figure '
+            'the profile does not record for it is not backed. A count, size or period the profile '
+            'records for that same work (for example how many projects) is not such a figure.'
+        ),
     }),
     blocks='blocking',
     key_terms=('FIGURE KEEPS ITS OWN', 'REATTACHED FIGURE', 'caused the result'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
         "V1. The judge wording is the cause rule ('Results and work') of ADR-103's pinned "
-        "constants, the canonical GB-31 text. The letter's cause rule (L3) has no reviewer "
-        'wording and is not in the registry (needs a ruling).'
+        "constants, the canonical GB-31 text, plus the CV constant's own no-figure line (O-8; "
+        "v4+C1). Bundle C-A: the writer's achievement sentence takes GB-31's bar (it was "
+        "stricter: no ';' or 'and' join); both reviewers gain the foreign-cause paragraph after "
+        "check 5's framing remedy; both CV correctors gain a wording. The no-figure block "
+        "(vault_evidence._NO_FIGURE_RULE, letter and CV) is unchanged."
     ),
 )
 

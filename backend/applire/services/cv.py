@@ -5241,11 +5241,11 @@ async def _render_cv_background(
                 ensure_pinned_fact_signal_registered()
 
                 if pipeline == PIPELINE_V2:
-                    from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
+                    from applire.prompts.cv_tailoring import v2_refinement_prompt
                     from applire.prompts.review_cv_tailoring import v2_review_system_prompt
                     from applire.services.cv_v2 import v2_writer_schema
 
-                    loop_generator_system = V2_TAILORING_REFINEMENT_PROMPT
+                    loop_generator_system = v2_refinement_prompt(cv_rules, "cv_tailoring:corrector")
                     loop_reviewer_system = v2_review_system_prompt(cv_rules)
                     loop_schema = v2_writer_schema()
                 else:
@@ -7322,12 +7322,12 @@ async def _terminal_review(
     terminal_reviewer_system = TERMINAL_REVIEW_SYSTEM_PROMPT
     terminal_max_retries = CV_TERMINAL_REVIEW_MAX_RETRIES
     if v2 is not None:
-        from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
+        from applire.prompts.cv_tailoring import v2_refinement_prompt
         from applire.prompts.review_cv_tailoring import v2_terminal_review_system_prompt
         from applire.services.cv_v2 import carry_v2_fields, v2_writer_schema
         from applire.services.load_bearing import stringify_draft
 
-        terminal_generator_system = V2_TAILORING_REFINEMENT_PROMPT
+        terminal_generator_system = v2_refinement_prompt(v2.rule_set, "cv_terminal_review:corrector")
         terminal_reviewer_system = v2_terminal_review_system_prompt(v2.rule_set)
         terminal_max_retries = max(v2.max_retries, CV_TERMINAL_REVIEW_MAX_RETRIES)
         v2.note_measure(prose_draft, measured)
