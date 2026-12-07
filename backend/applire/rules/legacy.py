@@ -312,13 +312,19 @@ SPANS: tuple[Span, ...] = (
          base_start=_SK_ANCHOR, base_end=_SK_ANCHOR, mode="after"),
     Span("cv.role_budget", "author", CW,
          "9. BULLET BUDGETS. Each entry's", "rather than padding it out."),
+    Span("cv.redundancy", "author", CW,
+         "A project's evidence lives in its nested bullets ONCE", "the entry keeps its other facts."),
     # ── bundle C-B: reviewers (the budget rule is a block: review_cv_tailoring._budget_rule) ──
     Span("cv.skills_list", "reviewer", CR + "#s.skills",
          "SKILLS LIST CAP AND BULLET SKILLS", "4 and 6(b).\n",
          base_start=_SCOPE_END, base_end=_SCOPE_END, mode="after"),
+    Span("cv.redundancy", "reviewer", CR,
+         "8. REDUNDANCY: Flag any place", "blocking like any\n   other.\n"),
     # ── bundle C-B: correctors ──
     Span("cv.role_budget", "rewriter", CC,
          "a bullet over\n  a role's budget", "is yours to cut or merge."),
+    Span("cv.redundancy", "rewriter", CC,
+         "- ONE HOME PER FACT:", "at least one bullet of its own.\n"),
 )
 
 

@@ -1712,6 +1712,60 @@ _CV_ROLE_BUDGET = Rule(
     ),
 )
 
+_CV_REDUNDANCY = Rule(
+    id='cv.redundancy',
+    documents=frozenset({'cv'}),
+    owner='#668 (Q-R5)',
+    needs=(),
+    author=Wording({
+        'cv:writer': (
+            "A project's evidence lives in its nested bullets ONCE, never duplicated into the "
+            "entry's bullets: when an entry's own line and its nested project's line state the same "
+            'work or result, write it in the project only; the entry keeps its other facts.'
+        ),
+    }),
+    reviewer=Wording({
+        'cv_tailoring:reviewer|cv_terminal_review:reviewer': (
+            '8. REDUNDANCY: Flag any place where the document states the same achievement, project '
+            'or\n'
+            "   responsibility more than once — within one bullet list, or between a work entry's "
+            'bullets\n'
+            '   and the bullets of a project nested under it. A failure of this check is blocking '
+            'like any\n'
+            '   other.\n'
+        ),
+    }),
+    rewriter=Wording({
+        'cv_tailoring:corrector|cv_terminal_review:corrector': (
+            "- ONE HOME PER FACT: when a finding says a work entry's bullet and its nested project "
+            'state\n'
+            "  the same work or result, keep it in the project's bullets and remove it from the "
+            "entry's\n"
+            '  bullets. Never drop the project for it. Only the SAME work moves: the entry keeps '
+            'every\n'
+            '  fact the project does not state, and always at least one bullet of its own.\n'
+        ),
+        'block:redundancy_pair': (
+            'A reader sees the same accomplishment twice and reads it as padding. Merge them into '
+            'the single bullet that carries the most specific evidence, or drop the weaker wording — '
+            'but every figure, name and detail that appears in only ONE of the two must survive in '
+            'what you keep. If the two genuinely state different achievements, leave both and say so '
+            'in your output; never invent a difference to justify keeping them.'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('ONE HOME PER FACT', 'nested bullets ONCE'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        "Q-R5. Bundle C-B: new entry, byte-identical. Writer rule 9's one-home sentence, "
+        "reviewer check 8, the corrector's ONE HOME PER FACT and the redundant-pair finding's "
+        'remedy sentences (bullet_redundancy_signal._issue_text; the pair predicate unchanged). '
+        "The letter's entry is `redundancy` (L16)."
+    ),
+)
+
 _POINT_CLASS = Rule(
     id='point.class',
     documents=frozenset({'letter', 'cv'}),
@@ -1784,6 +1838,7 @@ REGISTRY: tuple[Rule, ...] = (
     _CV_LIMITS,
     _CV_SKILLS_LIST,
     _CV_ROLE_BUDGET,
+    _CV_REDUNDANCY,
     _POINT_CLASS,
 )
 
