@@ -1547,6 +1547,19 @@ _CV_LIMITS = Rule(
             "disclose a gap — that is the cover letter's job. Never claim it, and never gesture at "
             'it with a hedge like "familiar with" or "exposure to".\n'
         ),
+        'block:stated_limits': (
+            "=== STATED LIMITS (the candidate's own words, verbatim) ===\n"
+            'In an interview the candidate said each of the following about what they cannot claim. '
+            'These are the ONLY limits the vault holds.\n'
+            '  1. Never write a claim one of these statements contradicts.\n'
+            '  2. Never manufacture a limit they do not state. A concept named INSIDE one of these '
+            'statements as something the candidate DOES have is a STRENGTH, not a limit — an honest '
+            'denial names the adjacent strengths that transfer.\n'
+            'Everything the Keyword Ledger marks claimable stays fully claimable unless a statement '
+            'below denies it. When in doubt, claim it plainly and without qualification: an invented '
+            'limit is exactly as untrue as an invented claim, and it costs the candidate their own '
+            'best evidence.'
+        ),
     }),
     reviewer=Wording({
         CR: (
@@ -1560,16 +1573,30 @@ _CV_LIMITS = Rule(
             'AWS") is the candidate\'s own answer and grounds that capability like any profile '
             'statement —'
         ),
+        CR + '#s.invented': (
+            '   AN INVENTED LIMIT IS AN UNGROUNDED CLAIM (ADR-075), in the direction that costs the\n'
+            '   candidate most. A line saying the candidate lacks or has not used something ("no\n'
+            '   hands-on X", "not yet worked with X") is a statement about them, grounded ONLY by '
+            'one\n'
+            '   of their own STATED LIMITS or a denial record. A limit neither names, especially on '
+            'a\n'
+            '   term the Keyword Ledger marks claimable, is a finding: QUOTE it and say which '
+            'evidence\n'
+            '   it throws away; the remedy is to remove the denial and keep that evidence. A limit\n'
+            "   stated in the record's own words is true and is never a truth finding.\n"
+        ),
     }),
     rewriter=None,
     judge=None,
     blocks='blocking',
     key_terms=('EXPLICITLY DENIED', 'denial never grounds'),
     markets=ALL,
-    legacy=True,
+    legacy=False,
     note=(
-        "V2. The writer's STATED LIMITS block (cross_document.render_stated_limits_block) is not "
-        'a cl. 4 block (not yet from the registry).'
+        "V2. Bundle C-A: the writer's STATED LIMITS block text (cross_document."
+        "render_stated_limits_block, the CV form) is the entry's block wording, byte-identical; "
+        "the limits stay in code. Both reviewers gain the invented-limit paragraph (the letter's "
+        "bar, limits.stated)."
     ),
 )
 

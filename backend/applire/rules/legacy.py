@@ -273,7 +273,11 @@ SPANS: tuple[Span, ...] = (
          "   (a) COVERAGE IS NOT A FINDING:", "force a term.\n"),
     Span("ledger.do_not_claim", "reviewer", CR + "#s.cv",
          "   (b) FORBIDDEN CLAIM:", "this is a fabrication.\n"),
-    # bundle C-A: the foreign-cause paragraph after check 5's framing remedy.
+    # bundle C-A: after check 5's framing remedy, the invented-limit paragraph and then
+    # (inserted at the same anchor, so it lands first) the foreign-cause paragraph.
+    Span("cv.limits", "reviewer", CR + "#s.invented",
+         "   AN INVENTED LIMIT IS AN UNGROUNDED CLAIM (ADR-075)", "never a truth finding.\n",
+         base_start='the opposite defect and is equally damaging.\n', base_end='the opposite defect and is equally damaging.\n', mode="after"),
     Span("cv.figure_subject", "reviewer", CR + "#s.cause",
          "   A FIGURE WITH A FOREIGN CAUSE (GB-31)", "never to drop the figure.\n",
          base_start='the opposite defect and is equally damaging.\n', base_end='the opposite defect and is equally damaging.\n', mode="after"),

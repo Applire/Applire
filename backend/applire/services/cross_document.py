@@ -1180,19 +1180,10 @@ def render_stated_limits_block(limits: list[str], *, for_letter: bool = False) -
         ]
         lines.extend(f"  - {text}" for text in limits)
         return "\n".join(lines)
-    lines = [
-        "=== STATED LIMITS (the candidate's own words, verbatim) ===",
-        "In an interview the candidate said each of the following about what they "
-        "cannot claim. These are the ONLY limits the vault holds.",
-        "  1. Never write a claim one of these statements contradicts.",
-        "  2. Never manufacture a limit they do not state. A concept named INSIDE one "
-        "of these statements as something the candidate DOES have is a STRENGTH, not "
-        "a limit — an honest denial names the adjacent strengths that transfer.",
-        "Everything the Keyword Ledger marks claimable stays fully claimable unless a "
-        "statement below denies it. When in doubt, claim it plainly and without "
-        "qualification: an invented limit is exactly as untrue as an invented claim, "
-        "and it costs the candidate their own best evidence.",
-    ]
+    # ADR-104 bundle C-A: the CV's rule text is the ``cv.limits`` entry's block wording.
+    from applire.rules import block_text
+
+    lines = [block_text("cv.limits", "block:stated_limits", kind="cv")]
     lines.extend(f"  - {text}" for text in limits)
     return "\n".join(lines)
 
