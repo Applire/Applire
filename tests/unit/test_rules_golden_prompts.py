@@ -47,6 +47,9 @@ SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders"
 #: ``blocks`` was added after the first wiring commit and captured from an archive of
 #: the pre-step tree (``git archive d0c22e84``: the code of 6eb5d908 plus this driver).
 CAPTURED_FROM = {
+    # ADR-104 cl. 7 (bundle C-A, CV claims): the first CV re-capture.
+    "cv_en": "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a; re-captured at bundle C-A (CV claims): the writer system (the achievement sentence at GB-31's bar), both reviewer systems (FOREIGN CAUSE, INVENTED LIMIT), both corrector systems (fix, figure, agency); every user prompt byte-identical",
+    "cv_de": "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a; re-captured at bundle C-A (CV claims): the writer system (the achievement sentence at GB-31's bar), both reviewer systems (FOREIGN CAUSE, INVENTED LIMIT), both corrector systems (fix, figure, agency); every user prompt byte-identical",
     # ADR-104 cl. 7 item 2 (family 2, the employer run): the figure-ownership block (its
     # closer) and the letter-figure finding re-captured; every other block byte-identical.
     "builders": "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a; at family P the class call's two "
