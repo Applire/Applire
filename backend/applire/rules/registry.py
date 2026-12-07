@@ -1112,6 +1112,14 @@ _FIX_KEEPS_CLAIM = Rule(
     rewriter=Wording({
         # bundle L-D (family 14): the reviewer's bar ("never instruct the writer to delete the
         # achievement or figure") stated to the corrector, ahead of A FIGURE KEEPS WHAT IT COUNTS.
+        CC + "#s.fix": (
+            '- A FINDING IS MET BY FIXING THE CLAIM (ADR-021, #565): remove or narrow only the part '
+            'a\n'
+            '  finding names — the unsupported word, the cause, the wrong owner — and keep the claim\n'
+            '  with its recorded facts (work, figure, employer, dates). Never delete a whole bullet\n'
+            '  or achievement to make a finding go away unless the finding asks for exactly that; a\n'
+            '  claimed skill, tool or qualification the profile does not record still goes.\n'
+        ),
         C + "#s.fix": (
             '- A FINDING IS MET BY FIXING THE CLAIM (ADR-021, #565): remove or narrow only the part a\n'
             '  finding names — the unsupported word, the cause, the wrong owner — and keep the claim\n'

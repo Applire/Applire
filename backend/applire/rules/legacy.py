@@ -282,6 +282,9 @@ SPANS: tuple[Span, ...] = (
          "   A FIGURE WITH A FOREIGN CAUSE (GB-31)", "never to drop the figure.\n",
          base_start='the opposite defect and is equally damaging.\n', base_end='the opposite defect and is equally damaging.\n', mode="after"),
     # ── CV correctors, drafting and terminal (base: v2 cv_tailoring refinement prompt) ──
+    Span("fix.keeps_claim", "rewriter", CC + "#s.fix",
+         "- A FINDING IS MET BY FIXING THE CLAIM (ADR-021, #565)", "profile does not record still goes.\n",
+         base_start=_CV_OUTPUT, base_end=_CV_OUTPUT, mode="before"),
     Span("cv.figure_subject", "rewriter", CC,
          "- A FIGURE KEEPS ITS SUBJECT AND ITS CAUSE (#375, GB-31)", "away or make it vaguer.\n",
          base_start=_CV_OUTPUT, base_end=_CV_OUTPUT, mode="before"),
