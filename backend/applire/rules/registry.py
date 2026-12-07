@@ -40,7 +40,7 @@ or the CV step before it enters.
 
 from __future__ import annotations
 
-from applire.rules.legacy import C, CC, CR, CW, E, EDITORS, J, P, R, T, W
+from applire.rules.legacy import C, CC, CR, CW, E, EDITORS, J, P, R, SEG, T, W
 from applire.rules.model import ALL, Rule, Wording, validate_registry
 
 _LETTER_LENGTH = Rule(
@@ -1028,7 +1028,8 @@ _FIGURE_CAUSE = Rule(
     }),
     rewriter=None,
     judge=Wording({
-        "statement_check:letter": (
+        # MD-RR31: the text stands in both pinned constants, so it names both (test d).
+        J: (
             'Results and work: a result the profile records for a role or project may stand in the '
             'same sentence as other work of that same role or project; a comma, a semicolon, "and" '
             'or the order of the clauses does not make a cause. But when the words of the statement '
@@ -1078,7 +1079,8 @@ _FIGURE_WHOLE_CAREER = Rule(
         ),
     }),
     judge=Wording({
-        "statement_check:letter": 'places work at a different employer, project or role than the profile does',
+        # MD-RR31: the text stands in both pinned constants, so it names both (test d).
+        J: 'places work at a different employer, project or role than the profile does',
     }),
     blocks='blocking',
     key_terms=('WHAT IT COUNTS', 'whole career', 'insgesamt'),
@@ -1428,6 +1430,22 @@ _CV_FIGURE_SUBJECT = Rule(
     owner='GB-31, #375/#856',
     needs=(),
     author=Wording({
+        # MD-RR31: the segmented writer's own wording, byte-identical (its unification
+        # with the single-call wording is a separate, measured step).
+        SEG + "#s.seg_subject": (
+            'A figure keeps its own subject (#375): carry the thing the source says the number is a quantity\n'
+            '  OF, not only the number — "14 Jahren Erfahrung in der diskreten Fertigung" written as "14 '
+            'Jahren\n'
+            '  Führungserfahrung" is an overstatement even though "14" is right, and the number staying\n'
+            '  defensible is exactly what stops any other check catching it.'
+        ),
+        SEG + "#s.seg_cause": (
+            'A figure keeps\n'
+            "  its own achievement (#856): never attach it to another statement's work, as its effect or "
+            'joined\n'
+            '  into its bullet by ";" or "and". Framing only:\n'
+            '  never drop the figure, a line vaguer than the truth is the opposite defect.'
+        ),
         CW: (
             '   A FIGURE KEEPS ITS OWN SUBJECT. Carrying a quantity from the profile means carrying '
             'what the profile says it is a quantity OF — the number and the thing it measures move '
@@ -1529,6 +1547,17 @@ _CV_AGENCY = Rule(
     owner='#289',
     needs=(),
     author=Wording({
+        # MD-RR31: the segmented writer's own wording, byte-identical (its unification
+        # with the single-call wording is a separate, measured step).
+        SEG: (
+            'Claim only as much agency as the source statement itself gives the candidate (#289): an\n'
+            "  ORGANISATION-SCALE figure — the employer's or unit's revenue, headcount, portfolio, user base,\n"
+            "  as opposed to a result the candidate's own work produced. Held with the work in ONE source\n"
+            '  statement, connect the two in one sentence ("contributed to the company\'s €X revenue by rolling '
+            'out …"),\n'
+            '  no adjective the source lacks; never "separately", never their result, never a figure from\n'
+            '  another entry, never fused to their verb with the causation left to the reader.'
+        ),
         CW: (
             '   AGENCY, NOT PROXIMITY. A bullet may claim only as much agency as the profile '
             'statement it is drawn from actually gives the candidate — being on the team, in the '
@@ -1651,6 +1680,16 @@ _CV_SKILLS_LIST = Rule(
     owner='MD-SG22 (SG-24)',
     needs=(),
     author=Wording({
+        # MD-RR31: the segmented writer's own wording, byte-identical (its unification
+        # with the single-call wording is a separate, measured step).
+        'cv_segmented:skills': (
+            'A requirement phrase — a duration\n'
+            '("5+ years of…", "X Jahre…"), an industry or sector name, or a degree requirement — is\n'
+            'not a skill: a skill is a named competence, tool or method the candidate holds in the\n'
+            'vault. An industry or sector name ("Maschinenbau", "Verpackungsindustrie") and years of\n'
+            'experience are the SETTING of the work — they belong in the summary or in the bullet that\n'
+            'states them, never in the skills list.'
+        ),
         'cv:writer': (
             '   - Every skill you name in a bullet must also appear in the skills list.\n'
         ),
@@ -1701,6 +1740,19 @@ _CV_ROLE_BUDGET = Rule(
     owner='ADR-076 cl. 2 (WP-C)',
     needs=(),
     author=Wording({
+        # MD-RR31: the segmented writer's own wording, byte-identical (its unification
+        # with the single-call wording is a separate, measured step).
+        'cv_segmented:work': (
+            'When a MAX BULLETS FOR THIS ENTRY constraint is present (E042/US237, ADR-051 §3), treat it as\n'
+            'a hard ceiling on the number of bullets you return, not a quota to fill: select the most\n'
+            'JD-relevant achievements first, and condense a low-budget entry toward a single strong line\n'
+            'rather than padding it out.'
+        ),
+        'cv_segmented:outline': (
+            "When a ROLE BULLET BUDGETS block is present (E042/US237, ADR-051 §3), let each role's\n"
+            'bullet-count ceiling inform its emphasis theme — a role budgeted for a single line gets a\n'
+            'theme that reads as one condensed highlight, not a multi-point outline.'
+        ),
         'cv:writer': (
             '9. BULLET BUDGETS. Each entry\'s "max" in ROLE BULLET BUDGETS is a ceiling, not a quota, '
             "and it counts the entry's own bullets PLUS its nested project bullets — nothing trims "
@@ -1801,6 +1853,18 @@ _CV_LANGUAGE = Rule(
     owner='ADR-094 cl. L (US369), MD6-11',
     needs=(),
     author=Wording({
+        # MD-RR31: the segmented writer's own wording, byte-identical (its unification
+        # with the single-call wording is a separate, measured step).
+        SEG + "#s.seg": (
+            '- Output language: write ALL prose in the OUTPUT LANGUAGE stated in the user message,\n'
+            '  translating from the source where needed (translating is not inventing). The test for any\n'
+            '  single term: does it NAME something, or DESCRIBE something? A name is copied exactly, never\n'
+            '  translated, expanded or "corrected" — products, systems, standards, certifications, methods\n'
+            '  with proper names, employers, job titles (GxP, MES, SMED, ISO 9001, SAP PP, Kaizen — and\n'
+            '  equally one you do not recognise). A description is ordinary language and is translated\n'
+            '  (Team Leadership, Art Direction, Prozessoptimierung). Where a term is a name wrapped in\n'
+            '  descriptive words, translate only the descriptive words and leave the name untouched.'
+        ),
         'cv:writer': (
             '8. LANGUAGE. Write all prose — summary, bullets, skill entries — in the OUTPUT LANGUAGE '
             "stated in the user message, translating from the profile's language where needed. "
@@ -1891,6 +1955,76 @@ _CV_LANGUAGE = Rule(
     ),
 )
 
+_CV_PINNED = Rule(
+    id='cv.pinned',
+    documents=frozenset({'cv'}),
+    owner='ADR-077 (#580)',
+    needs=(),
+    # MD-RR31 (delivery tier): the CV's PINNED FACTS blocks (pin_reach) read their rule text
+    # from here, byte-identical; the quotes, entry labels and which pins are active or in
+    # conflict stay code. The writer header is per language; the reviewer's check block and
+    # the corrector's reference header are English (reviewer and corrector inputs are).
+    author=Wording({
+        'block:pinned_cv_writer#en': (
+            'PINNED FACTS (user-selected, REQUIRED):\n'
+            'The candidate pinned these facts. Reproduce each quote below WORD-FOR-WORD as its own bullet '
+            'in its matching entry (or verbatim in its section for skills/certifications/education) — never '
+            'paraphrase, shorten, or extend it. A reworded pin counts as missing.'
+        ),
+        'block:pinned_cv_writer#de': (
+            'PINNED FACTS (vom Kandidaten angeheftet, VERPFLICHTEND):\n'
+            'Der Kandidat hat diese Fakten angeheftet. Gib jedes Zitat unten WORTWÖRTLICH als eigenen Bullet '
+            'im passenden Eintrag wieder (bzw. verbatim in seiner Sektion bei Kenntnissen/Zertifizierungen/Ausbildung) '
+            '— niemals umformulieren, kürzen oder erweitern. Ein umformulierter Pin gilt als fehlend.'
+        ),
+    }),
+    reviewer=Wording({
+        'block:pinned_cv_check#head': (
+            'PINNED FACTS CHECK (deterministic word-for-word scan — this is ground truth, do not re-derive '
+            'it, and raise check 7 ONLY for the DEMAND entries below). Status of every pinned vault quote '
+            'for this CV against the current draft:'
+        ),
+        'block:pinned_cv_check#present': (
+            'PRESENT — verified word-for-word in the draft; no action, never an issue:'
+        ),
+        'block:pinned_cv_check#demand': (
+            "DEMAND — check 7, blocking: name the entry id and the quote's first words in your feedback; "
+            'the corrector inserts the quote verbatim from the PINNED FACTS block in its source.'
+        ),
+        'block:pinned_cv_check#already': (
+            'ALREADY DEMANDED this loop and still absent — a pin is demanded at most once; do NOT demand '
+            'it again (it is reported as unmet):'
+        ),
+        'block:pinned_cv_check#report_only': (
+            'REPORT ONLY — absent, but this entry type is joined by code after the writer or has no CV section; '
+            'the corrector cannot author it: do NOT demand it:'
+        ),
+        'block:pinned_cv_check#conflict': (
+            'LEDGER CONFLICT — the quote carries a DO-NOT-CLAIM term of the Keyword Ledger; truth outranks '
+            'the pin: do NOT demand it (it is reported as unmet, naming the term):'
+        ),
+    }),
+    rewriter=Wording({
+        'block:pinned_cv_corrector': (
+            'PINNED FACTS (reference for corrections):\n'
+            'The candidate pinned these vault quotes. Insert a quote — word-for-word, as its own bullet in '
+            'its entry (a skill pin verbatim into `skills`) — ONLY when the REVIEW FEEDBACK names it as missing. '
+            'Keep every pinned quote already in the draft intact. Never insert a quote the feedback marks '
+            'as conflicted or overridden by a truth finding, and never insert one the feedback does not name.'
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('reworded pin', 'umformulierter Pin'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        "V9. MD-RR31: the CV's pinned-facts rule (the letter's is pinned.verbatim, a different "
+        "instruction: verbatim bullets on the CV, woven prose in the letter)."
+    ),
+)
+
+
 _POINT_CLASS = Rule(
     id='point.class',
     documents=frozenset({'letter', 'cv'}),
@@ -1965,6 +2099,7 @@ REGISTRY: tuple[Rule, ...] = (
     _CV_ROLE_BUDGET,
     _CV_REDUNDANCY,
     _CV_LANGUAGE,
+    _CV_PINNED,
     _POINT_CLASS,
 )
 

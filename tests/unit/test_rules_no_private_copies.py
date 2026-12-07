@@ -179,10 +179,9 @@ def _reason(key: str) -> str:
     rel, scope, _rid, _kind = key.split("::")
     module = rel[len("services/"):-len(".py")] if rel.startswith("services/") else None
     if rel == "prompts/cv_segmented.py":
-        return ("the v2 CV writer's segmented path (services/cv.py generate_cv_segmented: a small "
-                "output cap, or the fallback after a truncated, timed-out or malformed single call): "
-                "its rules are hand-written, NOT from the registry — open line (delivery tier "
-                "2026-12-07), owed to the CV families with a measurement")
+        return ("the segmented CV writer's base (MD-RR31): v1's copy and the no-rule-set path; with "
+                "the v2 rule set the registry span replaces it at assembly (byte-identical), or a "
+                "shared term of the section's own task text")
     if rel == "prompts/review_cv_language.py":
         return ("a cv_language site's own base text (wired in bundle C-B): the registry splices "
                 "cv.language here; a sentence hit is the base the span replaces at assembly")

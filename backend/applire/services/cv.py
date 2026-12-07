@@ -430,8 +430,13 @@ async def generate_cv_segmented(
     vault_evidence_items: "list | None" = None,
     pinned_facts_block: str | None = None,
     user_id: uuid.UUID | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """Outline-then-expand CV tailoring (ADR-047 §1 / US189) — the segmented path.
+
+    ``rule_set`` (ADR-104, MD-RR31): the generation's rule set; each call's system prompt
+    is assembled from it (:func:`applire.prompts.cv_segmented.segmented_system_prompt`).
+    Without one (v1), the module constants are sent, as before.
 
     One small outline call produces a shared tailoring directive; then one call per
     work-experience entry plus one each for summary / skills / standalone projects,
@@ -465,17 +470,20 @@ async def generate_cv_segmented(
     entry with no owned items gets no block, exactly as before.
     """
     from applire.prompts.cv_segmented import (
-        OUTLINE_SYSTEM_PROMPT,
-        PROJECTS_SECTION_SYSTEM_PROMPT,
-        SKILLS_SECTION_SYSTEM_PROMPT,
-        SUMMARY_SECTION_SYSTEM_PROMPT,
-        WORK_SECTION_SYSTEM_PROMPT,
         build_outline_prompt,
         build_projects_prompt,
         build_skills_prompt,
         build_summary_prompt,
         build_work_section_prompt,
+        segmented_system_prompt,
     )
+
+    # ADR-104 (MD-RR31): one rule set for every call of the segmented writer.
+    outline_system = segmented_system_prompt("outline", rule_set)
+    work_system = segmented_system_prompt("work", rule_set)
+    summary_system = segmented_system_prompt("summary", rule_set)
+    skills_system = segmented_system_prompt("skills", rule_set)
+    projects_system = segmented_system_prompt("projects", rule_set)
 
     token_budget = SEGMENT_MAX_TOKENS
 
@@ -491,7 +499,7 @@ async def generate_cv_segmented(
 
     directive = await provider.aparse_json(
         build_outline_prompt(job_analysis, profile, output_language, keyword_ledger, budget),
-        system=OUTLINE_SYSTEM_PROMPT,
+        system=outline_system,
         temperature=0.3,
         max_tokens=token_budget,
     )
@@ -514,7 +522,7 @@ async def generate_cv_segmented(
                 vault_evidence_block=owned_evidence,
                 pinned_facts_block=pinned_facts_block,
             ),
-            system=WORK_SECTION_SYSTEM_PROMPT,
+            system=work_system,
             temperature=0.3,
             max_tokens=token_budget,
         )
@@ -529,7 +537,7 @@ async def generate_cv_segmented(
             directive, job_analysis, profile, output_language, keyword_ledger,
             stated_limits_block,
         ),
-        system=SUMMARY_SECTION_SYSTEM_PROMPT, temperature=0.3, max_tokens=token_budget,
+        system=summary_system, temperature=0.3, max_tokens=token_budget,
     )
     skills_res = await provider.aparse_json(
         build_skills_prompt(
@@ -537,11 +545,11 @@ async def generate_cv_segmented(
             stated_limits_block,
             pinned_facts_block=pinned_facts_block,
         ),
-        system=SKILLS_SECTION_SYSTEM_PROMPT, temperature=0.3, max_tokens=token_budget,
+        system=skills_system, temperature=0.3, max_tokens=token_budget,
     )
     projects_res = await provider.aparse_json(
         build_projects_prompt(directive, job_analysis, profile, output_language),
-        system=PROJECTS_SECTION_SYSTEM_PROMPT, temperature=0.3, max_tokens=token_budget,
+        system=projects_system, temperature=0.3, max_tokens=token_budget,
     )
 
     return {
@@ -606,6 +614,7 @@ async def _tailor_cv_with_fallback(
             scope_positioning_block=scope_positioning_block,
             vault_evidence_items=vault_evidence_items,
             pinned_facts_block=pinned_facts_block,
+            rule_set=rule_set,
         )
     try:
         # Stage label (build-2 contract 2): this is the FIRST writer call of the
@@ -669,6 +678,7 @@ async def _tailor_cv_with_fallback(
             scope_positioning_block=scope_positioning_block,
             vault_evidence_items=vault_evidence_items,
             pinned_facts_block=pinned_facts_block,
+            rule_set=rule_set,
         )
 
 

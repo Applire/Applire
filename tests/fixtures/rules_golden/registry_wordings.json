@@ -40,6 +40,7 @@
  "availability.input::rewriter::block:availability_finding": "d7a0bfa013b67845b6af4ee40aa160e3e6625083b206fe982732a284c0d1d328",
  "availability.input::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "af8d355d37c691a4b7f51df48d5c69f08b8770a1e54578036e754a72cdd23fda",
  "cv.agency::author::cv:writer": "e213dbcd0f40547da98baa41fc1ff78f7892c052a792e5d3a5ac0f4f42b5ce44",
+ "cv.agency::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects": "c4c1a0ea5926a979a74bafbf313e4371f627365b0cd2496a3dae569b3fc1c0c8",
  "cv.agency::classifier": null,
  "cv.agency::judge": null,
  "cv.agency::meta": {
@@ -58,6 +59,8 @@
  "cv.agency::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer": "14c1db7c8a2705b7af395051569275cf7b47e2b85b4e19a98b6e4085ee54b39d",
  "cv.agency::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "2edc2432c0c84c15041d830a8503287d6b06523ac80388328c5e4d34a67b908e",
  "cv.figure_subject::author::cv:writer": "bb9887293eecc4324b4fcde8c7d366266a16e3d9952fc1d0f27fec9176480787",
+ "cv.figure_subject::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects#s.seg_cause": "d2098b7bc127df414b4f5dd8317f06ecb6a168b83e7da14ba7cc9afd0586f97e",
+ "cv.figure_subject::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects#s.seg_subject": "68838523defa25de051efb39aeb42996d22e13cb18a17aaaf811299df3c7a469",
  "cv.figure_subject::classifier": null,
  "cv.figure_subject::judge::statement_check:cv#s.no_figure": "b35b723442ba5e8009b68ca96ab711ba7a0e7ab3b9942c364031b7a36830165b",
  "cv.figure_subject::judge::statement_check:letter|statement_check:cv": "622dcd876836aab7e690569772b15055dce3daf76b2c5c079159a22592962ff1",
@@ -79,6 +82,7 @@
  "cv.figure_subject::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.remedy": "a0474bcae8d76d8df26ee83666e5d60824f2f0721e8ba7622e9f2be1a284e347",
  "cv.figure_subject::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "6030af96f9667d4f0eea696443ff5ac00ca9bd7c1c3a3545f02a061d693d5dc7",
  "cv.language::author::cv:writer": "7794e222454fb7c10002b36dd53d9d34baa78700fef6c2b03a892cf2d27bd6d7",
+ "cv.language::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects#s.seg": "6cc01789b99d9382b9306afebda6fed72075b8ec2960354a4e23d1e4d7a9f316",
  "cv.language::classifier": null,
  "cv.language::judge": null,
  "cv.language::meta": {
@@ -116,6 +120,30 @@
  "cv.limits::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer": "082fe67ff413b0b100b62e4768d023989ae127597919df94c6f367779d2f37e9",
  "cv.limits::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.invented": "faed684fe4684179030ef6663ebc1957f5a84d9f83ab0f8dda2783badbd96303",
  "cv.limits::rewriter": null,
+ "cv.pinned::author::block:pinned_cv_writer#de": "677de1e023164d71ff58c2274895f868aaca4eb62f43d94524b3082df20b7c6b",
+ "cv.pinned::author::block:pinned_cv_writer#en": "eca19dd945fb1a9bb78a5240f8f0d1d1c1fafc3835767991556d37b64438417c",
+ "cv.pinned::classifier": null,
+ "cv.pinned::judge": null,
+ "cv.pinned::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-077 (#580)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.pinned::reviewer::block:pinned_cv_check#already": "c5d8ee7e868231ce77e67287a3084cf84a559e7eed61e41c701ab63d3ea08178",
+ "cv.pinned::reviewer::block:pinned_cv_check#conflict": "9ebf56a9411116cb4ff94fc34b8a115d869e7f9a4d7585243449273c878f99a5",
+ "cv.pinned::reviewer::block:pinned_cv_check#demand": "c3dcf41414fa0c0c2f2f41ea94f861aed6b1d2bd09f9b906db976722017b0a45",
+ "cv.pinned::reviewer::block:pinned_cv_check#head": "bbb44804077c87b684c0edce64754f5be1e9a21597746b575b6aedd3a28d1b03",
+ "cv.pinned::reviewer::block:pinned_cv_check#present": "320479a0227b733d0d2c0baee4749396ddf85286193358b60fe4a5fc57c68d2f",
+ "cv.pinned::reviewer::block:pinned_cv_check#report_only": "e41809f3baa2e8bf5464ed23fcbc11427827ce35958a4a88262976fbe8735cbe",
+ "cv.pinned::rewriter::block:pinned_cv_corrector": "893f4b2017f52459b19e111d5217a1cc2878a4f9e4e774ef0eae13a85441c6a7",
  "cv.redundancy::author::cv:writer": "07247fad3fbbb1f38598362684d64f84473ec0061348d1f1f366f98ec058df24",
  "cv.redundancy::classifier": null,
  "cv.redundancy::judge": null,
@@ -136,6 +164,8 @@
  "cv.redundancy::rewriter::block:redundancy_pair": "8d5500e7b98fab9797d6648cfab92fca39912667a613f90566808ff92bdc8773",
  "cv.redundancy::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "79e2bcf13eb8dc59a0a4420dfe1e5598f635d58253c2d7e02834401e698255e5",
  "cv.role_budget::author::cv:writer": "78b48d01d9d94db0beeac27ffc2f57273e3e19734bc11353451678ee03b1905c",
+ "cv.role_budget::author::cv_segmented:outline": "3afe5570bd96ca67c1700ad186ded8694dd54b916c9190d5774deedad60ee6a2",
+ "cv.role_budget::author::cv_segmented:work": "4b6b18460e6b4482c64f5b2bdc6504b9182c743413883ce9ad57903f9ebcfb8e",
  "cv.role_budget::classifier": null,
  "cv.role_budget::judge": null,
  "cv.role_budget::meta": {
@@ -156,6 +186,7 @@
  "cv.skills_list::author::block:skills_cap": "771fabd2163f39cf7f9cbdfd6c8f2b52acb49ad22e95350406be2e56a8260d32",
  "cv.skills_list::author::cv:writer": "78cb1b083f8d927417a46229f128a2b9266d4dde7b59be6164f1c43c6e5d8c21",
  "cv.skills_list::author::cv:writer#s.backing": "7b978029daec86c6d536b7e8d91de511e549954dbb810c83f818da8d21797788",
+ "cv.skills_list::author::cv_segmented:skills": "88c38ee6543e536312d7d471863b909042a29f6fd2f9f624462aca5740d0bd58",
  "cv.skills_list::classifier": null,
  "cv.skills_list::judge::statement_check:letter|statement_check:cv": "4c7439c8124b756123ecb477ac36442132d171f457ec6b9892146e669b665c68",
  "cv.skills_list::meta": {
@@ -211,7 +242,7 @@
  "employer.facts_source::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "3b41c8621472a78b42cb8393410843626833fdbf47eefad4fefa6f775ed35ad4",
  "figure.cause::author::cover_letter:writer|letter_condense:writer": "b18002ea9b81e36a5bdc67000157b84cd45f0c90e673c9568b97bd4dbbed6d71",
  "figure.cause::classifier": null,
- "figure.cause::judge::statement_check:letter": "622dcd876836aab7e690569772b15055dce3daf76b2c5c079159a22592962ff1",
+ "figure.cause::judge::statement_check:letter|statement_check:cv": "622dcd876836aab7e690569772b15055dce3daf76b2c5c079159a22592962ff1",
  "figure.cause::meta": {
   "blocks": "blocking",
   "documents": [
@@ -248,7 +279,7 @@
  "figure.equality::rewriter::review_delivery:edit": "ab26e2c161e50162a0a11f3db570b4700d0461ec7bda6ce810fd7cd117ca4514",
  "figure.whole_career::author": null,
  "figure.whole_career::classifier": null,
- "figure.whole_career::judge::statement_check:letter": "ba92e3414f080e9ccf5dfc148b20eaba3f2a6596a82b156901ad130c9eaf4706",
+ "figure.whole_career::judge::statement_check:letter|statement_check:cv": "ba92e3414f080e9ccf5dfc148b20eaba3f2a6596a82b156901ad130c9eaf4706",
  "figure.whole_career::meta": {
   "blocks": "blocking",
   "documents": [

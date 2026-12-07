@@ -360,6 +360,7 @@ SAME_CASE = [
     ("cv.role_budget", r"ROLE BULLET BUDGETS", r"ROLE BULLET BUDGETS"),
     ("cv.redundancy", r"nested bullets ONCE|nested project", r"nested under it"),
     ("cv.language", r"copied exactly, never translated", r"stay unchanged|copied verbatim"),
+    ("cv.pinned", r"WORD-FOR-WORD", r"word-for-word"),  # MD-RR31: the CV's pinned facts
 ]
 
 
@@ -447,6 +448,23 @@ def test_d_every_registry_judge_wording_is_verbatim_in_both_pinned_constants():
                 assert text in sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER, r.id
     for name, frag in FRAGMENTS.items():
         assert any(frag in t or t in frag for r in judged for t in r.judge.by_location.values()), name
+
+
+def test_d_every_judge_wording_names_every_pinned_constant_it_stands_in():
+    """MD-RR31 (delivery tier): the check above runs one way only — a wording must stand
+    in the constants it names. figure.cause and figure.whole_career named the letter's
+    alone, though their text stands in both: a CV judge change would not have listed them."""
+    from applire.rules.model import parse_location
+
+    constants = {"statement_check:letter": sc.STATEMENT_CHECK_SYSTEM_PROMPT_LETTER,
+                 "statement_check:cv": sc.STATEMENT_CHECK_SYSTEM_PROMPT_CV}
+    for r in REGISTRY:
+        if r.judge is None:
+            continue
+        for loc, text in r.judge.by_location.items():
+            sites, _slot = parse_location(loc)
+            holds = {site for site, prompt in constants.items() if text in prompt}
+            assert set(sites) == holds, f"{r.id} at {loc!r}: stands in {sorted(holds)}"
 
 
 # ── (e) the class is a fact the loop obeys ───────────────────────────────────
@@ -672,6 +690,7 @@ INVENTORY = {
     "cv.figure_subject": {"cv"}, "cv.agency": {"cv"}, "cv.limits": {"cv"},
     "cv.skills_list": {"cv"}, "cv.role_budget": {"cv"}, "cv.redundancy": {"cv"}, "cv.language": {"cv"},  # bundle C-B
     "point.class": {"letter", "cv"},  # family P (MD-SG28): the class call's audience
+    "cv.pinned": {"cv"},  # MD-RR31 (delivery tier): the CV's pinned facts (pin_reach)
 }
 
 

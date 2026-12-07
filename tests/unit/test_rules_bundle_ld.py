@@ -66,9 +66,11 @@ def test_the_figure_entries_are_in_the_registry_and_no_longer_left_out():
 
 
 def test_the_judge_wordings_are_fragments_of_the_letter_constant_byte_for_byte():
+    # MD-RR31: the two wordings name both judge sites, as their text stands in both
+    # pinned constants (test_d_every_judge_wording_names_every_pinned_constant_it_stands_in).
     for rule_id in ("figure.cause", "figure.whole_career"):
         judge = _rule(rule_id).wording("judge")
-        assert list(judge.by_location) == ["statement_check:letter"], rule_id
+        assert list(judge.by_location) == ["statement_check:letter|statement_check:cv"], rule_id
         for text in judge.by_location.values():
             assert text in STATEMENT_CHECK_SYSTEM_PROMPT_LETTER, rule_id
 

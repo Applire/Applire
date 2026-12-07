@@ -57,6 +57,13 @@ CW = "cv:writer"
 CR = "cv_tailoring:reviewer|cv_terminal_review:reviewer"
 #: Both CV correctors (drafting and terminal) share one system text (bundle C-A).
 CC = "cv_tailoring:corrector|cv_terminal_review:corrector"
+#: The segmented CV writer (``prompts/cv_segmented``, ADR-047 §1): outline, one call per
+#: work entry, summary, skills, projects — taken on a small output cap and as the
+#: single call's fallback. Its shared truth/language rules (``_CORE_RULES``) stand in all
+#: five system prompts (MD-RR31: moved byte-identical; unifying them with the single-call
+#: writer's wording is a separate, measured step).
+SEG = ("cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills"
+       "|cv_segmented:projects")
 #: The CV corrector's output bullet: the registry's corrector bullets go ahead of it.
 _CV_OUTPUT = "- Output ONLY the corrected prose JSON"
 
@@ -338,6 +345,22 @@ SPANS: tuple[Span, ...] = (
          "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked", "or outcome.\n"),
     Span("cv.language", "rewriter", "cv_language:corrector",
          "VERBATIM LABELS: within a skill name", "is a defect, not a fix.\n"),
+    # ── MD-RR31 (delivery tier): the segmented CV writer (base: its module constants, which
+    # stay v1's copy and the no-rule-set path; the v2 chain assembles from its rule set) ──
+    Span("cv.figure_subject", "author", SEG + "#s.seg_subject",
+         "A figure keeps its own subject (#375)", "stops any other check catching it."),
+    Span("cv.agency", "author", SEG,
+         "Claim only as much agency as the source statement", "with the causation left to the reader."),
+    Span("cv.figure_subject", "author", SEG + "#s.seg_cause",
+         "A figure keeps\n  its own achievement (#856)", "a line vaguer than the truth is the opposite defect."),
+    Span("cv.language", "author", SEG + "#s.seg",
+         "- Output language: write ALL prose", "leave the name untouched."),
+    Span("cv.role_budget", "author", "cv_segmented:work",
+         "When a MAX BULLETS FOR THIS ENTRY constraint", "rather than padding it out."),
+    Span("cv.role_budget", "author", "cv_segmented:outline",
+         "When a ROLE BULLET BUDGETS block is present", "not a multi-point outline."),
+    Span("cv.skills_list", "author", "cv_segmented:skills",
+         "A requirement phrase — a duration", "never in the skills list."),
 )
 
 
