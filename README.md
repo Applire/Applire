@@ -284,7 +284,7 @@ curl -s http://localhost/health
 # {"status":"ok","edition":"community","version":"…"}
 ```
 
-`"status":"ok"` means the backend is serving. `version` is the release you installed, in Python's normalised spelling: `0.47.0-beta` reads `0.47.0b0`, and `1.0.0` reads `1.0.0`. The endpoint is open and returns only these three fields; the compose healthcheck uses the same one.
+`"status":"ok"` means the backend is serving. `version` is the release you installed, in Python's normalised spelling: `0.47.1-beta` reads `0.47.1b0`, and `1.0.0` reads `1.0.0`. The endpoint is open and returns only these three fields; the compose healthcheck uses the same one.
 
 > **First start: claim your instance.** Applire always asks for a sign-in. A new install opens a setup screen that asks for a one-time code, which the backend prints in its log:
 > ```bash
@@ -764,7 +764,7 @@ Applire/
 
 ## 🗺️ Roadmap
 
-### ✅ Current Release (v0.47.0-beta)
+### ✅ Current Release (v0.47.1-beta)
 
 - [x] Every statement of a CV or cover letter is read against your whole profile: beyond the fixed checks (a figure, date, title or employer your profile does not state), a statement is shown as a point only when the check finds, at least three times in five, that your profile does not back it, and the card says why in the document's language
 - [x] You can always download, and you are told what is still open: the points about the truth are named above the download buttons and again when you download, advice is shown and can stay as it is, and a document whose last review did not cover its final version asks for your one decision
@@ -784,7 +784,7 @@ Applire ships in dessert-named releases, each tracked as a public [milestone](ht
 - [x] **Nougat** — shipped with v0.42.0-beta. The self-hosting operator: a version-jump notice for settings a release introduced that your `.env` does not set (with upgrade notes per release), a published qualification matrix of which models are good enough for Applire's prompts, an ops and health layer with token tracking — plus the consolidation of the Stracciatella findings (the proven delivered-document bugs and the review-loop rulings)
 - [x] **Strawberry** — shipped with v0.43.0-beta. Multi-user capability: built-in accounts and optional single sign-on, roles, an administration area for people, personal tokens for agents and scripts, and every person's data private to them
 - [x] **Hazelnut** — shipped with v0.44.0-beta (build 1), v0.45.0-beta (builds 2–7) and v0.46.0-beta (build 8). Document quality: the AI writes the whole CV and cover letter, and deterministic code only checks and blocks instead of rewriting the text after the last model call, measured on a document-quality bench (language mix, underselling, duplicates, upselling)
-- [ ] **Sorbet** — in progress, no date yet; its first builds ship with v0.47.0-beta. A hosted demo: try Applire in the browser on an instance we run, without installing anything. Before the demo opens, further fixes to what the documents state, for example a tool's duration that follows the start year you gave
+- [ ] **Sorbet** — in progress, no date yet; its first builds ship with v0.47.0-beta and v0.47.1-beta. A hosted demo: try Applire in the browser on an instance we run, without installing anything. Before the demo opens, further fixes to what the documents state, for example a tool's duration that follows the start year you gave
 
 Beyond that, without dates: **country packs beyond DACH** as a community contribution surface. **Applire Cloud**, a managed Applire we host for you, is in development, without a date; the [waitlist](https://applire.de) hears first when it opens.
 
