@@ -310,11 +310,15 @@ SPANS: tuple[Span, ...] = (
     Span("cv.skills_list", "author", CW + "#s.backing",
          " A skill or tool may be backed by the profile's", "not only by its skills list.",
          base_start=_SK_ANCHOR, base_end=_SK_ANCHOR, mode="after"),
+    Span("cv.role_budget", "author", CW,
+         "9. BULLET BUDGETS. Each entry's", "rather than padding it out."),
     # ── bundle C-B: reviewers (the budget rule is a block: review_cv_tailoring._budget_rule) ──
     Span("cv.skills_list", "reviewer", CR + "#s.skills",
          "SKILLS LIST CAP AND BULLET SKILLS", "4 and 6(b).\n",
          base_start=_SCOPE_END, base_end=_SCOPE_END, mode="after"),
     # ── bundle C-B: correctors ──
+    Span("cv.role_budget", "rewriter", CC,
+         "a bullet over\n  a role's budget", "is yours to cut or merge."),
 )
 
 

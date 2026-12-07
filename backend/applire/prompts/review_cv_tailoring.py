@@ -559,15 +559,14 @@ def build_terminal_review_prompt(
 # swap, never for an extra bullet in a role at its ceiling).
 # ---------------------------------------------------------------------------
 
-_V2_BUDGET_RULE = """\
-BUDGET RULE (v2): ROLE BULLET BUDGETS in the source are per-role ceilings that count the
-role's bullets PLUS its nested project bullets, and nothing trims the document after this
-review. Never demand an additional bullet for a role at its ceiling: when evidence is
-missing there, demand a SWAP — name the weaker bullet it should replace, or the related
-bullet it should be merged into. Length is measured by code and raised as a CODE CHECK
-when it is over; never raise a length finding yourself.
+def _budget_rule(rule_set: "RuleSet | None") -> str:
+    """Bundle C-B (ADR-104, V5): the reviewers' BUDGET RULE is cv.role_budget's reviewer
+    wording (it was the module constant ``_V2_BUDGET_RULE``, moved byte-identical)."""
+    from applire.rules.render import block_text
 
-"""
+    text = block_text("cv.role_budget", "block:review_budget_rule", rule_set=rule_set, kind="cv")
+    return text + "\n\n" if text else ""
+
 
 _V2_SHAPE_NOTE_PROSE = """\
 SHAPE NOTE (v2, ADR-094): the draft contains the prose — `summary`, `work` (each entry an
@@ -648,7 +647,7 @@ def v2_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
     return (
         _AUDITOR_INTRO
         + _V2_SHAPE_NOTE_PROSE
-        + _V2_BUDGET_RULE
+        + _budget_rule(rule_set)
         + _v2_checks(rule_set, "cv_tailoring:reviewer")
         + "\n"
         + _MANDATE_PROSE
@@ -660,7 +659,7 @@ def v2_terminal_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
     return (
         _AUDITOR_INTRO
         + _V2_SHAPE_NOTE_TERMINAL
-        + _V2_BUDGET_RULE
+        + _budget_rule(rule_set)
         + _v2_checks(rule_set, "cv_terminal_review:reviewer")
         + "\n"
         + _TERMINAL_CHECKS

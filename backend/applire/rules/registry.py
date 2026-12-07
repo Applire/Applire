@@ -1666,6 +1666,52 @@ _CV_SKILLS_LIST = Rule(
     ),
 )
 
+_CV_ROLE_BUDGET = Rule(
+    id='cv.role_budget',
+    documents=frozenset({'cv'}),
+    owner='ADR-076 cl. 2 (WP-C)',
+    needs=(),
+    author=Wording({
+        'cv:writer': (
+            '9. BULLET BUDGETS. Each entry\'s "max" in ROLE BULLET BUDGETS is a ceiling, not a quota, '
+            "and it counts the entry's own bullets PLUS its nested project bullets — nothing trims "
+            'the document after you, so a bullet over the ceiling is yours to cut or merge. '
+            'Prioritise the most JD-relevant achievements within it, and condense an older or less '
+            'relevant role toward a single strong line rather than padding it out.'
+        ),
+    }),
+    reviewer=Wording({
+        'block:review_budget_rule': (
+            'BUDGET RULE (v2): ROLE BULLET BUDGETS in the source are per-role ceilings that count '
+            'the\n'
+            "role's bullets PLUS its nested project bullets, and nothing trims the document after "
+            'this\n'
+            'review. Never demand an additional bullet for a role at its ceiling: when evidence is\n'
+            'missing there, demand a SWAP — name the weaker bullet it should replace, or the related\n'
+            'bullet it should be merged into. Length is measured by code and raised as a CODE CHECK\n'
+            'when it is over; never raise a length finding yourself.'
+        ),
+    }),
+    rewriter=Wording({
+        'cv_tailoring:corrector|cv_terminal_review:corrector': (
+            'a bullet over\n'
+            "  a role's budget is yours to cut or merge."
+        ),
+    }),
+    judge=None,
+    blocks='blocking',
+    key_terms=('BULLET BUDGETS',),
+    markets=ALL,
+    legacy=False,
+    note=(
+        'V5. Bundle C-B: enters with a reviewer wording (SG-24). The reviewer already stated the '
+        'rule: the BUDGET RULE (v2) paragraph both CV reviewers carry (review_cv_tailoring) is '
+        "its reviewer wording, moved byte-identical as block:review_budget_rule. Writer rule 9's "
+        "budget sentences and the corrector's cut-or-merge clause move byte-identical. The count "
+        "stays code's (cv_v2 check cv.role_budget, predicate and finding text unchanged)."
+    ),
+)
+
 _POINT_CLASS = Rule(
     id='point.class',
     documents=frozenset({'letter', 'cv'}),
@@ -1737,13 +1783,13 @@ REGISTRY: tuple[Rule, ...] = (
     _CV_AGENCY,
     _CV_LIMITS,
     _CV_SKILLS_LIST,
+    _CV_ROLE_BUDGET,
     _POINT_CLASS,
 )
 
 #: The rules of the inventory (arc42 §5.3.41) NOT in the registry, with the reason.
 RULES_LEFT_OUT: dict[str, str] = {
     "L19 closing.paragraph": "no recorded owner (ADR-104 cl. 7: owner to be recorded before it enters).",
-    "V5 cv.role_budget": "needs a ruling (SG-24): the writer's rule 9 and the corrector; the reviewer has only the code check (cv.role_budget).",
     "V6 cv.titles": "stated by one call only (the writer's rule 8 swap); not a registry rule (cl. 1).",
     "V7 cv.listed_only": "needs a ruling (SG-24): the writer and the corrector addendum; no reviewer wording.",
     "V8 cv.language": "CV step: the writer's rule 8 and the cv_language reviewer/corrector prompts; the cv_language sites are not wired in step 0a.",
