@@ -786,8 +786,8 @@ Applire/
 
 ### ✅ Aktuelle Version (v0.47.0-beta)
 
-- [x] Jede Aussage im Lebenslauf und im Anschreiben wird gegen dein ganzes Profil gelesen: Über die festen Prüfungen hinaus (eine Zahl, ein Datum, ein Titel oder ein Arbeitgeber, den dein Profil nicht nennt) wird sie nur angehalten, wenn die Prüfung mindestens dreimal von fünf findet, dass dein Profil sie nicht belegt, und die Karte sagt in der Sprache des Dokuments, warum
-- [x] Offene Punkte werden vor dem Download entschieden: Nur ein Punkt zur Wahrheit hält den Download an, Hinweise werden gezeigt und dürfen so bleiben, und ein Dokument, dessen letzte Prüfung nicht die endgültige Fassung abdeckte, wartet auf deine eine Entscheidung
+- [x] Jede Aussage im Lebenslauf und im Anschreiben wird gegen dein ganzes Profil gelesen: Über die festen Prüfungen hinaus (eine Zahl, ein Datum, ein Titel oder ein Arbeitgeber, den dein Profil nicht nennt) wird sie nur dann als Punkt gezeigt, wenn die Prüfung mindestens dreimal von fünf findet, dass dein Profil sie nicht belegt, und die Karte sagt in der Sprache des Dokuments, warum
+- [x] Herunterladen kannst du immer, und du erfährst, was noch offen ist: Die Punkte zur Wahrheit stehen über den Download-Knöpfen und noch einmal beim Herunterladen, Hinweise werden gezeigt und dürfen so bleiben, und ein Dokument, dessen letzte Prüfung nicht die endgültige Fassung abdeckte, fragt nach deiner einen Entscheidung
 - [x] Was du sagst, bleibt, wo es hingehört: Das Interview legt einen Fakt beim Arbeitgeber ab, den du genannt hast, eine Zahl bleibt bei der Arbeit, die sie misst, ein „Nein“ zu etwas, das dein Profil enthält, wird einmal nachgefragt, und ein zweiter Import fragt, welche Zusammenfassung deine ist, statt eine zu verwerfen
 - [x] Die Begriffe der Anzeige gehören dir erst, wenn du es sagst: Du hakst an, welche du hast, und ein fehlender Begriff ist ein Hinweis, nie ein Grund zur Ablehnung
 - [x] Remote-Zugang für Agenten: KI-Clients wie Claude Desktop verbinden sich über das Netz unter `/mcp` mit deinem persönlichen Agent-Token (standardmäßig aus)

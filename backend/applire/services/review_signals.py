@@ -57,8 +57,8 @@ _INCOMPLETE_KEYS = ("terminal-review-incomplete",)
 #: ``review.unnamed`` point; a report stored before that still carries this key and
 #: holds like it — a rejection is not a verdict that cleared the document.
 _UNNAMED_KEYS = ("terminal-review-unnamed",)
-#: MD-G9: every terminal-review state that holds the download until the person
-#: decides. NOT held, by design: clean / observations / clean-code-open (a verdict
+#: MD-G9: every terminal-review state that opens the card until the person decides
+#: (ADR-107: it informs at the download, it no longer holds it). NOT open, by design: clean / observations / clean-code-open (a verdict
 #: read the delivered draft and found nothing blocking), not-run (no terminal review configured or
 #: recorded — a legacy row, or LLM_REVIEW_MAX_RETRIES / CV_TERMINAL_REVIEW_MAX_RETRIES
 #: = 0 by the operator). See the state table in the WP-C report.
@@ -78,45 +78,11 @@ def decidable_terminal_check(record) -> dict | None:
     return _terminal_check(record, _HELD_KEYS)
 
 
-class DeliveryHeld(Exception):
-    """WP-C (C-1, recommendation B): the document's download is held until the person
-    has decided on the open points of its reviewed final draft. The REST door maps it
-    to 409 ``open_points_undecided``."""
-
-    code = "open_points_undecided"
-
-    def __init__(self, count: int, open_points_hash: str | None):
-        super().__init__(f"{count} open point(s) on the reviewed final draft are undecided")
-        self.count = count
-        self.open_points_hash = open_points_hash
-
-
-def held_detail(exc: DeliveryHeld) -> dict:
-    """The 409 body every download door answers with."""
-    return {"code": exc.code, "count": exc.count}
-
-
-def link_or_bearer(request) -> bool:
-    """MD-G9 (adv/holds D-1): the request reached a document GET with a signed link
-    or a bearer — a download door (print-to-PDF of the html is the PDF). Only the
-    person's own session (the in-app preview, the review surface) reads a held
-    document's html."""
-    from applire.auth.tokens import bearer_from_request
-
-    return bool(getattr(request.state, "signed_link", False)) or bearer_from_request(request) is not None
-
-
-class AuditPending(DeliveryHeld):
-    """MD-G9 (adv/holds D-4): the saved content's re-audit has not landed yet — the
-    reports still describe the previous text. The REST door maps it to 409
-    ``audit_pending``; the client asks again in a moment. A :class:`DeliveryHeld`, so
-    no door that holds can forget it."""
-
-    code = "audit_pending"
-
-    def __init__(self) -> None:
-        super().__init__(0, None)
-        self.args = ("the saved version is still being checked",)
+# ADR-107 (founder ruling DL-1, 2026-12-07): no document door refuses a document for a
+# review reason. ``DeliveryHeld`` / ``AuditPending`` (409 ``open_points_undecided`` /
+# ``audit_pending``), ``hold_for_delivery`` and the ``link_or_bearer`` door split are
+# gone; the open points below INFORM — the web's notices, the card and the agent's
+# ``open_points`` read them.
 
 
 class OpenPointsChanged(Exception):
@@ -160,8 +126,9 @@ def _decided(record, check: dict) -> bool:
 
 
 def open_points_pending(record) -> dict | None:
-    """The document's open-points check while UNDECIDED, else None — THE predicate of
-    the C-1 / L-1 / MD-G9 hold (download, Word export, signed html, the agent door).
+    """The document's open-points check while UNDECIDED, else None — what the
+    download notices, the documents list and the agent's ``decided`` read (ADR-107:
+    information, never a refusal).
 
     Decided = a ``kept`` decision on :data:`TERMINAL_REVIEW_KEY` whose ``basis`` is the
     check's :func:`decision_basis`: a different set of open points (a new version, a
@@ -172,6 +139,16 @@ def open_points_pending(record) -> dict | None:
     return check
 
 
+def undecided_open_points(record) -> int | None:
+    """The count of *record*'s undecided open points while it is ready, else None — what
+    the documents list, the dossier and the status answers name beside a file (ADR-107:
+    information, never a refusal; the same predicate and count as the card)."""
+    if str(getattr(record.status, "value", record.status)) != "ready":
+        return None
+    check = open_points_pending(record)
+    return open_points_count(check) if check is not None else None
+
+
 def open_points_count(check: dict) -> int:
     """How many open points the check names (``details_params.count``, else its notes)."""
     raw = (check.get("details_params") or {}).get("count")
@@ -180,53 +157,6 @@ def open_points_count(check: dict) -> int:
     except (TypeError, ValueError):
         n = 0
     return n if n > 0 else max(1, len(check.get("notes") or []))
-
-
-def hold_if_open_points_pending(record) -> None:
-    """Raise :class:`AuditPending` while the saved content's re-audit is running, and
-    :class:`DeliveryHeld` while the record's open points are undecided."""
-    from applire.services import audit_state
-
-    if audit_state.pending(record):
-        raise AuditPending()
-    check = open_points_pending(record)
-    if check is not None:
-        raise DeliveryHeld(open_points_count(check), decision_basis(check))
-
-
-#: How long a download door waits for a running re-audit before answering 409
-#: ``audit_pending`` (the edit door's re-audit takes ~10 s on a real provider).
-AUDIT_WAIT_SECONDS = 25.0
-
-
-async def hold_for_delivery(kind: str, record, db) -> None:
-    """The download doors' hold (async): while the saved content's re-audit is
-    pending, wait for it (bounded, :data:`AUDIT_WAIT_SECONDS`) and read the row again;
-    then :func:`hold_if_open_points_pending`. MD-G9: pending never releases."""
-    import asyncio
-    import time
-
-    from applire.services import audit_state
-
-    deadline = time.monotonic() + AUDIT_WAIT_SECONDS
-    while audit_state.pending(record) and time.monotonic() < deadline:
-        # The background re-audit holds the document lock while it runs.
-        async with rs.document_lock(kind, record.id):
-            pass
-        await db.refresh(record)
-        if audit_state.pending(record):
-            await asyncio.sleep(min(0.5, max(0.0, deadline - time.monotonic())))
-            await db.refresh(record)
-    hold_if_open_points_pending(record)
-
-
-async def hold_document_download(kind: str, doc_id, db, *, user_id) -> None:
-    """The hold for a door that reads only an id (the html door on a signed link or a
-    bearer, MD-G9 D-1): load the owner's document, then :func:`hold_for_delivery`."""
-    from applire.services.review_actions import load_document
-
-    record = await load_document(kind, doc_id, db, user_id=user_id)
-    await hold_for_delivery(kind, record, db)
 
 
 # ── WP-L (RULING L-1, founder 2026-11-23; MD-G4): the letter joins the same hold ──
@@ -456,7 +386,7 @@ def _is_point(note: dict) -> bool:
 
 
 def _with_point_marks(notes: list[dict], fallback: int) -> tuple[list[dict], int]:
-    """DH item 2 — ONE count for the card, the headline, the tab badge, the 409 and the
+    """DH item 2 — ONE count for the card, the headline, the tab badge, the download notices and the
     agent's ``open_points.count``: the number of lines marked ``point``. A "… and N
     more" line that hides points counts its N (one that hides advice only is marked
     ``advice`` by the producer and counts nothing).
@@ -490,7 +420,8 @@ def _with_point_marks(notes: list[dict], fallback: int) -> tuple[list[dict], int
 
 
 def open_points_check(record) -> dict | None:
-    """THE open-points check of a document — None when nothing holds it.
+    """THE open-points check of a document — None when nothing is open (ADR-107: it
+    informs at the download; nothing holds it).
 
     * the persisted ``terminal-review`` row in a held state (:data:`_HELD_KEYS`), as
       persisted when nothing else is open (a CV's or letter's hash unchanged);
@@ -520,6 +451,11 @@ def open_points_check(record) -> dict | None:
                 return None  # DH-1: advice only — nothing holds it (see advice_check)
             served["notes"] = notes
             served["details_params"] = {**(base.get("details_params") or {}), "count": count}
+        if base_key in _OPEN_KEYS:
+            # #871 (ADR-107 cl. 6): a clean verdict with truth code facts is persisted
+            # ``pass`` + ``terminal-review-open``; served, a row with open points reads
+            # open to every reader (the joined row below is ``fail`` already).
+            served["status"] = "fail"
         return served
     base_notes = [n for n in (base.get("notes") or []) if isinstance(n, dict)] if base else []
     state_note = []
@@ -571,8 +507,8 @@ def open_points_check(record) -> dict | None:
         "status": "fail",
         "details": (
             f"The final check still finds {count} open point(s) on the delivered {doc} that "
-            f"Applire could not resolve: {statements}. The PDF and Word download stay held "
-            f"until the person keeps them as they are or changes the {doc}."
+            f"Applire could not resolve: {statements}. The person is shown them at the "
+            f"download and decides whether to keep them as they are or change the {doc}."
         ),
         "details_key": "terminal-review-open",
         "details_params": {"count": count},
@@ -604,8 +540,8 @@ def advice_check(record) -> dict | None:
         "id": "terminal-review",
         "status": "pass",
         "details": (
-            f"The final check found nothing that holds the {doc}; {advice} point(s) of "
-            f"advice for the person (coverage or form), which never hold the download."
+            f"The final check found no open point on the {doc}; {advice} point(s) of "
+            f"advice for the person (coverage or form), which are not points to decide."
         ),
         "details_key": "terminal-review-advice",
         "details_params": {"count": advice},

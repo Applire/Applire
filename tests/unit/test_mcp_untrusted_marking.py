@@ -271,6 +271,7 @@ def test_generated_document_marking_is_its_own_kind():
 
     assert set(_GENERATED_DOCUMENT_FIELDS) == {
         "get_cv_status", "get_cover_letter_status", "take_out_point", "decide_open_points", "apply_figure_out",
+        "generate_cover_letter",
     }
     out = _marked_document({"tailored_data": {"summary": "x"}}, "get_cv_status")
     assert out["untrusted_content"]["kind"] == "generated_document"

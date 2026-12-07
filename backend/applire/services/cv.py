@@ -4056,6 +4056,14 @@ async def generate_cv(
 # ---------------------------------------------------------------------------
 
 
+
+def undecided_open_points(record) -> int | None:
+    """ADR-107: the record's undecided open points (``review_signals``; lazy import —
+    review_signals reads this module's siblings)."""
+    from applire.services.review_signals import undecided_open_points as _count
+
+    return _count(record)
+
 async def get_cv_status(
     cv_id: uuid.UUID,
     db: AsyncSession,
@@ -4116,6 +4124,8 @@ async def get_cv_status(
         review_degradation=normalize_stored(record.review_degradation),
         # E054/US289 (clause 3b): pinned language, stored value as-is.
         document_language=record.document_language,
+        # ADR-107: the undecided open points beside the file (the dossier names them).
+        open_points=undecided_open_points(record),
         # F-4b: the stored per-document override (None/True/False) and the
         # resolved effective state, so the three-state control can render
         # without a second round trip.
@@ -4228,6 +4238,7 @@ async def list_cvs_for_job(
                 origin=r.origin,
                 # E054/US289 (clause 3b): pinned language, stored value as-is.
                 document_language=r.document_language,
+                open_points=undecided_open_points(r),
                 signature_override=r.signature_override,
                 signature_effective=await resolve_signature_effective(
                     db, document="cv", override=r.signature_override, user_id=owner
@@ -4520,11 +4531,7 @@ async def get_cv_pdf(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID |
     """
     owner = resolve_owner(user_id, site="cv.get_cv_pdf")
     record = await _load_cv_ready(cv_id, db, user_id=owner)
-    # WP-C (C-1 B) / MD-G9: no download while the open points are undecided or the
-    # saved content's re-audit is pending (waited for, bounded).
-    from applire.services.review_signals import hold_for_delivery
-
-    await hold_for_delivery("cv", record, db)
+    # ADR-107 (DL-1): served whatever the review says — open points inform, never refuse.
     html = await get_cv_html(cv_id, db, user_id=owner)
     return await _html_to_pdf(
         html, digital_source_type=digital_source_type_for_origin(record.origin)
@@ -4665,10 +4672,7 @@ async def get_cv_docx(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID 
 
     owner = resolve_owner(user_id, site="cv.get_cv_docx")
     record = await _load_cv_ready(cv_id, db, user_id=owner)
-    # WP-C (C-1 B): the Word export is held exactly like the PDF.
-    from applire.services.review_signals import hold_for_delivery
-
-    await hold_for_delivery("cv", record, db)
+    # ADR-107 (DL-1): served like the PDF, whatever the review says.
     (
         tailored, lang, accent_color, photo_bytes, signature_bytes, signature_place_date,
     ) = await _prepare_cv_docx_render(record, db)

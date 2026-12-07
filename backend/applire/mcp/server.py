@@ -757,6 +757,8 @@ _GENERATED_DOCUMENT_FIELDS: dict[str, list[str]] = {
     "take_out_point": ["changes[].before", "changes[].after", *_POINT_TEXT],
     "decide_open_points": list(_POINT_TEXT),
     "apply_figure_out": list(_POINT_TEXT),
+    # ADR-107: the inline letter generation answers ready with its open points.
+    "generate_cover_letter": list(_POINT_TEXT),
 }
 
 
@@ -1763,7 +1765,8 @@ async def confirm_posting_terms(
     description=(
         "Poll the status of a CV generation. "
         "Returns {cv_id, status, html_url?, pdf_url?, expires_at?, "
-        "tailored_data?} — tailored_data is the CV's text once ready. "
+        "tailored_data?, open_points?} — tailored_data is the CV's text once ready; "
+        "open_points.tell_person_before_sending: tell the human the points first. "
         "status: 'pending' | 'generating' | 'ready' | 'failed'."
     )
 )
@@ -1786,41 +1789,55 @@ async def get_cv_status(cv_id: str) -> dict:
         payload["tailored_data"] = (
             _cv_readback(record) if payload.get("status") == "ready" else None
         )
-        # WP-C (C-1 B): the reviewed final draft's undecided open points hold the
-        # download; the agent relays them and the human's answer (decide_open_points).
+        # ADR-107 (DL-1): the links are always given; the open points inform — the
+        # agent tells the human before sending and relays their answer (decide_open_points).
         payload["open_points"] = _open_points_envelope(record)
-    return _marked_document(_held_without_html(payload), "get_cv_status")
+    return _marked_document(payload, "get_cv_status")
 
 
 def _open_points_envelope(record) -> dict | None:
-    """``{count, decided}`` when the document's last review left open points on the
-    reviewed final draft (``terminal-review`` details on the ATS report name them) or —
-    a letter — its delivered check still lists statements the profile does not back
-    (WP-L, RULING L-1), else None. ``decided: false`` = pdf/docx answer 409
-    ``open_points_undecided`` until the human keeps them (``decide_open_points``) or
-    changes the document."""
-    from applire.services import review_signals
+    """What the agent tells the human about a document before handing it over
+    (ADR-107, DL-1: information, never a refusal — every link is always given).
 
+    ``{count, decided, basis, findings, advice?, audit_pending,
+    tell_person_before_sending}`` when the document's last review left open points
+    (the reviewed final draft, statements the profile does not back, a version not
+    re-checked), when only advice is open, or while a re-check of the saved content
+    runs; else None. ``tell_person_before_sending`` is true while undecided points
+    exist or the re-check runs: the agent puts the points (or "still being checked")
+    to the human before sending the file. ``decided`` = the human kept THESE points
+    (``decide_open_points``); ``findings`` still lists them."""
+    from applire.services import audit_state, review_signals
+
+    pending = audit_state.pending(record)
     check = review_signals.open_points_check(record)
     advice = [_advice_line(n) for n in review_signals.advice_notes(record)] + _field_advice(record)
     advice += _optional_note_lines(record, advice)
     if check is None:
-        if not advice:
+        if not advice and not pending:
             return None
-        # DH-1 (founder ruling 2026-11-25): only advice is open — nothing holds the
-        # download and there is nothing to decide; the lines are suggestions to relay.
-        return {"count": 0, "decided": True, "basis": None, "findings": [], "advice": advice}
-    envelope = {
-        "count": review_signals.open_points_count(check),
-        "decided": review_signals.open_points_pending(record) is None,
-        # MD-G9 (D-9): the set the human is shown — decide_open_points names it back.
-        "basis": review_signals.decision_basis(check),
-        # Sorbet SG2-F: every door that names the count names the points too — the
-        # agent puts THESE to the human (the web card's lines), never a bare number.
-        "findings": _point_findings(check),
-    }
-    if advice:
-        envelope["advice"] = advice
+        # DH-1 (founder ruling 2026-11-25): only advice is open — nothing to decide;
+        # the lines are suggestions to relay.
+        envelope = {"count": 0, "decided": True, "basis": None, "findings": []}
+        if advice:
+            envelope["advice"] = advice
+    else:
+        envelope = {
+            "count": review_signals.open_points_count(check),
+            "decided": review_signals.open_points_pending(record) is None,
+            # MD-G9 (D-9): the set the human is shown — decide_open_points names it back.
+            "basis": review_signals.decision_basis(check),
+            # Sorbet SG2-F: every door that names the count names the points too — the
+            # agent puts THESE to the human (the web card's lines), never a bare number.
+            "findings": _point_findings(check),
+        }
+        if advice:
+            envelope["advice"] = advice
+    # ADR-107: a re-check of the saved content is running — the points may change.
+    envelope["audit_pending"] = pending
+    envelope["tell_person_before_sending"] = pending or (
+        envelope["count"] > 0 and not envelope["decided"]
+    )
     return envelope
 
 
@@ -1860,7 +1877,7 @@ def _field_advice(record) -> list[dict]:
 
 #: Ruling T-6 (GB-16): why a final-review finding whose words are not in the delivered
 #: document is advice — the card's line, in English, for the agent to relay.
-ANCHOR_NOT_FOUND_WHY = "Refers to text that is not in your document as written. It does not hold the download."
+ANCHOR_NOT_FOUND_WHY = "Refers to text that is not in your document as written."
 
 
 #: GB-26 (founder ruling 2026-11-30): the final review's optional "still missing" note.
@@ -1890,7 +1907,7 @@ def _optional_note_lines(record, have: list[dict]) -> list[dict]:
 
 def _advice_line(note: dict) -> dict:
     """DH-1: one advice line for the agent — a sentence to relay, and ``blocks: false``
-    (coverage/form points and code facts never hold the download). A finding whose words
+    (coverage/form points and code facts are not points to decide). A finding whose words
     the anchor check did not find in the document (``anchor_found: false``) carries
     ``why``: the card's line."""
     line = {
@@ -1906,20 +1923,10 @@ def _advice_line(note: dict) -> dict:
     return line
 
 
-def _held_without_html(payload: dict) -> dict:
-    """MD-G9 (adv/holds D-1): while the open points are undecided the signed
-    ``html_url`` is a download door like ``pdf_url`` — not handed out (the agent reads
-    ``tailored_data`` / ``letter_data``)."""
-    op = payload.get("open_points")
-    if isinstance(op, dict) and not op.get("decided"):
-        payload.pop("html_url", None)
-    return payload
-
-
 @agent_tool(
     description=(
         "Relay the human's answer on open review points (status .open_points, "
-        "with its basis). keep=true: kept, download works; false withdraws. RELAY ONLY."
+        "with its basis). keep=true: kept; false withdraws. RELAY ONLY."
     )
 )
 async def decide_open_points(
@@ -2394,23 +2401,13 @@ async def _count_agent_render(db, uid, job_id) -> None:
     await db.commit()
 
 
-def _render_held(result: dict, record) -> bool:
-    """RULING D-2 (founder, 2026-11-23; ADR-054 amended): the agent-written row goes
-    through the same open-points check as any document. While it holds, the envelope
-    carries ``open_points`` (count, decided, basis) and the findings the person
-    decides on — no ``html_url`` and no inline Word file; ``pdf_url`` (and the Word
-    door) answer 409 ``open_points_undecided`` until ``decide_open_points``."""
+def _with_open_points(result: dict, record) -> None:
+    """ADR-107 (DL-1; RULING D-2 kept: an agent-written document is checked like any
+    other): the rendered row's open points ride the result beside every link and the
+    inline Word file — information the agent relays, never a refusal."""
     envelope = _open_points_envelope(record)
-    if envelope is None or envelope.get("decided"):
-        # RULING T-1: a render that holds nothing still carries its advice lines.
-        if envelope is not None and envelope.get("advice"):
-            result["open_points"] = envelope
-        return False
-    # DH item 2: every finding carries a sentence to put to the human (``plain``; the
-    # claim or term itself stays in ``text``) — the envelope's own ``findings``.
-    result["open_points"] = envelope
-    result.pop("html_url", None)
-    return True
+    if envelope is not None:
+        result["open_points"] = envelope
 
 
 #: 788:L38 — accepted spellings of a `document_kind`, mapped to the canonical one.
@@ -2422,7 +2419,8 @@ _DOCUMENT_KIND_ALIASES = {"cover-letter": "cover_letter"}
         "Render YOUR content into a norms-checked PDF; NEVER rewrites it. "
         "Read schema://cv or schema://cover-letter first; unknown fields "
         "rejected. Returns document_id, pdf_url/html_url, schema_version, "
-        "ATS + truthfulness reports; format='docx' adds the Word export."
+        "ATS + truthfulness reports, open_points (tell the human first); "
+        "format='docx' adds the Word export."
     )
 )
 async def render_document(
@@ -2502,10 +2500,8 @@ async def render_document(
                     "ats_report": record.ats_report,
                     "truthfulness_report": record.truthfulness_report,
                 }
-                # RULING D-2: an agent-written CV with a blocking finding is held like
-                # any other — the points, never the file, until decide_open_points.
-                if _render_held(result, record):
-                    return _with_statement_reason_marking(_marked(result, "render_document"), "truthfulness_report.")
+                # ADR-107: the points ride beside the file (RULING D-2: checked like any other).
+                _with_open_points(result, record)
                 if fmt == "docx":
                     # ADR-058 clause 2 (reachability) / ADR-066 (one writer,
                     # both doors), US298: calls the EXACT function
@@ -2535,8 +2531,7 @@ async def render_document(
                 "ats_report": cl.ats_report,
                 "truthfulness_report": cl.truthfulness_report,
             }
-            if _render_held(result, cl):  # RULING D-2, the letter twin
-                return _with_statement_reason_marking(_marked(result, "render_document"), "truthfulness_report.")
+            _with_open_points(result, cl)  # ADR-107, the letter twin
             if fmt == "docx":
                 # Letter twin of the CV branch above — same function the
                 # REST door calls (services.cover_letter.get_cover_letter_docx
@@ -2642,14 +2637,20 @@ async def generate_cover_letter(
             payload["error_code"] = failed.error_code
             payload["error_message"] = failed.error_message
             _with_retry_advice(payload)
-    return payload
+        elif payload.get("status") == "ready":
+            # ADR-107: this door generates inline and can answer ready — the links
+            # come with the open points the agent tells the human before sending.
+            record = await _owned(db, GeneratedCoverLetter, result.cover_letter_id, "cover letter")
+            await db.refresh(record)
+            payload["open_points"] = _open_points_envelope(record)
+    return _marked_document(payload, "generate_cover_letter")
 
 
 @agent_tool(
     description=(
         "Poll the status of a cover letter generation. "
         "Returns {cover_letter_id, status, html_url?, pdf_url?, expires_at?, "
-        "letter_data?}. "
+        "letter_data?, open_points?} — tell the human open points before sending. "
         "status: 'pending' | 'generating' | 'ready' | 'failed'."
     )
 )
@@ -2665,10 +2666,9 @@ async def get_cover_letter_status(cover_letter_id: str) -> dict:
         except LookupError as exc:
             raise not_found(str(exc))
         payload = _with_retry_advice(result.model_dump(mode="json"))
-        # WP-L (RULING L-1): the letter's undecided open points hold its download
-        # exactly like the CV's; the agent relays them (decide_open_points).
+        # ADR-107 (DL-1): the letter twin — links always, the open points inform.
         payload["open_points"] = _open_points_envelope(record)
-    return _marked_document(_held_without_html(payload), "get_cover_letter_status")
+    return _marked_document(payload, "get_cover_letter_status")
 
 
 @agent_tool(

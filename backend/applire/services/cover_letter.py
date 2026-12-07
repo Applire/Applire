@@ -353,6 +353,14 @@ async def _save_letter_availability_to_profile(
     return True
 
 
+
+def undecided_open_points(record) -> int | None:
+    """ADR-107: the record's undecided open points (``review_signals``; lazy import —
+    review_signals reads this module's siblings)."""
+    from applire.services.review_signals import undecided_open_points as _count
+
+    return _count(record)
+
 async def get_cover_letter_status(
     cl_id: uuid.UUID,
     db: AsyncSession,
@@ -435,6 +443,8 @@ async def get_cover_letter_status(
         review_degradation=normalize_stored(cl.review_degradation),
         # E054/US289 (clause 3b): pinned language, stored value as-is.
         document_language=cl.document_language,
+        # ADR-107: the undecided open points beside the file (the dossier names them).
+        open_points=undecided_open_points(cl),
         # F-4b: the stored per-document override (None/True/False) and the
         # resolved effective state, so the three-state control can render
         # without a second round trip.
@@ -477,22 +487,6 @@ async def set_cover_letter_signature_override(
     return await resolve_signature_effective(
         db, document="letter", override=override, user_id=uid
     )
-
-
-async def hold_cover_letter_download(
-    cl_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID | None = None
-) -> None:
-    """WP-L (RULING L-1, founder 2026-11-23 — the CV's C-1 B pattern): raise
-    ``review_signals.DeliveryHeld`` (→ 409 ``open_points_undecided``) while the letter's
-    open points are undecided. The PDF door calls it before rendering; the renderer
-    itself stays unheld because the audit renders the same PDF."""
-    from applire.services.review_signals import hold_for_delivery
-
-    uid = resolve_user_id(user_id, site="cover_letter.hold_cover_letter_download")
-    cl = await owned_row(db, GeneratedCoverLetter, cl_id, uid)
-    if cl is None:
-        raise LookupError(f"Cover letter {cl_id} not found")
-    await hold_for_delivery("cover_letter", cl, db)
 
 
 async def get_cover_letter_pdf_filename(cl_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID | None = None) -> str:
@@ -803,11 +797,7 @@ async def get_cover_letter_docx(cl_id: uuid.UUID, db: AsyncSession, *, user_id: 
         raise LookupError(f"Cover letter {cl_id} not found")
     if cl.status != CoverLetterStatus.ready.value:
         raise ValueError(f"Cover letter not ready (status={cl.status})")
-    # WP-L (RULING L-1): the Word export is held exactly like the CV's while the
-    # letter's open points are undecided (review_signals.open_points_pending).
-    from applire.services.review_signals import hold_for_delivery
-
-    await hold_for_delivery("cover_letter", cl, db)
+    # ADR-107 (DL-1): served whatever the review says — open points inform, never refuse.
 
     letter, lang, accent_color, signature_bytes = await _prepare_cover_letter_docx_render(
         cl, db

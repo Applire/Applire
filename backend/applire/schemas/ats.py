@@ -79,6 +79,12 @@ class CheckNote(BaseModel):
     # None on a finding no anchor check read and on reports persisted before it.
     anchor: Optional[str] = None
     anchor_found: Optional[bool] = None
+    # #871 (ADR-107 cl. 3): ``"minor"`` on a finding taken from a CLEAN verdict's minor
+    # issues (``terminal_review_outcome._check_notes``). The class call never reads
+    # those, so such a finding is untagged; untagged and minor, it is advice, not a
+    # point (``point_rules.is_advice``). None on every other finding and on reports
+    # persisted before the field — never inferred from the row's status.
+    severity: Optional[str] = None
     # Set when the report is served (``review_signals.with_open_points_check``):
     # ``point`` = this line is one of the points the person decides (the one count is
     # the number of such lines); ``advice`` = a coverage or form remark that holds
@@ -415,6 +421,6 @@ class ATSReportResponse(BaseModel):
     truthfulness: Optional[TruthfulnessSummary] = None
     # Sorbet F-8 (MD-G9 D-4, read side): the saved version's re-check is queued or
     # running (``audit_state.pending``) — ``report`` still describes the previous
-    # text and the download doors answer 409 ``audit_pending``. Always present;
+    # text; the download doors serve the saved text meanwhile (ADR-107). Always present;
     # a client re-reads while it is true and never shows "ready" meanwhile.
     audit_pending: bool = False
