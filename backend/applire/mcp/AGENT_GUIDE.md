@@ -178,12 +178,16 @@ is `null` while the review is pending.
 - `fail` — the last review read the finished document and points are still
   **open** (`details` names them). The loop always ends on a reviewed version, so
   these points stand against the document that ships. On a CV,
-  `get_cv_status.open_points` is `{count, decided, basis, findings}`: each
+  `get_cv_status.open_points` is `{count, decided, basis, findings,
+  audit_pending, tell_person_before_sending}`: each
   finding is one point the count counts (`key`, the statement or term in
   `text`, a sentence for the human in `plain`, `point: true`), the same lines the
-  web card shows. While `decided` is
-  false, `pdf_url` and `docx_url` answer 409 `open_points_undecided` and the
-  status carries no `html_url`. Put each point to the human. If they keep the CV
+  web card shows. **A download is never refused:** `html_url`, `pdf_url` and
+  `docx_url` always work. The flow summary's CV link (`get_flow_state`,
+  `advance_flow`, `start_flow`) carries the same envelope as
+  `cv_summary.open_points`. While `tell_person_before_sending` is true, tell the
+  human the open points before you hand the file over or send it anywhere, and
+  let them decide. Put each point to the human. If they keep the CV
   as it is, relay that with `decide_open_points(cv_id, keep=true, basis=…)`,
   passing the `basis` from the status you showed them; if the points changed in
   the meantime the call is refused (`open_points_changed`). The refusal carries
@@ -193,12 +197,12 @@ is `null` while the review is pending.
   (`get_cover_letter_status.open_points`, `decide_open_points(cover_letter_id=…)`).
   On both, the open points also include statements the `truthfulness` check still
   flags, and a version Applire could not check (consent, allowance, a failed
-  audit) stays held as "not re-checked" until the human decides. Right after an
-  edit a download may answer 409 `audit_pending`: the check is still running —
-  try again in a few seconds. The ATS report tools say the same in
-  `audit_pending: true`; while it is true their report still describes the text
-  before the edit, so do not tell the human the document is ready — read the
-  report again until it is `false`. On a held check each line of `notes` carries
+  audit) stays open as "not re-checked" until the human decides. Right after an
+  edit the check runs again: `open_points.audit_pending` is true (the ATS report
+  tools say the same in `audit_pending: true`). The links serve the saved text
+  meanwhile, but the report still describes the text before the edit, so do not
+  tell the human the document is ready — tell them it is still being checked and
+  read again until it is `false`. On an open check each line of `notes` carries
   `point`: `true` lines are the points `open_points.count` counts; `false` lines
   are advice beside them, not points of their own. A statement
   line names the statement or term in `text` and says what is wrong in `plain` —
@@ -228,14 +232,14 @@ is `null` while the review is pending.
   call is refused: the human edits the line, you render the document again
   without it, or they keep it. A line the final review raised is no statement
   point and is not taken out this way.
-  Only truth holds a download:
+  Only truth is a point:
   what the final review tagged coverage or form (something missing or
   under-shown, spelling, shape, length) and the code facts beside it come as
-  `open_points.advice` (`plain`, `blocks: false`). Advice never holds a download
+  `open_points.advice` (`plain`, `blocks: false`). Advice is no point
   and needs no decision — offer it as a suggestion. An advice line with `why`
   is a review finding whose words are not in the document as written: relay
   `why` with it. A document with advice only
-  has `open_points {count: 0, decided: true, advice}` and downloads normally.
+  has `open_points {count: 0, decided: true, advice, tell_person_before_sending: false}`.
 - `not_applicable` — **unknown, not clean and not failed**: no verdict was
   obtained, or the document was revised after the last verdict and the revision
   was never re-reviewed (`details` says "UNVERIFIED"). Read the document itself
@@ -472,7 +476,7 @@ Editing a generated letter's sections is UI-only.
   `company` / `company_aliases`, `role` / `role_aliases`, `languages[].language`
   / `level`). A legal form ("GmbH", "Ltd"), letter case and a gendered title form
   may differ; nothing else. The check places each entry by the employer it
-  prints, never by its `id`, and holds the CV (`open_points`, no `html_url`) when
+  prints, never by its `id`, and flags it as an open point (`open_points`) when
   the employer is not one the profile records, the title is not one held at
   that employer (in a CV in the profile's own language; a title you translate
   into another language is not compared and comes back as an
@@ -484,7 +488,7 @@ Editing a generated letter's sections is UI-only.
   an institution that is not a recorded `institution` / `institution_aliases`.
   The summary is read the same way for a title named at an employer and a
   language named with a level. The
-  held row's `verdict.detail_params` in the returned `truthfulness_report`
+  flagged row's `verdict.detail_params` in the returned `truthfulness_report`
   carries the recorded value (`recorded`); re-render with it, or relay the
   point to your user, who may keep the document as it is.
   The attached truthfulness report is the deterministic
@@ -499,13 +503,13 @@ Editing a generated letter's sections is UI-only.
   serves (ADR-066: one writer, both doors), never a parallel one. It adds
   `docx_url`, `docx_base64` (the file itself, base64-encoded) and
   `docx_filename` to the response; `pdf_url`/`html_url` are unchanged
-  (additive, not a replacement). **A rendered document is held like a
+  (additive, not a replacement). **A rendered document is checked like a
   generated one:** when its audit flags a statement your human's profile does
-  not back, the result carries `open_points {count, decided, basis, findings}`
-  (each finding: `key`, `text`, a sentence `plain`, and `point`; advice that does
-  not block rides `advice`)
-  instead of the file — no `html_url`, no `docx_base64`, and `pdf_url` answers
-  409 `open_points_undecided`. Put the findings to the human; fix the content
+  not back, the result carries `open_points {count, decided, basis, findings,
+  audit_pending, tell_person_before_sending}` (each finding: `key`, `text`, a
+  sentence `plain`, and `point`; advice rides `advice`) beside every link and
+  the Word file. Tell the human the findings before you hand the file over or
+  send it; fix the content
   and render again, or relay their "keep it" with
   `decide_open_points(cv_id|cover_letter_id=document_id, keep=true, basis=…)`.
   Every document link Applire returns to you

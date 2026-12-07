@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { buildDeliveryView, isAdviceNote, isOpenPointNote, openPointsHold } from "../review-groups";
+import { buildDeliveryView, isAdviceNote, isOpenPointNote, openPointsAtDownload } from "../review-groups";
 import type { ATSReport } from "../ats-report";
 import type { TruthfulnessReport } from "../truthfulness-display";
 import servedCv from "./fixtures/served-held-cv.json";
@@ -34,7 +34,7 @@ describe.each(cases)("served held %s: one count on every surface", (_name, serve
     expect(card.count).toBe(5);
     expect(notes.filter(isOpenPointNote)).toHaveLength(5);
     expect(notes.filter(isAdviceNote).length).toBeGreaterThan(0);
-    expect(openPointsHold(atsReport, null)).toEqual({ held: true, count: 5 });
+    expect(openPointsAtDownload(atsReport, null)).toMatchObject({ open: true, count: 5 });
   });
 
   it("every truth line of the card keeps its group-1 key over the wire", () => {

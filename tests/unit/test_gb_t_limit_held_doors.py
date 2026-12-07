@@ -1,10 +1,10 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """T-7 at the delivery point: a letter sentence that states a lack of an item the
-profile holds ("Django is new to me", Django a technology of a position) holds the
-letter on EVERY door that audits the delivered text, and every reader of the hold says
-so — the PDF and Word download (409), the served report's card row (the T-7 line), the
-documents list and the agent's status.
+profile holds ("Django is new to me", Django a technology of a position) is an open
+point on EVERY door that audits the delivered text, and every reader names it — the card
+row (the T-7 line), the documents list and the agent's status. ADR-107 (DL-1): the PDF
+and Word download are served (200) all the same; the person is informed, never refused.
 
 The audit doors, one named seam test each (``PATH_*``): generation, "Jetzt prüfen"
 (``/review/recheck``), the section editor's save ("Selbst bearbeiten", its background
@@ -134,16 +134,17 @@ def _enter(stack, patches):
         stack.enter_context(p)
 
 
-async def _held_on_every_reader(client, db, cl):  # noqa: F811
-    """The T-7 hold as each reader serves it: one point, the Django line."""
+async def _named_on_every_reader(client, db, cl):  # noqa: F811
+    """The T-7 point as each reader serves it: one point, the Django line; the file is served."""
     from applire.mcp.server import mcp
     from applire.services.documents import _open_points
 
     await db.refresh(cl)
     for fmt in ("docx", "pdf"):
-        r = await client.get(f"/api/cover-letter/{cl.id}/{fmt}")
-        assert r.status_code == 409, (fmt, r.status_code)
-        assert r.json()["detail"] == {"code": "open_points_undecided", "count": 1}, fmt
+        with patch("applire.services.cover_letter_pdf.render_pdf", new=AsyncMock(return_value=b"%PDF")):
+            r = await client.get(f"/api/cover-letter/{cl.id}/{fmt}")
+        assert r.status_code == 200, (fmt, r.status_code)  # ADR-107: never refused
+        assert r.content[:2] == (b"PK" if fmt == "docx" else b"%P"), fmt
     r = await client.get(f"/api/cover-letter/{cl.id}/ats-report")
     row = next(c for c in r.json()["report"]["checks"] if c["id"] == "terminal-review")
     assert row["details_key"] == "terminal-review-open" and row["details_params"]["count"] == 1
@@ -155,10 +156,11 @@ async def _held_on_every_reader(client, db, cl):  # noqa: F811
         out = await mcp.call_tool("get_cover_letter_status", {"cover_letter_id": str(cl.id)})
     payload = json.loads((out[0] if isinstance(out, tuple) else out)[0].text)
     assert payload["open_points"]["count"] == 1 and payload["open_points"]["decided"] is False
-    assert "html_url" not in payload
+    assert payload["open_points"]["tell_person_before_sending"] is True
+    assert "html_url" in payload  # the link is always given
 
 
-async def _released(client, db, cl):  # noqa: F811
+async def _decided_or_gone(client, db, cl):  # noqa: F811
     await db.refresh(cl)
     assert review_signals.open_points_pending(cl) is None
     r = await client.get(f"/api/cover-letter/{cl.id}/docx")
@@ -169,13 +171,13 @@ async def _released(client, db, cl):  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_PRECEDENT_a_report_stored_before_the_field_is_not_held_until_an_audit_reads_it(client, stored):
+async def test_PRECEDENT_a_report_stored_before_the_field_names_no_point_until_an_audit_reads_it(client, stored):
     assert "held_item_limits" not in stored.cl.ats_report
     assert review_signals.held_limit_points(stored.cl) == []
-    await _released(client, stored.db, stored.cl)
+    await _decided_or_gone(client, stored.db, stored.cl)
 
 
-def test_a_report_that_found_none_is_not_held_and_a_cv_has_no_held_limit_points():
+def test_a_report_that_found_none_names_no_point_and_a_cv_has_no_held_limit_points():
     rec = SimpleNamespace(letter_data={}, origin="pipeline", truthfulness_report=None, review_state=None,
                           audit_state=None, ats_report={**_ats(), "held_item_limits": []})
     assert review_signals.open_points_check(rec) is None
@@ -184,7 +186,7 @@ def test_a_report_that_found_none_is_not_held_and_a_cv_has_no_held_limit_points(
     assert review_signals.held_limit_points(cv) == []
 
 
-def test_a_line_the_held_review_row_already_lists_is_one_point():
+def test_a_line_the_open_review_row_already_lists_is_one_point():
     """Generation: the loop's delivered-draft note and the audit's fact are one line."""
     line = {"kind": "code", "key": "letter.limit_held", "subjects": ["Django"], "text": "Stated lack …"}
     ats = _ats(terminal_key="terminal-review-open", terminal_count=1, terminal_hash="h" * 16, notes=[line])
@@ -199,26 +201,26 @@ def test_a_line_the_held_review_row_already_lists_is_one_point():
 
 
 @pytest.mark.asyncio
-async def test_PATH_recheck_holds_the_stored_letter_on_every_reader(client, stored):
+async def test_PATH_recheck_names_the_stored_letter_point_on_every_reader(client, stored):
     with ExitStack() as stack:
         _enter(stack, _audit_patches(stored.db))
         r = await client.post(f"/api/cover-letter/{stored.cl.id}/review/recheck", json={})
     assert r.status_code == 200, r.text
     await stored.db.refresh(stored.cl)
     assert [n["subjects"] for n in stored.cl.ats_report["held_item_limits"]] == [["Django"]]
-    await _held_on_every_reader(client, stored.db, stored.cl)
-    # the person decides it: "Passt so" on THIS point releases the download
+    await _named_on_every_reader(client, stored.db, stored.cl)
+    # the person decides it: "Passt so" on THIS point records the answer
     from applire.mcp.server import decide_open_points
 
     basis = review_signals.open_points_check(stored.cl)["open_points_hash"]
     with patch("applire.mcp.server.get_db", return_value=_db_cm(stored.db)):
         out = await decide_open_points(cover_letter_id=str(stored.cl.id), keep=True, basis=basis)
     assert out["open_points"]["decided"] is True
-    await _released(client, stored.db, stored.cl)
+    await _decided_or_gone(client, stored.db, stored.cl)
 
 
 @pytest.mark.asyncio
-async def test_PATH_section_edit_holds_and_releases_on_the_saved_text(client, stored):
+async def test_PATH_section_edit_names_and_clears_the_point_on_the_saved_text(client, stored):
     cl = stored.cl
     cl.letter_data = copy.deepcopy(NO_LACK)
     await stored.db.commit()
@@ -227,11 +229,11 @@ async def test_PATH_section_edit_holds_and_releases_on_the_saved_text(client, st
         r = await client.patch(f"/api/cover-letter/{cl.id}/section", json={
             "section": "body", "content": "\n\n".join(LACK["body"]["paragraphs"])})
         assert r.status_code == 200, r.text
-        await _held_on_every_reader(client, stored.db, cl)
+        await _named_on_every_reader(client, stored.db, cl)
         r = await client.patch(f"/api/cover-letter/{cl.id}/section", json={
             "section": "body", "content": "\n\n".join(NO_LACK["body"]["paragraphs"])})
         assert r.status_code == 200, r.text
-    await _released(client, stored.db, cl)
+    await _decided_or_gone(client, stored.db, cl)
 
 
 @pytest.mark.asyncio
@@ -256,11 +258,11 @@ async def test_PATH_take_out_reaudits_the_text_it_wrote(client, stored):
     assert r.status_code == 200, r.text
     await stored.db.refresh(cl)
     assert UNBACKED not in json.dumps(cl.section_overrides)
-    await _held_on_every_reader(client, stored.db, cl)
+    await _named_on_every_reader(client, stored.db, cl)
 
 
 @pytest.mark.asyncio
-async def test_PATH_agent_render_document_holds_the_rendered_letter(client, stored):
+async def test_PATH_agent_render_document_serves_the_rendered_letter_with_its_point(client, stored):
     from applire.mcp.server import mcp
 
     content = {"header": {"name": "Daniel Beispiel"}, "recipient": {"company": "Payments Platform GmbH"},
@@ -272,17 +274,18 @@ async def test_PATH_agent_render_document_holds_the_rendered_letter(client, stor
             "document_kind": "cover_letter", "content": content, "job_id": str(stored.job.id),
             "format": "docx"})
     result = json.loads((out[0] if isinstance(out, tuple) else out)[0].text)
-    assert "docx_base64" not in result and "html_url" not in result
+    assert result["docx_base64"] and result["html_url"]  # ADR-107: served beside the point
     assert result["open_points"]["count"] == 1 and result["open_points"]["decided"] is False
+    assert result["open_points"]["tell_person_before_sending"] is True
     assert [f["key"] for f in result["open_points"]["findings"]] == ["letter.limit_held"]
     from applire.models.cover_letter import GeneratedCoverLetter
 
     cl = await stored.db.get(GeneratedCoverLetter, uuid.UUID(result["document_id"]))
-    await _held_on_every_reader(client, stored.db, cl)
+    await _named_on_every_reader(client, stored.db, cl)
 
 
 @pytest.mark.asyncio
-async def test_PATH_generation_persists_the_fact_and_holds_the_delivered_letter(client, stored, monkeypatch):
+async def test_PATH_generation_persists_the_fact_and_names_it_on_the_delivered_letter(client, stored, monkeypatch):
     import applire.services.cover_letter as svc
     from applire.models.cover_letter import CoverLetterStatus, GeneratedCoverLetter
 
@@ -311,5 +314,5 @@ async def test_PATH_generation_persists_the_fact_and_holds_the_delivered_letter(
     held = review_signals.open_points_pending(cl)
     assert held is not None
     r = await client.get(f"/api/cover-letter/{cl.id}/docx")
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "open_points_undecided"
+    assert r.status_code == 200 and r.content[:2] == b"PK"  # served; the point still stands
     assert [n["key"] for n in held["notes"] if n.get("kind") == "code"].count("letter.limit_held") == 1

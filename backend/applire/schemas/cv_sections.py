@@ -82,15 +82,12 @@ class SectionPatchRequest(BaseModel):
 
 
 class SectionPatchResponse(BaseModel):
-    #: The CV re-rendered with the override — the in-app editor's preview. ``None``
-    #: when the save came through an API token and the document is held (re-probe
-    #: R-1, MD-G14: a response carrying a held document's rendered content is a
-    #: delivery door, like ``GET /html``); ``html_withheld`` then names why.
+    #: The CV re-rendered with the override — on every door (ADR-107, DL-1).
     html: Optional[str] = None
     overrides_applied: list[str]
     resolved_gaps: list[str] = []
-    #: ``audit_pending`` (the saved content awaits its re-audit) or
-    #: ``open_points_undecided`` — the codes the download doors answer with 409.
+    #: Always None since ADR-107 (DL-1: no door withholds a document); kept so a
+    #: client that reads the field does not break.
     html_withheld: Optional[str] = None
 
 

@@ -18,6 +18,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
+import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Download } from "lucide-react";
 
@@ -59,12 +60,11 @@ interface DocumentExportFooterProps {
   onDownloadDocx?: () => void;
   downloadDisabled?: boolean;
   /**
-   * Loop end: the number of review points the person has not decided yet. Non-null → the
-   * server holds this document's download (409 `open_points_undecided`): both buttons are
-   * disabled and one hint line says why. `0` = the saved change is still being checked
-   * (409 `audit_pending`, MD-G9). `null`/omitted → no hold.
+   * ADR-107 (DL-3, shape a): the lasting notice above the buttons that names the open
+   * points (`OpenPointsInlineNotice`). The buttons are never disabled for a review
+   * reason — a download is never refused; the person is informed.
    */
-  holdCount?: number | null;
+  pointsNotice?: ReactNode;
   /** F-4b: the per-document signature override control. Omitted — e.g.
    * before the document's status has loaded — renders nothing extra. */
   signature?: DocumentSignatureControlProps;
@@ -111,12 +111,11 @@ export function DocumentExportFooter({
   onDownloadPdf,
   onDownloadDocx,
   downloadDisabled = false,
-  holdCount = null,
+  pointsNotice,
   signature,
 }: DocumentExportFooterProps) {
   const t = useTranslations("document");
-  const held = holdCount !== null;
-  const disabled = downloadDisabled || held;
+  const disabled = downloadDisabled;
 
   return (
     <div className="flex flex-col gap-2" data-testid="document-export-footer">
@@ -158,15 +157,7 @@ export function DocumentExportFooter({
           ) : null}
         </div>
       )}
-      {held && (
-        <p
-          role="alert"
-          data-testid="document-download-hold"
-          className="text-xs leading-snug text-on-surface-variant"
-        >
-          {holdCount === 0 ? t("downloadChecking") : t("downloadHeld", { count: holdCount })}
-        </p>
-      )}
+      {pointsNotice}
       <div className="flex items-center gap-2">
         <button
           type="button"

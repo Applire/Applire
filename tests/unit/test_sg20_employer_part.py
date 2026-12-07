@@ -226,10 +226,11 @@ async def test_the_agents_letter_render_serves_the_chip_and_no_hold(seeded):  # 
 
 
 @pytest.mark.asyncio
-async def test_the_agents_letter_render_keeps_a_candidate_hold(seeded):  # noqa: F811
+async def test_the_agents_letter_render_keeps_a_candidate_point(seeded):  # noqa: F811
     letter = {"body": {"paragraphs": [_LETTER["body"]["paragraphs"][0], CANDIDATE]}}
     result = await _render(seeded, letter, _Provider({"Betriebsrat": "not_backed"}, part="candidate"))
-    assert "html_url" not in result and _held_claims(result["truthfulness_report"])
+    assert result.get("html_url") and _held_claims(result["truthfulness_report"])  # ADR-107: served beside the point
+    assert result["open_points"]["tell_person_before_sending"] is True
 
 
 async def _stored_letter(seeded, content):  # noqa: F811

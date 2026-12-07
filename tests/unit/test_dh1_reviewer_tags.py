@@ -230,7 +230,7 @@ async def test_an_advice_only_cv_downloads_on_every_door(client, db, ready_cv): 
     assert (op["count"], op["decided"], op["basis"], op["findings"]) == (0, True, None, [])
     assert [a["plain"] for a in op["advice"]][:3] == ["posting gap 0.", "posting gap 1.", "skills list over the cap."]
     assert all(a["blocks"] is False for a in op["advice"])
-    assert status.get("html_url")  # the signed link is handed out — nothing holds it
+    assert status.get("html_url")  # the signed link is handed out
 
     from mcp.server.fastmcp.exceptions import ToolError
 
@@ -239,18 +239,20 @@ async def test_an_advice_only_cv_downloads_on_every_door(client, db, ready_cv): 
 
 
 @pytest.mark.asyncio
-async def test_a_truth_point_beside_advice_holds_every_door_with_count_one(client, db, ready_cv):  # noqa: F811
+async def test_a_truth_point_beside_advice_is_named_on_every_door_with_count_one(client, db, ready_cv):  # noqa: F811
     ready_cv.ats_report = _ats([UNBACKED] + GAPS, count=3)
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
-    assert r.status_code == 409
-    assert r.json()["detail"] == {"code": "open_points_undecided", "count": 1}
+    assert r.status_code == 200 and r.content[:2] == b"PK"  # ADR-107: served; the person is told
+    await db.refresh(ready_cv)
+    assert review_signals.open_points_count(review_signals.open_points_pending(ready_cv)) == 1
 
     status = json.loads((await _call(db, "get_cv_status", {"cv_id": str(ready_cv.id)}))[0].text)
     op = status["open_points"]
     assert op["count"] == 1 and op["decided"] is False and op["basis"]
     assert [a["plain"] for a in op["advice"]] == ["posting gap 0.", "posting gap 1."]
-    assert "html_url" not in status
+    assert status.get("html_url")  # ADR-107: the link is always given
+    assert op["tell_person_before_sending"] is True
 
 
 def test_the_class_survives_the_report_schema():

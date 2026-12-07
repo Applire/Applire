@@ -28,19 +28,19 @@ async function openReview(page: import("@playwright/test").Page) {
 }
 
 test.describe("GB-20 — the review card's headline (desktop)", () => {
-  test("only points that hold: the hold alone, no second line", async ({ page }) => {
+  test("only points to decide: the count alone, no second line", async ({ page }) => {
     await stubCvReview(page, "truth-points-agent");
     await openReview(page);
-    await expect(page.getByTestId("review-verdict")).toHaveText("Download waits on 2 points");
-    await expect(page.getByTestId("review-verdict")).toHaveAttribute("data-hold", "2");
+    await expect(page.getByTestId("review-verdict")).toHaveText("2 points to decide");
+    await expect(page.getByTestId("review-verdict")).toHaveAttribute("data-decide", "2");
     await expect(page.getByTestId("review-verdict-look")).toHaveCount(0);
     await shot(page, "sg2-headline-hold-en-desktop");
   });
 
-  test("both kinds: the hold, then the rest to look at", async ({ page }) => {
+  test("both kinds: the points to decide, then the rest to look at", async ({ page }) => {
     await stubCvReview(page, "truth-points-agent+language");
     await openReview(page);
-    await expect(page.getByTestId("review-verdict")).toHaveText("Download waits on 2 points");
+    await expect(page.getByTestId("review-verdict")).toHaveText("2 points to decide");
     await expect(page.getByTestId("review-verdict-look")).toHaveText("1 more point to look at");
     await expect(page.getByTestId("review-verdict")).toHaveAttribute("data-count", "3");
     await shot(page, "sg2-headline-both-en-desktop");
@@ -60,14 +60,14 @@ test.describe("GB-20 — the review card's headline (desktop)", () => {
     test("the three states in the founder's wording", async ({ page }) => {
       await stubCvReview(page, "truth-points-agent", { lang: "de" });
       await openReview(page);
-      await expect(page.getByTestId("review-verdict")).toHaveText("Download wartet auf 2 Punkte");
+      await expect(page.getByTestId("review-verdict")).toHaveText("2 Punkte zum Entscheiden");
       await expect(page.getByTestId("review-verdict-look")).toHaveCount(0);
       await shot(page, "sg2-headline-hold-de-desktop");
 
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await stubCvReview(page, "truth-points-agent+language", { lang: "de" });
       await openReview(page);
-      await expect(page.getByTestId("review-verdict")).toHaveText("Download wartet auf 2 Punkte");
+      await expect(page.getByTestId("review-verdict")).toHaveText("2 Punkte zum Entscheiden");
       await expect(page.getByTestId("review-verdict-look")).toHaveText("1 weiterer Punkt zum Ansehen");
       await shot(page, "sg2-headline-both-de-desktop");
 
@@ -201,7 +201,10 @@ test.describe("SG-9 — an import tried twice (desktop)", () => {
 
 test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
   test.use({ authUser: { ...ADMIN_USER, ui_language: "de" } });
-  const CHECKING = "Applire prüft Deine Änderung gerade noch – versuche es in ein paar Sekunden noch einmal.";
+  // ADR-107 (DL-1): the headline and the notice above the buttons say the check runs;
+  // the buttons stay on (a download is never refused).
+  const CHECKING = "Applire prüft Deine Änderung gerade noch.";
+  const CHECKING_NOTICE = "Applire prüft Deine Änderung gerade noch. Du kannst die gespeicherte Fassung trotzdem herunterladen.";
   const panel = (page: import("@playwright/test").Page) => page.getByTestId("sidebar-body");
 
   async function saveIntroduction(page: import("@playwright/test").Page) {
@@ -213,7 +216,7 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
     if (await scope.isVisible().catch(() => false)) await scope.click();
   }
 
-  test("save → still checking, buttons off, review loading → the held card, no reload", async ({ page }) => {
+  test("save → still checking, buttons on, review loading → the open card, no reload", async ({ page }) => {
     await stubDocuments(page, "de");
     const wire = await stubCvRecheck(page, { afterSave: true, pendingReads: 2 });
     // "No reload" = one main-frame document load. `framenavigated` also counts the
@@ -228,18 +231,18 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
     await expect(page.getByTestId("document-download-btn")).toBeEnabled();
 
     await saveIntroduction(page);
-    await expect(page.getByTestId("document-download-hold")).toHaveText(CHECKING);
-    await expect(page.getByTestId("document-download-btn")).toBeDisabled();
-    await expect(page.getByTestId("document-download-docx-btn")).toBeDisabled();
+    await expect(page.getByTestId("document-download-points")).toHaveText(CHECKING_NOTICE);
+    await expect(page.getByTestId("document-download-btn")).toBeEnabled();
+    await expect(page.getByTestId("document-download-docx-btn")).toBeEnabled();
     await page.getByTestId("sidebar-tab-review").click();
     await expect(panel(page).getByTestId("review-loading")).toHaveText("Prüfung wird geladen …");
     await expect(page.getByText("Nichts braucht Dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
     await shot(page, "f8-recheck-running-de-desktop");
 
-    // the poll reads every 3 s; the third read after the save is the settled, held report
-    await expect(panel(page).getByTestId("review-verdict")).toHaveText(/^Download wartet auf \d+ Punkt/, { timeout: 20_000 });
-    await expect(page.getByTestId("document-download-hold")).toHaveText(/^Herunterladen geht, sobald Du/);
-    await expect(page.getByTestId("document-download-btn")).toBeDisabled();
+    // the poll reads every 3 s; the third read after the save is the settled report with open points
+    await expect(panel(page).getByTestId("review-verdict")).toHaveText(/^\d+ Punkte? zum Entscheiden/, { timeout: 20_000 });
+    await expect(page.getByTestId("document-download-points")).toContainText(/Punkte? (ist|sind) noch offen/);
+    await expect(page.getByTestId("document-download-btn")).toBeEnabled();
     expect(wire.patches).toBe(1);
     expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
     expect(wire.reads).toContain("held");
@@ -256,9 +259,9 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
     await page.getByTestId("sidebar-tab-review").click();
     await expect(panel(page).getByTestId("review-verdict")).toHaveText(CHECKING, { timeout: 15_000 });
     await expect(panel(page).getByTestId("review-surface")).toContainText("Nicht geprüft");
-    await expect(page.getByTestId("document-download-hold")).toHaveText(CHECKING);
-    await expect(page.getByTestId("document-download-btn")).toBeDisabled();
-    await expect(page.getByTestId("document-download-docx-btn")).toBeDisabled();
+    await expect(page.getByTestId("document-download-points")).toHaveText(CHECKING_NOTICE);
+    await expect(page.getByTestId("document-download-btn")).toBeEnabled();
+    await expect(page.getByTestId("document-download-docx-btn")).toBeEnabled();
     await expect(page.getByText("Nichts braucht Dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
     await expect(page.getByText("Download bereit")).toHaveCount(0);
     expect(wire.reads).toContain("down");

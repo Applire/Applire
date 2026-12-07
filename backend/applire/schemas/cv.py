@@ -103,6 +103,10 @@ class CVStatusResponse(BaseModel):
     # Surfaced as stored; a legacy NULL row stays None rather than gaining a
     # freshly-resolved claim the generation run never stamped.
     document_language: Optional[str] = None
+    # ADR-107 (DL-1): the undecided open points of a ready CV (the card's count), else
+    # None — information beside the links, never a refusal. The MCP status tool
+    # replaces it with its ``open_points`` envelope (the points' texts).
+    open_points: Optional[int] = None
     # F-4b (founder ruling, 2026-09-11): the stored per-document override
     # (None = use the kind default) and the resolved effective state, so the
     # frontend's three-state control can render without a second round trip

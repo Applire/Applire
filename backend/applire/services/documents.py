@@ -28,18 +28,14 @@ from applire.models.cv import GeneratedCV
 from applire.models.job import JobAnalysis
 from applire.schemas.documents import DocumentItem, DocumentListResponse, LetterRef
 from applire.services.posting_labels import effective_posting_labels
-from applire.services.review_signals import open_points_count, open_points_pending
+from applire.services.review_signals import undecided_open_points
 
 
 def _open_points(record) -> int | None:
-    """DH item 3: the undecided open points that hold *record*'s download, else None.
-
-    The list said "Bereit" for a held document whose download answers 409. Same
-    predicate as the hold (:func:`open_points_pending`), same count as the card."""
-    if str(getattr(record.status, "value", record.status)) != "ready":
-        return None
-    check = open_points_pending(record)
-    return open_points_count(check) if check is not None else None
+    """DH item 3: *record*'s undecided open points, else None — a document with open
+    points is a draft in the list, never "Bereit" (ADR-107: its download still works).
+    Same predicate and count as the card (:func:`review_signals.undecided_open_points`)."""
+    return undecided_open_points(record)
 
 
 async def list_documents(

@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.1-beta] – 2026-12-07 (Sorbet, interim release)
+
+### A download is never refused; you are told what is open (Sorbet; ADR-107; founder rulings DL-1, DL-3; #871)
+- **Every download works, always.** A CV or cover letter with open points (statements your profile does not back, or a version whose re-check is still running) is no longer held. PDF, Word and the preview answer at every door: the web, the agent tools, signed links, `GET …/html`, the documents list. Before, they answered 409 until you decided the points.
+- **The web tells you before the file leaves.** Above the download buttons (desktop and phone), a note names each open point: „5 Punkte sind noch offen – Du kannst trotzdem herunterladen" with a link to the review card („Punkte ansehen ↑"). While points are open or a re-check runs, the note before the download appears at **every** click, also after „Nicht mehr anzeigen". It lists the points and offers „Punkte ansehen" or „Trotzdem herunterladen". With nothing open the note behaves as before.
+- **The review headline counts what is yours to decide:** „N Punkte zum Entscheiden" · „M weitere Punkte zum Ansehen", followed by „Herunterladen kannst Du jederzeit."
+- **Other places that open a file say so.** The application page and the application's documents show the number of open points next to the file and link to the document page.
+- **The agent tells you.** Every agent answer that carries a document's links also carries `open_points` with the points' texts, `audit_pending`, and `tell_person_before_sending`. That field is true while points are undecided or a re-check runs. The guide tells the agent to put the points to you before it sends the file anywhere. Applire cannot enforce that; your agent has to relay it.
+- **Fixed (#871): a letter whose final check found points the review had passed could not be released on the web.** The review card with „Passt so – so lassen" now shows for it. A minor finding without a tag is advice, not a point to decide.
+
+### Upgrade notes
+- **Behaviour change for self-hosters and agent integrations:** `GET /api/cv/{id}/pdf|docx` and `GET /api/cover-letter/{id}/pdf|docx` no longer answer `409` for open points; they answer `200`. A script that relied on the 409 as a stop now gets the file. Read `open_points` on the status answer (`GET /api/cv/{id}/status`, `GET /api/cover-letter/{id}/status`, `GET /api/documents`), or the agent envelope, instead.
+- `PATCH /api/cv/{id}/sections/{section}` always returns `html` again; `html_withheld` stays in the schema and is null.
+- Settings and `.env`: none. No new, removed or re-meant variable; no migration.
+
 ## [0.47.0-beta] – 2026-12-03 (Sorbet, interim release)
 
 ### Remote agent door at /mcp (Sorbet; ADR-106; #864)

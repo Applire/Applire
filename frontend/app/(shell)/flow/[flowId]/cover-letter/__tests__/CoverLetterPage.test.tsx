@@ -621,7 +621,7 @@ describe("CoverLetterPage — WP-L (#820 cue, failed view)", () => {
   });
 });
 
-describe("CoverLetterPage — WP-L (RULING L-1): a held letter, the CV's one pattern", () => {
+describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points downloads; the person is informed", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     window.sessionStorage.clear();
@@ -641,12 +641,19 @@ describe("CoverLetterPage — WP-L (RULING L-1): a held letter, the CV's one pat
     keywords: { present: [], missing: [] },
   });
 
-  function mockDoors(opts: { checks: unknown[]; pdf?: () => Response; reviewState?: unknown }) {
-    const seen = { pdf: 0 };
+  function mockDoors(opts: {
+    checks: unknown[]; pdf?: () => Response; reviewState?: unknown; hideNotice?: boolean;
+    atsFails?: boolean; statusOpenPoints?: number | null;
+  }) {
+    const seen = { pdf: 0, failStatus: false };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("/state")) return { ok: true, json: async () => FLOW_STATE_RESPONSE } as Response;
+      if (url.includes("/settings")) {
+        return { ok: true, json: async () => ({ hide_predownload_notice: opts.hideNotice ?? false }) } as Response;
+      }
       if (url.includes("/ats-report")) {
+        if (opts.atsFails) return { ok: false, status: 503, json: async () => ({}) } as Response;
         return {
           ok: true,
           json: async () => ({ report: report(opts.checks), review_state: opts.reviewState ?? null }),
@@ -657,25 +664,30 @@ describe("CoverLetterPage — WP-L (RULING L-1): a held letter, the CV's one pat
         return opts.pdf ? opts.pdf() : ({ ok: true, headers: new Headers(), blob: async () => new Blob(["pdf"]) } as Response);
       }
       if (url.includes("/status")) {
-        return { ok: true, json: async () => ({ status: "ready", letter_data: { header: { name: "Max" } } }) } as Response;
+        if (seen.failStatus) return { ok: false, status: 503, json: async () => ({}) } as Response;
+        return {
+          ok: true,
+          json: async () => ({ status: "ready", letter_data: { header: { name: "Max" } }, open_points: opts.statusOpenPoints ?? null }),
+        } as Response;
       }
       return { ok: true, json: async () => ({}) } as Response;
     });
     return seen;
   }
 
-  it("the held row disables PDF and Word, says why, and marks the letter a draft", async () => {
+  it("(a) the open row names its points above the buttons, the buttons stay on, the letter is a draft", async () => {
     const seen = mockDoors({ checks: [HELD_ROW] });
     await act(async () => { renderPage(); });
-    await waitFor(() => expect(screen.getByTestId("document-download-hold")).toBeInTheDocument(), { timeout: 8000 });
-    expect(screen.getByTestId("document-download-hold").textContent).toContain("2");
-    expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("document-download-docx-btn") as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(screen.getByTestId("document-download-points")).toBeInTheDocument(), { timeout: 8000 });
+    expect(screen.getByTestId("document-download-points").textContent).toContain("2 points are still open");
+    expect(screen.getByTestId("document-download-points-list").querySelectorAll("li")).toHaveLength(2);
+    expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("document-download-docx-btn") as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByTestId("document-draft-badge").textContent).toContain("2");
     expect(seen.pdf).toBe(0);
   });
 
-  it("a kept decision on THESE points releases the download", async () => {
+  it("a kept decision on THESE points ends the notice and the draft badge", async () => {
     mockDoors({
       checks: [HELD_ROW],
       reviewState: { walked_at: null, decisions: [{ finding_key: "send:terminal-review", label: "x", action: "kept", at: "t", undo: null, basis: "0123456789abcdef" }] },
@@ -683,29 +695,90 @@ describe("CoverLetterPage — WP-L (RULING L-1): a held letter, the CV's one pat
     await act(async () => { renderPage(); });
     await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
     await waitFor(() => expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(false));
-    expect(screen.queryByTestId("document-download-hold")).toBeNull();
+    expect(screen.queryByTestId("document-download-points")).toBeNull();
     expect(screen.queryByTestId("document-draft-badge")).toBeNull();
   });
 
-  it("a 409 open_points_undecided from the PDF door is a hold, not an error", async () => {
+  it("(b) the pre-download notice names the points at EVERY click, even after 'don't show again' and an earlier confirmation", async () => {
     const { fireEvent } = await import("@testing-library/react");
     window.sessionStorage.setItem("predownload-notice-seen:test-flow", "1");
+    const seen = mockDoors({ checks: [HELD_ROW], hideNotice: true });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("document-download-points")).toBeInTheDocument(), { timeout: 8000 });
+    for (const round of [1, 2]) {
+      await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+      await waitFor(() => expect(screen.getByTestId("predownload-notice")).toHaveAttribute("data-state", "open-points"));
+      expect(screen.getByTestId("predownload-points-list").querySelectorAll("li")).toHaveLength(2);
+      // the "don't show again" control is not offered while points are open
+      expect(screen.queryByTestId("predownload-dontshowagain")).toBeNull();
+      expect(screen.getByTestId("predownload-download").textContent).toBe("Download anyway");
+      await act(async () => { fireEvent.click(screen.getByTestId("predownload-download")); });
+      await waitFor(() => expect(seen.pdf).toBe(round));
+    }
+  });
+
+  it("(b) „Punkte ansehen“ closes the notice without a download", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const seen = mockDoors({ checks: [HELD_ROW] });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("document-download-points")).toBeInTheDocument(), { timeout: 8000 });
+    await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+    await waitFor(() => expect(screen.getByTestId("predownload-show-points")).toBeInTheDocument());
+    await act(async () => { fireEvent.click(screen.getByTestId("predownload-show-points")); });
+    expect(screen.queryByTestId("predownload-notice")).toBeNull();
+    expect(seen.pdf).toBe(0);
+  });
+
+  it("with no open point the notice behaves as before: once per set, and not at all after 'don't show again'", async () => {
+    const { fireEvent } = await import("@testing-library/react");
     const seen = mockDoors({
       checks: [{ id: "terminal-review", status: "pass", details_key: "terminal-review-clean" }],
-      pdf: () => ({ ok: false, status: 409, json: async () => ({ detail: { code: "open_points_undecided", count: 1 } }) }) as Response,
+      hideNotice: true,
     });
     await act(async () => { renderPage(); });
     await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
     await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
-    const confirm = screen.queryByTestId("predownload-download");
-    if (confirm) await act(async () => { fireEvent.click(confirm); });
     await waitFor(() => expect(seen.pdf).toBe(1));
-    await waitFor(() =>
-      expect(screen.getByTestId("document-download-hold").textContent).toBe(
-        "You can download once you have decided on the open point.",
-      ),
-    );
-    expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId("predownload-notice")).toBeNull();
+  });
+
+  // dl-1 adversarial finding 2: the click must not depend on the review report having loaded.
+  it("no report in hand at the click: the server's count is named, also after 'don't show again'", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const seen = mockDoors({ checks: [HELD_ROW], atsFails: true, statusOpenPoints: 2, hideNotice: true });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
+    await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+    await waitFor(() => expect(screen.getByTestId("predownload-notice")).toHaveAttribute("data-state", "open-points"));
+    expect(screen.getByTestId("predownload-notice").textContent).toContain("2 points are open");
+    expect(screen.queryByTestId("predownload-dontshowagain")).toBeNull();
+    expect(seen.pdf).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByTestId("predownload-download")); });
+    await waitFor(() => expect(seen.pdf).toBe(1));
+  });
+
+  it("no report and no status at the click: the notice says Applire cannot tell, the download still works", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const seen = mockDoors({ checks: [HELD_ROW], atsFails: true, hideNotice: true });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
+    seen.failStatus = true;
+    await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+    await waitFor(() => expect(screen.getByTestId("predownload-notice")).toHaveAttribute("data-state", "unknown"));
+    expect(screen.getByTestId("predownload-notice").textContent).toContain("could not load the review");
+    expect(seen.pdf).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByTestId("predownload-download")); });
+    await waitFor(() => expect(seen.pdf).toBe(1));
+  });
+
+  it("no report at the click and the server says nothing is open: the download goes as before", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const seen = mockDoors({ checks: [HELD_ROW], atsFails: true, statusOpenPoints: null, hideNotice: true });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
+    await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+    await waitFor(() => expect(seen.pdf).toBe(1));
+    expect(screen.queryByTestId("predownload-notice")).toBeNull();
   });
 });
 
@@ -752,31 +825,32 @@ describe("CoverLetterPage — Sorbet F-8: the re-check of a saved edit", () => {
     });
     return seen;
   }
-  const checking = "Applire is still checking your change – try again in a few seconds.";
+  // ADR-107: the headline says the check runs; the notice above the buttons adds that
+  // the saved version downloads anyway. The buttons stay on.
+  const checking = "Applire is still checking your change.";
+  const checkingNotice = "Applire is still checking your change. You can download the saved version anyway.";
   const pdfButton = () => screen.getByTestId("document-download-btn") as HTMLButtonElement;
   const docxButton = () => screen.getByTestId("document-download-docx-btn") as HTMLButtonElement;
 
-  it("while the re-check runs: buttons off with the checking line, the review loads; then the held card, no reload", async () => {
+  it("while the re-check runs: buttons on with the checking notice, the review loads; then the open card, no reload", async () => {
     const seen = mockReads([{ pending: true, checks: [CLEAN_ROW] }, { pending: false, checks: [HELD_ROW] }]);
     await act(async () => { renderPage(); });
-    await waitFor(() => expect(screen.getByTestId("document-download-hold").textContent).toBe(checking), { timeout: 8000 });
-    expect(pdfButton().disabled).toBe(true);
-    expect(docxButton().disabled).toBe(true);
+    await waitFor(() => expect(screen.getByTestId("document-download-points").textContent).toBe(checkingNotice), { timeout: 8000 });
+    expect(pdfButton().disabled).toBe(false);
+    expect(docxButton().disabled).toBe(false);
     expect(screen.getAllByTestId("review-loading").length).toBeGreaterThan(0);
     expect(screen.queryByText(/ready to send|Ready to download/)).toBeNull();
-    // the poll (3 s) reads the settled report: the download waits on its point
+    // the poll (3 s) reads the settled report: the notice names its point
     await waitFor(
-      () => expect(screen.getByTestId("document-download-hold").textContent).toBe(
-        "You can download once you have decided on the open point.",
-      ),
+      () => expect(screen.getByTestId("document-download-points").textContent).toContain("1 point is still open"),
       { timeout: 8000 },
     );
-    expect(pdfButton().disabled).toBe(true);
+    expect(pdfButton().disabled).toBe(false);
     await waitFor(() => expect(screen.queryAllByTestId("review-loading")).toHaveLength(0));
     expect(seen.ats).toBeGreaterThanOrEqual(2);
   }, 20000);
 
-  it("a save holds 'ready' at once and releases it when the re-check settled clean", async () => {
+  it("a save says 'still checking' at once and drops it when the re-check settled clean", async () => {
     mockReads([
       { pending: false, checks: [CLEAN_ROW] },
       { pending: true, checks: [CLEAN_ROW] },
@@ -787,21 +861,21 @@ describe("CoverLetterPage — Sorbet F-8: the re-check of a saved edit", () => {
     const { fireEvent } = await import("@testing-library/react");
     await act(async () => { fireEvent.click(screen.getAllByTestId("sidebar-tab-edit")[0]); });
     await act(async () => { fireEvent.click(screen.getAllByTestId("cl-content-saved")[0]); });
-    expect(pdfButton().disabled).toBe(true);
-    expect(docxButton().disabled).toBe(true);
-    expect(screen.getByTestId("document-download-hold").textContent).toBe(checking);
-    await waitFor(() => expect(pdfButton().disabled).toBe(false), { timeout: 8000 });
-    expect(screen.queryByTestId("document-download-hold")).toBeNull();
+    expect(pdfButton().disabled).toBe(false);
+    expect(docxButton().disabled).toBe(false);
+    expect(screen.getByTestId("document-download-points").textContent).toBe(checkingNotice);
+    await waitFor(() => expect(screen.queryByTestId("document-download-points")).toBeNull(), { timeout: 8000 });
+    expect(pdfButton().disabled).toBe(false);
   }, 20000);
 
-  it("a read that fails while the re-check runs shows 'not checked', never 'ready', and keeps the buttons off", async () => {
+  it("a read that fails while the re-check runs shows 'not checked', never 'ready'; the buttons stay on", async () => {
     mockReads([{ pending: true, checks: [CLEAN_ROW] }, "down"]);
     await act(async () => { renderPage(); });
-    await waitFor(() => expect(screen.getByTestId("document-download-hold").textContent).toBe(checking), { timeout: 8000 });
+    await waitFor(() => expect(screen.getByTestId("document-download-points").textContent).toBe(checkingNotice), { timeout: 8000 });
     await waitFor(() => expect(screen.queryAllByTestId("review-loading")).toHaveLength(0), { timeout: 8000 });
-    expect(pdfButton().disabled).toBe(true);
-    expect(docxButton().disabled).toBe(true);
-    expect(screen.getByTestId("document-download-hold").textContent).toBe(checking);
+    expect(pdfButton().disabled).toBe(false);
+    expect(docxButton().disabled).toBe(false);
+    expect(screen.getByTestId("document-download-points").textContent).toBe(checkingNotice);
     // the review's "not checked" state, headed by the same "still checking" line
     const surface = screen.getAllByTestId("review-surface")[0];
     expect(surface.textContent).toContain("Not checked: ATS report");

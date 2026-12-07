@@ -167,6 +167,9 @@ class CoverLetterStatusResponse(BaseModel):
     # generation time — badge source (FMEA JF-F-G2.2). Stored value as-is;
     # legacy NULL rows stay None.
     document_language: Optional[str] = None
+    # ADR-107 (DL-1): the undecided open points of a ready letter, else None — see
+    # schemas.cv.CVStatusResponse.open_points.
+    open_points: Optional[int] = None
     # F-4b (founder ruling, 2026-09-11): the stored per-document override
     # (None = use the kind default) and the resolved effective state — see
     # schemas.cv.CVStatusResponse's twin fields for the fuller rationale.

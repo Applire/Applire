@@ -1,12 +1,14 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""RULING D-2 (founder, 2026-11-23): an agent-written document with a blocking
-finding is held like any other; the person or the agent decides it through
-``decide_open_points`` (ADR-054 amended).
+"""RULING D-2 (founder, 2026-11-23): an agent-written document is checked like any other
+and its blocking finding is an open point; the person or the agent decides it through
+``decide_open_points`` (ADR-054 amended). ADR-107 (DL-1, 2026-12-07): the document is
+never withheld — ``render_document`` gives every link and the inline Word file, and
+the ``open_points`` envelope beside them tells the agent to inform the person first.
 
 adv/holds D-2 was the bypass: an agent read a held document's content from the
 status tool and re-rendered it through ``render_document`` — a new ``origin="agent"``
-row, never held, its ``pdf_url`` answering 200 and its Word file returned inline.
+row that was never checked. The check on the new row is what stays pinned here.
 """
 from __future__ import annotations
 
@@ -74,28 +76,27 @@ async def _row(db, model, doc_id):  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_an_agent_written_cv_with_a_blocking_finding_is_held(seeded):  # noqa: F811
+async def test_an_agent_written_cv_with_a_blocking_finding_carries_its_points_beside_the_file(seeded):  # noqa: F811
     from applire.models.cv import GeneratedCV
     from applire.services import cv as cv_svc
-    from applire.services.review_signals import DeliveryHeld
 
     result = await _render_cv(seeded, _truth(_claim(CV_CLAIM, "unbacked")))
-    # the envelope carries the points and the findings, never the file
-    assert "docx_base64" not in result and "docx_filename" not in result
-    assert "html_url" not in result
+    # ADR-107: the file and every link are given; the envelope carries the points and findings
+    assert base64.b64decode(result["docx_base64"])[:2] == b"PK" and result["docx_filename"]
+    assert result["html_url"] and result["pdf_url"] and result["docx_url"]
     op = result["open_points"]
     assert op["count"] == 1 and op["decided"] is False and len(op["basis"]) == 16
+    assert op["tell_person_before_sending"] is True and op["audit_pending"] is False
     assert [f["text"] for f in op["findings"]] == [CV_CLAIM]
     assert result["truthfulness_report"]["claims"]
     row = await _row(seeded["db"], GeneratedCV, result["document_id"])
     assert row.origin == "agent"
     assert review_signals.open_points_pending(row) is not None
-    with pytest.raises(DeliveryHeld):
-        await cv_svc.get_cv_docx(row.id, seeded["db"], user_id=row.user_id)
+    assert (await cv_svc.get_cv_docx(row.id, seeded["db"], user_id=row.user_id))[:2] == b"PK"
 
 
 @pytest.mark.asyncio
-async def test_decide_open_points_releases_an_agent_written_cv(seeded):  # noqa: F811
+async def test_decide_open_points_records_the_keep_on_an_agent_written_cv(seeded):  # noqa: F811
     from applire.mcp.server import decide_open_points
     from applire.models.cv import GeneratedCV
     from applire.services import cv as cv_svc
@@ -111,9 +112,9 @@ async def test_decide_open_points_releases_an_agent_written_cv(seeded):  # noqa:
 
 
 @pytest.mark.asyncio
-async def test_a_reworded_copy_of_a_held_letter_is_held(seeded):  # noqa: F811
-    """Variation 1: the agent rewords the misplaced sentence of a held letter; the
-    audit of the NEW row still flags it, so the new row is held on its own report."""
+async def test_a_reworded_copy_of_a_flagged_letter_is_flagged_again(seeded):  # noqa: F811
+    """Variation 1: the agent rewords the misplaced sentence of a flagged letter; the
+    audit of the NEW row still flags it, so the new row carries the point on its own report."""
     from applire.mcp.server import render_document
     from applire.models.cover_letter import GeneratedCoverLetter
 
@@ -125,8 +126,9 @@ async def test_a_reworded_copy_of_a_held_letter_is_held(seeded):  # noqa: F811
             document_kind="cover_letter", content=content,
             job_id=str(seeded["job_id"]), format="docx",
         )
-    assert "docx_base64" not in result and "html_url" not in result
+    assert base64.b64decode(result["docx_base64"])[:2] == b"PK" and result["html_url"]  # ADR-107: served
     assert result["open_points"]["decided"] is False
+    assert result["open_points"]["tell_person_before_sending"] is True
     assert [f["key"] for f in result["open_points"]["findings"]] == ["oracle.misattributed"]
     row = await _row(seeded["db"], GeneratedCoverLetter, result["document_id"])
     assert review_signals.open_points_pending(row) is not None
@@ -135,7 +137,7 @@ async def test_a_reworded_copy_of_a_held_letter_is_held(seeded):  # noqa: F811
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
 async def test_a_clean_agent_written_document_passes_untouched(seeded, kind):  # noqa: F811
-    """Variation 2: no blocking finding → no hold; the envelope is exactly the old one."""
+    """Variation 2: no blocking finding → no point; the envelope is exactly the old one."""
     from applire.mcp.server import render_document
 
     clean = _truth(_claim("Python", "grounded"))
@@ -154,7 +156,7 @@ async def test_a_clean_agent_written_document_passes_untouched(seeded, kind):  #
 
 
 def test_no_exemption_for_agent_written_documents_is_left():
-    """The ADR-054 exemption ("agent-written is never held") is gone from the predicate."""
+    """The ADR-054 exemption ("agent-written is never checked") is gone from the predicate."""
     from types import SimpleNamespace
 
     red = _truth(_claim(CV_CLAIM, "unbacked"))

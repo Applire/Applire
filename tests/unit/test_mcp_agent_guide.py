@@ -59,7 +59,9 @@ import pytest
 # Sorbet SG2-F (2026-11-30): raised from 19,900 for the 36th tool, take_out_point
 # (469 chars: the web card's "Entfernen" at the agent door, a one-line description);
 # the guidance lives in the guide.
-TOOL_SURFACE_CHAR_BUDGET = 20_400
+# ADR-107 (2026-12-07): open_points named in three tool descriptions (measured 20,333 ->
+# 20,503 chars, +170); raised from 20,400 by that delta plus 30.
+TOOL_SURFACE_CHAR_BUDGET = 20_600
 
 # No single tool may cost more than this. `update_application` (2,053 chars) is
 # the grandfathered exception and the reason the rule exists: the budget went

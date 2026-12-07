@@ -674,7 +674,7 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     // the headline (and the tab / phone badge, same view.count) says what the card says
     expect(count()).toBe("2");
     // GB-20: the card's two points hold the download
-    expect(screen.getByTestId("review-verdict").textContent).toBe("Download wartet auf 2 Punkte");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("2 Punkte zum Entscheiden");
     expect(screen.queryByTestId("review-verdict-look")).toBeNull();
   });
 
@@ -741,7 +741,7 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     const advice = within(screen.getByTestId("review-open-points")).getByTestId("review-open-points-advice");
     const lines = within(advice).getAllByTestId("review-anchor-not-found");
     expect(lines.map((x) => x.textContent)).toEqual([
-      "Bezieht sich auf Text, der so nicht in Deinem Dokument steht. Hält den Download nicht auf.",
+      "Bezieht sich auf Text, der so nicht in Deinem Dokument steht.",
     ]);
     expect(lines[0].closest("li")!.textContent).toContain("Der Brief nennt ein Team von 30 Personen.");
     // a point that holds, and advice whose words were found, carry no such line
@@ -754,7 +754,7 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     } as unknown as NonNullable<ATSReport>["checks"][number];
     render(withIntl(<ReviewSurface {...withOpen({}, onlyAdvice)} />, "en"));
     expect(within(screen.getByTestId("review-advice")).getByTestId("review-anchor-not-found").textContent).toBe(
-      "Refers to text that is not in your document as written. It does not hold the download.",
+      "Refers to text that is not in your document as written.",
     );
     expect(count()).toBe("0");
   });

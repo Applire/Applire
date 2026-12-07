@@ -32,10 +32,10 @@ async function noOverflow(page: Page) {
 }
 
 test.describe("GB-20 — the headline in the phone's review sheet", () => {
-  test("both kinds: the hold, then the rest to look at", async ({ page }) => {
+  test("both kinds: the points to decide, then the rest to look at", async ({ page }) => {
     await stubCvReview(page, "truth-points-agent+language");
     const sheet = await openSheet(page);
-    await expect(sheet.getByTestId("review-verdict")).toHaveText("Download waits on 2 points");
+    await expect(sheet.getByTestId("review-verdict")).toHaveText("2 points to decide");
     await expect(sheet.getByTestId("review-verdict-look")).toHaveText("1 more point to look at");
     await noOverflow(page);
     await shot(page, "sg2-headline-both-en-mobile");
@@ -44,10 +44,10 @@ test.describe("GB-20 — the headline in the phone's review sheet", () => {
   test.describe("German", () => {
     test.use({ authUser: { ...ADMIN_USER, ui_language: "de" } });
 
-    test("only holding, and only to look at", async ({ page }) => {
+    test("only to decide, and only to look at", async ({ page }) => {
       await stubCvReview(page, "truth-points-agent", { lang: "de" });
       let sheet = await openSheet(page);
-      await expect(sheet.getByTestId("review-verdict")).toHaveText("Download wartet auf 2 Punkte");
+      await expect(sheet.getByTestId("review-verdict")).toHaveText("2 Punkte zum Entscheiden");
       await expect(sheet.getByTestId("review-verdict-look")).toHaveCount(0);
       await shot(page, "sg2-headline-hold-de-mobile");
 
@@ -132,7 +132,7 @@ test.describe("SG-9 — an import tried twice, on a phone", () => {
 });
 
 test.describe("F-8 — a re-check still running, on a phone", () => {
-  test("download off with the checking line, the sheet loads, then the held card without a reload", async ({ page }) => {
+  test("download on with the checking line, the sheet loads, then the open card without a reload", async ({ page }) => {
     await stubDocuments(page, "en");
     const wire = await stubCvRecheck(page, { afterSave: false, pendingReads: 2 });
     // "No reload" = one main-frame document load. `framenavigated` also counts the
@@ -145,17 +145,20 @@ test.describe("F-8 — a re-check still running, on a phone", () => {
     await page.goto(`/flow/${EDIT_FLOW_ID}/cv`);
     await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 30_000 });
     const download = page.getByTestId("command-download");
-    await expect(download).toBeDisabled();
-    await expect(download).toHaveAttribute("title", "Applire is still checking your change – try again in a few seconds.");
+    // ADR-107 (DL-1): the button stays on; the notice above the bar says the check runs.
+    await expect(download).toBeEnabled();
+    await expect(page.getByTestId("mobile-download-notice")).toHaveText(
+      "Applire is still checking your change. You can download the saved version anyway.",
+    );
     await page.getByTestId("command-ats").tap();
     const sheet = page.getByTestId("command-sheet");
     await expect(sheet.getByTestId("review-loading")).toHaveText("Loading the review …");
     await noOverflow(page);
     await shot(page, "f8-recheck-running-en-mobile");
 
-    await expect(sheet.getByTestId("review-verdict")).toHaveText(/^Download waits on \d+ point/, { timeout: 20_000 });
-    await expect(download).toBeDisabled();
-    await expect(download).toHaveAttribute("title", /^You can download once you have decided on/);
+    await expect(sheet.getByTestId("review-verdict")).toHaveText(/^\d+ points? to decide/, { timeout: 20_000 });
+    await expect(download).toBeEnabled();
+    await expect(page.getByTestId("mobile-download-notice")).toContainText(/points? (is|are) still open/);
     expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
     expect(documentLoads).toBe(1);
     await noOverflow(page);

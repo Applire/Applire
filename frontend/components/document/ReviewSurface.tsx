@@ -43,7 +43,7 @@ import type { TruthfulnessReport } from "@/lib/truthfulness-display";
 import {
   buildDeliveryView,
   headlineSplit,
-  openPointsHold,
+  openPointsAtDownload,
   isAdviceNote,
   isOpenPointNote,
   buildReviewGroups,
@@ -108,8 +108,8 @@ import type { DegradedReviewStep } from "@/lib/review-degradation";
  *
  * - **ADR-099 cl. 3** — the headline and the phone badge count the class A and
  *   U rows of the rendered view (`view.count` — the same number the page uses).
- *   GB-20: its words split that count into what holds the download (the hint's
- *   number, `openPointsHold`) and what is only to look at (`headlineSplit`).
+ *   GB-20 / ADR-107 (DL-3): its words split that count into the points to decide (the
+ *   download notices' number, `openPointsAtDownload`) and what is only to look at (`headlineSplit`).
  * - **cl. 5** — removals: ONE collapsed, uncounted line; a pinned removal opens it.
  * - **cl. 6** — group 1: one question per kind; "Stimmt" without a vault change
  *   never closes a row (the card then offers only "Entfernen").
@@ -304,8 +304,8 @@ export function ReviewSurface({
       }),
     [atsReport, truthReport, criticReport, gapClusters, hasClusterProducer, openRequirements, reviewState, degradation, extraCounted, isLetter],
   );
-  // GB-20: the headline names what holds the download and what is only to look at.
-  const split = useMemo(() => headlineSplit(view.count, openPointsHold(atsReport, reviewState)), [view.count, atsReport, reviewState]);
+  // GB-20 / ADR-107 (DL-3): the headline names the points to decide and the ones only to look at.
+  const split = useMemo(() => headlineSplit(view.count, openPointsAtDownload(atsReport, reviewState)), [view.count, atsReport, reviewState]);
   const group3 = useMemo(
     () =>
       buildReviewGroups({ atsReport, truthReport, criticReport, gapClusters, hasClusterProducer, openRequirements }).find(
@@ -1597,7 +1597,7 @@ export function ReviewSurface({
     const lines = (op.check.notes ?? []).filter((x) => x.kind === "finding" || x.kind === "code");
     const points = lines.filter(isOpenPointNote);
     // DH-1: what the final reviewer tagged coverage / form is advice — its own section,
-    // never a point, never holding; code facts keep their "also open" heading.
+    // never a point; code facts keep their "also open" heading.
     const advice = lines.filter((x) => !isOpenPointNote(x) && isAdviceNote(x));
     const alsoOpen = lines.filter((x) => !isOpenPointNote(x) && !isAdviceNote(x));
     const line = (x: (typeof points)[number]): string => {
@@ -1705,24 +1705,24 @@ export function ReviewSurface({
         <p
           data-testid="review-verdict"
           data-count={view.count}
-          data-hold={split.hold}
+          data-decide={split.decide}
           data-look={split.look}
           className="font-heading text-lg font-bold leading-snug text-on-surface"
         >
           {recheckRunning
             ? tDocument("downloadChecking")
-            : split.hold > 0
-            ? t("delivery.headlineHold", { count: split.hold })
+            : split.decide > 0
+            ? t("delivery.headlineDecide", { count: split.decide })
             : split.look > 0
               ? t("delivery.headlineReady")
               : t("delivery.clear")}
         </p>
         {split.look > 0 && (
           <p data-testid="review-verdict-look" className="text-sm font-semibold leading-snug text-on-surface">
-            {split.hold > 0 ? t("delivery.headlineLookMore", { count: split.look }) : t("delivery.headlineLook", { count: split.look })}
+            {split.decide > 0 ? t("delivery.headlineLookMore", { count: split.look }) : t("delivery.headlineLook", { count: split.look })}
           </p>
         )}
-        {split.hold + split.look > 0 && (
+        {split.decide + split.look > 0 && (
           <p data-testid="review-verdict-sub" className="text-sm leading-snug text-on-surface-variant">
             {t("delivery.headlineSub")}
           </p>

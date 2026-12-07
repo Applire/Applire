@@ -15,7 +15,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { buildDeliveryView, openPointsHold, type DeliveryInputs } from "../review-groups";
+import { buildDeliveryView, openPointsAtDownload, type DeliveryInputs } from "../review-groups";
 import type { ATSReport, CheckNote } from "../ats-report";
 import type { TruthfulnessReport } from "../truthfulness-display";
 
@@ -51,7 +51,7 @@ describe("one count on an agent-made CV (c1fab07c)", () => {
     const r = report([TERMINAL, NARRATIVE], true);
     const view = buildDeliveryView(inputs(r));
     expect(view.openPoints?.count).toBe(5);
-    expect(openPointsHold(r, null)).toEqual({ held: true, count: 5 });
+    expect(openPointsAtDownload(r, null)).toMatchObject({ open: true, count: 5 });
     expect(view.count).toBe(5);
     expect(view.unknown.map((u) => u.key)).toContain("check-narrative-evidence");
   });
@@ -59,7 +59,7 @@ describe("one count on an agent-made CV (c1fab07c)", () => {
   it("clean (b98a92c2): nothing holds, nothing is counted", () => {
     const r = report([NARRATIVE], true);
     const view = buildDeliveryView(inputs(r));
-    expect(openPointsHold(r, null).held).toBe(false);
+    expect(openPointsAtDownload(r, null).open).toBe(false);
     expect(view.count).toBe(0);
     expect(view.unknown).toHaveLength(1);
   });

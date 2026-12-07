@@ -1831,7 +1831,7 @@
       "codeHeadingLetter": "Also open in the finished letter:",
       "more": "… and {count} more.",
       "adviceHeading": "Optional – fine to leave as is:",
-      "anchorNotFound": "Refers to text that is not in your document as written. It does not hold the download.",
+      "anchorNotFound": "Refers to text that is not in your document as written.",
       "findingGeneric": "A note from the final check – look at that part of the document yourself.",
       "code": {
         "cv-claim_missing": "Your profile backs “{term}”, but the CV does not show it.",
@@ -2019,7 +2019,17 @@
     "docxNotice": "The truthfulness and ATS checks describe the file as exported — changes you make afterwards in Word are not re-checked.",
     "dontShowAgain": "Don't show this again",
     "cancel": "Cancel",
-    "download": "Download"
+    "download": "Download",
+    "pointsTitle": "{count, plural, one {# point is open} other {# points are open}}",
+    "pointsBodyCv": "{count, plural, one {The final check found one point in this CV that you have not decided on yet:} other {The final check found # points in this CV that you have not decided on yet:}}",
+    "pointsBodyLetter": "{count, plural, one {The final check found one point in this cover letter that you have not decided on yet:} other {The final check found # points in this cover letter that you have not decided on yet:}}",
+    "unreviewedBody": "No check has read your last change yet. You can confirm it or have it checked under “Review”.",
+    "checkingTitle": "Applire is still checking your change",
+    "checkingBody": "You can download the saved version anyway. Once the check is done, Applire shows you whether any points are open.",
+    "showPoints": "See the points",
+    "downloadAnyway": "Download anyway",
+    "unknownTitle": "Applire could not load the review just now",
+    "unknownBody": "Applire cannot tell you right now whether this document still has open points. Look at the review before you send it – you can still download it."
   },
   "review": {
     "titleExtraction": "Here's what we read from your CV",
@@ -2151,7 +2161,14 @@
     "navCoverLetter": "Cover letter",
     "navAriaLabel": "Choose document",
     "downloadPdf": "Download PDF",
-    "downloadHeld": "You can download once you have decided on {count, plural, one {the open point} other {the # open points}}.",
+    "openPoints": {
+      "title": "{count, plural, one {# point is still open} other {# points are still open}}",
+      "lead": "– you can download anyway:",
+      "unreviewed": "No check has read your last change yet.",
+      "checking": "Applire is still checking your change. You can download the saved version anyway.",
+      "show": "See the points ↑",
+      "elsewhere": "{count, plural, one {# open point} other {# open points}} – see them"
+    },
     "draftBadge": "Draft · {count, plural, one {# open point} other {# open points}}",
     "downloadDocx": "Download .docx",
     "matchScoreLabel": "Profile match",
@@ -2181,7 +2198,7 @@
     "signatureSaveError": "The setting could not be saved.",
     "docxScopeCaption": "Word file: the checks cover the file as exported — changes you make in Word afterwards are not checked.",
     "validUntilHint": "After that this document is deleted automatically — your profile stays.",
-    "downloadChecking": "Applire is still checking your change – try again in a few seconds."
+    "downloadChecking": "Applire is still checking your change."
   },
   "commandBar": {
     "atsChecks": "Review",
@@ -2286,11 +2303,11 @@
     "cardEmployerSentence": "“{term}” only appears in sentences about the company you are applying to – most likely it describes their business, not your experience. If it reads like your own experience there after all, take it out or edit the passage.",
     "loading": "Loading the review …",
     "delivery": {
-      "headlineHold": "{count, plural, one {Download waits on # point} other {Download waits on # points}}",
+      "headlineDecide": "{count, plural, one {# point to decide} other {# points to decide}}",
       "headlineReady": "Ready to download",
       "headlineLook": "{count, plural, one {# point to look at} other {# points to look at}}",
       "headlineLookMore": "{count, plural, one {# more point to look at} other {# more points to look at}}",
-      "headlineSub": "Each point asks you one question. Your answer settles it – then Applire checks the document again.",
+      "headlineSub": "Each point asks you one question. Your answer settles it – then Applire checks the document again. You can download at any time.",
       "clear": "Nothing needs you any more – the document is ready to send.",
       "cardKind": "In the document, but not like this in your profile",
       "qStation": "Where does this belong?",

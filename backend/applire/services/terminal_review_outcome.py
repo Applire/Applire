@@ -1437,13 +1437,18 @@ def _check_notes(outcome: TerminalReviewOutcome) -> list[dict[str, Any]]:
     """The card's items: the verdict's findings (the blocking ones; the minor ones
     when nothing blocked), then the pipeline's notes. Repeated demands are not
     repeated here — they ride ``signals`` and have their own rows (#703)."""
-    raw = outcome.blocking_issues or (
-        outcome.minor_issues if outcome.status == "pass" else ()
-    )
+    from_minor = not outcome.blocking_issues and outcome.status == "pass"
+    raw = outcome.blocking_issues or (outcome.minor_issues if from_minor else ())
     plain = dict(outcome.plain_notes)
     checks = dict(outcome.check_issues)
     anchors = {t: (a, bool(found)) for t, a, found in (outcome.anchor_facts or ())}
     findings = [_finding_note(t, plain, outcome.point_tags, checks, anchors) for t in raw if t and t.strip()]
+    if from_minor:
+        # #871 (ADR-107 cl. 3): the reviewer's own severity — a clean verdict's minor
+        # note never reaches the class call; marked so it reads as advice, not a point.
+        for x in findings:
+            if x["kind"] == "finding":
+                x["severity"] = "minor"
     pipeline: list[dict[str, Any]] = []
     for n in outcome.notes:
         if isinstance(n, TerminalNote):

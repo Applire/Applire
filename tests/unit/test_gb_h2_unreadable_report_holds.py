@@ -1,11 +1,12 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Sorbet gate-blockers (holds, round 2): a stored truthfulness report that cannot be
-read holds the document as "not re-checked".
+"""Sorbet gate-blockers (holds, round 2), as amended by ADR-107 (DL-1, 2026-12-07): a stored
+truthfulness report that cannot be read is an open point, "not re-checked" — the person is
+told; no door refuses the file.
 
 "Unknown is never clean" (``truthfulness_summary.summarize``): a report that is present
 but does not validate says nothing about the document, exactly like an audit that could
-not be completed. It holds through the ONE open-points check every door reads (ADR-066):
+not be completed. It is named by the ONE open-points check every door reads (ADR-066):
 the card shows the existing "not re-checked" line; "Passt so" on that card or a re-check
 that writes a readable report clears it.
 
@@ -106,12 +107,14 @@ def _record(kind: str, truth, state: str):
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
 @pytest.mark.parametrize("state", STATES)
 @pytest.mark.parametrize("variant", VARIANTS)
-def test_an_unreadable_stored_report_holds_the_download_in_every_audit_state(kind, state, variant):
+def test_an_unreadable_stored_report_is_an_open_point_in_every_audit_state(kind, state, variant):
     rec = _record(kind, _unreadable(variant), state)
-    with pytest.raises(review_signals.DeliveryHeld):
-        review_signals.hold_if_open_points_pending(rec)
     if state == "pending":
-        return  # the doors wait for the running re-audit (409 audit_pending)
+        # ADR-107: a running re-check is told through the agent envelope's audit_pending,
+        # it is not waited for and not a point of its own
+        assert audit_state.pending(rec)
+        return
+    assert review_signals.undecided_open_points(SimpleNamespace(status="ready", **vars(rec))) == 1
     held = review_signals.open_points_pending(rec)
     assert held is not None
     assert held["details_key"] == "terminal-review-open" and held["resolver"] == "decide_open"
@@ -121,17 +124,17 @@ def test_an_unreadable_stored_report_holds_the_download_in_every_audit_state(kin
 
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
 @pytest.mark.parametrize("state", ("null", "done"))
-def test_a_readable_clean_report_still_releases_the_download(kind, state):
-    """The control: the hold reads the report, it does not hold every document."""
+def test_a_readable_clean_report_names_no_open_point(kind, state):
+    """The control: the check reads the report, it does not flag every document."""
     rec = _record(kind, copy.deepcopy(CLEAN), state)
-    review_signals.hold_if_open_points_pending(rec)
+    assert review_signals.open_points_pending(rec) is None
     assert review_signals.open_points_check(rec) is None
 
 
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
 def test_no_stored_report_keeps_its_meaning(kind):
-    """A row with no report at all is unchanged: a legacy row (NULL audit state) is not
-    held by it; an audit that did not run holds through the audit state."""
+    """A row with no report at all is unchanged: a legacy row (NULL audit state) names no
+    point; an audit that did not run is a point through the audit state."""
     assert review_signals.open_points_check(_record(kind, None, "null")) is None
     assert review_signals.open_points_pending(_record(kind, None, "not_run")) is not None
 
@@ -193,31 +196,31 @@ async def _get(client, url):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
 @pytest.mark.parametrize("variant", VARIANTS)
-async def test_the_pdf_door_holds_a_document_whose_stored_report_cannot_be_read(
+async def test_the_pdf_door_serves_a_document_whose_stored_report_cannot_be_read(
     client, db, doc, kind, variant,  # noqa: F811
 ):
     rec, path = await _doc(db, kind, doc, variant)
     r = await _get(client, f"/api/{path}/{rec.id}/pdf")
-    assert r.status_code == 409, r.text
-    assert r.json()["detail"] == {"code": "open_points_undecided", "count": 1}
+    assert r.status_code == 200 and r.content[:4] == b"%PDF", r.text
+    assert review_signals.undecided_open_points(rec) == 1  # the person is still told
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
 @pytest.mark.parametrize("variant", VARIANTS)
-async def test_the_word_door_holds_a_document_whose_stored_report_cannot_be_read(
+async def test_the_word_door_serves_a_document_whose_stored_report_cannot_be_read(
     client, db, doc, kind, variant,  # noqa: F811
 ):
     rec, path = await _doc(db, kind, doc, variant)
     r = await _get(client, f"/api/{path}/{rec.id}/docx")
-    assert r.status_code == 409, r.text
-    assert r.json()["detail"] == {"code": "open_points_undecided", "count": 1}
+    assert r.status_code == 200 and r.content[:2] == b"PK", r.text
+    assert review_signals.undecided_open_points(rec) == 1
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
 @pytest.mark.parametrize("via", ["link", "session"])
-async def test_the_signed_html_link_holds_it_and_the_session_preview_reads_it(
+async def test_the_signed_html_link_and_the_session_preview_both_serve_it(
     db, doc, kind, via,  # noqa: F811
 ):
     from applire.auth.deps_links import user_or_signed_link
@@ -245,10 +248,8 @@ async def test_the_signed_html_link_holds_it_and_the_session_preview_reads_it(
                new=AsyncMock(return_value="<html>letter</html>")):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as ac:
             r = await ac.get(f"/api/{path}/{rec.id}/html")
-    if via == "session":
-        assert r.status_code == 200, r.text
-    else:
-        assert r.status_code == 409 and r.json()["detail"]["code"] == "open_points_undecided"
+    assert r.status_code == 200, r.text  # ADR-107: the link serves too
+    assert review_signals.undecided_open_points(rec) == 1
 
 
 @pytest.mark.asyncio
@@ -274,12 +275,13 @@ async def test_the_agent_status_names_it_as_an_undecided_point(db, doc, kind):  
         status = await (get_cv_status(str(rec.id)) if kind == "cv" else get_cover_letter_status(str(rec.id)))
     op = status["open_points"]
     assert op["count"] == 1 and op["decided"] is False and op["basis"]
-    assert "html_url" not in status
+    assert op["tell_person_before_sending"] is True
+    assert "html_url" in status  # ADR-107: the link is always given
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
-async def test_the_documents_list_names_it_as_held(db, doc, kind):  # noqa: F811
+async def test_the_documents_list_names_it_as_an_open_point(db, doc, kind):  # noqa: F811
     from applire.services.documents import _open_points
 
     rec, _ = await _doc(db, kind, doc, "wrong_type")
@@ -291,13 +293,15 @@ async def test_the_documents_list_names_it_as_held(db, doc, kind):  # noqa: F811
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
-async def test_passt_so_on_the_served_card_releases_it(client, db, doc, kind):  # noqa: F811
+async def test_passt_so_on_the_served_card_decides_it(client, db, doc, kind):  # noqa: F811
     rec, path = await _doc(db, kind, doc, "unknown_verdict")
     report = (await client.get(f"/api/{path}/{rec.id}/ats-report")).json()["report"]
     basis = next(c for c in report["checks"] if c["id"] == "terminal-review")["open_points_hash"]
     r = await client.post(f"/api/{path}/{rec.id}/review/kept",
                           json={"finding_key": TERMINAL, "keep": True, "basis": basis})
     assert r.status_code == 200, r.text
+    await db.refresh(rec)
+    assert review_signals.open_points_pending(rec) is None
     assert (await _get(client, f"/api/{path}/{rec.id}/docx")).status_code == 200
 
 
@@ -332,9 +336,10 @@ async def _recheck(db, kind, rec, truth):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
-async def test_a_recheck_that_writes_a_readable_report_releases_it(client, db, doc, kind):  # noqa: F811
+async def test_a_recheck_that_writes_a_readable_report_clears_the_point(client, db, doc, kind):  # noqa: F811
     rec, path = await _doc(db, kind, doc, "unknown_verdict")
-    assert (await _get(client, f"/api/{path}/{rec.id}/docx")).status_code == 409
+    assert review_signals.open_points_pending(rec) is not None
+    assert (await _get(client, f"/api/{path}/{rec.id}/docx")).status_code == 200  # served before too
     await _recheck(db, kind, rec, copy.deepcopy(CLEAN))
     TruthfulnessReport.model_validate(rec.truthfulness_report)
     assert review_signals.open_points_pending(rec) is None
@@ -343,11 +348,11 @@ async def test_a_recheck_that_writes_a_readable_report_releases_it(client, db, d
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
-async def test_a_recheck_whose_truth_audit_returns_nothing_keeps_it_held(client, db, doc, kind):  # noqa: F811
+async def test_a_recheck_whose_truth_audit_returns_nothing_keeps_the_point(client, db, doc, kind):  # noqa: F811
     """A re-check that cannot complete keeps the stored report — still unreadable, so
-    still held."""
+    still an open point (the file is served all the same)."""
     rec, path = await _doc(db, kind, doc, "unknown_verdict")
     await _recheck(db, kind, rec, None)
     assert json.dumps(rec.truthfulness_report) == json.dumps(_unreadable("unknown_verdict"))
     assert review_signals.open_points_pending(rec) is not None
-    assert (await _get(client, f"/api/{path}/{rec.id}/docx")).status_code == 409
+    assert (await _get(client, f"/api/{path}/{rec.id}/docx")).status_code == 200

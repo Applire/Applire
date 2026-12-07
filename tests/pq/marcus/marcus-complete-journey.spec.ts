@@ -171,16 +171,16 @@ test.describe('Marcus — Complete Journey (PQ)', () => {
     await page.waitForURL(`**/flow/${flowId}/cv`);
   });
 
-  // MD-G9 / RULING D-2: the letter at the end of the journey is held while its
-  // terminal review has open points; Marcus decides them, then downloads.
-  test('US-MK03: PDF download is enabled after the full journey once Marcus decides the open points', async ({
+  // ADR-107 (DL-1): the letter at the end of the journey has open points — the
+  // download works, a notice names them; Marcus decides them and the notice goes.
+  test('US-MK03: PDF download is enabled after the full journey and the open points are named until Marcus decides', async ({
     page,
   }) => {
     await setupCompleteJourney(page);
     const download = page.getByTestId('document-download-btn');
     await expect(download).toBeVisible();
-    await expect(download).toBeDisabled();
-    await expect(page.getByTestId('document-download-hold')).toBeVisible();
+    await expect(download).toBeEnabled();
+    await expect(page.getByTestId('document-download-points')).toBeVisible();
 
     await page.getByTestId('sidebar-tab-review').click();
     const card = page.getByTestId('review-open-points');
@@ -189,6 +189,6 @@ test.describe('Marcus — Complete Journey (PQ)', () => {
     await expect(page.getByTestId('review-open-points-decided')).toBeVisible();
 
     await expect(download).toBeEnabled({ timeout: 15000 });
-    await expect(page.getByTestId('document-download-hold')).toHaveCount(0);
+    await expect(page.getByTestId('document-download-points')).toHaveCount(0);
   });
 });

@@ -167,7 +167,13 @@ def is_advice(note: dict) -> bool:
         if note.get("anchor_found") is False:
             # GB-16: its anchor is not in the delivered document, also after one re-ask
             return True
-        return str(note.get("tag") or "").strip().lower() in ADVICE_CLASSES
+        tag = str(note.get("tag") or "").strip().lower()
+        if not tag and str(note.get("severity") or "").strip().lower() == "minor":
+            # #871 (ADR-107 cl. 3): a clean verdict's minor note — the reviewer said it
+            # does not block; the class call never read it. Never inferred from a row's
+            # status (an approval with severity-less issues carries BLOCKING findings).
+            return True
+        return tag in ADVICE_CLASSES
     if kind == "code":
         return key in ADVICE_CODE_KEYS or key in FACT_CODE_KEYS
     return False

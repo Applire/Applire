@@ -36,7 +36,7 @@
     },
     {
      "delivery_class": "A",
-     "details": "The final check still finds 5 open point(s) on the delivered CV that Applire could not resolve: \"An identifier the profile never states …\"; \"The skills list is over …\"; \"Return these profile fields, by id: 3f2a9c1e-0b7d-4e55-9a61-2c8d1f0e7b42\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"At Lindenau Fördertechnik I cut changeover time by 30 percent.\"; \"Articulate Storyline\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+     "details": "The final check still finds 5 open point(s) on the delivered CV that Applire could not resolve: \"An identifier the profile never states …\"; \"The skills list is over …\"; \"Return these profile fields, by id: 3f2a9c1e-0b7d-4e55-9a61-2c8d1f0e7b42\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"At Lindenau Fördertechnik I cut changeover time by 30 percent.\"; \"Articulate Storyline\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
      "details_key": "terminal-review-open",
      "details_params": {
       "count": 5
@@ -56,6 +56,7 @@
        "plain": "A budget figure the profile does not state.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": "truth",
        "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -72,6 +73,7 @@
        "plain": "The posting asks for SAP PM; the CV does not show it.",
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": "coverage",
        "text": "The CV does not show the posting's SAP PM requirement."
@@ -88,6 +90,7 @@
        "plain": "The summary repeats the first bullet.",
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": "form",
        "text": "The summary repeats the first bullet word for word."
@@ -104,6 +107,7 @@
        "plain": null,
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "ISO 9999"
        ],
@@ -122,6 +126,7 @@
        "plain": null,
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "S3"
        ],
@@ -140,6 +145,7 @@
        "plain": null,
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": null,
        "text": "Return these profile fields, by id: 3f2a9c1e-0b7d-4e55-9a61-2c8d1f0e7b42"
@@ -156,6 +162,7 @@
        "plain": "“I led a team of 120 people at Nordhafen Logistik.” — the profile does not back this statement.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "I led a team of 120 people at Nordhafen Logistik."
        ],
@@ -174,6 +181,7 @@
        "plain": "“At Lindenau Fördertechnik I cut changeover time by 30 percent.” — the profile backs this under a different role than the sentence names.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "At Lindenau Fördertechnik I cut changeover time by 30 percent."
        ],
@@ -192,6 +200,7 @@
        "plain": "“Articulate Storyline” — the profile does not back this statement.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "Articulate Storyline"
        ],

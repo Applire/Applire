@@ -12,7 +12,7 @@
  *
  * Two numbers per kind (ADR-099 am. 2026-11-26, "the one count as it is now defined"):
  *  - `hold`: what holds the download. List = 409 = agent (server) and the download
- *    hint + draft badge (`openPointsHold`, web) name it.
+ *    hint + draft badge (`openPointsAtDownload`, web) name it.
  *  - `headline`: the review headline, the tab badge, the phone badge and the card's
  *    "n von m" (`buildDeliveryView().count`) — the hold's points plus the rows the
  *    person should look at that hold nothing (cl. 3: class A and U rows).
@@ -22,7 +22,7 @@ import { describe, expect, it } from "vitest";
 import type { ATSReport } from "../ats-report";
 import type { ReviewState } from "../api/document-review";
 import type { TruthfulnessReport } from "../truthfulness-display";
-import { buildDeliveryView, countedOpenRows, headlineSplit, openPointsHold, type DeliveryInputs } from "../review-groups";
+import { buildDeliveryView, countedOpenRows, headlineSplit, openPointsAtDownload, type DeliveryInputs } from "../review-groups";
 import served from "./fixtures/served-row-kinds.json";
 
 type Served = {
@@ -152,8 +152,8 @@ function surfaces(row: Row) {
     extraCounted: page.extraCounted,
     pageCardFromPage: page.pageCardFromPage,
   });
-  const hold = openPointsHold(report, reviewState);
-  return { s, view, web: hold.held ? hold.count : null };
+  const hold = openPointsAtDownload(report, reviewState);
+  return { s, view, web: hold.open ? hold.count : null };
 }
 
 describe("every row kind the card shows: hold and headline, one table", () => {
@@ -202,12 +202,12 @@ describe("GB-20 — the headline's two lines, per row kind", () => {
   it.each(Object.entries(TABLE))("%s", (_kind, row) => {
     const { view, s } = surfaces(row);
     const reviewState = (s.ats.review_state ?? null) as ReviewState | null;
-    const split = headlineSplit(view.count, openPointsHold(s.ats.report as ATSReport, reviewState));
+    const split = headlineSplit(view.count, openPointsAtDownload(s.ats.report as ATSReport, reviewState));
     // the two lines add up to the headline's count (ADR-099, unchanged)
-    expect(split.hold + split.look).toBe(row.headline);
+    expect(split.decide + split.look).toBe(row.headline);
     // "holds the download" exactly when a server door holds it
-    expect(split.hold > 0).toBe(row.server !== null);
+    expect(split.decide > 0).toBe(row.server !== null);
     // and it names the hint's number, capped at the headline's count
-    expect(split.hold).toBe(Math.min(row.web ?? 0, row.headline));
+    expect(split.decide).toBe(Math.min(row.web ?? 0, row.headline));
   });
 });
