@@ -298,6 +298,7 @@
  "prompts/stance_adjudication.py::STANCE_ADJUDICATION_SYSTEM_PROMPT::scope.positioning::5gram": "outside the document chains (vault, interview, gap, oracle, extraction prompts are not registry sites, cl. 2): a shared phrase or key term — triage in step 0b",
  "prompts/stance_adjudication.py::TURN_ANSWER_HEADING::cv.limits::5gram": "outside the document chains (interview); shared phrase ('the candidate's own words'), a heading — not the CV limits rule (bundle C-A)",
  "prompts/stance_adjudication.py::TURN_ANSWER_HEADING::limits.stated::5gram": "outside the document chains (vault, interview, gap, oracle, extraction prompts are not registry sites, cl. 2): a shared phrase or key term — triage in step 0b",
+ "prompts/statement_check.py::PER_KIND_QUESTIONS::cv.figure_subject::5gram": "the judge's pinned constant (cl. 8): the registry's judge wording is read FROM it, never written into it",
  "prompts/statement_check.py::PER_KIND_QUESTIONS::point.class::5gram": "the judge's pinned constant (cl. 8); shared phrase ('the job posting asks for'), a per-kind question — not the class rule (family P)",
  "prompts/statement_check.py::STATEMENT_CHECK_SYSTEM_PROMPT_CV::anchor.run::sentence": "the judge's pinned constant (cl. 8): the registry's judge wording is read FROM it, never written into it",
  "prompts/statement_check.py::STATEMENT_CHECK_SYSTEM_PROMPT_CV::cv.figure_subject::key_term": "the judge's pinned constant (cl. 8): the registry's judge wording is read FROM it, never written into it",

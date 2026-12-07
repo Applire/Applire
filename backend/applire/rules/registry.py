@@ -1435,14 +1435,20 @@ _CV_FIGURE_SUBJECT = Rule(
             '   A FIGURE WITH A FOREIGN CAUSE (GB-31): a result the profile records for a role or\n'
             '   project may stand beside other work of that same role or project; a comma, ";", '
             '"and" or\n'
-            '   the order of the clauses does not make a cause. Flag, and QUOTE, a line whose words '
-            'say\n'
+            '   the order of the clauses does not make a cause, and a ";" or "and" join of a role\'s '
+            'work\n'
+            "   and that role's recorded result is not a finding. Flag, and QUOTE, a line whose "
+            'words say\n'
             '   the work caused the result ("thereby", "through", "which led to", "dadurch", "…,\n'
             '   reducing X by 30 %", the work as the result\'s subject) when the profile records the\n'
             "   result without that cause, and a figure written into a bullet about another role's "
             'or\n'
             "   project's work. The remedy is to drop the cause wording or give the figure its own\n"
             '   bullet, never to drop the figure.\n'
+        ),
+        CR + '#s.remedy': (
+            'the relationship the profile states, a figure kept with work of its own role or\n'
+            '   project and never given a cause the profile does not record.'
         ),
     }),
     rewriter=Wording({
@@ -1482,7 +1488,9 @@ _CV_FIGURE_SUBJECT = Rule(
         "v4+C1). Bundle C-A: the writer's achievement sentence takes GB-31's bar (it was "
         "stricter: no ';' or 'and' join); both reviewers gain the foreign-cause paragraph after "
         "check 5's framing remedy; both CV correctors gain a wording. The no-figure block "
-        "(vault_evidence._NO_FIGURE_RULE, letter and CV) is unchanged."
+        "(vault_evidence._NO_FIGURE_RULE, letter and CV) is unchanged. Bundle C-B (MD-RR28): check 5's "
+        "framing remedy takes GB-31's bar (it said 'a figure joined only to the work its own statement "
+        "names'), and the cause paragraph says a ';' or 'and' join is not a finding."
     ),
 )
 

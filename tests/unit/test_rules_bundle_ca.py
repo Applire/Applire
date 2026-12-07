@@ -89,3 +89,12 @@ def test_the_three_cv_entries_left_legacy_and_keep_their_predicates_in_code():
         assert RULES[rid].legacy is False
     assert RULES["cv.figure_subject"].rewriter is not None and RULES["cv.agency"].rewriter is not None
     assert RULES["cv.limits"].rewriter is None  # C-A gives the CV limits no corrector wording
+
+
+def test_bundle_cb_the_framing_remedy_and_the_join_sentence_hold_gb31s_bar():
+    # MD-RR28: fs_c failed on ';' joins; the remedy no longer asks for a figure "joined only to the
+    # work its own statement names", and the cause paragraph says such a join is not a finding.
+    for system in (V2_REVIEW_SYSTEM_PROMPT, V2_TERMINAL_REVIEW_SYSTEM_PROMPT):
+        assert "a figure joined only to the work its own statement" not in system
+        assert "a figure kept with work of its own role or\n   project and never given a cause" in system
+        assert "join of a role's work\n   and that role's recorded result is not a finding" in system

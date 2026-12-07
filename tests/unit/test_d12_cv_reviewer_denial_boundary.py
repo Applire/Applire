@@ -44,7 +44,12 @@ def _without_bundle_ca(text: str) -> str:
         part = rules[rid].reviewer.by_location[loc]
         assert text.count(part) == 1, rid
         text = text.replace(part, "")
-    return text
+    # bundle C-B (MD-RR28): check 5's framing remedy takes GB-31's bar
+    remedy = rules["cv.figure_subject"].reviewer.by_location[
+        "cv_tailoring:reviewer|cv_terminal_review:reviewer#s.remedy"]
+    assert text.count(remedy) == 1
+    return text.replace(remedy, "the relationship the profile states, a figure joined only to the work its own "
+                                "statement\n   names.")
 
 
 def test_v2_differs_from_v1_only_in_the_boundary():

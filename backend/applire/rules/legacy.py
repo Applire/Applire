@@ -281,6 +281,12 @@ SPANS: tuple[Span, ...] = (
     Span("cv.figure_subject", "reviewer", CR + "#s.cause",
          "   A FIGURE WITH A FOREIGN CAUSE (GB-31)", "never to drop the figure.\n",
          base_start='the opposite defect and is equally damaging.\n', base_end='the opposite defect and is equally damaging.\n', mode="after"),
+    # bundle C-B (MD-RR28): check 5's framing remedy takes GB-31's bar (was "a figure joined only
+    # to the work its own statement names", #856).
+    Span("cv.figure_subject", "reviewer", CR + "#s.remedy",
+         "the relationship the profile states, a figure kept", "a cause the profile does not record.",
+         base_start="the relationship the profile states, a figure joined",
+         base_end="own statement\n   names."),
     # ── CV correctors, drafting and terminal (base: v2 cv_tailoring refinement prompt) ──
     Span("fix.keeps_claim", "rewriter", CC + "#s.fix",
          "- A FINDING IS MET BY FIXING THE CLAIM (ADR-021, #565)", "profile does not record still goes.\n",
