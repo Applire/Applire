@@ -2027,7 +2027,9 @@
     "checkingTitle": "Applire prüft Deine Änderung noch",
     "checkingBody": "Du kannst die gespeicherte Fassung trotzdem herunterladen. Ob danach Punkte offen sind, zeigt Dir Applire, sobald die Prüfung fertig ist.",
     "showPoints": "Punkte ansehen",
-    "downloadAnyway": "Trotzdem herunterladen"
+    "downloadAnyway": "Trotzdem herunterladen",
+    "unknownTitle": "Applire konnte die Prüfung gerade nicht laden",
+    "unknownBody": "Ob in diesem Dokument noch Punkte offen sind, kann Applire Dir gerade nicht sagen. Sieh Dir die Prüfung an, bevor Du es verschickst – herunterladen kannst Du trotzdem."
   },
   "review": {
     "titleExtraction": "Das haben wir aus deinem Lebenslauf gelesen",

@@ -57,7 +57,12 @@ import { PreDownloadNotice, predownloadNoticeSeen } from "@/components/review/Pr
 import { MarkAppliedPrompt } from "@/components/applications/MarkAppliedPrompt";
 import { getSettings, setHidePredownloadNotice } from "@/lib/api/settings";
 import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsAtDownload } from "@/lib/review-groups";
-import { OpenPointsInlineNotice, scrollToOpenPoints } from "@/components/document/OpenPointsAtDownload";
+import {
+  OpenPointsInlineNotice,
+  readOpenPointsAtClick,
+  scrollToOpenPoints,
+} from "@/components/document/OpenPointsAtDownload";
+import type { DownloadPoints } from "@/lib/review-groups";
 import { openRequirementConcepts } from "@/lib/match-utils";
 import { useAuditRecheck } from "@/lib/hooks/use-audit-recheck";
 import type { DegradedReviewStep } from "@/lib/review-degradation";
@@ -159,6 +164,9 @@ export default function CVPage({
   const [downloadNotice, setDownloadNotice] = useState<{
     canSuppress: boolean;
     format: "pdf" | "docx";
+    /** ADR-107: the server's count, read at the click when no report was in hand. */
+    points?: DownloadPoints | null;
+    unknown?: boolean;
   } | null>(null);
   // E039/US218 natural-moment prompt: after a download, offer to mark the
   // application as applied (only when it's still in `tracking`). `null` = closed.
@@ -871,14 +879,21 @@ export default function CVPage({
     // ADR-107 (DL-3, shape b): while points are open or a re-check runs, the notice
     // names them at EVERY download — "don't show again" and the session-once rule
     // apply only when nothing is open.
-    const informing = recheck.pending || downloadPoints.open;
+    let informing = recheck.pending || downloadPoints.open;
+    // ADR-107 (dl-1 adversarial finding 2): no report in hand at the click (still loading,
+    // or the read failed) — ask the server, never let the file out uninformed.
+    let atClick: { points: DownloadPoints | null; unknown: boolean } = { points: null, unknown: false };
+    if (!informing && atsReport === null && cvId) {
+      atClick = await readOpenPointsAtClick(`${API_BASE}/api/cv/${cvId}/status`);
+      informing = atClick.points !== null || atClick.unknown;
+    }
     // #789 / F2-1: once per document set (this flow) per browser session.
     if (!informing && (hideNotice || predownloadNoticeSeen(flowState?.application_id ?? flowId))) {
       if (format === "docx") void handleDownloadDocx();
       else void handleDownloadPdf();
       return;
     }
-    setDownloadNotice({ canSuppress: true, format });
+    setDownloadNotice({ canSuppress: true, format, points: atClick.points, unknown: atClick.unknown });
   }
 
   // --- Preview phase: 70/30 split ---
@@ -1526,7 +1541,8 @@ export default function CVPage({
                 canSuppress={downloadNotice.canSuppress}
                 format={downloadNotice.format}
                 setKey={flowState?.application_id ?? flowId}
-                openPoints={downloadPoints}
+                openPoints={downloadNotice.points ?? downloadPoints}
+                unknown={downloadNotice.unknown}
                 checking={recheck.pending}
                 documentKind="cv"
                 onShowPoints={showOpenPoints}

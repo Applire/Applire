@@ -2410,6 +2410,27 @@ def _with_open_points(result: dict, record) -> None:
         result["open_points"] = envelope
 
 
+
+async def _flow_with_open_points(db, payload: dict) -> dict:
+    """ADR-107: the flow summary carries the CV's ``pdf_url`` — the same link
+    ``get_cv_status`` gives, so the same ``open_points`` envelope rides beside it
+    (adversarial pass dl-1, finding 1: ``get_flow_state`` handed out a signed CV link
+    without it). The letter summary carries no link."""
+    summary = payload.get("cv_summary")
+    if not isinstance(summary, dict) or not summary.get("cv_id"):
+        return payload
+    try:
+        cid = uuid.UUID(str(summary["cv_id"]))
+    except ValueError:
+        return payload
+    record = await db.get(GeneratedCV, cid)
+    if record is not None:
+        envelope = _open_points_envelope(record)
+        if envelope is not None:
+            summary["open_points"] = envelope
+    return payload
+
+
 #: 788:L38 — accepted spellings of a `document_kind`, mapped to the canonical one.
 _DOCUMENT_KIND_ALIASES = {"cover-letter": "cover_letter"}
 
@@ -2713,7 +2734,8 @@ async def start_flow(job_id: str | None = None) -> dict:
             raise  # foreign = missing: the wrapper answers not_found (S-10)
         except Exception as exc:
             raise internal_unexpected(exc, where="start_flow")
-    return _marked(result.model_dump(mode="json"), "flow")
+        payload = await _flow_with_open_points(db, result.model_dump(mode="json"))
+    return _marked(payload, "flow")
 
 
 @agent_tool(
@@ -2746,10 +2768,16 @@ async def advance_flow(flow_id: str, step: str, artifact_id: str | None = None) 
             raise  # foreign = missing: the wrapper answers not_found (S-10)
         except Exception as exc:
             raise internal_unexpected(exc, where="advance_flow")
-    return _marked(result.model_dump(mode="json"), "flow")
+        payload = await _flow_with_open_points(db, result.model_dump(mode="json"))
+    return _marked(payload, "flow")
 
 
-@agent_tool(description="Get the current state of a flow session, including available actions.")
+@agent_tool(
+    description=(
+        "Get the current state of a flow session, including available actions. "
+        "cv_summary.open_points: as in get_cv_status."
+    )
+)
 async def get_flow_state(flow_id: str) -> dict:
     fid = _parse_uuid(flow_id, "flow_id")
     uid = await _current_user_id()
@@ -2761,7 +2789,8 @@ async def get_flow_state(flow_id: str) -> dict:
             )
         except LookupError as exc:
             raise not_found(str(exc))
-    return _marked(result.model_dump(mode="json"), "flow")
+        payload = await _flow_with_open_points(db, result.model_dump(mode="json"))
+    return _marked(payload, "flow")
 
 
 # Valid user_status values, derived from the enum so tool descriptions and
@@ -3195,8 +3224,9 @@ async def resource_flow(flow_id: str) -> str:
             )
         except LookupError as exc:
             raise not_found(str(exc))
+        payload = await _flow_with_open_points(db, result.model_dump(mode="json"))
     # ADR-091 cl. 18: the flow summary's CV link is signed like a tool's.
-    return json.dumps(_sign_document_urls(result.model_dump(mode="json"), _acting_user()))
+    return json.dumps(_sign_document_urls(payload, _acting_user()))
 
 
 @agent_resource(

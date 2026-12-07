@@ -132,7 +132,7 @@ test.describe("SG-9 — an import tried twice, on a phone", () => {
 });
 
 test.describe("F-8 — a re-check still running, on a phone", () => {
-  test("download off with the checking line, the sheet loads, then the held card without a reload", async ({ page }) => {
+  test("download on with the checking line, the sheet loads, then the open card without a reload", async ({ page }) => {
     await stubDocuments(page, "en");
     const wire = await stubCvRecheck(page, { afterSave: false, pendingReads: 2 });
     // "No reload" = one main-frame document load. `framenavigated` also counts the

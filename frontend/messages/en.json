@@ -2027,7 +2027,9 @@
     "checkingTitle": "Applire is still checking your change",
     "checkingBody": "You can download the saved version anyway. Once the check is done, Applire shows you whether any points are open.",
     "showPoints": "See the points",
-    "downloadAnyway": "Download anyway"
+    "downloadAnyway": "Download anyway",
+    "unknownTitle": "Applire could not load the review just now",
+    "unknownBody": "Applire cannot tell you right now whether this document still has open points. Look at the review before you send it – you can still download it."
   },
   "review": {
     "titleExtraction": "Here's what we read from your CV",

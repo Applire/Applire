@@ -183,7 +183,9 @@ is `null` while the review is pending.
   finding is one point the count counts (`key`, the statement or term in
   `text`, a sentence for the human in `plain`, `point: true`), the same lines the
   web card shows. **A download is never refused:** `html_url`, `pdf_url` and
-  `docx_url` always work. While `tell_person_before_sending` is true, tell the
+  `docx_url` always work. The flow summary's CV link (`get_flow_state`,
+  `advance_flow`, `start_flow`) carries the same envelope as
+  `cv_summary.open_points`. While `tell_person_before_sending` is true, tell the
   human the open points before you hand the file over or send it anywhere, and
   let them decide. Put each point to the human. If they keep the CV
   as it is, relay that with `decide_open_points(cv_id, keep=true, basis=…)`,

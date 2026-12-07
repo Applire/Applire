@@ -118,6 +118,29 @@ export function OpenPointsInlineNotice({
 }
 
 /**
+ * ADR-107 (adversarial pass dl-1, finding 2): the click must not depend on the review
+ * report having loaded. When the page holds no report at the click (still loading, or
+ * the read failed), the server's status answer names the undecided count; when that
+ * read fails too, the notice says Applire cannot tell. Only a status that says "no open
+ * points" lets the download through without the notice of shape (b).
+ */
+export async function readOpenPointsAtClick(
+  statusUrl: string,
+): Promise<{ points: DownloadPoints | null; unknown: boolean }> {
+  try {
+    const res = await fetch(statusUrl);
+    if (!res.ok) return { points: null, unknown: true };
+    const data = (await res.json()) as { open_points?: unknown };
+    const n = typeof data?.open_points === "number" ? data.open_points : 0;
+    return n > 0
+      ? { points: { open: true, count: n, points: [], unreviewed: false }, unknown: false }
+      : { points: null, unknown: false };
+  } catch {
+    return { points: null, unknown: true };
+  }
+}
+
+/**
  * Brings the open-points card into view after the review tab (desktop) or the review
  * sheet (phone) opened. The first VISIBLE card wins: the desktop panel and the phone
  * sheet can both be mounted, one of them hidden.

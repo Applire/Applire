@@ -641,8 +641,11 @@ describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points dow
     keywords: { present: [], missing: [] },
   });
 
-  function mockDoors(opts: { checks: unknown[]; pdf?: () => Response; reviewState?: unknown; hideNotice?: boolean }) {
-    const seen = { pdf: 0 };
+  function mockDoors(opts: {
+    checks: unknown[]; pdf?: () => Response; reviewState?: unknown; hideNotice?: boolean;
+    atsFails?: boolean; statusOpenPoints?: number | null;
+  }) {
+    const seen = { pdf: 0, failStatus: false };
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("/state")) return { ok: true, json: async () => FLOW_STATE_RESPONSE } as Response;
@@ -650,6 +653,7 @@ describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points dow
         return { ok: true, json: async () => ({ hide_predownload_notice: opts.hideNotice ?? false }) } as Response;
       }
       if (url.includes("/ats-report")) {
+        if (opts.atsFails) return { ok: false, status: 503, json: async () => ({}) } as Response;
         return {
           ok: true,
           json: async () => ({ report: report(opts.checks), review_state: opts.reviewState ?? null }),
@@ -660,7 +664,11 @@ describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points dow
         return opts.pdf ? opts.pdf() : ({ ok: true, headers: new Headers(), blob: async () => new Blob(["pdf"]) } as Response);
       }
       if (url.includes("/status")) {
-        return { ok: true, json: async () => ({ status: "ready", letter_data: { header: { name: "Max" } } }) } as Response;
+        if (seen.failStatus) return { ok: false, status: 503, json: async () => ({}) } as Response;
+        return {
+          ok: true,
+          json: async () => ({ status: "ready", letter_data: { header: { name: "Max" } }, open_points: opts.statusOpenPoints ?? null }),
+        } as Response;
       }
       return { ok: true, json: async () => ({}) } as Response;
     });
@@ -727,6 +735,45 @@ describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points dow
       checks: [{ id: "terminal-review", status: "pass", details_key: "terminal-review-clean" }],
       hideNotice: true,
     });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
+    await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+    await waitFor(() => expect(seen.pdf).toBe(1));
+    expect(screen.queryByTestId("predownload-notice")).toBeNull();
+  });
+
+  // dl-1 adversarial finding 2: the click must not depend on the review report having loaded.
+  it("no report in hand at the click: the server's count is named, also after 'don't show again'", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const seen = mockDoors({ checks: [HELD_ROW], atsFails: true, statusOpenPoints: 2, hideNotice: true });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
+    await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+    await waitFor(() => expect(screen.getByTestId("predownload-notice")).toHaveAttribute("data-state", "open-points"));
+    expect(screen.getByTestId("predownload-notice").textContent).toContain("2 points are open");
+    expect(screen.queryByTestId("predownload-dontshowagain")).toBeNull();
+    expect(seen.pdf).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByTestId("predownload-download")); });
+    await waitFor(() => expect(seen.pdf).toBe(1));
+  });
+
+  it("no report and no status at the click: the notice says Applire cannot tell, the download still works", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const seen = mockDoors({ checks: [HELD_ROW], atsFails: true, hideNotice: true });
+    await act(async () => { renderPage(); });
+    await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
+    seen.failStatus = true;
+    await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });
+    await waitFor(() => expect(screen.getByTestId("predownload-notice")).toHaveAttribute("data-state", "unknown"));
+    expect(screen.getByTestId("predownload-notice").textContent).toContain("could not load the review");
+    expect(seen.pdf).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByTestId("predownload-download")); });
+    await waitFor(() => expect(seen.pdf).toBe(1));
+  });
+
+  it("no report at the click and the server says nothing is open: the download goes as before", async () => {
+    const { fireEvent } = await import("@testing-library/react");
+    const seen = mockDoors({ checks: [HELD_ROW], atsFails: true, statusOpenPoints: null, hideNotice: true });
     await act(async () => { renderPage(); });
     await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
     await act(async () => { fireEvent.click(screen.getByTestId("document-download-btn")); });

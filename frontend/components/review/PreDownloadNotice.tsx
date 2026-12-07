@@ -81,6 +81,9 @@ export interface PreDownloadNoticeProps {
   documentKind?: "cv" | "cover-letter";
   /** ADR-107: „Punkte ansehen" — closes the notice and brings the card into view. */
   onShowPoints?: () => void;
+  /** ADR-107: the review could not be read at the click (not loaded, or failed) —
+   *  Applire cannot say whether points are open, and says so. */
+  unknown?: boolean;
 }
 
 export function PreDownloadNotice({
@@ -93,6 +96,7 @@ export function PreDownloadNotice({
   checking = false,
   documentKind = "cv",
   onShowPoints,
+  unknown = false,
 }: PreDownloadNoticeProps) {
   const t = useTranslations("predownload");
   const [dontShowAgain, setDontShowAgain] = useState(false);
@@ -100,7 +104,8 @@ export function PreDownloadNotice({
   const bodyId = useId();
 
   const pointsOpen = !checking && openPoints?.open === true;
-  const informing = checking || pointsOpen;
+  const notKnown = !checking && !pointsOpen && unknown;
+  const informing = checking || pointsOpen || notKnown;
   const showCheckbox = canSuppress && !informing;
 
   // A modal answers Escape like its Cancel button (a11y, #789).
@@ -120,7 +125,7 @@ export function PreDownloadNotice({
   return (
     <section
       data-testid="predownload-notice"
-      data-state={checking ? "checking" : pointsOpen ? "open-points" : "plain"}
+      data-state={checking ? "checking" : pointsOpen ? "open-points" : notKnown ? "unknown" : "plain"}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -140,9 +145,12 @@ export function PreDownloadNotice({
               ? t("checkingTitle")
               : pointsOpen
                 ? t("pointsTitle", { count: openPoints!.count })
-                : t("title")}
+                : notKnown
+                  ? t("unknownTitle")
+                  : t("title")}
           </h3>
           {checking && <p className="mt-1 text-sm text-on-surface-variant">{t("checkingBody")}</p>}
+          {notKnown && <p className="mt-1 text-sm text-on-surface-variant">{t("unknownBody")}</p>}
           {pointsOpen && (
             <div data-testid="predownload-points" className="mt-1 text-sm text-on-surface-variant">
               {openPoints!.unreviewed ? (
@@ -188,7 +196,7 @@ export function PreDownloadNotice({
       )}
 
       <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
-        {pointsOpen && onShowPoints ? (
+        {(pointsOpen || notKnown) && onShowPoints ? (
           <Button type="button" variant="ghost" data-testid="predownload-show-points" onClick={onShowPoints}>
             {t("showPoints")}
           </Button>
