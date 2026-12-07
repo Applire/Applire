@@ -45,7 +45,10 @@ from dataclasses import dataclass, field
 from typing import Final, Mapping
 
 #: The audiences a rule is worded for (cl. 2).
-AUDIENCES: Final[tuple[str, ...]] = ("author", "reviewer", "rewriter", "judge")
+#: ``classifier`` (family P, MD-SG28): the class call of ADR-040 §4 / ADR-102, which sorts a
+#: final review's open findings into truth | coverage | form. It is not the judge (cl. 8: the
+#: judge is the statement check, whose constants are pinned) and it writes nothing.
+AUDIENCES: Final[tuple[str, ...]] = ("author", "reviewer", "rewriter", "judge", "classifier")
 #: The classes a rule's finding can have (cl. 2, ``blocks``).
 BLOCKS: Final[tuple[str, ...]] = ("blocking", "advice", "never")
 #: A rule that binds in every market in the default configuration (amendment cl. 2).
@@ -130,6 +133,7 @@ class MarketOverride:
     reviewer: object = KEEP
     rewriter: object = KEEP
     judge: object = KEEP
+    classifier: object = KEEP
     blocks: str | None = None
 
     def wording(self, audience: str, default: Wording | None) -> Wording | None:
@@ -162,6 +166,8 @@ class Rule:
     legacy: bool = True
     #: What the inventory should know (a site that states it differently, a refusal).
     note: str = ""
+    #: Family P: the class call's wording (``None`` for every other entry).
+    classifier: Wording | None = None
 
     def __post_init__(self) -> None:
         validate_rule(self)

@@ -80,7 +80,7 @@ def _grams(words: list[str], n: int = 5) -> set[tuple[str, ...]]:
 def _registry_index():
     sentences, grams, terms = {}, {}, {}
     for r in REGISTRY:
-        texts = [t for a in ("author", "reviewer", "rewriter", "judge")
+        texts = [t for a in ("author", "reviewer", "rewriter", "judge", "classifier")
                  for w in [r.wording(a)] if w is not None for t in w.by_location.values()]
         sentences[r.id] = [" ".join(_norm_words(t)) for t in texts]
         grams[r.id] = set().union(*(_grams(_norm_words(t)) for t in texts))

@@ -525,6 +525,20 @@ def capture_builders() -> list[dict[str, Any]]:
     out.append({"kind": "builder", "site": "review_delivery:figure_out_review",
                 "system": rr.FIGURE_OUT_REVIEW_SYSTEM_PROMPT,
                 "prompt": rr.build_figure_out_review_prompt(sentence, sentence[:60] + ".", "30 %")})
+    # Family P (ADR-040 §4, MD-SG28): the class call, both system prompts, on a fixed finding
+    # list, document and profile record.
+    from applire.prompts import point_class as pc
+
+    findings = ["Apache Camel is stated twice in paragraph 2.", "The posting asks for Kafka; the letter never names it.",
+                "\"Kestrel Logistik\" is written \"Kestrel Logistics\" in the closing."]
+    document = {"body": {"paragraphs": [sentence, "I built 40 partner interfaces on Apache Camel."]}}
+    profile = {"work_experience": [{"role": "Integration Engineer", "company": "Kestrel Logistik GmbH",
+                                    "start_date": "2019-04", "achievements": ["Built 40 partner interfaces on Apache Camel"]}],
+               "skills": [{"name": "Apache Camel"}]}
+    for with_profile in (False, True):
+        out.append({"kind": "builder", "site": f"terminal_point_class:{'profile' if with_profile else 'plain'}",
+                    "system": pc.point_class_system_prompt(with_profile=with_profile),
+                    "prompt": pc.build_point_class_prompt(findings, document, profile if with_profile else None)})
     return out
 
 

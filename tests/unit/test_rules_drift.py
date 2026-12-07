@@ -478,7 +478,8 @@ async def test_e_a_blocking_entrys_finding_opens_a_round(rule_id):
 
 def test_e_every_entry_has_a_class_the_loop_knows():
     assert {r.blocks for r in REGISTRY} <= {"blocking", "advice", "never"}
-    assert [r.id for r in REGISTRY if r.blocks == "never"] == ["ledger.missing_term"]
+    # family P: the class rule raises no finding of its own
+    assert [r.id for r in REGISTRY if r.blocks == "never"] == ["ledger.missing_term", "point.class"]
     assert [r.id for r in REGISTRY if r.blocks == "advice"] == ["letter.length"]  # family 1, SG-24
 
 
@@ -656,6 +657,7 @@ INVENTORY = {
     "ledger.missing_term": {"letter", "cv"}, "ledger.do_not_claim": {"letter", "cv"},
     "ledger.listed_only": {"letter"},  # bundle L-B (family 9): L8 entered with its reviewer wording
     "cv.figure_subject": {"cv"}, "cv.agency": {"cv"}, "cv.limits": {"cv"},
+    "point.class": {"letter", "cv"},  # family P (MD-SG28): the class call's audience
 }
 
 

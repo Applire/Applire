@@ -51,6 +51,8 @@ E = "review_delivery:edit"
 #: (ADR-066), assembled from the letter's default configuration like the delivery edit.
 EDITORS = "review_rewrite:editor|review_rewrite:letter_editor"
 J = "statement_check:letter|statement_check:cv"
+#: The class call (family P): ``#s.profile`` is the sentence the with-profile prompt adds.
+P = "terminal_point_class:classifier"
 CW = "cv:writer"
 CR = "cv_tailoring:reviewer|cv_terminal_review:reviewer"
 

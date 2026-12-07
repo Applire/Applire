@@ -26,7 +26,10 @@ audience is declared here instead, in the same shape:
 - ``review_delivery:edit`` — the one-sentence delivery edits (``prompts/review_rewrite``,
   called as ``review_delivery:<mode>``, a site outside ``SITES``);
 - ``statement_check:letter`` / ``statement_check:cv`` — the judge (ADR-103), which reads
-  the registry only as its own pinned text (cl. 8).
+  the registry only as its own pinned text (cl. 8);
+- ``terminal_point_class:classifier`` — the class call (ADR-040 §4, ADR-102; stage
+  ``terminal_point_class``), one system prompt for the CV and the letter, its truth line
+  extended by the profile sentence when the call carries the profile's record (family P).
 
 The truth round (``attribution_round.run_truth_round``) has no site of its own: it is
 the drafting corrector's mount, with that corrector's system prompt and prompt
@@ -41,6 +44,7 @@ EXTRA_SITES: Final[dict[str, str]] = {
     "review_delivery:edit": "rewriter",
     "statement_check:letter": "judge",
     "statement_check:cv": "judge",
+    "terminal_point_class:classifier": "classifier",
 }
 
 

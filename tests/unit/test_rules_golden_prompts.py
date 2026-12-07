@@ -49,6 +49,9 @@ SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders"
 CAPTURED_FROM = {
     # ADR-104 cl. 7 item 2 (family 2, the employer run): the figure-ownership block (its
     # closer) and the letter-figure finding re-captured; every other block byte-identical.
+    "builders": "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a; at family P the class call's two "
+                "system prompts (plain, with profile) were added, captured from 938689ea's code before "
+                "the move (git archive + this driver)",
     "blocks": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a; "
               "re-captured at family 2 (employer run): block:figure_ownership, "
               "block:letter_figure_finding; at bundle L-A (family 6): block:role_titles; at bundle "
@@ -189,7 +192,7 @@ def test_the_golden_capture_reaches_every_contributing_call(name):
                   "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
         "cv_de": {"cv:writer", "cv_tailoring:reviewer", "cv_tailoring:corrector",
                   "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
-        "builders": set(),
+        "builders": {"terminal_point_class:plain", "terminal_point_class:profile"},
         "blocks": {"block:word_floor", "block:role_titles", "block:employer_record:True",
                    "block:employer_record:False", "block:figure_ownership",
                    "block:ledger_writer:letter", "block:ledger_writer:cv", "block:ledger_reviewer",

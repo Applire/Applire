@@ -31,7 +31,7 @@ letter's loop and terminal reviewers (one ``_CHECKS``), ``T`` the terminal revie
 only, ``C`` the letter corrector in all three mounts, ``E`` the delivery edits, ``J``
 the statement check (ADR-103; its constants are pinned, the wording here is checked
 against them and never rendered into them), ``CW`` the CV writer, ``CR`` the CV's loop
-and terminal reviewers; ``#s.<slot>`` a second span of the same system prompt,
+and terminal reviewers, ``P`` the class call (family P); ``#s.<slot>`` a second span of the same system prompt,
 ``#user`` / ``#facts`` the user prompt, ``block:<name>`` a code-written block (cl. 4).
 
 Entries LEFT OUT (``RULES_LEFT_OUT``) are listed with the reason; each needs a ruling
@@ -40,7 +40,7 @@ or the CV step before it enters.
 
 from __future__ import annotations
 
-from applire.rules.legacy import C, CR, CW, E, EDITORS, J, R, T, W
+from applire.rules.legacy import C, CR, CW, E, EDITORS, J, P, R, T, W
 from applire.rules.model import ALL, Rule, Wording, validate_registry
 
 _LETTER_LENGTH = Rule(
@@ -1531,6 +1531,52 @@ _CV_LIMITS = Rule(
     ),
 )
 
+_POINT_CLASS = Rule(
+    id='point.class',
+    documents=frozenset({'letter', 'cv'}),
+    owner='ADR-040 §4 (DH-1, DH-1b), ADR-102, MD-SG28',
+    needs=(),
+    author=None,
+    reviewer=None,
+    rewriter=None,
+    judge=None,
+    classifier=Wording({
+        P: (
+            "- truth: the finding says the document states something the candidate's profile does "
+            'not back as written — untrue, unbacked, overstated, attributed to the wrong role, or '
+            'the same claim said twice.\n'
+            '- coverage: the finding says something the profile backs, or the job posting asks for, '
+            'is missing from the document or not shown clearly enough. A finding that only says that '
+            'a job-posting term or requirement the profile records is absent or not named in the '
+            'document is coverage — also when the profile records it in other words or another '
+            'language.\n'
+            '- form: the finding is about spelling, the written form of a name, shape, length or the '
+            'size of a list — not about whether a statement is true.\n'
+            '\n'
+            'A finding that is about both truth and something else is truth. When you are unsure, '
+            'answer truth.'
+        ),
+        P + '#s.profile': (
+            ' A finding that asks to show, move or surface a claim (a certificate, a figure, a '
+            "result, a team size, a title) is coverage when the candidate's profile below records "
+            'that claim and truth when it does not, however it is worded: look it up.'
+        ),
+    }),
+    blocks='never',
+    key_terms=('When you are unsure, answer truth', 'the same claim said twice'),
+    markets=ALL,
+    legacy=False,
+    note=(
+        "Family P (MD-SG28): the class call's truth | coverage | form, moved byte-identical; the "
+        "profile sentence is the with-profile prompt's addition to the truth line (MD-SG19). No "
+        "other prompt states these classes in the same words: the reviewers' severity sentences "
+        "(review_severity.SEVERITY_CONTRACT, the letter's BLOCKING CHECKS and _MINOR_PROSE, the "
+        "CV's WHAT IS BLOCKING), ADR-099's advice and point_rules' key lists define neighbouring "
+        "classes differently; the differences are listed in the step-0a report, not collapsed. "
+        "blocks='never': the class rule raises no finding of its own."
+    ),
+)
+
 REGISTRY: tuple[Rule, ...] = (
     _LETTER_LENGTH,
     _ANCHOR_RUN,
@@ -1555,6 +1601,7 @@ REGISTRY: tuple[Rule, ...] = (
     _CV_FIGURE_SUBJECT,
     _CV_AGENCY,
     _CV_LIMITS,
+    _POINT_CLASS,
 )
 
 #: The rules of the inventory (arc42 §5.3.41) NOT in the registry, with the reason.
