@@ -42,7 +42,8 @@ import _rules_golden_chains as chains  # noqa: E402
 GOLDEN_DIR = _here.parent / "fixtures" / "rules_golden"
 CAPTURE = os.environ.get("RULES_GOLDEN_CAPTURE") == "1"
 
-SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders", "blocks")
+SCENARIOS = ("letter_en", "letter_de_availability", "cv_en", "cv_de", "builders", "blocks",
+             "cv_segmented_en", "cv_language_de")
 
 #: ``blocks`` was added after the first wiring commit and captured from an archive of
 #: the pre-step tree (``git archive d0c22e84``: the code of 6eb5d908 plus this driver).
@@ -55,10 +56,17 @@ CAPTURED_FROM = {
     "builders": "6eb5d908 (v0.47.0-beta), before ADR-104 step 0a; at family P the class call's two "
                 "system prompts (plain, with profile) were added, captured from 938689ea's code before "
                 "the move (git archive + this driver)",
+    # MD-RR31 (delivery tier): captured from fc6ca8b7's code (git archive + this driver)
+    # BEFORE the segmented writer, the CV pinned facts and the language rounds' sites
+    # read the registry — the proof that the move changed no byte.
+    "cv_segmented_en": "fc6ca8b7 code (git archive + this driver), before the segmented writer's rules moved into the registry (MD-RR31)",
+    "cv_language_de": "fc6ca8b7 code (git archive + this driver): the cv_language corrector and the #759 recheck (reviewer, corrector) (MD-RR31)",
     "blocks": "6eb5d908 code (git archive of d0c22e84 + this driver), before ADR-104 step 0a; "
               "re-captured at family 2 (employer run): block:figure_ownership, "
               "block:letter_figure_finding; at bundle L-A (family 6): block:role_titles; at bundle "
-              "L-B (family 4): block:coverage_retention (the letter's soft list)",
+              "L-B (family 4): block:coverage_retention (the letter's soft list); the CV pinned-facts "
+              "blocks (block:pinned_cv_*) added at MD-RR31, captured from fc6ca8b7's code (git archive "
+              "+ this driver) before they read the registry",
     # ADR-104 cl. 7 item 1 (family 1, the letter's length) and item 2 (family 2, the employer
     # run): re-captured; every other call of these scenarios is byte-identical to the
     # 6eb5d908 capture.
@@ -120,6 +128,10 @@ async def run_scenario(name: str, db) -> list[dict]:
         return await chains.capture_cv(db, language="en")
     if name == "cv_de":
         return await chains.capture_cv(db, language="de")
+    if name == "cv_segmented_en":
+        return await chains.capture_cv(db, language="en", segmented=True)
+    if name == "cv_language_de":
+        return await chains.capture_cv(db, language="de", language_rounds=True)
     if name == "builders":
         return chains.capture_builders()
     if name == "blocks":
@@ -195,13 +207,22 @@ def test_the_golden_capture_reaches_every_contributing_call(name):
                   "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
         "cv_de": {"cv:writer", "cv_tailoring:reviewer", "cv_tailoring:corrector",
                   "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
+        "cv_segmented_en": {"cv_segmented:outline", "cv_segmented:work", "cv_segmented:summary",
+                            "cv_segmented:skills", "cv_segmented:projects", "cv_tailoring:reviewer",
+                            "cv_tailoring:corrector", "cv_terminal_review:reviewer",
+                            "cv_terminal_review:corrector"},
+        "cv_language_de": {"cv:writer", "cv_language:reviewer", "cv_language:corrector",
+                           "cv_language_recheck:reviewer", "cv_language_recheck:corrector",
+                           "cv_terminal_review:reviewer", "cv_terminal_review:corrector"},
         "builders": {"terminal_point_class:plain", "terminal_point_class:profile"},
         "blocks": {"block:word_floor", "block:role_titles", "block:employer_record:True",
                    "block:employer_record:False", "block:figure_ownership",
                    "block:ledger_writer:letter", "block:ledger_writer:cv", "block:ledger_reviewer",
                    "block:coverage_retention", "block:letter_figure_finding",
                    "block:cv_gap_hint:None:False:False", "block:cv_gap_hint:None:True:True",
-                   "block:cv_gap_hint:Kestrel Logistik GmbH:False:False"},
+                   "block:cv_gap_hint:Kestrel Logistik GmbH:False:False",
+                   "block:pinned_cv_writer:en", "block:pinned_cv_writer:de",
+                   "block:pinned_cv_corrector", "block:pinned_cv_check"},
     }[name]
     missing = expected - sites
     assert not missing, f"{name}: the capture never reached {missing}"

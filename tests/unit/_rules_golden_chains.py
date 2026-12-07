@@ -154,8 +154,9 @@ class Recorder:
         self.calls: list[dict[str, Any]] = []
         self.counts: dict[str, int] = {}
 
-    def add(self, kind: str, prompt: str, system: str | None) -> tuple[str | None, int]:
-        site = _SITE.get()
+    def add(self, kind: str, prompt: str, system: str | None,
+            label: str | None = None) -> tuple[str | None, int]:
+        site = label or _SITE.get()
         key = site or "none"
         n = self.counts.get(key, 0)
         self.counts[key] = n + 1
@@ -402,9 +403,43 @@ def _cv_payload(language: str, extra: str = "") -> dict:
     }
 
 
-def _cv_provider(rec: Recorder, language: str):
+#: The segmented writer's calls carry no preamble site (``services/cv.generate_cv_segmented``
+#: calls the provider directly); the driver labels them by their system prompt's role line.
+_SEGMENTED_ROLES = (
+    ("You are a DACH cv outline planner", "cv_segmented:outline"),
+    ("You are a DACH cv work experience writer", "cv_segmented:work"),
+    ("You are a DACH cv summary writer", "cv_segmented:summary"),
+    ("You are a DACH cv skills writer", "cv_segmented:skills"),
+    ("You are a DACH cv projects writer", "cv_segmented:projects"),
+)
+
+#: A terminal-corrector bullet in English inside a German CV: the #759 recheck fires on it.
+_FOREIGN_BULLET = ("Owned the operation of all the backend services on Kubernetes and "
+                   "reduced the release time for the whole team.")
+
+
+def _segmented_answer(label: str, language: str, n: int) -> dict:
+    payload = _cv_payload(language)
+    if label == "cv_segmented:outline":
+        return {"role_order": [CV_WORK_ID, CV_WORK_ID_2], "summary_angle": "backend operations",
+                "skills_focus": ["Python", "Kubernetes"],
+                "per_role_themes": {CV_WORK_ID: "operations", CV_WORK_ID_2: "APIs"}}
+    if label == "cv_segmented:work":
+        return {"bullets": list(payload["work"][min(n, len(payload["work"]) - 1)]["bullets"]),
+                "projects": []}
+    if label == "cv_segmented:summary":
+        return {"summary": payload["summary"]}
+    if label == "cv_segmented:skills":
+        return {"skills": list(payload["skills"])}
+    return {"projects": []}
+
+
+def _cv_provider(rec: Recorder, language: str, *, language_rounds: bool = False):
     async def aparse(prompt, system=None, **kw):
-        site, n = rec.add("json", prompt, system)
+        label = next((lab for head, lab in _SEGMENTED_ROLES if (system or "").startswith(head)), None)
+        site, n = rec.add("json", prompt, system, label)
+        if label is not None:
+            return _segmented_answer(label, language, n)
         if site == "cv:writer" or site is None and "tailor" in (system or "").lower() and n == 0:
             return _cv_payload(language)
         if site in ("cv_tailoring:reviewer", "cv_terminal_review:reviewer"):
@@ -412,7 +447,14 @@ def _cv_provider(rec: Recorder, language: str):
                 return _reject("The third bullet of Acme GmbH states a figure the profile does not record.")
             return _APPROVE
         if site in ("cv_language:reviewer", "cv_language_recheck:reviewer"):
+            if language_rounds and n == 0:
+                return _reject("The summary keeps the English phrase \"Team Leadership\"; "
+                               "translate it into the required language.")
             return _APPROVE
+        if language_rounds and site == "cv_terminal_review:corrector":
+            out = _cv_payload(language, extra=f"({site} {n + 1})")
+            out["work"][0]["bullets"].append(_FOREIGN_BULLET)
+            return out
         if site in ("cv_tailoring:corrector", "cv_terminal_review:corrector",
                     "cv_language:corrector", "cv_language_recheck:corrector"):
             return _cv_payload(language, extra=f"({site} {n + 1})")
@@ -468,13 +510,20 @@ async def _seed_cv(db, *, language: str):
     return job, cv, profile
 
 
-async def capture_cv(db, *, language: str) -> list[dict[str, Any]]:
-    """One v2 CV generation through the real loops with a scripted provider."""
+async def capture_cv(db, *, language: str, segmented: bool = False,
+                     language_rounds: bool = False) -> list[dict[str, Any]]:
+    """One v2 CV generation through the real loops with a scripted provider.
+
+    ``segmented`` (delivery tier, MD-RR31): the writer takes the segmented path (a small
+    declared output cap, ``_should_segment_upfront``): outline, one call per work entry,
+    summary, skills, projects. ``language_rounds`` (MD-RR31): the language reviewer
+    raises one finding (its corrector runs) and a terminal corrector round brings back
+    an English bullet, so the #759 recheck runs its reviewer and corrector too."""
     from applire.services.cv import _render_cv_background
 
     job, cv, profile = await _seed_cv(db, language=language)
     rec = Recorder()
-    provider = _cv_provider(rec, language)
+    provider = _cv_provider(rec, language, language_rounds=language_rounds)
 
     async def _fake_refresh(gap, profile_json, db_, seam=None):
         return copy.deepcopy(CV_LEDGER)
@@ -493,6 +542,9 @@ async def capture_cv(db, *, language: str) -> list[dict[str, Any]]:
         stack.enter_context(patch("applire.services.ats_audit.extract_text_and_pages",
                                   new=MagicMock(side_effect=lambda pdf: ("text", 2))))
         stack.enter_context(frozen_clock())
+        if segmented:
+            stack.enter_context(patch("applire.services.cv._should_segment_upfront",
+                                      new=AsyncMock(return_value=True)))
         await _render_cv_background(cv.id, job.id, profile.id, "classic_german", user_id=profile.user_id)
     return rec.calls
 
@@ -592,4 +644,23 @@ def capture_blocks() -> list[dict[str, Any]]:
             {"body": {"paragraphs": ["Dear Hiring Manager,", "At Kestrel Logistik GmbH I cut costs by 30 %."]}},
             profile_json={}, keyword_ledger=[], denied_concepts=[])
     add("letter_figure_finding", "\n".join(f.text for f in findings if f.family == "figure"))
+    # MD-RR31: the CV's PINNED FACTS blocks (pin_reach): the writer header per language,
+    # the corrector's reference header, and the reviewer's check block with every status.
+    from applire.schemas.application import FactPin
+    from applire.schemas.profile import MasterProfileData
+    from applire.services import pin_reach as pr
+
+    pin = FactPin(pin_id="p1", entry_type="work", entry_id=CV_WORK_ID,
+                  quote="Backend-Services in Python gebaut.", targets=["cv"])
+    pin2 = FactPin(pin_id="p2", entry_type="skill", entry_id="s1", quote="Kubernetes", targets=["cv"])
+    prof = MasterProfileData.model_validate(copy.deepcopy(CV_PROFILE))
+    for lang in ("en", "de"):
+        add(f"pinned_cv_writer:{lang}", pr.render_pinned_facts_block(
+            [pin, pin2], prof, target="cv", language=lang))
+    add("pinned_cv_corrector", pr.render_pinned_facts_block(
+        [pin, pin2], prof, target="cv", language="de", audience="corrector"))
+    label = "work: Senior Software Engineer, Acme GmbH"
+    add("pinned_cv_check", pr.render_pinned_facts_check_block(
+        demand=[(pin, label)], conflicted=[(pin2, "skill", ["Rust"])], present=[(pin2, "skill")],
+        already_demanded=[(pin, label)], report_only=[(pin2, "skill")]))
     return out
