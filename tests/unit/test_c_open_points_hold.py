@@ -1,14 +1,15 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""WP-C (Sorbet invite gate, C-1 recommendation B): a CV whose reviewed final draft
-still has open points is NOT handed out until the person has decided on them.
+"""WP-C (Sorbet invite gate, C-1) as amended by ADR-107 (founder ruling DL-1, 2026-12-07):
+a CV whose reviewed final draft still has open points is ALWAYS handed out; the person is
+informed of them and decides whether to keep them.
 
-The Word export is held over the real ASGI stack (409 ``open_points_undecided``); a
-``kept`` decision bound to THESE points (basis = ``open_points_hash``) releases it, and
-a new set of points voids that decision. The predicate is ONE function
-(``review_signals.open_points_pending``) read by the REST door, the agent door and the
-review surface's card."""
+The Word export is served over the real ASGI stack (200) while the points are undecided;
+a ``kept`` decision bound to THESE points (basis = ``open_points_hash``) records the
+answer, and a new set of points voids that decision. The predicate is ONE function
+(``review_signals.open_points_pending``) read by the notices, the agent envelope and the
+review surface's card — information, never a refusal."""
 import sys
 import uuid
 from pathlib import Path
@@ -75,33 +76,48 @@ def test_a_stored_unnamed_rejection_is_decidable_and_released_by_a_kept_answer()
     assert review_signals.open_points_pending(_rec(rep, _kept(held["open_points_hash"]))) is None
 
 
-def test_hold_raises_with_the_count():
-    with pytest.raises(review_signals.DeliveryHeld) as exc:
-        review_signals.hold_if_open_points_pending(_rec(_report(count=3)))
-    assert exc.value.count == 3
+def test_the_hold_machinery_is_gone_and_the_count_is_still_named():
+    """ADR-107: no door refuses for a review reason; the undecided count is information."""
+    for gone in ("DeliveryHeld", "AuditPending", "hold_for_delivery", "hold_if_open_points_pending",
+                 "hold_document_download", "link_or_bearer", "AUDIT_WAIT_SECONDS"):
+        assert not hasattr(review_signals, gone), gone
+    assert review_signals.open_points_count(review_signals.open_points_pending(_rec(_report(count=3)))) == 3
+    ready = SimpleNamespace(status="ready", ats_report=_report(count=3), review_state=None)
+    assert review_signals.undecided_open_points(ready) == 3
+    ready.review_state = _kept("a" * 16)
+    assert review_signals.undecided_open_points(ready) is None
+    ready.status = "generating"
+    ready.review_state = None
+    assert review_signals.undecided_open_points(ready) is None
 
 
 @pytest.mark.asyncio
-async def test_word_export_is_409_until_the_person_keeps_the_points(client, db, ready_cv):
+async def test_word_export_is_served_with_its_points_before_and_after_the_person_keeps_them(client, db, ready_cv):
     ready_cv.ats_report = _report(count=2)
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
-    assert r.status_code == 409
-    assert r.json()["detail"] == {"code": "open_points_undecided", "count": 2}
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    # the person is still informed: the card's check names the points, undecided
+    await db.refresh(ready_cv)
+    assert review_signals.open_points_pending(ready_cv) is not None
+    assert review_signals.open_points_count(review_signals.open_points_check(ready_cv)) == 2
 
     ready_cv.review_state = _kept("a" * 16)
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
     assert r.status_code == 200 and r.content[:2] == b"PK"
+    await db.refresh(ready_cv)
+    assert review_signals.open_points_pending(ready_cv) is None
 
 
 @pytest.mark.asyncio
-async def test_pdf_is_held_too(client, db, ready_cv):
+async def test_pdf_is_served_with_undecided_points(client, db, ready_cv):
     ready_cv.ats_report = _report(count=1)
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/pdf")
-    assert r.status_code == 409
-    assert r.json()["detail"]["code"] == "open_points_undecided"
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"
+    await db.refresh(ready_cv)
+    assert review_signals.open_points_pending(ready_cv) is not None
 
 
 # ---------------------------------------------------------------------------
@@ -113,8 +129,15 @@ def test_the_status_envelope_names_the_open_points_and_whether_they_are_decided(
     from applire.mcp.server import _open_points_envelope
 
     a = "a" * 16
-    assert _open_points_envelope(_rec(_report(count=2))) == {"count": 2, "decided": False, "basis": a, "findings": []}
-    assert _open_points_envelope(_rec(_report(count=2), _kept(a))) == {"count": 2, "decided": True, "basis": a, "findings": []}
+    # ADR-107: the envelope always carries audit_pending; undecided points = tell the person first
+    assert _open_points_envelope(_rec(_report(count=2))) == {
+        "count": 2, "decided": False, "basis": a, "findings": [],
+        "audit_pending": False, "tell_person_before_sending": True,
+    }
+    assert _open_points_envelope(_rec(_report(count=2), _kept(a))) == {
+        "count": 2, "decided": True, "basis": a, "findings": [],
+        "audit_pending": False, "tell_person_before_sending": False,
+    }
     assert _open_points_envelope(_rec(_report(key="terminal-review-clean"))) is None
     assert _open_points_envelope(_rec(None)) is None
 
@@ -129,7 +152,7 @@ def _db_cm(session):
 
 
 @pytest.mark.asyncio
-async def test_decide_open_points_records_the_humans_keep_and_releases_the_download(client, db, ready_cv):
+async def test_decide_open_points_records_the_humans_keep_and_the_download_is_served_either_way(client, db, ready_cv):
     from unittest.mock import patch
 
     from applire.mcp.server import decide_open_points
@@ -138,13 +161,19 @@ async def test_decide_open_points_records_the_humans_keep_and_releases_the_downl
     await db.commit()
     with patch("applire.mcp.server.get_db", return_value=_db_cm(db)):
         out = await decide_open_points(str(ready_cv.id), keep=True, basis="a" * 16)
-    assert out["open_points"] == {"count": 2, "decided": True, "basis": "a" * 16, "findings": []}
+    assert out["open_points"] == {
+        "count": 2, "decided": True, "basis": "a" * 16, "findings": [],
+        "audit_pending": False, "tell_person_before_sending": False,
+    }
     assert (await client.get(f"/api/cv/{ready_cv.id}/docx")).status_code == 200
 
     with patch("applire.mcp.server.get_db", return_value=_db_cm(db)):
         out = await decide_open_points(str(ready_cv.id), keep=False)
-    assert out["open_points"] == {"count": 2, "decided": False, "basis": "a" * 16, "findings": []}
-    assert (await client.get(f"/api/cv/{ready_cv.id}/docx")).status_code == 409
+    assert out["open_points"] == {
+        "count": 2, "decided": False, "basis": "a" * 16, "findings": [],
+        "audit_pending": False, "tell_person_before_sending": True,
+    }
+    assert (await client.get(f"/api/cv/{ready_cv.id}/docx")).status_code == 200  # never refused
 
 
 @pytest.mark.asyncio

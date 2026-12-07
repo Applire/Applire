@@ -36,7 +36,7 @@
     },
     {
      "delivery_class": "A",
-     "details": "The final check still finds 5 open point(s) on the delivered letter that Applire could not resolve: \"A figure no source states: 40 %.\"; \"The letter does not end …\"; \"The letter renders to 2 pages …\"; \"Maintenance\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"At Lindenau Fördertechnik I cut changeover time by 30 percent.\". The PDF and Word download stay held until the person keeps them as they are or changes the letter.",
+     "details": "The final check still finds 5 open point(s) on the delivered letter that Applire could not resolve: \"A figure no source states: 40 %.\"; \"The letter does not end …\"; \"The letter renders to 2 pages …\"; \"Maintenance\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"At Lindenau Fördertechnik I cut changeover time by 30 percent.\". The person is shown them at the download and decides whether to keep them as they are or change the letter.",
      "details_key": "terminal-review-open",
      "details_params": {
       "count": 5
@@ -56,6 +56,7 @@
        "plain": "A budget figure the profile does not state.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": "truth",
        "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -72,6 +73,7 @@
        "plain": "The posting asks for SAP PM; the CV does not show it.",
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": "coverage",
        "text": "The CV does not show the posting's SAP PM requirement."
@@ -88,6 +90,7 @@
        "plain": "The summary repeats the first bullet.",
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": "form",
        "text": "The summary repeats the first bullet word for word."
@@ -104,6 +107,7 @@
        "plain": null,
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "40 %"
        ],
@@ -122,6 +126,7 @@
        "plain": null,
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": null,
        "text": "The letter does not end …"
@@ -138,6 +143,7 @@
        "plain": null,
        "point": false,
        "resolver": null,
+       "severity": null,
        "subjects": [],
        "tag": null,
        "text": "The letter renders to 2 pages …"
@@ -154,6 +160,7 @@
        "plain": "“Maintenance” is a word from the job posting that the profile does not back.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "Maintenance"
        ],
@@ -172,6 +179,7 @@
        "plain": "“I led a team of 120 people at Nordhafen Logistik.” — the profile does not back this statement.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "I led a team of 120 people at Nordhafen Logistik."
        ],
@@ -190,6 +198,7 @@
        "plain": "“At Lindenau Fördertechnik I cut changeover time by 30 percent.” — the profile backs this under a different role than the sentence names.",
        "point": true,
        "resolver": null,
+       "severity": null,
        "subjects": [
         "At Lindenau Fördertechnik I cut changeover time by 30 percent."
        ],

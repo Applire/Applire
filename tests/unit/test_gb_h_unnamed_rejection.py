@@ -5,7 +5,7 @@
 * The review loop asks the reviewer ONCE for its reason when a verdict rejects the
   draft and names nothing; the answer to that question is the round's verdict.
 * A final verdict that still names nothing is ONE open point (``review.unnamed``) on
-  the card, held on both doors until the person decides, with a fixed sentence.
+  the card, named on both doors until the person decides (ADR-107: served all the same), with a fixed sentence.
 
 No Docker, no real LLM: a scripted provider; the doors through the real report schema."""
 from __future__ import annotations
@@ -183,11 +183,13 @@ def test_the_card_line_is_in_both_catalogs():
 
 
 @pytest.mark.asyncio
-async def test_a_nameless_rejection_holds_on_every_door_until_the_person_decides(client, db, ready_cv):  # noqa: F811
+async def test_a_nameless_rejection_is_a_point_on_every_door_until_the_person_decides(client, db, ready_cv):  # noqa: F811
     ready_cv.ats_report = _stored(_o("cycle_detected"))
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
-    assert r.status_code == 409 and r.json()["detail"] == {"code": "open_points_undecided", "count": 1}
+    assert r.status_code == 200 and r.content[:2] == b"PK"  # ADR-107: served; the person is told
+    await db.refresh(ready_cv)
+    assert review_signals.open_points_count(review_signals.open_points_pending(ready_cv)) == 1
 
     status = json.loads((await _call(db, "get_cv_status", {"cv_id": str(ready_cv.id)}))[0].text)
     op = status["open_points"]

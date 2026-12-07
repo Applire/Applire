@@ -4057,7 +4057,7 @@ async def generate_cv(
 
 
 
-def undecided_open_points(record) -> int | None:
+def _undecided_open_points(record) -> int | None:
     """ADR-107: the record's undecided open points (``review_signals``; lazy import —
     review_signals reads this module's siblings)."""
     from applire.services.review_signals import undecided_open_points as _count
@@ -4125,7 +4125,7 @@ async def get_cv_status(
         # E054/US289 (clause 3b): pinned language, stored value as-is.
         document_language=record.document_language,
         # ADR-107: the undecided open points beside the file (the dossier names them).
-        open_points=undecided_open_points(record),
+        open_points=_undecided_open_points(record),
         # F-4b: the stored per-document override (None/True/False) and the
         # resolved effective state, so the three-state control can render
         # without a second round trip.
@@ -4238,7 +4238,7 @@ async def list_cvs_for_job(
                 origin=r.origin,
                 # E054/US289 (clause 3b): pinned language, stored value as-is.
                 document_language=r.document_language,
-                open_points=undecided_open_points(r),
+                open_points=_undecided_open_points(r),
                 signature_override=r.signature_override,
                 signature_effective=await resolve_signature_effective(
                     db, document="cv", override=r.signature_override, user_id=owner

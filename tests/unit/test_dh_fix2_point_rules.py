@@ -232,7 +232,8 @@ async def test_the_served_envelope_findings_carry_sentences():
     rec = SimpleNamespace(id=uuid.uuid4(), ats_report=ats, review_state=None, truthfulness_report=None,
                           origin="pipeline", audit_state=None)
     result: dict = {}
-    assert server._render_held(result, rec) is True
+    server._with_open_points(result, rec)  # ADR-107: the points ride beside the links
+    assert result["open_points"]["tell_person_before_sending"] is True
     findings = result["open_points"]["findings"]
     assert len(findings) == 2 == result["open_points"]["count"]
     for f in findings:

@@ -118,14 +118,14 @@ def _field_rows(report):
 
 
 @pytest.mark.asyncio
-async def test_an_agent_cv_with_four_upgraded_fields_is_held_with_the_recorded_values(seeded):
+async def test_an_agent_cv_with_four_upgraded_fields_names_them_with_the_recorded_values_and_is_served(seeded):
     from applire.models.cv import GeneratedCV
     from applire.services import review_signals
 
     result = await _render(seeded, UPGRADED)
-    assert "html_url" not in result
+    assert result.get("html_url")  # ADR-107: the link is always given
     op = result["open_points"]
-    assert op["decided"] is False
+    assert op["decided"] is False and op["tell_person_before_sending"] is True
     texts = {f["text"] for f in op["findings"]}
     assert {"Head of Platform Engineering", "Polarstern Payments Europe Ltd", "Englisch: C2", "M.Sc. Informatik"} <= texts
     rows = _field_rows(result["truthfulness_report"])
@@ -145,10 +145,11 @@ async def test_an_agent_cv_with_four_upgraded_fields_is_held_with_the_recorded_v
     ("company", _content(company="Polarstern Payments Europe Ltd")),
     ("level", _content(level="C2")),
 ])
-async def test_each_upgraded_field_alone_holds_the_agent_cv(seeded, field, content):
+async def test_each_upgraded_field_alone_is_a_point_the_agent_tells_the_person(seeded, field, content):
     result = await _render(seeded, content)
     assert result["open_points"]["decided"] is False, field
-    assert "html_url" not in result
+    assert result["open_points"]["tell_person_before_sending"] is True, field
+    assert result.get("html_url")
 
 
 @pytest.mark.asyncio
@@ -163,7 +164,7 @@ async def test_the_same_cv_with_the_recorded_values_downloads(seeded):
 async def test_a_bullet_under_another_employer_is_graded_at_the_employer_it_is_printed_under(seeded):
     """An id-less entry (or one carrying another position's id) is graded at the
     position its printed employer names: another employer's bullet there is
-    misattributed and holds the CV; the same bullet under its own employer does not."""
+    misattributed and is an open point; the same bullet under its own employer is not."""
     foreign = "Die Tourenplanung auf eine ereignisgesteuerte Architektur mit Kafka umgestellt"
     for entry_id in ("", "w-nl"):
         content = _content()
@@ -172,7 +173,7 @@ async def test_a_bullet_under_another_employer_is_graded_at_the_employer_it_is_p
         result = await _render(seeded, content)
         verdicts = {c["claim"]["location"]: c["verdict"]["verdict"] for c in result["truthfulness_report"]["claims"]}
         assert verdicts["work_history[0].bullets[1]"] == "misattributed", entry_id
-        assert result["open_points"]["decided"] is False and "html_url" not in result
+        assert result["open_points"]["decided"] is False and result.get("html_url")
     own = _content()
     own["work_history"][1] = {**own["work_history"][1], "id": ""}
     result = await _render(seeded, own)
@@ -200,7 +201,7 @@ async def test_a_translated_title_is_relayed_as_advice_and_holds_nothing(seeded)
 
 
 @pytest.mark.asyncio
-async def test_passt_so_releases_a_held_field(seeded):
+async def test_passt_so_decides_an_open_field(seeded):
     from applire.mcp.server import decide_open_points
 
     result = await _render(seeded, _content(level="C2"))
@@ -211,11 +212,11 @@ async def test_passt_so_releases_a_held_field(seeded):
 
 
 @pytest.mark.asyncio
-async def test_the_web_download_of_a_generated_cv_holds_an_unrecorded_field(seeded):
+async def test_the_web_download_of_a_generated_cv_is_served_and_names_an_unrecorded_field(seeded):
     from applire.models.cv import GeneratedCV
     from applire.models.profile import MasterProfile
     from applire.services import cv as cv_svc
-    from applire.services.review_signals import DeliveryHeld
+    from applire.services import review_signals
     from sqlalchemy import select
 
     db_ = seeded["db"]
@@ -231,8 +232,9 @@ async def test_the_web_download_of_a_generated_cv_holds_an_unrecorded_field(seed
         await cv_svc._update_ats_report(record, db_)
     await db_.commit()
     assert _field_rows(record.truthfulness_report)["languages[1].level"][1] == "levelNotRecorded"
-    with pytest.raises(DeliveryHeld):
-        await cv_svc.get_cv_docx(record.id, db_, user_id=record.user_id)
+    assert review_signals.open_points_pending(record) is not None  # the person is told
+    docx = await cv_svc.get_cv_docx(record.id, db_, user_id=record.user_id)
+    assert docx[:2] == b"PK"  # ADR-107: the file is served all the same
 
 
 @pytest.mark.asyncio
@@ -320,15 +322,16 @@ def _with_dates(**over):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("over", [{"end_date": None}, {"end_date": ""}, {"end_date": "DROP"}])
-async def test_an_ended_position_without_its_end_is_held_because_the_pdf_would_say_present(seeded, over):
+async def test_an_ended_position_without_its_end_is_a_point_because_the_pdf_would_say_present(seeded, over):
     """Repro of the holds adversarial pass: a past position (2016-01 to 2020-03)
-    rendered without its end prints "– Present"; the agent CV is held with the
-    recorded dates: no html link, and the pdf door answers 409 until decided."""
+    rendered without its end prints "– Present"; the agent CV carries the point with the
+    recorded dates (ADR-107: the link is given, the agent tells the person first)."""
     content = _with_dates(**({} if over.get("end_date") == "DROP" else over))
     if over.get("end_date") == "DROP":
         content["work_history"][1].pop("end_date")
     result = await _render(seeded, content)
-    assert "html_url" not in result and result["open_points"]["decided"] is False
+    assert result.get("html_url") and result["open_points"]["decided"] is False
+    assert result["open_points"]["tell_person_before_sending"] is True
     assert {f["text"] for f in result["open_points"]["findings"]} >= {"2016-01 – heute"}
     rows = _field_rows(result["truthfulness_report"])
     assert rows["work_history[1].dates"] == (
@@ -347,7 +350,7 @@ async def test_dates_in_a_closed_form_or_an_ended_entry_without_its_end_download
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("start", ["Feb-2016", "01/16", "Wintersemester 2016"])
-async def test_a_printed_date_that_names_another_month_or_cannot_be_read_is_held(seeded, start):
+async def test_a_printed_date_that_names_another_month_or_cannot_be_read_is_a_point(seeded, start):
     result = await _render(seeded, _with_dates(start_date=start))
-    assert "html_url" not in result
+    assert result.get("html_url") and result["open_points"]["tell_person_before_sending"] is True
     assert _field_rows(result["truthfulness_report"])["work_history[1].dates"][:2] == ("unbacked", "datesNotRecorded")

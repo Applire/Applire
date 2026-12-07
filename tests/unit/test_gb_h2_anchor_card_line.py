@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from test_cv_docx_endpoint import client, db, ready_cv  # noqa: E402,F401
 from test_dh1_reviewer_tags import _ats, _call, _finding  # noqa: E402
 
-WHY = "Refers to text that is not in your document as written. It does not hold the download."
+WHY = "Refers to text that is not in your document as written."
 NOT_FOUND = {**_finding("The entry describes infrastructure-as-code through Helm charts."),
              "anchor": "infrastructure-as-code", "anchor_found": False}
 FOUND_ADVICE = {**_finding("The CV does not use the posting's term Terraform.", "coverage"), "anchor": "Terraform"}

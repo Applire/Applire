@@ -349,6 +349,12 @@ def test_kaile_agent_journey(agent):
     assert cv_id, "generate_cv must return a cv_id"
     status = agent.call("get_cv_status", cv_id=cv_id)
     assert status["status"] == "ready", f"CV not ready over MCP: {status}"
+    # ADR-107 (DL-1): a ready CV's links are always given; open points inform. When the
+    # envelope is there it always carries audit_pending and tell_person_before_sending.
+    assert status.get("html_url"), f"a ready CV's links are always given: {status}"
+    op = status.get("open_points")
+    if op is not None:
+        assert isinstance(op["audit_pending"], bool) and isinstance(op["tell_person_before_sending"], bool), op
     # 7b. #856 RULING M-13 — a figure point answered "no" over the real channel is
     #     two steps: propose shows the line and changes nothing, apply writes it
     #     with the basis propose returned. Only when this run's CV carries one.

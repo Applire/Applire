@@ -104,9 +104,10 @@ def _held_claims(report):
 # ── the agent's render ───────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
-async def test_the_agent_cv_is_held_on_a_statement_the_call_does_not_back(seeded):  # noqa: F811
+async def test_the_agent_cv_names_a_statement_the_call_does_not_back_and_is_served(seeded):  # noqa: F811
     result = await _render(seeded, _with_held_bullet(), _Provider({"Betriebsrat": "not_backed"}))
-    assert "html_url" not in result and result["open_points"]["decided"] is False
+    assert result.get("html_url") and result["open_points"]["decided"] is False  # ADR-107: link beside the point
+    assert result["open_points"]["tell_person_before_sending"] is True
     [held] = _held_claims(result["truthfulness_report"])
     v = held["verdict"]
     assert (v["verdict"], v["checker"], v["detail_params"]["reason"]) == ("unbacked", "statement_check", REASON)
@@ -119,7 +120,7 @@ async def test_the_agent_cv_is_held_on_a_statement_the_call_does_not_back(seeded
 
 
 @pytest.mark.asyncio
-async def test_a_single_not_backed_reply_does_not_hold_the_agent_cv(seeded):  # noqa: F811
+async def test_a_single_not_backed_reply_is_not_a_point_on_the_agent_cv(seeded):  # noqa: F811
     class _Once(_Provider):
         async def aparse_json(self, prompt, *, system=None, **kw):
             from applire.prompts.statement_check import is_statement_check_system
@@ -140,21 +141,22 @@ async def test_a_single_not_backed_reply_does_not_hold_the_agent_cv(seeded):  # 
 
 
 @pytest.mark.asyncio
-async def test_an_unanswered_call_holds_the_agent_cv_as_not_re_checked(seeded):  # noqa: F811
+async def test_an_unanswered_call_is_a_not_re_checked_point_on_the_agent_cv(seeded):  # noqa: F811
     result = await _render(seeded, _with_held_bullet(), _Provider({"Betriebsrat": "fail"}))
-    assert "html_url" not in result
+    assert result.get("html_url")
+    assert result["open_points"]["tell_person_before_sending"] is True
     assert result["truthfulness_report"]["statement_check_unavailable"] == 1
 
 
 @pytest.mark.asyncio
-async def test_the_agent_letter_is_held_on_a_statement_the_call_does_not_back(seeded):  # noqa: F811
+async def test_the_agent_letter_names_a_statement_the_call_does_not_back_and_is_served(seeded):  # noqa: F811
     letter = {"body": {"paragraphs": [
         "Seit 2020 entwickle ich bei Brückenbau Fintech Zahlungsdienste in Python und Go für unsere Partnerbanken.",
         HELD + ".",
         "Ich freue mich auf das Gespräch mit Ihnen.",
     ]}}
     result = await _render(seeded, letter, _Provider({"Betriebsrat": "not_backed"}), kind="cover_letter")
-    assert "html_url" not in result
+    assert result.get("html_url") and result["open_points"]["tell_person_before_sending"] is True
     [held] = _held_claims(result["truthfulness_report"])
     assert held["verdict"]["detail_params"]["reason"] == REASON
 
@@ -162,7 +164,7 @@ async def test_the_agent_letter_is_held_on_a_statement_the_call_does_not_back(se
 # ── "Passt so" and the agent's audit of the stored document ─────────────────
 
 @pytest.mark.asyncio
-async def test_passt_so_releases_a_held_statement(seeded):  # noqa: F811
+async def test_passt_so_decides_an_open_statement(seeded):  # noqa: F811
     from applire.mcp.server import decide_open_points
 
     result = await _render(seeded, _with_held_bullet(), _Provider({"Betriebsrat": "not_backed"}))
@@ -211,10 +213,10 @@ async def _generated_cv(seeded, content):  # noqa: F811
 
 
 @pytest.mark.asyncio
-async def test_the_web_download_holds_and_a_re_check_after_an_edit_releases(seeded):  # noqa: F811
+async def test_the_web_download_is_served_with_the_point_and_a_re_check_after_an_edit_clears_it(seeded):  # noqa: F811
     from applire.services import cv as cv_svc
     from applire.services.review_actions import reaudit
-    from applire.services.review_signals import DeliveryHeld
+    from applire.services import review_signals
 
     db_ = seeded["db"]
     record = await _generated_cv(seeded, _with_held_bullet())
@@ -223,19 +225,21 @@ async def test_the_web_download_holds_and_a_re_check_after_an_edit_releases(seed
         await cv_svc._update_ats_report(record, db_)
     await db_.commit()
     assert _held_claims(record.truthfulness_report)
-    with pytest.raises(DeliveryHeld):
-        await cv_svc.get_cv_docx(record.id, db_, user_id=record.user_id)
+    assert review_signals.open_points_pending(record) is not None  # the person is told
+    with p2, p3, p4, patch("applire.services.cv.get_cv_html", new=AsyncMock(return_value="<html></html>")):
+        assert (await cv_svc.get_cv_docx(record.id, db_, user_id=record.user_id))[:2] == b"PK"  # ADR-107: served
     # the person edits the bullet out; the re-check runs the call on the new content
     record.tailored_data = _content(company="Nordlicht Logistik")
     with p2, p3, p4, patch("applire.services.cv.get_provider", return_value=_Provider({"Betriebsrat": "not_backed"})):
         await reaudit("cv", record, db_, user_id=record.user_id)
     assert not _held_claims(record.truthfulness_report)
+    assert review_signals.open_points_pending(record) is None
     with p2, p3, p4, patch("applire.services.cv.get_cv_html", new=AsyncMock(return_value="<html></html>")):
         assert await cv_svc.get_cv_docx(record.id, db_, user_id=record.user_id)
 
 
 @pytest.mark.asyncio
-async def test_a_re_check_of_unchanged_content_whose_call_failed_holds_as_not_re_checked(seeded):  # noqa: F811
+async def test_a_re_check_of_unchanged_content_whose_call_failed_is_a_not_re_checked_point(seeded):  # noqa: F811
     from applire.services import audit_state
     from applire.services.oracle import statement_check as stc
     from applire.services.review_actions import reaudit

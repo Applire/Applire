@@ -45,7 +45,9 @@ async def test_beside_a_truth_point_only_the_truth_point_is_counted(client, db, 
     ready_cv.ats_report = _ats([TRUTH, NOT_FOUND], count=2)
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
-    assert r.status_code == 409 and r.json()["detail"] == {"code": "open_points_undecided", "count": 1}
+    assert r.status_code == 200 and r.content[:2] == b"PK"  # ADR-107: served; the person is told
+    await db.refresh(ready_cv)
+    assert review_signals.open_points_count(review_signals.open_points_pending(ready_cv)) == 1
     status = json.loads((await _call(db, "get_cv_status", {"cv_id": str(ready_cv.id)}))[0].text)
     op = status["open_points"]
     assert op["count"] == 1 and [a["text"] for a in op["advice"]] == [NOT_FOUND["text"]]

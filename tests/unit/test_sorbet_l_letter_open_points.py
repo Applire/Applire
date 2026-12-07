@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 """WP-L (RULING L-1, founder 2026-11-23 — the same ruling as C-1): a letter whose
-delivered check still flags statements is held like a CV with open points.
+delivered check still flags statements carries open points like a CV (ADR-107: the
+person is informed and decides; no door refuses the file).
 
 ONE pattern for both documents: the letter's open statements (the counted group-1 rows
 of its LIVE reports, i.e. ``stop_and_fix``) join the ``terminal-review-open`` check the
 CV card and the CV hold already read (``review_signals.open_points_check``). PDF, Word
-and the agent's download answer 409 ``open_points_undecided`` until each point is fixed
-(the live report stops listing it) or the person answers "Passt so" (a ``kept``
+and the agent's download are served (200) whatever the review says; the points stand until
+each is fixed (the live report stops listing it) or the person answers "Passt so" (a ``kept``
 decision bound to THESE points; a different set voids it). Personas are synthetic."""
 import sys
 import uuid
@@ -251,10 +252,10 @@ def _held_basis(cl):
 
 
 @pytest.mark.asyncio
-async def test_word_export_is_409_until_the_person_keeps_the_points(client, db, red_letter):  # noqa: F811
+async def test_word_export_is_served_with_its_points_before_and_after_the_person_keeps_them(client, db, red_letter):  # noqa: F811
     r = await client.get(f"/api/cover-letter/{red_letter.id}/docx")
-    assert r.status_code == 409
-    assert r.json()["detail"] == {"code": "open_points_undecided", "count": 2}
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert review_signals.open_points_count(review_signals.open_points_pending(red_letter)) == 2
 
     red_letter.review_state = _kept(_held_basis(red_letter))
     await db.commit()
@@ -263,12 +264,12 @@ async def test_word_export_is_409_until_the_person_keeps_the_points(client, db, 
 
 
 @pytest.mark.asyncio
-async def test_pdf_is_held_before_any_render(client, db, red_letter):  # noqa: F811
+async def test_pdf_is_rendered_and_served_with_undecided_points(client, db, red_letter):  # noqa: F811
     render = AsyncMock(return_value=b"%PDF-1.7")
     with patch("applire.services.cover_letter_pdf.render_pdf", new=render):
         r = await client.get(f"/api/cover-letter/{red_letter.id}/pdf")
-        assert r.status_code == 409 and r.json()["detail"]["code"] == "open_points_undecided"
-        assert render.await_count == 0
+        assert r.status_code == 200 and r.content.startswith(b"%PDF")
+        assert review_signals.open_points_pending(red_letter) is not None
         red_letter.review_state = _kept(_held_basis(red_letter))
         await db.commit()
         r = await client.get(f"/api/cover-letter/{red_letter.id}/pdf")
@@ -276,10 +277,11 @@ async def test_pdf_is_held_before_any_render(client, db, red_letter):  # noqa: F
 
 
 @pytest.mark.asyncio
-async def test_fixing_every_point_releases_the_download(client, db, red_letter):  # noqa: F811
+async def test_fixing_every_point_ends_the_open_points(client, db, red_letter):  # noqa: F811
     """What a review action's re-audit leaves behind: the live report no longer lists them."""
     red_letter.truthfulness_report = _truth(_claim(TRUE_LINE, "grounded"))
     await db.commit()
+    assert review_signals.open_points_pending(red_letter) is None
     assert (await client.get(f"/api/cover-letter/{red_letter.id}/docx")).status_code == 200
 
 
@@ -304,7 +306,7 @@ async def test_passt_so_through_the_review_door_binds_to_these_points(db, red_le
 
 
 @pytest.mark.asyncio
-async def test_the_agent_status_names_the_points_and_decide_releases_then_withdraws(
+async def test_the_agent_status_names_the_points_and_decide_records_then_withdraws(
     client, db, red_letter,  # noqa: F811
 ):
     from applire.mcp.server import decide_open_points, get_cover_letter_status
@@ -313,19 +315,21 @@ async def test_the_agent_status_names_the_points_and_decide_releases_then_withdr
          patch("applire.auth.links.sign_document_url", side_effect=lambda k, i, u, v: v):
         status = await get_cover_letter_status(str(red_letter.id))
         basis = _held_basis(red_letter)
-        assert _bare(status["open_points"]) == {"count": 2, "decided": False, "basis": basis}
+        assert _bare(status["open_points"]) == {"count": 2, "decided": False, "basis": basis, "audit_pending": False, "tell_person_before_sending": True}
         # SG2-F: the status names the points with their text, not only their count
         assert sorted(f["text"] for f in status["open_points"]["findings"]) == sorted([MISPLACED, UNBACKED])
-        # MD-G9 (D-1): the signed html is a download door — not handed out while held
-        assert "html_url" not in status
+        # ADR-107: the links are always given; the envelope tells the agent to inform the person
+        assert "html_url" in status
+        assert status["open_points"]["tell_person_before_sending"] is True
+        assert status["open_points"]["audit_pending"] is False
         out = await decide_open_points(cover_letter_id=str(red_letter.id), keep=True, basis=basis)
         assert out["cover_letter_id"] == str(red_letter.id)
-        assert _bare(out["open_points"]) == {"count": 2, "decided": True, "basis": basis}
+        assert _bare(out["open_points"]) == {"count": 2, "decided": True, "basis": basis, "audit_pending": False, "tell_person_before_sending": False}
         assert (await client.get(f"/api/cover-letter/{red_letter.id}/docx")).status_code == 200
         assert "html_url" in await get_cover_letter_status(str(red_letter.id))
         out = await decide_open_points(cover_letter_id=str(red_letter.id), keep=False)
-        assert _bare(out["open_points"]) == {"count": 2, "decided": False, "basis": basis}
-    assert (await client.get(f"/api/cover-letter/{red_letter.id}/docx")).status_code == 409
+        assert _bare(out["open_points"]) == {"count": 2, "decided": False, "basis": basis, "audit_pending": False, "tell_person_before_sending": True}
+    assert (await client.get(f"/api/cover-letter/{red_letter.id}/docx")).status_code == 200  # never refused
 
 
 @pytest.mark.asyncio

@@ -1,12 +1,13 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Sorbet gate-blockers (holds, round 2): the agent render door holds a document whose
-stored truthfulness report cannot be read, like every other door.
+"""Sorbet gate-blockers (holds, round 2), as amended by ADR-107 (DL-1): the agent render
+door names a document whose stored truthfulness report cannot be read as an open point,
+like every other door, and serves it all the same.
 
 ``render_document`` persists the agent's row and its audit; when the stored report
 does not validate, the envelope carries the open point ("not re-checked") and its
-basis, never the file (no inline Word file, no html link), and ``decide_open_points``
-with that basis releases it. The other doors are in
+basis beside the inline Word file and the html link, and ``decide_open_points``
+with that basis records the answer. The other doors are in
 ``test_gb_h2_unreadable_report_holds.py``. Personas are synthetic.
 """
 from __future__ import annotations
@@ -45,13 +46,14 @@ async def _render(seeded, kind):  # noqa: F811
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["cv", "cover_letter"])
-async def test_the_agent_render_door_holds_a_document_whose_stored_report_cannot_be_read(seeded, kind):  # noqa: F811
+async def test_the_agent_render_door_names_a_document_whose_stored_report_cannot_be_read_and_serves_it(seeded, kind):  # noqa: F811
     from applire.mcp.server import decide_open_points
 
     result = await _render(seeded, kind)
-    assert "docx_base64" not in result and "html_url" not in result
+    assert result["docx_base64"] and result["html_url"]
     op = result["open_points"]
     assert op["count"] == 1 and op["decided"] is False and len(op["basis"]) == 16
+    assert op["tell_person_before_sending"] is True
     assert [f["key"] for f in op["findings"]] == ["audit.not_rechecked"]
 
     ids = {"cv_id": result["document_id"]} if kind == "cv" else {"cover_letter_id": result["document_id"]}

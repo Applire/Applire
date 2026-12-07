@@ -321,37 +321,35 @@ async def test_d3_a_refused_letter_re_audit_keeps_the_hold(db, red_letter):  # n
 
 
 @pytest.mark.asyncio
-async def test_d4_the_pdf_is_held_while_the_saved_edit_awaits_its_re_audit(client, db, ready_cv):  # noqa: F811
+async def test_d4_the_pdf_is_served_at_once_while_the_saved_edit_awaits_its_re_audit(client, db, ready_cv):  # noqa: F811
     await _reaudit_cv(db, ready_cv, truth=GREEN)
     assert (await client.get(f"/api/cv/{ready_cv.id}/docx")).status_code == 200
     ready_cv.section_overrides = {"summary": "I led a team of 40 engineers."}
     audit_state.mark_pending(ready_cv)
     await db.commit()
-    with patch.object(review_signals, "AUDIT_WAIT_SECONDS", 0.0):
-        for door in ("pdf", "docx"):
-            r = await client.get(f"/api/cv/{ready_cv.id}/{door}")
-            assert r.status_code == 409 and r.json()["detail"]["code"] == "audit_pending", door
+    # ADR-107: a running re-check is not waited for and never refuses a file
+    assert audit_state.pending(ready_cv)
+    for door, magic in (("pdf", b"%PDF"), ("docx", b"PK")):
+        r = await client.get(f"/api/cv/{ready_cv.id}/{door}")
+        assert r.status_code == 200 and r.content[:len(magic)] == magic, door
     await _reaudit_cv(db, ready_cv, truth=GREEN)
     assert (await client.get(f"/api/cv/{ready_cv.id}/docx")).status_code == 200
 
 
-def test_d4_a_pending_marker_that_went_stale_holds_as_not_rechecked():
+def test_d4_a_pending_marker_that_went_stale_is_an_open_point_as_not_rechecked():
     rec = SimpleNamespace(tailored_data={"a": 1}, content_snapshot=None, section_overrides=None,
                           ats_report=None, review_state=None, origin="pipeline", truthfulness_report=None,
                           audit_state=None)
     audit_state.mark_pending(rec)
     assert audit_state.pending(rec)
-    with pytest.raises(review_signals.AuditPending):
-        review_signals.hold_if_open_points_pending(rec)
+    assert not hasattr(review_signals, "AuditPending")  # ADR-107: a running re-check refuses nothing
     rec.audit_state = {**rec.audit_state,
                        "at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}
     assert not audit_state.pending(rec)
-    with pytest.raises(review_signals.DeliveryHeld) as exc:
-        review_signals.hold_if_open_points_pending(rec)
-    assert not isinstance(exc.value, review_signals.AuditPending)
+    assert review_signals.open_points_pending(rec) is not None  # "not re-checked" is a point to decide
 
 
-def test_d4_content_changed_after_the_last_audit_without_a_marker_holds():
+def test_d4_content_changed_after_the_last_audit_without_a_marker_is_an_open_point():
     rec = SimpleNamespace(tailored_data={"a": 1}, content_snapshot=None, section_overrides=None,
                           ats_report=None, review_state=None, origin="pipeline", truthfulness_report=None,
                           audit_state=None)
@@ -362,7 +360,7 @@ def test_d4_content_changed_after_the_last_audit_without_a_marker_holds():
 
 
 @pytest.mark.asyncio
-async def test_d5_a_render_crash_on_a_re_audit_does_not_erase_the_hold(client, db, ready_cv):  # noqa: F811
+async def test_d5_a_render_crash_on_a_re_audit_does_not_erase_the_open_points(client, db, ready_cv):  # noqa: F811
     ready_cv.ats_report = {"checks": [dict(_OPEN_ROW)]}
     await db.commit()
     await _reaudit_cv(db, ready_cv, truth=GREEN, pdf_raises=RuntimeError("chromium crashed"))
@@ -372,7 +370,9 @@ async def test_d5_a_render_crash_on_a_re_audit_does_not_erase_the_hold(client, d
     await _reaudit_cv(db, ready_cv, truth=GREEN)
     row = next(c for c in ready_cv.ats_report["checks"] if c["id"] == "terminal-review")
     assert row["details_key"] == "terminal-review-open"
-    assert (await client.get(f"/api/cv/{ready_cv.id}/pdf")).status_code == 409
+    r = await client.get(f"/api/cv/{ready_cv.id}/pdf")
+    assert r.status_code == 200 and r.content[:4] == b"%PDF"  # ADR-107: served; the points still stand
+    assert review_signals.open_points_pending(ready_cv) is not None
 
 
 @pytest.mark.asyncio
@@ -406,15 +406,16 @@ def test_an_incomplete_review_alone_is_served_as_the_decidable_card():
 
 
 # ---------------------------------------------------------------------------
-# D-8: the CV is held on its delivered truth report (one pattern)
+# D-8: the CV's delivered truth report opens the card and the file is still served (one pattern)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_d8_a_cv_whose_delivered_truth_report_says_stop_is_held(client, db, ready_cv):  # noqa: F811
+async def test_d8_a_cv_whose_delivered_truth_report_says_stop_is_served_with_its_points(client, db, ready_cv):  # noqa: F811
     await _reaudit_cv(db, ready_cv, truth=_truth(_claim("I led a team of 40 engineers.", "unbacked")))
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "open_points_undecided"
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert review_signals.open_points_pending(ready_cv) is not None
     report = (await client.get(f"/api/cv/{ready_cv.id}/ats-report")).json()["report"]
     row = next(c for c in report["checks"] if c["id"] == "terminal-review")
     assert row["details_key"] == "terminal-review-open" and row["resolver"] == "decide_open"
@@ -422,13 +423,13 @@ async def test_d8_a_cv_whose_delivered_truth_report_says_stop_is_held(client, db
 
 
 # ---------------------------------------------------------------------------
-# D-1: the signed html link is a download door
+# D-1: the signed html link serves too (ADR-107)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("via", ["link", "bearer", "session"])
-async def test_d1_html_is_held_on_a_link_or_bearer_and_readable_in_the_session(db, ready_cv, via):  # noqa: F811
+async def test_d1_html_is_served_on_a_link_a_bearer_and_in_the_session(db, ready_cv, via):  # noqa: F811
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
 
@@ -453,10 +454,8 @@ async def test_d1_html_is_held_on_a_link_or_bearer_and_readable_in_the_session(d
     with patch("applire.services.cv.get_cv_html", new=AsyncMock(return_value="<html>held</html>")):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as ac:
             r = await ac.get(f"/api/cv/{ready_cv.id}/html", headers=headers)
-    if via == "session":
-        assert r.status_code == 200
-    else:
-        assert r.status_code == 409 and r.json()["detail"]["code"] == "open_points_undecided"
+    assert r.status_code == 200 and r.text.lstrip().startswith("<!DOCTYPE html")  # ADR-107: no door refuses
+    assert review_signals.open_points_pending(ready_cv) is not None  # the points still stand
 
 
 @pytest.mark.asyncio

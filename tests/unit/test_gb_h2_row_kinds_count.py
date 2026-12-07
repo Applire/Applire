@@ -4,14 +4,15 @@
 card can show, pinned on both sides of the wire.
 
 ADR-099 (amended 2026-11-26, "the one count as it is now defined"): the open-points
-card counts its POINTS, and the 409 ``open_points_undecided``, the documents list, the
-agent's ``open_points.count``, the download hint and the draft badge name exactly that
-number. The review headline, the tab badge and the card's "n von m" add to it the rows
+card counts its POINTS, and the undecided count the status answers carry (ADR-107: it
+was the 409 ``open_points_undecided`` until DL-1, no door refuses now), the documents
+list, the agent's ``open_points.count``, the download hint and the draft badge name
+exactly that number. The review headline, the tab badge and the card's "n von m" add to it the rows
 the person should look at that do not hold the download (cl. 3: class A and U rows).
 
 This test builds one document per row kind through the producers and the registry
 stamp, serves it through ``get_cv_ats_report`` / ``get_cover_letter_ats_report`` and
-records the three server counts (list, 409, agent) next to the served response in
+records the three server counts (list, ``http409`` = the undecided count, agent) next to the served response in
 ``frontend/lib/__tests__/fixtures/served-row-kinds.json``. The frontend half
 (``review-row-kinds-count.test.ts``) reads THAT file and holds every surface of the
 web against the server's number, row kind by row kind. The file fails when it no
@@ -235,11 +236,10 @@ def _server_counts(rec) -> dict:
     from applire.mcp.server import _open_points_envelope
     from applire.services.documents import _open_points
 
-    try:
-        review_signals.hold_if_open_points_pending(rec)
-        held = None
-    except review_signals.DeliveryHeld as exc:
-        held = exc.count
+    # ADR-107: no 409 exists; the key ``http409`` stays in the fixture (the frontend's type
+    # reads it) and carries the undecided count the status answers and notices name.
+    pending = review_signals.open_points_pending(rec)
+    held = review_signals.open_points_count(pending) if pending is not None else None
     env = _open_points_envelope(rec)
     agent = env["count"] if env and env.get("decided") is False else None
     return {"list": _open_points(rec), "http409": held, "agent": agent}
@@ -270,7 +270,7 @@ async def _all() -> dict:
     return out
 
 
-#: The server's ONE count per row kind (list = 409 = agent); None = nothing holds it.
+#: The server's ONE count per row kind (list = undecided count = agent); None = no open point.
 SERVER_HOLD = {
     "clean": None,
     "agent-clean": None,

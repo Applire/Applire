@@ -185,11 +185,15 @@ def test_advice_code_facts_on_a_clean_verdict_still_do_not_hold():
 
 
 @pytest.mark.asyncio
-async def test_a_truth_code_fact_on_a_clean_verdict_holds_on_every_door(client, db, ready_cv):  # noqa: F811
+async def test_a_truth_code_fact_on_a_clean_verdict_is_a_point_on_every_door(client, db, ready_cv):  # noqa: F811
+    from applire.services import review_signals
+
     ready_cv.ats_report = _stored(_clean_with("cv.identifier_not_in_profile"))
     await db.commit()
     r = await client.get(f"/api/cv/{ready_cv.id}/docx")
-    assert r.status_code == 409 and r.json()["detail"] == {"code": "open_points_undecided", "count": 1}
+    assert r.status_code == 200 and r.content[:2] == b"PK"  # ADR-107: served; the person is told
+    await db.refresh(ready_cv)
+    assert review_signals.open_points_count(review_signals.open_points_pending(ready_cv)) == 1
     status = json.loads((await _call(db, "get_cv_status", {"cv_id": str(ready_cv.id)}))[0].text)
     op = status["open_points"]
     assert op["count"] == 1 and op["decided"] is False

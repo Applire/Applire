@@ -354,7 +354,7 @@ async def _save_letter_availability_to_profile(
 
 
 
-def undecided_open_points(record) -> int | None:
+def _undecided_open_points(record) -> int | None:
     """ADR-107: the record's undecided open points (``review_signals``; lazy import —
     review_signals reads this module's siblings)."""
     from applire.services.review_signals import undecided_open_points as _count
@@ -444,7 +444,7 @@ async def get_cover_letter_status(
         # E054/US289 (clause 3b): pinned language, stored value as-is.
         document_language=cl.document_language,
         # ADR-107: the undecided open points beside the file (the dossier names them).
-        open_points=undecided_open_points(cl),
+        open_points=_undecided_open_points(cl),
         # F-4b: the stored per-document override (None/True/False) and the
         # resolved effective state, so the three-state control can render
         # without a second round trip.

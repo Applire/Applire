@@ -22,7 +22,7 @@
      },
      {
       "delivery_class": "S",
-      "details": "The final check found nothing that holds the CV; 3 point(s) of advice for the person (coverage or form), which never hold the download.",
+      "details": "The final check found no open point on the CV; 3 point(s) of advice for the person (coverage or form), which are not points to decide.",
       "details_key": "terminal-review-advice",
       "details_params": {
        "count": 3
@@ -42,6 +42,7 @@
         "plain": "The CV does not show the posting's SAP PM requirement.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "coverage",
         "text": "The CV does not show the posting's SAP PM requirement."
@@ -58,6 +59,7 @@
         "plain": "The summary repeats the first bullet word for word.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "form",
         "text": "The summary repeats the first bullet word for word."
@@ -74,6 +76,7 @@
         "plain": null,
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "S3"
         ],
@@ -843,7 +846,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 2 open point(s) on the delivered CV that Applire could not resolve: \"The final review did not finish on the delivered version.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 2 open point(s) on the delivered CV that Applire could not resolve: \"The final review did not finish on the delivered version.\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 2
@@ -863,6 +866,7 @@
         "plain": null,
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "The final review did not finish on the delivered version."
@@ -879,6 +883,7 @@
         "plain": "Claim A is unsupported.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "Claim A is unsupported."
@@ -1773,7 +1778,7 @@
      },
      {
       "delivery_class": "S",
-      "details": "The final check found nothing that holds the letter; 1 point(s) of advice for the person (coverage or form), which never hold the download.",
+      "details": "The final check found no open point on the letter; 1 point(s) of advice for the person (coverage or form), which are not points to decide.",
       "details_key": "terminal-review-advice",
       "details_params": {
        "count": 1
@@ -1793,6 +1798,7 @@
         "plain": "The CV does not show the posting's SAP PM requirement.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "coverage",
         "text": "The CV does not show the posting's SAP PM requirement."
@@ -1984,6 +1990,7 @@
         "plain": null,
         "point": null,
         "resolver": null,
+        "severity": "minor",
         "subjects": [],
         "tag": null,
         "text": "The summary repeats the first bullet word for word."
@@ -2175,6 +2182,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -2191,6 +2199,7 @@
         "plain": "The third paragraph claims a team of 30 the profile never records.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "The third paragraph claims a team of 30 the profile never records."
@@ -2382,6 +2391,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -2553,7 +2563,7 @@
      },
      {
       "delivery_class": "S",
-      "details": "The final check found nothing that holds the letter; 2 point(s) of advice for the person (coverage or form), which never hold the download.",
+      "details": "The final check found no open point on the letter; 2 point(s) of advice for the person (coverage or form), which are not points to decide.",
       "details_key": "terminal-review-advice",
       "details_params": {
        "count": 2
@@ -2573,6 +2583,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -2589,6 +2600,7 @@
         "plain": "The third paragraph claims a team of 30 the profile never records.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "The third paragraph claims a team of 30 the profile never records."
@@ -2954,6 +2966,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -2970,6 +2983,7 @@
         "plain": "The CV does not show the posting's SAP PM requirement.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "coverage",
         "text": "The CV does not show the posting's SAP PM requirement."
@@ -2986,6 +3000,7 @@
         "plain": null,
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "ISO 9999"
         ],
@@ -3004,6 +3019,7 @@
         "plain": null,
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "S3"
         ],
@@ -3177,7 +3193,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 4 open point(s) on the delivered CV that Applire could not resolve: \"An identifier the profile never states …\"; \"The skills list is over …\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 4 open point(s) on the delivered CV that Applire could not resolve: \"An identifier the profile never states …\"; \"The skills list is over …\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 4
@@ -3197,6 +3213,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -3213,6 +3230,7 @@
         "plain": "The CV does not show the posting's SAP PM requirement.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "coverage",
         "text": "The CV does not show the posting's SAP PM requirement."
@@ -3229,6 +3247,7 @@
         "plain": null,
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "ISO 9999"
         ],
@@ -3247,6 +3266,7 @@
         "plain": null,
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "S3"
         ],
@@ -3265,6 +3285,7 @@
         "plain": "“I led a team of 120 people at Nordhafen Logistik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I led a team of 120 people at Nordhafen Logistik."
         ],
@@ -3283,6 +3304,7 @@
         "plain": "“I cut changeover time by 30 percent at Lindenau Fördertechnik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I cut changeover time by 30 percent at Lindenau Fördertechnik."
         ],
@@ -3502,6 +3524,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "truth",
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -3518,6 +3541,7 @@
         "plain": "The CV does not show the posting's SAP PM requirement.",
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": "coverage",
         "text": "The CV does not show the posting's SAP PM requirement."
@@ -3534,6 +3558,7 @@
         "plain": null,
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "ISO 9999"
         ],
@@ -3552,6 +3577,7 @@
         "plain": null,
         "point": false,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "S3"
         ],
@@ -4039,7 +4065,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 1 open point(s) on the delivered CV that Applire could not resolve: \"Maintenance\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 1 open point(s) on the delivered CV that Applire could not resolve: \"Maintenance\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 1
@@ -4059,6 +4085,7 @@
         "plain": "“Maintenance” is a word from the job posting that the profile does not back.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "Maintenance"
         ],
@@ -4234,7 +4261,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 1 open point(s) on the delivered CV that Applire could not resolve: \"Maintenance\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 1 open point(s) on the delivered CV that Applire could not resolve: \"Maintenance\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 1
@@ -4254,6 +4281,7 @@
         "plain": "“Maintenance” is a word from the job posting that the profile does not back.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "Maintenance"
         ],
@@ -4816,7 +4844,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 2 open point(s) on the delivered CV that Applire could not resolve: \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 2 open point(s) on the delivered CV that Applire could not resolve: \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 2
@@ -4836,6 +4864,7 @@
         "plain": "“I led a team of 120 people at Nordhafen Logistik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I led a team of 120 people at Nordhafen Logistik."
         ],
@@ -4854,6 +4883,7 @@
         "plain": "“I cut changeover time by 30 percent at Lindenau Fördertechnik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I cut changeover time by 30 percent at Lindenau Fördertechnik."
         ],
@@ -5053,7 +5083,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 2 open point(s) on the delivered CV that Applire could not resolve: \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 2 open point(s) on the delivered CV that Applire could not resolve: \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 2
@@ -5073,6 +5103,7 @@
         "plain": "“I led a team of 120 people at Nordhafen Logistik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I led a team of 120 people at Nordhafen Logistik."
         ],
@@ -5091,6 +5122,7 @@
         "plain": "“I cut changeover time by 30 percent at Lindenau Fördertechnik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I cut changeover time by 30 percent at Lindenau Fördertechnik."
         ],
@@ -5327,6 +5359,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": null,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -5343,6 +5376,7 @@
         "plain": "The CV does not show the posting's SAP PM requirement.",
         "point": null,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "The CV does not show the posting's SAP PM requirement."
@@ -5359,6 +5393,7 @@
         "plain": "The summary repeats the first bullet word for word.",
         "point": null,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "The summary repeats the first bullet word for word."
@@ -5541,7 +5576,7 @@
      },
      {
       "delivery_class": "A",
-      "details": "The final check still finds 6 open point(s) on the delivered CV that Applire could not resolve: \"The document changed after its last review.\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The PDF and Word download stay held until the person keeps them as they are or changes the CV.",
+      "details": "The final check still finds 6 open point(s) on the delivered CV that Applire could not resolve: \"The document changed after its last review.\"; \"I led a team of 120 people at Nordhafen Logistik.\"; \"I cut changeover time by 30 percent at Lindenau Fördertechnik.\". The person is shown them at the download and decides whether to keep them as they are or change the CV.",
       "details_key": "terminal-review-open",
       "details_params": {
        "count": 6
@@ -5561,6 +5596,7 @@
         "plain": null,
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "The document changed after its last review."
@@ -5577,6 +5613,7 @@
         "plain": "w1: the bullet claims a budget of 2 Mio EUR the profile never states.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "w1: the bullet claims a budget of 2 Mio EUR the profile never states."
@@ -5593,6 +5630,7 @@
         "plain": "The CV does not show the posting's SAP PM requirement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "The CV does not show the posting's SAP PM requirement."
@@ -5609,6 +5647,7 @@
         "plain": "The summary repeats the first bullet word for word.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [],
         "tag": null,
         "text": "The summary repeats the first bullet word for word."
@@ -5625,6 +5664,7 @@
         "plain": "“I led a team of 120 people at Nordhafen Logistik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I led a team of 120 people at Nordhafen Logistik."
         ],
@@ -5643,6 +5683,7 @@
         "plain": "“I cut changeover time by 30 percent at Lindenau Fördertechnik.” — the profile does not back this statement.",
         "point": true,
         "resolver": null,
+        "severity": null,
         "subjects": [
          "I cut changeover time by 30 percent at Lindenau Fördertechnik."
         ],
