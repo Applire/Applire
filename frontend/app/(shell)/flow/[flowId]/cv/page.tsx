@@ -56,7 +56,8 @@ import { GenerateCoverLetterModal } from "@/components/cover-letter/GenerateCove
 import { PreDownloadNotice, predownloadNoticeSeen } from "@/components/review/PreDownloadNotice";
 import { MarkAppliedPrompt } from "@/components/applications/MarkAppliedPrompt";
 import { getSettings, setHidePredownloadNotice } from "@/lib/api/settings";
-import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsHold } from "@/lib/review-groups";
+import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsAtDownload } from "@/lib/review-groups";
+import { OpenPointsInlineNotice, scrollToOpenPoints } from "@/components/document/OpenPointsAtDownload";
 import { openRequirementConcepts } from "@/lib/match-utils";
 import { useAuditRecheck } from "@/lib/hooks/use-audit-recheck";
 import type { DegradedReviewStep } from "@/lib/review-degradation";
@@ -207,13 +208,11 @@ export default function CVPage({
   // ADR-090 cl. 6: the per-document review decisions, riding on the ATS-report
   // response. `null` = none recorded (or a backend that predates the field).
   const [reviewState, setReviewState] = useState<ReviewState | null>(null);
-  // A 409 `open_points_undecided` from the download; cleared once the report says decided.
-  const [serverHoldCount, setServerHoldCount] = useState<number | null>(null);
-  const reportHold = openPointsHold(atsReport, reviewState);
-  // A fresh report / decision supersedes what an earlier 409 said.
-  useEffect(() => {
-    setServerHoldCount(null);
-  }, [atsReport, reviewState]);
+  // ADR-107 (DL-1): the open points the download notices name — a download is never
+  // refused; the person is informed (shape a above the buttons, shape b at the click).
+  const downloadPoints = openPointsAtDownload(atsReport, reviewState);
+  // ADR-107: "Punkte ansehen" on the phone opens the review sheet.
+  const [reviewSheetNonce, setReviewSheetNonce] = useState<number | undefined>(undefined);
   // ADR-090 cl. 2: bumps on every preview (re)load — marks do not survive one.
   const [previewVersion, setPreviewVersion] = useState(0);
   // ADR-099 cl. 3/7: the page-length card is ONE counted row of the review list while undecided.
@@ -255,8 +254,8 @@ export default function CVPage({
       setAtsRefresh((n) => n + 1);
     },
   );
-  // While the re-check runs the footer shows "still checking" with both buttons off.
-  const holdCount: number | null = recheck.pending ? 0 : reportHold.held ? reportHold.count : serverHoldCount;
+  // While the re-check runs the notices say "still checking"; the buttons stay on (ADR-107).
+  const draftOpenCount: number | null = recheck.pending ? 0 : downloadPoints.open ? downloadPoints.count : null;
   // R2-10 (F1-2, lead G hunk): the job's open requirements — review group 3
   // shows the gaps page's number. `undefined` until read / no gap row.
   const [openRequirements, setOpenRequirements] = useState<string[] | null | undefined>(undefined);
@@ -767,28 +766,9 @@ export default function CVPage({
     setPhase("preview");
   }
 
-  // Loop end: the server holds the CV download while the reviewed draft's open points are
-  // undecided (409 `open_points_undecided`). That is a decision to make, not an error: remember
-  // the count so the footer shows the same hint the report-derived hold shows.
-  async function noteOpenPointsHold(res: Response): Promise<boolean> {
-    if (res.status !== 409) return false;
-    const body = await res.json().catch(() => null);
-    const detail = body?.detail;
-    if (detail?.code === "audit_pending") {
-      // MD-G9 (D-4): the saved change is still being checked — say so, and read the
-      // report until the re-check settled (Sorbet F-8).
-      recheck.start();
-      return true;
-    }
-    if (detail?.code !== "open_points_undecided") return false;
-    setServerHoldCount(typeof detail.count === "number" && detail.count > 0 ? detail.count : 1);
-    return true;
-  }
-
   async function handleDownloadPdf() {
     try {
       const res = await fetch(`${API_BASE}/api/cv/${cvId}/pdf`);
-      if (await noteOpenPointsHold(res)) return;
       if (!res.ok) return;
       const blob = await res.blob();
       const disposition = res.headers.get("Content-Disposition") ?? "";
@@ -814,7 +794,6 @@ export default function CVPage({
   async function handleDownloadDocx() {
     try {
       const res = await fetch(`${API_BASE}/api/cv/${cvId}/docx`);
-      if (await noteOpenPointsHold(res)) return;
       if (!res.ok) return;
       const blob = await res.blob();
       const filename =
@@ -889,8 +868,12 @@ export default function CVPage({
     const hideNotice = await getSettings()
       .then((s) => s.hide_predownload_notice)
       .catch(() => false);
+    // ADR-107 (DL-3, shape b): while points are open or a re-check runs, the notice
+    // names them at EVERY download — "don't show again" and the session-once rule
+    // apply only when nothing is open.
+    const informing = recheck.pending || downloadPoints.open;
     // #789 / F2-1: once per document set (this flow) per browser session.
-    if (hideNotice || predownloadNoticeSeen(flowState?.application_id ?? flowId)) {
+    if (!informing && (hideNotice || predownloadNoticeSeen(flowState?.application_id ?? flowId))) {
       if (format === "docx") void handleDownloadDocx();
       else void handleDownloadPdf();
       return;
@@ -1001,6 +984,17 @@ export default function CVPage({
         return;
       }
       proceedNav(nav);
+    };
+    // ADR-107 (DL-3): „Punkte ansehen" — the review tab (desktop) or sheet (phone), on the card.
+    const showOpenPoints = () => {
+      setDownloadNotice(null);
+      if (window.matchMedia("(min-width: 768px)").matches) {
+        setPanelOpen(true);
+        guardedNav({ kind: "tab", id: "review" });
+      } else {
+        setReviewSheetNonce((n) => (n ?? 0) + 1);
+      }
+      scrollToOpenPoints();
     };
     const handleDraftChange = (dirty: boolean, label?: string | null) =>
       setEditDraft((prev) =>
@@ -1394,14 +1388,20 @@ export default function CVPage({
                   flowId={flowId}
                   activeDoc="cv"
                   documentLanguage={docLanguage}
-                  draftOpenCount={holdCount}
+                  draftOpenCount={draftOpenCount}
                 />
               }
               pinnedFooter={
                 <DocumentExportFooter
                   onDownloadPdf={() => void requestDownload("pdf")}
                   onDownloadDocx={() => void requestDownload("docx")}
-                  holdCount={holdCount}
+                  pointsNotice={
+                    <OpenPointsInlineNotice
+                      info={downloadPoints}
+                      checking={recheck.pending}
+                      onShowPoints={showOpenPoints}
+                    />
+                  }
                   signature={{
                     available: signatureAvailable,
                     kindDefaultOn: signatureKindDefaultOn,
@@ -1437,7 +1437,17 @@ export default function CVPage({
                 </>
               }
               onDownloadPdf={() => void requestDownload("pdf")}
-              downloadHoldCount={holdCount}
+              downloadNotice={
+                recheck.pending || downloadPoints.open ? (
+                  <OpenPointsInlineNotice
+                    info={downloadPoints}
+                    checking={recheck.pending}
+                    onShowPoints={showOpenPoints}
+                    testid="mobile-download-points"
+                  />
+                ) : null
+              }
+              openReviewNonce={reviewSheetNonce}
               openFineTuneNonce={fineTuneNonce}
               suspended={mobileLocating}
               openCount={!reviewLoading ? group1Count : null}
@@ -1516,6 +1526,10 @@ export default function CVPage({
                 canSuppress={downloadNotice.canSuppress}
                 format={downloadNotice.format}
                 setKey={flowState?.application_id ?? flowId}
+                openPoints={downloadPoints}
+                checking={recheck.pending}
+                documentKind="cv"
+                onShowPoints={showOpenPoints}
                 onConfirm={(dontShowAgain) => {
                   if (dontShowAgain) void setHidePredownloadNotice(true);
                   const format = downloadNotice.format;

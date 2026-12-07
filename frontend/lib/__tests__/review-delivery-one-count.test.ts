@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { buildDeliveryView, isAdviceNote, isOpenPointNote, openPointsHold, type DeliveryInputs } from "../review-groups";
+import { buildDeliveryView, isAdviceNote, isOpenPointNote, openPointsAtDownload, type DeliveryInputs } from "../review-groups";
 import type { ATSReport, CheckNote } from "../ats-report";
 import type { TruthfulnessReport } from "../truthfulness-display";
 
@@ -44,7 +44,7 @@ describe("one count for the held card (DH item 2)", () => {
     const view = buildDeliveryView(inputs(report));
     expect(view.openPoints?.count).toBe(3);
     expect(view.count).toBe(3);
-    expect(openPointsHold(report, null)).toEqual({ held: true, count: 3 });
+    expect(openPointsAtDownload(report, null)).toMatchObject({ open: true, count: 3 });
     expect((view.openPoints?.check.notes ?? []).filter(isOpenPointNote)).toHaveLength(3);
   });
 
@@ -92,7 +92,7 @@ describe("DH-1 — only truth holds (founder ruling 2026-11-25)", () => {
     expect(view.openPoints).toBeNull();
     expect(view.advice?.details_key).toBe("terminal-review-advice");
     expect(view.count).toBe(0);
-    expect(openPointsHold(report, null)).toEqual({ held: false, count: 0 });
+    expect(openPointsAtDownload(report, null)).toMatchObject({ open: false, count: 0 });
   });
 
   it("an older row without marks: a coverage- or form-tagged finding is advice, an untagged one a point", () => {
@@ -101,5 +101,33 @@ describe("DH-1 — only truth holds (founder ruling 2026-11-25)", () => {
     expect(isOpenPointNote({ kind: "finding", text: "a", tag: "truth" })).toBe(true);
     expect(isOpenPointNote({ kind: "finding", text: "a", tag: "whatever" })).toBe(true);
     expect(isAdviceNote({ kind: "code", key: "cv.skills_cap", text: "a", point: false })).toBe(false);
+  });
+});
+
+describe("#871 (ADR-107 cl. 3 + cl. 6) — a stored clean verdict with truth points", () => {
+  function storedPass(notes: CheckNote[], count: number): NonNullable<ATSReport> {
+    const r = held(notes, count);
+    // the persisted row of gate run 2: a clean verdict + truth code facts = `pass` + `terminal-review-open`
+    (r.checks[0] as { status: string }).status = "pass";
+    return r;
+  }
+  const truthFact = (s: string): CheckNote => ({ kind: "code", key: "oracle.figure", subjects: [s], text: s, point: true });
+
+  it("opens the card: the decide_open row is read before the pass shortcut", () => {
+    const report = storedPass([truthFact("30 %"), truthFact("18 %")], 2);
+    const view = buildDeliveryView(inputs(report));
+    expect(view.openPoints?.count).toBe(2);
+    expect(view.count).toBe(2);
+    expect(openPointsAtDownload(report, null)).toMatchObject({ open: true, count: 2 });
+  });
+
+  it("a clean verdict's minor note (severity: minor, untagged) is advice, never a point", () => {
+    const minor: CheckNote = { kind: "finding", text: "193 words", plain: "Etwas kurz.", severity: "minor" };
+    expect(isOpenPointNote(minor)).toBe(false);
+    expect(isAdviceNote(minor)).toBe(true);
+    // never inferred from status: an untagged finding WITHOUT the mark stays a point
+    expect(isOpenPointNote({ kind: "finding", text: "x" })).toBe(true);
+    // a truth tag wins over the mark
+    expect(isOpenPointNote({ kind: "finding", text: "x", tag: "truth", severity: "minor" })).toBe(true);
   });
 });

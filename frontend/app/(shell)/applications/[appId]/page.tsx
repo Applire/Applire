@@ -132,6 +132,8 @@ export interface CoverLetterSummary {
   letter_data?: Record<string, unknown> | null;
   /** E054/US289 (clause 3b): the pinned language; null/absent = legacy row, no chip. */
   document_language?: "de" | "en" | null;
+  /** ADR-107: the undecided open points of a ready letter (the card's count), else null. */
+  open_points?: number | null;
 }
 
 /** Subset of GET /api/job/{job_id} (JobAnalysisResponse) rendered in the header JD summary. */
@@ -158,6 +160,7 @@ export default function ApplicationDetailPage() {
   const t = useTranslations("applications");
   const locale = useLocale();
   const tDash = useTranslations("dashboard");
+  const tDocument = useTranslations("document");
   const appId = params.appId as string;
 
   const [loading, setLoading] = useState(true);
@@ -451,7 +454,14 @@ export default function ApplicationDetailPage() {
     }
   };
 
+  // ADR-107 (DL-1, FMEA SF-WRITE.160): with open points the letter opens on its page,
+  // where the card and the download notices name them; otherwise the PDF as before.
+  const letterOpenPoints = coverLetter?.status === "ready" ? coverLetter.open_points ?? 0 : 0;
   const handleCoverLetter = () => {
+    if (coverLetter && letterOpenPoints > 0 && application?.flow_session_id) {
+      router.push(`/flow/${application.flow_session_id}/cover-letter`);
+      return;
+    }
     if (coverLetter) {
       window.open(
         `${API_BASE}/api/cover-letter/${coverLetter.cover_letter_id}/pdf`,
@@ -696,7 +706,17 @@ export default function ApplicationDetailPage() {
                 <Button onClick={() => void handleStartTailoring()}>{t("startTailoringAction")}</Button>
               )}
               {coverLetter && (
-                <Button variant="outline" onClick={handleCoverLetter}>{t("coverLetterAction")}</Button>
+                <Button variant="outline" onClick={handleCoverLetter} data-testid="application-cover-letter-open">
+                  {t("coverLetterAction")}
+                  {letterOpenPoints > 0 && (
+                    <span
+                      data-testid="application-cover-letter-open-points"
+                      className="ml-2 rounded-full bg-warning-container px-2 py-0.5 text-[11px] font-semibold text-on-surface"
+                    >
+                      {tDocument("draftBadge", { count: letterOpenPoints })}
+                    </span>
+                  )}
+                </Button>
               )}
               {isCompleted && hasFlow && (
                 <Button

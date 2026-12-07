@@ -45,6 +45,28 @@ interface CvListItem {
   origin?: string | null;
   /** E054/US289 (clause 3b): the pinned language; null/absent = legacy row, no chip. */
   document_language?: "de" | "en" | null;
+  /** ADR-107: the undecided open points of a ready CV (the card's count), else null. */
+  open_points?: number | null;
+}
+
+/**
+ * ADR-107 (DL-1): a place outside the document page that opens the file names the open
+ * points and links to the document, where the card and the notices are (FMEA SF-WRITE.160).
+ */
+function OpenPointsLink({ count, href, testid }: { count?: number | null; href: string | null; testid: string }) {
+  const t = useTranslations("document.openPoints");
+  if (!count || count <= 0) return null;
+  const cls =
+    "text-xs font-bold px-3 py-1.5 rounded-lg border border-warning/40 bg-warning-container text-on-surface hover:underline";
+  return href ? (
+    <Link href={href} data-testid={testid} className={cls}>
+      {t("elsewhere", { count })}
+    </Link>
+  ) : (
+    <span data-testid={testid} className={cls}>
+      {t("elsewhere", { count })}
+    </span>
+  );
 }
 
 // Template id → next-intl key in the `cv` namespace — the same mapping
@@ -310,6 +332,13 @@ export function DossierDocumentsZone({
 
                 <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                   {isReady && (
+                    <OpenPointsLink
+                      count={cv.open_points}
+                      href={application.flow_session_id ? `/flow/${application.flow_session_id}/cv` : null}
+                      testid="dossier-doc-open-points"
+                    />
+                  )}
+                  {isReady && (
                     <button
                       type="button"
                       onClick={() => openPdf(pdfUrl)}
@@ -434,6 +463,13 @@ export function DossierDocumentsZone({
                       >
                         {t("coverLetterDraftLink")}
                       </Link>
+                    )}
+                    {isClReady && (
+                      <OpenPointsLink
+                        count={coverLetter.open_points}
+                        href={application.flow_session_id ? `/flow/${application.flow_session_id}/cover-letter` : null}
+                        testid="dossier-cl-open-points"
+                      />
                     )}
                     {isClReady && (
                       <button

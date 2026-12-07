@@ -14,7 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { withIntl } from "@/lib/test-utils/with-intl";
 import { ReviewSurface } from "@/components/document/ReviewSurface";
-import { buildDeliveryView, isOpenPointNote, openPointsHold } from "../review-groups";
+import { buildDeliveryView, isOpenPointNote, openPointsAtDownload } from "../review-groups";
 import type { ATSReport } from "../ats-report";
 import type { TruthfulnessReport } from "../truthfulness-display";
 import served from "./fixtures/served-claimable-chip-cv.json";
@@ -41,7 +41,7 @@ describe("served CV with a claimable chip the statement check holds", () => {
   it("the card lists every point it counts: the held chip is a group-1 question", () => {
     const notes = view.openPoints!.check.notes ?? [];
     expect(view.openPoints!.count).toBe(notes.filter(isOpenPointNote).length);
-    expect(openPointsHold(atsReport, null)).toEqual({ held: true, count: 5 });
+    expect(openPointsAtDownload(atsReport, null)).toMatchObject({ open: true, count: 5 });
     const questionKeys = view.questions.map((q) => q.findingKey);
     for (const n of notes.filter((x) => x.finding_key)) expect(questionKeys).toContain(n.finding_key);
     expect(questionKeys).toContain(CALL_KEY);

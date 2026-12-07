@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /**
- * GB-20 — the headline names what holds the download and what is only to look at.
- * The counts are ADR-099's (unchanged): the hold is the number the download hint,
- * the documents list, the refused download and the agent door name; the rest of the
+ * GB-20 — the headline names the points to decide (ADR-107: the download always works) and what is only to look at.
+ * The counts are ADR-099's (unchanged): the points to decide are the number the download notices,
+ * the documents list and the agent door name; the rest of the
  * headline's count is to look at. Served responses: `lib/__tests__/fixtures/served-row-kinds.json`.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -52,22 +52,22 @@ function renderKind(kind: string, locale: "en" | "de" = "en", extraCards = 0) {
 const verdict = () => screen.getByTestId("review-verdict");
 const look = () => screen.queryByTestId("review-verdict-look");
 
-describe("GB-20 — the headline names the hold and what is only to look at", () => {
-  it("only points that hold: the hold, no second line", () => {
+describe("GB-20 / ADR-107 — the headline names the points to decide and what is only to look at", () => {
+  it("only points to decide: the count, no second line", () => {
     renderKind("truth-points-agent");
-    expect(verdict().textContent).toBe("Download waits on 2 points");
+    expect(verdict().textContent).toBe("2 points to decide");
     expect(verdict().dataset.count).toBe("2");
-    expect(verdict().dataset.hold).toBe("2");
+    expect(verdict().dataset.decide).toBe("2");
     expect(verdict().dataset.look).toBe("0");
     expect(look()).toBeNull();
   });
 
-  it("both kinds: the hold first, then the rest to look at — the two add up to the count", () => {
+  it("both kinds: the points to decide first, then the rest to look at — the two add up to the count", () => {
     renderKind("truth-points-agent+language");
-    expect(verdict().textContent).toBe("Download waits on 2 points");
+    expect(verdict().textContent).toBe("2 points to decide");
     expect(look()?.textContent).toBe("1 more point to look at");
     expect(verdict().dataset.count).toBe("3");
-    expect(Number(verdict().dataset.hold) + Number(verdict().dataset.look)).toBe(3);
+    expect(Number(verdict().dataset.decide) + Number(verdict().dataset.look)).toBe(3);
   });
 
   it("only points to look at: the download is ready, never 'needs you before you send'", () => {
@@ -75,12 +75,12 @@ describe("GB-20 — the headline names the hold and what is only to look at", ()
     expect(verdict().textContent).toBe("Ready to download");
     expect(look()?.textContent).toBe("1 point to look at");
     expect(verdict().dataset.count).toBe("1");
-    expect(verdict().dataset.hold).toBe("0");
+    expect(verdict().dataset.decide).toBe("0");
   });
 
   it("de: the founder's wording, singular and plural", () => {
     renderKind("posting-term+employer-sentence", "de");
-    expect(verdict().textContent).toBe("Download wartet auf 1 Punkt");
+    expect(verdict().textContent).toBe("1 Punkt zum Entscheiden");
     expect(look()?.textContent).toBe("1 weiterer Punkt zum Ansehen");
   });
 
@@ -90,9 +90,9 @@ describe("GB-20 — the headline names the hold and what is only to look at", ()
     expect(look()?.textContent).toBe("2 Punkte zum Ansehen");
   });
 
-  it("de: several to look at next to the hold", () => {
+  it("de: several to look at next to the points to decide", () => {
     renderKind("truth-points-agent+language", "de", 1);
-    expect(verdict().textContent).toBe("Download wartet auf 2 Punkte");
+    expect(verdict().textContent).toBe("2 Punkte zum Entscheiden");
     expect(look()?.textContent).toBe("2 weitere Punkte zum Ansehen");
   });
 
@@ -102,11 +102,11 @@ describe("GB-20 — the headline names the hold and what is only to look at", ()
     expect(look()).toBeNull();
   });
 
-  it("a lone unverified row: the hold never exceeds the headline's count", () => {
+  it("a lone unverified row: the points to decide never exceed the headline's count", () => {
     renderKind("unverified");
     expect(verdict().dataset.count).toBe("1");
-    expect(verdict().dataset.hold).toBe("1");
-    expect(verdict().textContent).toBe("Download waits on 1 point");
+    expect(verdict().dataset.decide).toBe("1");
+    expect(verdict().textContent).toBe("1 point to decide");
     expect(look()).toBeNull();
   });
 });

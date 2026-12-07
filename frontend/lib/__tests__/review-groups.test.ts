@@ -21,7 +21,7 @@ import {
   buildGroup1Rows,
   openGroup1Count,
   buildReviewGroups,
-  openPointsHold,
+  openPointsAtDownload,
   buildSendChecks,
   SEND_CHECK_IDS,
   decisionCount,
@@ -501,7 +501,7 @@ describe("R2-10 — group 3 is the job's open requirements when supplied", () =>
   });
 });
 
-describe("openPointsHold — the CV download is held while the open points are undecided", () => {
+describe("openPointsAtDownload — the CV download is held while the open points are undecided", () => {
   const open = (hash: string | null = "h1", count = 2) =>
     ats({}, [
       {
@@ -516,13 +516,13 @@ describe("openPointsHold — the CV download is held while the open points are u
     ({ decisions: [{ finding_key: "send:terminal-review", action: "kept", basis }] }) as unknown as ReviewState;
 
   it("is held with the count when the open points are undecided", () => {
-    expect(openPointsHold(open(), null)).toEqual({ held: true, count: 2 });
+    expect(openPointsAtDownload(open(), null)).toMatchObject({ open: true, count: 2 });
   });
   it("is released once THESE points were kept", () => {
-    expect(openPointsHold(open("h1"), kept("h1"))).toEqual({ held: false, count: 0 });
+    expect(openPointsAtDownload(open("h1"), kept("h1"))).toMatchObject({ open: false, count: 0 });
   });
   it("stays held when the kept decision has a different basis", () => {
-    expect(openPointsHold(open("h2"), kept("h1")).held).toBe(true);
+    expect(openPointsAtDownload(open("h2"), kept("h1")).open).toBe(true);
   });
   // MD-G9: a delivered draft no review read is held too, decided on its own delta hash.
   const unverified = (key: string, hash: string | null, changes = 2) =>
@@ -536,21 +536,21 @@ describe("openPointsHold — the CV download is held while the open points are u
       } as unknown as NonNullable<ATSReport>["checks"][number],
     ]);
   it("holds an unverified draft until its delta was kept", () => {
-    expect(openPointsHold(unverified("terminal-review-unverified", "d1"), null)).toEqual({ held: true, count: 2 });
-    expect(openPointsHold(unverified("terminal-review-unverified-clean", "d1", 0), null)).toEqual({ held: true, count: 1 });
-    expect(openPointsHold(unverified("terminal-review-unverified", "d1"), kept("d1")).held).toBe(false);
-    expect(openPointsHold(unverified("terminal-review-unverified", "d2"), kept("d1")).held).toBe(true);
+    expect(openPointsAtDownload(unverified("terminal-review-unverified", "d1"), null)).toMatchObject({ open: true, count: 2 });
+    expect(openPointsAtDownload(unverified("terminal-review-unverified-clean", "d1", 0), null)).toMatchObject({ open: true, count: 1 });
+    expect(openPointsAtDownload(unverified("terminal-review-unverified", "d1"), kept("d1")).open).toBe(false);
+    expect(openPointsAtDownload(unverified("terminal-review-unverified", "d2"), kept("d1")).open).toBe(true);
   });
   it("does not hold a clean or observations-only review", () => {
     for (const key of ["terminal-review-clean", "terminal-review-observations", "terminal-review-unnamed"]) {
-      expect(openPointsHold(unverified(key, null, 0), null).held).toBe(false);
+      expect(openPointsAtDownload(unverified(key, null, 0), null).open).toBe(false);
     }
   });
   it("is not held for other terminal-review states or no report", () => {
     const clean = ats({}, [
       { id: "terminal-review", status: "pass", details_key: "terminal-review-clean" } as unknown as NonNullable<ATSReport>["checks"][number],
     ]);
-    expect(openPointsHold(clean, null).held).toBe(false);
-    expect(openPointsHold(null, null).held).toBe(false);
+    expect(openPointsAtDownload(clean, null).open).toBe(false);
+    expect(openPointsAtDownload(null, null).open).toBe(false);
   });
 });

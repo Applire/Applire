@@ -54,7 +54,8 @@ import UnaskedRequirementsPanel, {
 } from "@/components/gaps/UnaskedRequirementsPanel";
 import { PreDownloadNotice, predownloadNoticeSeen } from "@/components/review/PreDownloadNotice";
 import { getSettings, setHidePredownloadNotice } from "@/lib/api/settings";
-import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsHold } from "@/lib/review-groups";
+import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsAtDownload } from "@/lib/review-groups";
+import { OpenPointsInlineNotice, scrollToOpenPoints } from "@/components/document/OpenPointsAtDownload";
 import { openRequirementConcepts } from "@/lib/match-utils";
 import { useAuditRecheck } from "@/lib/hooks/use-audit-recheck";
 import type { DegradedReviewStep } from "@/lib/review-degradation";
@@ -170,12 +171,13 @@ export default function CoverLetterPage({
   const [openRequirements, setOpenRequirements] = useState<string[] | null | undefined>(undefined);
   // ADR-090 cl. 6: the per-document review decisions (rides on the ATS-report response).
   const [reviewState, setReviewState] = useState<ReviewState | null>(null);
-  // WP-L (RULING L-1 = the CV's C-1 B): the letter's undecided open points hold its
-  // download — the report's joined terminal-review row, or a 409 `open_points_undecided`.
-  const [serverHoldCount, setServerHoldCount] = useState<number | null>(null);
+  // ADR-107 (DL-1): "Punkte ansehen" on the phone opens the review sheet.
+  const [reviewSheetNonce, setReviewSheetNonce] = useState<number | undefined>(undefined);
   // MD-G9 (D-4): bumped to read the reports again (a save, a settled re-check).
   const [atsRefresh, setAtsRefresh] = useState(0);
-  const reportHold = openPointsHold(atsReport, reviewState);
+  // ADR-107 (DL-1): the open points the download notices name — a download is never
+  // refused; the person is informed (the CV page's twin).
+  const downloadPoints = openPointsAtDownload(atsReport, reviewState);
   // Sorbet F-8 (MD-G9 D-4): a saved edit is re-checked in the background (minutes);
   // until the read door says it settled, nothing here may look "ready".
   const recheck = useAuditRecheck(
@@ -190,12 +192,8 @@ export default function CoverLetterPage({
       setAtsRefresh((n) => n + 1);
     },
   );
-  // While the re-check runs the footer shows "still checking" with both buttons off.
-  const holdCount: number | null = recheck.pending ? 0 : reportHold.held ? reportHold.count : serverHoldCount;
-  // A fresh report / decision supersedes what an earlier 409 said.
-  useEffect(() => {
-    setServerHoldCount(null);
-  }, [atsReport, reviewState]);
+  // While the re-check runs the notices say "still checking"; the buttons stay on (ADR-107).
+  const draftOpenCount: number | null = recheck.pending ? 0 : downloadPoints.open ? downloadPoints.count : null;
   // ADR-090 cl. 2: bumps on every preview (re)load — marks do not survive one.
   const [previewVersion, setPreviewVersion] = useState(0);
   // #667-style controlled tab, so *Let me edit it* can move the user to Edit.
@@ -532,29 +530,11 @@ export default function CoverLetterPage({
     }, POLL_INTERVAL_MS);
   }
 
-  // The server holds the letter download while its open points are undecided (409
-  // `open_points_undecided`) — a decision to make, not an error (the CV page's twin).
-  async function noteOpenPointsHold(res: Response): Promise<boolean> {
-    if (res.status !== 409) return false;
-    const body = await res.json().catch(() => null);
-    const detail = body?.detail;
-    if (detail?.code === "audit_pending") {
-      // MD-G9 (D-4): the saved change is still being checked — say so, and read the
-      // report until the re-check settled (Sorbet F-8).
-      recheck.start();
-      return true;
-    }
-    if (detail?.code !== "open_points_undecided") return false;
-    setServerHoldCount(typeof detail.count === "number" && detail.count > 0 ? detail.count : 1);
-    return true;
-  }
-
   async function handleDownloadPdf() {
     if (!clState) return;
     setDownloading(true);
     try {
       const res = await fetch(`${API_BASE}/api/cover-letter/${clState.coverLetterId}/pdf`);
-      if (await noteOpenPointsHold(res)) return;
       if (!res.ok) throw new Error(tc("error"));
       // issue #246 (NEW-5) — use the server's own Content-Disposition filename
       // (jd_language-aware, PR #242) instead of a hardcoded German default that
@@ -585,7 +565,6 @@ export default function CoverLetterPage({
     setDownloading(true);
     try {
       const res = await fetch(`${API_BASE}/api/cover-letter/${clState.coverLetterId}/docx`);
-      if (await noteOpenPointsHold(res)) return;
       if (!res.ok) throw new Error(tc("error"));
       const filename =
         extractFilenameFromContentDisposition(res.headers.get("Content-Disposition")) ??
@@ -640,13 +619,30 @@ export default function CoverLetterPage({
     const hideNotice = await getSettings()
       .then((s) => s.hide_predownload_notice)
       .catch(() => false);
+    // ADR-107 (DL-3, shape b): while points are open or a re-check runs, the notice
+    // names them at EVERY download; "don't show again" / session-once apply only when
+    // nothing is open.
+    const informing = recheck.pending || downloadPoints.open;
     // #789 / F2-1: once per document set (this flow) per browser session.
-    if (hideNotice || predownloadNoticeSeen(clState?.applicationId ?? flowId)) {
+    if (!informing && (hideNotice || predownloadNoticeSeen(clState?.applicationId ?? flowId))) {
       if (format === "docx") void handleDownloadDocx();
       else void handleDownloadPdf();
       return;
     }
     setDownloadNotice({ canSuppress: true, format });
+  }
+
+  // ADR-107 (DL-3): „Punkte ansehen" — the review tab (desktop) or sheet (phone), on the card.
+  function showOpenPoints() {
+    setDownloadNotice(null);
+    if (window.matchMedia("(min-width: 768px)").matches) {
+      setPanelOpen(true);
+      if (activeSidebarTab === "edit" && bodyDirty) setPendingNav({ kind: "tab", id: "review" });
+      else switchTab("review");
+    } else {
+      setReviewSheetNonce((n) => (n ?? 0) + 1);
+    }
+    scrollToOpenPoints();
   }
 
   // #737: a new letter version drops a body edit (the regenerate modal is a new
@@ -1152,7 +1148,7 @@ export default function CoverLetterPage({
                 flowId={flowId}
                 activeDoc="cover-letter"
                 documentLanguage={clState?.documentLanguage ?? null}
-                draftOpenCount={holdCount}
+                draftOpenCount={draftOpenCount}
               />
             }
             pinnedFooter={
@@ -1160,7 +1156,13 @@ export default function CoverLetterPage({
                 onDownloadPdf={() => void requestDownload("pdf")}
                 onDownloadDocx={() => void requestDownload("docx")}
                 downloadDisabled={downloading || phase !== "ready"}
-                holdCount={holdCount}
+                pointsNotice={
+                  <OpenPointsInlineNotice
+                    info={downloadPoints}
+                    checking={recheck.pending}
+                    onShowPoints={showOpenPoints}
+                  />
+                }
                 signature={{
                   available: signatureAvailable,
                   kindDefaultOn: signatureKindDefaultOn,
@@ -1180,7 +1182,17 @@ export default function CoverLetterPage({
             atsPanel={renderReviewSurface("sheet")}
             fineTuneSurface={renderContentTab("sheet")}
             onDownloadPdf={() => void requestDownload("pdf")}
-            downloadHoldCount={holdCount}
+            downloadNotice={
+              recheck.pending || downloadPoints.open ? (
+                <OpenPointsInlineNotice
+                  info={downloadPoints}
+                  checking={recheck.pending}
+                  onShowPoints={showOpenPoints}
+                  testid="mobile-download-points"
+                />
+              ) : null
+            }
+            openReviewNonce={reviewSheetNonce}
             openFineTuneNonce={fineTuneNonce}
             suspended={mobileLocating}
             openCount={!reviewLoading ? group1Count : null}
@@ -1207,6 +1219,10 @@ export default function CoverLetterPage({
               canSuppress={downloadNotice.canSuppress}
               format={downloadNotice.format}
               setKey={clState?.applicationId ?? flowId}
+              openPoints={downloadPoints}
+              checking={recheck.pending}
+              documentKind="cover-letter"
+              onShowPoints={showOpenPoints}
               onConfirm={(dontShowAgain) => {
                 if (dontShowAgain) void setHidePredownloadNotice(true);
                 const format = downloadNotice.format;

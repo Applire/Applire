@@ -179,7 +179,7 @@ describe("ADR-090 cl. 1 — one layout, no mode switch", () => {
   it("ADR-099 cl. 3: the verdict carries the one-question line; no coverage line, no progress bar", () => {
     renderSurface();
     expect(screen.getByTestId("review-verdict-sub").textContent).toBe(
-      "Each point asks you one question. Your answer settles it – then Applire checks the document again.",
+      "Each point asks you one question. Your answer settles it – then Applire checks the document again. You can download at any time.",
     );
     expect(screen.queryByTestId("review-coverage")).toBeNull();
     expect(screen.queryByTestId("review-progress")).toBeNull();

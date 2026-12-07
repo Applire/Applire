@@ -30,6 +30,8 @@ import { vi, describe, it, expect } from "vitest";
 import { withIntl } from "@/lib/test-utils/with-intl";
 import { DocumentIdentityBar } from "../DocumentIdentityBar";
 import { DocumentExportFooter } from "../DocumentExportFooter";
+import { OpenPointsInlineNotice } from "../OpenPointsAtDownload";
+import type { DownloadPoints } from "@/lib/review-groups";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -228,28 +230,68 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
   });
 });
 
-describe("DocumentExportFooter — loop-end hold", () => {
-  it("disables PDF and Word and shows the hint while open points are undecided", () => {
+describe("DocumentExportFooter — ADR-107: a download is never refused; the person is informed", () => {
+  const OPEN: DownloadPoints = {
+    open: true,
+    count: 2,
+    unreviewed: false,
+    points: [
+      { kind: "code", key: "oracle.figure", subjects: ["30 %"], text: "senkte die Produktionszeit um 30 %", point: true },
+      { kind: "finding", text: "x", plain: "Dein Profil belegt diese Zahl nicht.", point: true },
+    ],
+  };
+
+  it("(a) names the open points above the buttons, links to the card, and the buttons stay on", () => {
     const onDownloadPdf = vi.fn();
-    render(withIntl(<DocumentExportFooter onDownloadPdf={onDownloadPdf} onDownloadDocx={vi.fn()} holdCount={3} />));
+    const onShowPoints = vi.fn();
+    render(
+      withIntl(
+        <DocumentExportFooter
+          onDownloadPdf={onDownloadPdf}
+          onDownloadDocx={vi.fn()}
+          pointsNotice={<OpenPointsInlineNotice info={OPEN} onShowPoints={onShowPoints} />}
+        />,
+      ),
+    );
     const pdf = screen.getByTestId("document-download-btn") as HTMLButtonElement;
-    expect(pdf.disabled).toBe(true);
-    expect((screen.getByTestId("document-download-docx-btn") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByTestId("document-download-hold").textContent).toContain("3");
+    expect(pdf.disabled).toBe(false);
+    expect((screen.getByTestId("document-download-docx-btn") as HTMLButtonElement).disabled).toBe(false);
+    const notice = screen.getByTestId("document-download-points");
+    expect(notice.textContent).toContain("2 points are still open");
+    expect(notice.textContent).toContain("you can download anyway");
+    expect(screen.getByTestId("document-download-points-list").querySelectorAll("li")).toHaveLength(2);
+    expect(notice.textContent).toContain("Dein Profil belegt diese Zahl nicht.");
+    fireEvent.click(screen.getByTestId("document-download-points-show"));
+    expect(onShowPoints).toHaveBeenCalledTimes(1);
     fireEvent.click(pdf);
-    expect(onDownloadPdf).not.toHaveBeenCalled();
+    expect(onDownloadPdf).toHaveBeenCalledTimes(1);
   });
 
-  it("shows no hint and enables the buttons without a hold", () => {
-    render(withIntl(<DocumentExportFooter onDownloadPdf={vi.fn()} holdCount={null} />));
+  it("shows nothing and enables the buttons with no open point", () => {
+    render(
+      withIntl(
+        <DocumentExportFooter
+          onDownloadPdf={vi.fn()}
+          pointsNotice={<OpenPointsInlineNotice info={{ open: false, count: 0, points: [], unreviewed: false }} />}
+        />,
+      ),
+    );
     expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByTestId("document-download-hold")).toBeNull();
+    expect(screen.queryByTestId("document-download-points")).toBeNull();
   });
 
-  it("MD-G9 (D-4): holdCount 0 = the saved change is still being checked", () => {
-    render(withIntl(<DocumentExportFooter onDownloadPdf={vi.fn()} onDownloadDocx={vi.fn()} holdCount={0} />));
-    expect(screen.getByTestId("document-download-hold").textContent).toContain("still checking");
-    expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(true);
+  it("MD-G9 (D-4): while the saved change is re-checked it says so, and the buttons stay on", () => {
+    render(
+      withIntl(
+        <DocumentExportFooter
+          onDownloadPdf={vi.fn()}
+          onDownloadDocx={vi.fn()}
+          pointsNotice={<OpenPointsInlineNotice info={OPEN} checking />}
+        />,
+      ),
+    );
+    expect(screen.getByTestId("document-download-points").textContent).toContain("still checking");
+    expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("shows the draft badge in the identity bar only with open points", () => {

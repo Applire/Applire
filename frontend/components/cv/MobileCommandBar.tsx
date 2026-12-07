@@ -31,8 +31,13 @@ interface MobileCommandBarProps {
   fineTuneSurface: ReactNode;
   /** Wired to the CV page's requestDownload() / PreDownloadNotice path. */
   onDownloadPdf: () => void;
-  /** Loop end: undecided review points → the server holds the download; the button is disabled. */
-  downloadHoldCount?: number | null;
+  /**
+   * ADR-107 (DL-3, shape a): the lasting notice that names the open points, shown above
+   * the bar. The download button is never disabled for a review reason.
+   */
+  downloadNotice?: ReactNode;
+  /** ADR-107: bumped by "Punkte ansehen" — opens the review sheet (the card). */
+  openReviewNonce?: number;
   /**
    * #667 (ADR-081 cl. 3 amended 2026-09-11): an increasing counter the CV page
    * bumps when the review surface's fourth handle is used. Switches from the
@@ -97,7 +102,8 @@ export function MobileCommandBar({
   atsPanel,
   fineTuneSurface,
   onDownloadPdf,
-  downloadHoldCount = null,
+  downloadNotice,
+  openReviewNonce,
   openFineTuneNonce,
   suspended = false,
   openCount = null,
@@ -107,7 +113,6 @@ export function MobileCommandBar({
   const t = useTranslations("commandBar");
   const tCommon = useTranslations("common");
   const tReview = useTranslations("documentReview");
-  const tDoc = useTranslations("document");
   const [sheet, setSheet] = useState<ActiveSheet>(null);
   // Every way out of the Fine-tune sheet passes the page's draft question.
   const changeSheet = useCallback(
@@ -132,6 +137,15 @@ export function MobileCommandBar({
     setSheet("fineTune");
   }, [openFineTuneNonce]);
 
+  // ADR-107: "Punkte ansehen" from a download notice opens the review sheet (the card).
+  const seenReviewNonce = useRef<number | undefined>(openReviewNonce);
+  useEffect(() => {
+    if (openReviewNonce === undefined) return;
+    if (seenReviewNonce.current === openReviewNonce) return;
+    seenReviewNonce.current = openReviewNonce;
+    changeSheet("ats");
+  }, [openReviewNonce, changeSheet]);
+
   // Close the open sheet on Escape (parity with the other overlays).
   useEffect(() => {
     if (!sheet || suspended) return;
@@ -147,6 +161,11 @@ export function MobileCommandBar({
 
   return (
     <>
+      {downloadNotice && (
+        <div data-testid="mobile-download-notice" className="md:hidden flex-shrink-0 max-h-[30vh] overflow-y-auto border-t border-outline-variant bg-surface-bright px-3 pt-2.5">
+          {downloadNotice}
+        </div>
+      )}
       <div
         data-testid="mobile-command-bar"
         className="md:hidden flex-shrink-0 flex items-stretch gap-2 border-t border-outline-variant bg-surface-bright px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
@@ -192,14 +211,6 @@ export function MobileCommandBar({
           type="button"
           data-testid="command-download"
           onClick={onDownloadPdf}
-          disabled={downloadHoldCount !== null}
-          title={
-            downloadHoldCount === null
-              ? undefined
-              : downloadHoldCount === 0
-                ? tDoc("downloadChecking")
-                : tDoc("downloadHeld", { count: downloadHoldCount })
-          }
           className="flex flex-[1.4] flex-col items-center justify-center gap-1 rounded-xl bg-primary py-2 text-white shadow-sm hover:shadow-md active:scale-95 transition disabled:opacity-50 disabled:pointer-events-none"
         >
           <Download className="w-5 h-5" aria-hidden="true" />

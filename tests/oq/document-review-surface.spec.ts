@@ -258,10 +258,10 @@ test.describe('E058/ADR-090 cl. 1 — ONE layout, no mode switch', () => {
       (await page.locator('[data-testid^="review-fallback-"][data-counted="true"]').count()) +
       (await page.getByTestId('review-unknown').count());
     expect(rendered).toBe(stated);
-    // GB-20: the headline's two lines (holds the download / to look at) add up to it.
-    const hold = Number(await page.getByTestId('review-verdict').getAttribute('data-hold'));
+    // GB-20 / ADR-107: the headline's two lines (to decide / to look at) add up to it.
+    const decide = Number(await page.getByTestId('review-verdict').getAttribute('data-decide'));
     const look = Number(await page.getByTestId('review-verdict').getAttribute('data-look'));
-    expect(hold + look).toBe(stated);
+    expect(decide + look).toBe(stated);
   });
 });
 

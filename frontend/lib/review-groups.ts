@@ -916,11 +916,16 @@ export function isOpenPointNote(n: CheckNote): boolean {
   return n.kind === "code" && POINT_KEY_PREFIXES.some((p) => (n.key ?? "").startsWith(p));
 }
 
-/** DH-1: the reviewer's advice classes — shown on the card, never holding the download. */
+/** DH-1: the reviewer's advice classes — shown on the card, never a point. */
 const ADVICE_TAGS = ["coverage", "form"];
 
 function isAdviceTag(n: CheckNote): boolean {
-  return n.kind === "finding" && ADVICE_TAGS.includes((n.tag ?? "").trim().toLowerCase());
+  if (n.kind !== "finding") return false;
+  const tag = (n.tag ?? "").trim().toLowerCase();
+  if (ADVICE_TAGS.includes(tag)) return true;
+  // #871 (ADR-107 cl. 3): an untagged minor note of a clean verdict is advice — the
+  // producer's own mark, never inferred from the row status.
+  return tag === "" && (n.severity ?? "").trim().toLowerCase() === "minor";
 }
 
 /**
@@ -941,51 +946,66 @@ export interface OpenPointsRow {
   acknowledged: boolean;
 }
 
+/** ADR-107: what the download notices name — the points open on this document. */
+export interface DownloadPoints {
+  /** Undecided open points (or an unreviewed last change) — the notices show them. */
+  open: boolean;
+  /** How many (`details_params.count`, else the marked notes; an unreviewed change: its passages). */
+  count: number;
+  /** The lines the notices list (the card's points), in the card's order. */
+  points: CheckNote[];
+  /** The open state is "changed after the last check" (no point lines of its own). */
+  unreviewed: boolean;
+}
+
 /**
- * Loop end: the backend HOLDS the CV download (409 `open_points_undecided`) while the reviewed
- * final draft's `terminal-review` check is `terminal-review-open` and the person has not kept
- * THESE points (`kept` on `send:terminal-review`, basis = `open_points_hash`). Computed once here
- * so every CV download surface reads the same answer as the server.
+ * ADR-107 (founder ruling DL-1): a download is never refused; the person is informed. The
+ * points the notices name while the reviewed final draft's `terminal-review` check is
+ * `terminal-review-open` and the person has not kept THESE points (`kept` on
+ * `send:terminal-review`, basis = `open_points_hash`), or while a change no review read is
+ * not acknowledged. Computed once here so every download surface reads the same answer.
  */
-export function openPointsHold(
+export function openPointsAtDownload(
   report: ATSReport | null | undefined,
   reviewState: ReviewState | null | undefined,
-): { held: boolean; count: number } {
+): DownloadPoints {
+  const none: DownloadPoints = { open: false, count: 0, points: [], unreviewed: false };
   const terminal = (report?.checks ?? []).find((c) => baseId(c.id) === "terminal-review");
-  // MD-G9: a draft no review read holds too — the "changed after the last check" card
-  // (decided on `unreviewed_changes_hash`, its own "Passt so").
   if (
     terminal &&
     (terminal.details_key === "terminal-review-unverified" || terminal.details_key === "terminal-review-unverified-clean")
   ) {
-    if (isUnreviewedAcknowledged(terminal, reviewState)) return { held: false, count: 0 };
+    if (isUnreviewedAcknowledged(terminal, reviewState)) return none;
     const changed = terminal.unreviewed_changes?.length ?? 0;
-    return { held: true, count: changed > 0 ? changed : 1 };
+    return { open: true, count: changed > 0 ? changed : 1, points: [], unreviewed: true };
   }
   const check = terminal && terminal.details_key === "terminal-review-open" ? terminal : undefined;
-  if (!check || isOpenPointsAcknowledged(check, reviewState)) return { held: false, count: 0 };
+  if (!check || isOpenPointsAcknowledged(check, reviewState)) return none;
+  const points = (check.notes ?? []).filter((n) => n.key === "more" || isOpenPointNote(n));
   const raw = check.details_params?.count;
   const n = typeof raw === "number" ? raw : Number(raw);
-  const fromNotes = (check.notes ?? []).filter(isOpenPointNote).length;
-  return { held: true, count: Number.isFinite(n) && n > 0 ? n : fromNotes };
+  const fromNotes = points.filter((x) => x.key !== "more").length;
+  const count = Number.isFinite(n) && n > 0 ? n : fromNotes;
+  if (count <= 0) return none;
+  return { open: true, count, points, unreviewed: false };
 }
 
 /**
- * GB-20 — the headline's count split into what holds the download and what is only
- * to look at. The count is ADR-099's (`buildDeliveryView().count`, unchanged); the
- * hold is the number the download hint, the documents list, the refused download and
- * the agent door name (`openPointsHold`). The hold never exceeds the count (a lone
- * unverified row names its changed passages in the hint, one row in the headline),
- * and a held download is never told "ready", even on a count of 0.
+ * GB-20, re-cut by ADR-107 (DL-3) — the headline's count split into the points to decide
+ * and the ones only to look at. The count is ADR-099's (`buildDeliveryView().count`,
+ * unchanged); the points to decide are the ones the download notices name
+ * (`openPointsAtDownload`). They never exceed the count (a lone unverified row names its
+ * changed passages in the notice, one row in the headline), and open points are never
+ * told "ready", even on a count of 0.
  */
 export function headlineSplit(
   count: number,
-  hold: { held: boolean; count: number },
-): { hold: number; look: number } {
-  if (!hold.held) return { hold: 0, look: count };
-  if (count <= 0) return { hold: Math.max(hold.count, 1), look: 0 };
-  const h = Math.max(1, Math.min(hold.count, count));
-  return { hold: h, look: count - h };
+  points: { open: boolean; count: number },
+): { decide: number; look: number } {
+  if (!points.open) return { decide: 0, look: count };
+  if (count <= 0) return { decide: Math.max(points.count, 1), look: 0 };
+  const d = Math.max(1, Math.min(points.count, count));
+  return { decide: d, look: count - d };
 }
 
 export function isUnreviewedAcknowledged(check: ATSCheck, reviewState: ReviewState | null | undefined): boolean {
@@ -1059,7 +1079,7 @@ export interface DeliveryView {
    * GB-26 — the optional "still missing" note of the final review: posting terms the
    * profile backs that the delivered document does not use word for word
    * (`cv.missing_terms` / `letter.missing_terms`, kind `note`). Shown on any card state;
-   * never a point, never counted, never holding (ADR-099 counting rule unchanged).
+   * never a point, never counted (ADR-099 counting rule unchanged).
    */
   missingTerms: { key: string; terms: string[] } | null;
   /** "N Prüfungen bestanden" — passed checks + class-F rows the loop handled (cl. 3). */
@@ -1193,6 +1213,24 @@ export function buildDeliveryView(inputs: DeliveryInputs): DeliveryView {
     // never silently absent (ADR-079 cl. 4, ADR-099 cl. 3). Only a not-applicable
     // check stamped otherwise (S: nothing to do) stays off the surface.
     if (c.status === "not_applicable" && c.delivery_class !== "U") continue;
+    // #871 (ADR-107 cl. 6): a stored clean verdict with truth points is a `pass` row with
+    // `terminal-review-open` — its card is read BEFORE the pass shortcut, or no card shows.
+    if (
+      c.resolver === "decide_open" &&
+      baseId(c.id) === "terminal-review" &&
+      !openPoints &&
+      effectiveClass(c.delivery_class, c.resolver, loopClean, degraded) === "A"
+    ) {
+      const raw = c.details_params?.count;
+      const n = typeof raw === "number" ? raw : Number(raw);
+      const fromNotes = (c.notes ?? []).filter(isOpenPointNote).length;
+      openPoints = {
+        check: c,
+        count: Number.isFinite(n) && n > 0 ? n : fromNotes,
+        acknowledged: isOpenPointsAcknowledged(c, inputs.reviewState),
+      };
+      continue;
+    }
     if (c.status === "pass" && c.delivery_class !== "U") {
       passed += 1;
       if (baseId(c.id) === "terminal-review" && c.details_key === "terminal-review-advice" && (c.notes?.length ?? 0) > 0) {
@@ -1221,17 +1259,6 @@ export function buildDeliveryView(inputs: DeliveryInputs): DeliveryView {
       translate.push(item);
       continue;
     }
-    if (eff === "A" && c.resolver === "decide_open" && baseId(c.id) === "terminal-review" && !openPoints) {
-      const raw = c.details_params?.count;
-      const n = typeof raw === "number" ? raw : Number(raw);
-      const fromNotes = (c.notes ?? []).filter(isOpenPointNote).length;
-      openPoints = {
-        check: c,
-        count: Number.isFinite(n) && n > 0 ? n : fromNotes,
-        acknowledged: isOpenPointsAcknowledged(c, inputs.reviewState),
-      };
-      continue;
-    }
     // A failed check that is unclassified (a legacy report, or a kind the
     // registry does not know) or class A without a dedicated card: today's row,
     // counted — never hidden (cl. 2: None is never S). cl. 12: no server prose.
@@ -1241,9 +1268,9 @@ export function buildDeliveryView(inputs: DeliveryInputs): DeliveryView {
   // Gate-blockers delivery run (c1fab07c): on a document the user's own agent wrote
   // (RULING D-AG1) Applire's writing loop never runs, so a "Neu erstellen" row (a
   // class-F residue no loop fixed, a critic that did not answer) is no point on THIS
-  // document: nothing holds it and the person cannot clear it here. Shown, not
-  // counted — the headline, the tab and the badge say what the hold, the documents
-  // list and the agent door say (fix round 3 item 6 precedent).
+  // document: it is no point and the person cannot clear it here. Shown, not
+  // counted — the headline, the tab and the badge say what the download notices, the
+  // documents list and the agent door say (fix round 3 item 6 precedent).
   if (atsReport?.delivery?.authored_by_agent === true) {
     for (const u of unknown) if (u.resolver === "regenerate") u.counted = false;
   }

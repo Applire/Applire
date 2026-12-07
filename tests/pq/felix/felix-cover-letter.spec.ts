@@ -202,16 +202,16 @@ test.describe("Felix — Cover letter: generate, navigate, edit, restyle (PQ)", 
     await page.waitForURL(`**/flow/${flowId}/cv`);
   });
 
-  // MD-G9 / RULING D-2: a letter whose terminal review left open points is held —
-  // the download stays disabled until the person decides them on the card.
-  test("US-CL06: PDF download is enabled once the person decides the open points", async ({
+  // ADR-107 (DL-1): a letter whose terminal review left open points downloads at any
+  // time; a notice names the points until the person decides them on the card.
+  test("US-CL06: PDF download is enabled and the open points are named until the person decides", async ({
     page,
   }) => {
     await setupCoverLetter(page);
     const download = page.getByTestId("document-download-btn");
     await expect(download).toBeVisible();
-    await expect(download).toBeDisabled();
-    await expect(page.getByTestId("document-download-hold")).toBeVisible();
+    await expect(download).toBeEnabled();
+    await expect(page.getByTestId("document-download-points")).toBeVisible();
 
     await page.getByTestId("sidebar-tab-review").click();
     const card = page.getByTestId("review-open-points");
@@ -220,7 +220,7 @@ test.describe("Felix — Cover letter: generate, navigate, edit, restyle (PQ)", 
     await expect(page.getByTestId("review-open-points-decided")).toBeVisible();
 
     await expect(download).toBeEnabled({ timeout: 15000 });
-    await expect(page.getByTestId("document-download-hold")).toHaveCount(0);
+    await expect(page.getByTestId("document-download-points")).toHaveCount(0);
   });
 
   test("US-CL07: body section is editable and saves", async ({ page }) => {

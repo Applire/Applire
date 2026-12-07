@@ -49,19 +49,19 @@ export interface DocumentItem {
     status: string;
     created_at: string;
     expires_at: string;
-    /** DH item 3: undecided open points holding the letter's download, else null. */
+    /** DH item 3: the letter's undecided open points (ADR-107: informs), else null. */
     open_points?: number | null;
   } | null;
   /**
-   * DH item 3 (Sorbet invite-gate): the undecided open points that hold this row's
-   * document (the server's hold predicate and count), else null. A held document is
-   * a draft, never "Bereit" — its download answers 409 until the points are decided.
+   * DH item 3 (Sorbet invite-gate): the undecided open points of this row's document
+   * (the server's open-points predicate and count), else null. A document with open
+   * points is a draft, never "Bereit" ("nothing open"); its download still works (ADR-107).
    */
   open_points?: number | null;
 }
 
 /** DH item 3: a ready document whose open points are still undecided. */
-function heldCount(item: { status: string; open_points?: number | null }): number {
+function openPointsCount(item: { status: string; open_points?: number | null }): number {
   return item.status === "ready" && typeof item.open_points === "number" && item.open_points > 0 ? item.open_points : 0;
 }
 
@@ -149,7 +149,7 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
   const filtered = useMemo(() => {
     let rows = [...items];
 
-    if (statusFilter === "ready")      rows = rows.filter((r) => r.status === "ready" && heldCount(r) === 0);
+    if (statusFilter === "ready")      rows = rows.filter((r) => r.status === "ready" && openPointsCount(r) === 0);
     if (statusFilter === "generating") rows = rows.filter((r) => r.status === "generating" || r.status === "pending");
     if (statusFilter === "expiring")   rows = rows.filter((r) => r.status === "ready" && daysUntilExpiry(r.expires_at) <= 7);
 
@@ -254,7 +254,7 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
               filtered.map((item) => {
                 const days = daysUntilExpiry(item.expires_at);
                 const isReady = item.status === "ready";
-                const held = heldCount(item);
+                const held = openPointsCount(item);
                 const isGenerating = item.status === "generating" || item.status === "pending";
                 // 789:187: a letter with no CV for its posting is its own row.
                 const isLetter = item.kind === "cover_letter";
@@ -301,8 +301,8 @@ export function DocumentsTable({ items, total, page, pageSize, onPageChange }: D
                                   : null
                               }
                               label={
-                                item.cover_letter.status === "ready" && heldCount(item.cover_letter) > 0
-                                  ? `${t("typeLetter")} · ${tDoc("draftBadge", { count: heldCount(item.cover_letter) })}`
+                                item.cover_letter.status === "ready" && openPointsCount(item.cover_letter) > 0
+                                  ? `${t("typeLetter")} · ${tDoc("draftBadge", { count: openPointsCount(item.cover_letter) })}`
                                   : item.cover_letter.status === "ready"
                                   ? t("letterReady")
                                   : item.cover_letter.status === "failed"

@@ -1831,7 +1831,7 @@
       "codeHeadingLetter": "Im fertigen Anschreiben außerdem offen:",
       "more": "… und {count} weitere.",
       "adviceHeading": "Optional – kannst Du so lassen:",
-      "anchorNotFound": "Bezieht sich auf Text, der so nicht in Deinem Dokument steht. Hält den Download nicht auf.",
+      "anchorNotFound": "Bezieht sich auf Text, der so nicht in Deinem Dokument steht.",
       "findingGeneric": "Ein Hinweis der Schlussprüfung – sieh Dir das Dokument an dieser Stelle selbst an.",
       "code": {
         "cv-claim_missing": "„{term}“ belegt Dein Profil, im Lebenslauf fehlt es.",
@@ -2019,7 +2019,15 @@
     "docxNotice": "Die Wahrheits- und ATS-Prüfung bezieht sich auf die Datei zum Zeitpunkt des Exports — Änderungen, die du danach in Word vornimmst, werden nicht erneut geprüft.",
     "dontShowAgain": "Nicht mehr anzeigen",
     "cancel": "Abbrechen",
-    "download": "Herunterladen"
+    "download": "Herunterladen",
+    "pointsTitle": "{count, plural, one {# Punkt ist offen} other {# Punkte sind offen}}",
+    "pointsBodyCv": "{count, plural, one {Die Schlussprüfung hat in diesem Lebenslauf einen Punkt gefunden, über den Du noch nicht entschieden hast:} other {Die Schlussprüfung hat in diesem Lebenslauf # Punkte gefunden, über die Du noch nicht entschieden hast:}}",
+    "pointsBodyLetter": "{count, plural, one {Die Schlussprüfung hat in diesem Anschreiben einen Punkt gefunden, über den Du noch nicht entschieden hast:} other {Die Schlussprüfung hat in diesem Anschreiben # Punkte gefunden, über die Du noch nicht entschieden hast:}}",
+    "unreviewedBody": "Deine letzte Änderung hat noch keine Prüfung gelesen. Du kannst sie unter „Prüfen“ bestätigen oder prüfen lassen.",
+    "checkingTitle": "Applire prüft Deine Änderung noch",
+    "checkingBody": "Du kannst die gespeicherte Fassung trotzdem herunterladen. Ob danach Punkte offen sind, zeigt Dir Applire, sobald die Prüfung fertig ist.",
+    "showPoints": "Punkte ansehen",
+    "downloadAnyway": "Trotzdem herunterladen"
   },
   "review": {
     "titleExtraction": "Das haben wir aus deinem Lebenslauf gelesen",
@@ -2151,7 +2159,14 @@
     "navCoverLetter": "Anschreiben",
     "navAriaLabel": "Dokument wählen",
     "downloadPdf": "PDF herunterladen",
-    "downloadHeld": "Herunterladen geht, sobald Du {count, plural, one {den offenen Punkt} other {die # offenen Punkte}} entschieden hast.",
+    "openPoints": {
+      "title": "{count, plural, one {# Punkt ist noch offen} other {# Punkte sind noch offen}}",
+      "lead": "– Du kannst trotzdem herunterladen:",
+      "unreviewed": "Deine letzte Änderung hat noch keine Prüfung gelesen.",
+      "checking": "Applire prüft Deine Änderung gerade noch. Du kannst die gespeicherte Fassung trotzdem herunterladen.",
+      "show": "Punkte ansehen ↑",
+      "elsewhere": "{count, plural, one {# offener Punkt} other {# offene Punkte}} – ansehen"
+    },
     "draftBadge": "Entwurf · {count, plural, one {# offener Punkt} other {# offene Punkte}}",
     "downloadDocx": ".docx herunterladen",
     "matchScoreLabel": "Profil-Match",
@@ -2181,7 +2196,7 @@
     "signatureSaveError": "Die Einstellung konnte nicht gespeichert werden.",
     "docxScopeCaption": "Word-Datei: Geprüft ist der Stand beim Export — was du danach in Word änderst, prüfen wir nicht.",
     "validUntilHint": "Danach wird dieses Dokument automatisch gelöscht — dein Profil bleibt.",
-    "downloadChecking": "Applire prüft Deine Änderung gerade noch – versuche es in ein paar Sekunden noch einmal."
+    "downloadChecking": "Applire prüft Deine Änderung gerade noch."
   },
   "commandBar": {
     "atsChecks": "Prüfung",
@@ -2286,11 +2301,11 @@
     "cardEmployerSentence": "„{term}“ steht nur in Sätzen über das Unternehmen, bei dem Du Dich bewirbst – wahrscheinlich beschreibt es dessen Geschäft, nicht Deine Erfahrung. Klingt es dort doch wie Deine eigene Erfahrung, nimm es heraus oder bearbeite die Stelle.",
     "loading": "Prüfung wird geladen …",
     "delivery": {
-      "headlineHold": "{count, plural, one {Download wartet auf # Punkt} other {Download wartet auf # Punkte}}",
+      "headlineDecide": "{count, plural, one {# Punkt zum Entscheiden} other {# Punkte zum Entscheiden}}",
       "headlineReady": "Download bereit",
       "headlineLook": "{count, plural, one {# Punkt zum Ansehen} other {# Punkte zum Ansehen}}",
       "headlineLookMore": "{count, plural, one {# weiterer Punkt zum Ansehen} other {# weitere Punkte zum Ansehen}}",
-      "headlineSub": "Jeder Punkt stellt Dir eine Frage. Deine Antwort erledigt ihn – danach prüft Applire das Dokument neu.",
+      "headlineSub": "Jeder Punkt stellt Dir eine Frage. Deine Antwort erledigt ihn – danach prüft Applire das Dokument neu. Herunterladen kannst Du jederzeit.",
       "clear": "Nichts braucht Dich mehr – das Dokument ist versandbereit.",
       "cardKind": "Im Dokument, aber so nicht in Deinem Profil",
       "qStation": "Wohin gehört das?",

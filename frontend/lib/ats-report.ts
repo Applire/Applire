@@ -122,8 +122,8 @@ export type CheckNote = {
   point?: boolean;
   /**
    * DH-1 (founder ruling 2026-11-25): the final reviewer's class of a finding —
-   * `truth` holds the download, `coverage` / `form` are advice (`advice: true`, never a
-   * point, never holding). Absent on rows stored before the class existed (= truth).
+   * `truth` is a point, `coverage` / `form` are advice (`advice: true`, never a point).
+   * Absent on rows stored before the class existed (= truth).
    */
   tag?: string | null;
   advice?: boolean;
@@ -134,6 +134,12 @@ export type CheckNote = {
    */
   anchor?: string | null;
   anchor_found?: boolean | null;
+  /**
+   * #871 (ADR-107 cl. 3): `"minor"` on a finding taken from a CLEAN verdict's minor issues —
+   * untagged and minor, it is advice, not a point. Absent everywhere else (never inferred
+   * from the row's status).
+   */
+  severity?: string | null;
   /** DH item 2: the group-1 row a truth point is (`oracle:…` / `ats:…`), so it is counted once. */
   finding_key?: string | null;
 };
