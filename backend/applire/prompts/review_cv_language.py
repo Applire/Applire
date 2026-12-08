@@ -63,7 +63,7 @@ import json
 
 from applire.prompts.review_severity import review_output_schema
 
-CV_LANGUAGE_REVIEW_SYSTEM_PROMPT = """\
+_CV_LANGUAGE_REVIEW_BASE = """\
 You are a language reviewer for an AI-generated, tailored CV draft represented as JSON.
 The draft is prose only (ADR-067): a professional `summary`, `work` entries (each an
 `id` with `bullets`, nested `projects` and sometimes an `industry_context` line and a
@@ -135,7 +135,7 @@ Approve only if summary, all bullets (work AND project), every `industry_context
 NAMES may stay — they are often proper nouns).
 """
 
-CV_LANGUAGE_REFINEMENT_PROMPT = """\
+_CV_LANGUAGE_REFINEMENT_BASE = """\
 You rewrite a tailored CV prose draft into a required language.
 You receive (1) a previous draft — `summary`, `work` entries (each an `id` with
 `bullets`, nested `projects` and sometimes an `industry_context` and a `budget_managed`
@@ -172,6 +172,24 @@ every term in POSTING TERMS (the job posting's own words). Translating one ("Sch
 Management") is a defect, not a fix.
 Output ONLY the corrected CV JSON in the exact same schema — no markdown, no commentary.
 """
+
+
+# bundle C-B (ADR-104, V8): the cv_language sites are wired; cv.language's texts are spliced
+# in (byte-identical to the bases above). The recheck sites use the same two prompts.
+def cv_language_review_system_prompt(rule_set=None) -> str:
+    from applire.rules.legacy import assemble
+
+    return assemble("cv_language:reviewer", _CV_LANGUAGE_REVIEW_BASE, rule_set, kind="cv")
+
+
+def cv_language_refinement_prompt(rule_set=None) -> str:
+    from applire.rules.legacy import assemble
+
+    return assemble("cv_language:corrector", _CV_LANGUAGE_REFINEMENT_BASE, rule_set, kind="cv")
+
+
+CV_LANGUAGE_REVIEW_SYSTEM_PROMPT = cv_language_review_system_prompt()
+CV_LANGUAGE_REFINEMENT_PROMPT = cv_language_refinement_prompt()
 
 
 #: MD6-11 (D-5): the job posting's own terms, handed to both sides of the pass.

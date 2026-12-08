@@ -567,10 +567,15 @@ _ID_NEGATION_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 #: German verb-final shape: the identifier first, then a closed denial phrase
-#: within ~6 words ("Mit ISO 13485 habe ich keine Erfahrung").
+#: within ~6 words ("Mit ISO 13485 habe ich keine Erfahrung"). MD-RR21 (2026-12-06): also
+#: the gap ladder's own taught gap-first form, "X is new to me" / "X ist (für mich) neu
+#: (für mich)" — 12 of the 13 deniedTermNamed verdicts in 180 measured letter chains were
+#: that form on a named gap's own sentence (``limit_grounding`` already read it as a lack).
 _ID_TRAILING_DENIAL_RE = re.compile(
     r"^(?:\S+\s+){0,6}?(?:keine (?:erfahrung|praxis|kenntnisse)|nicht (?:gearbeitet|vertraut)|"
-    r"nie (?:gearbeitet|eingesetzt)|no (?:experience|exposure)|not part of my)\b",
+    r"nie (?:gearbeitet|eingesetzt)|no (?:experience|exposure)|not part of my|"
+    r"(?:is|are) (?:(?:still|entirely|completely|genuinely|largely) )?new to (?:me|my)|"
+    r"(?:ist|sind) (?:für mich (?:noch )?neu|(?:noch )?neu für mich))\b",
     re.IGNORECASE,
 )
 _ID_CUE_WINDOW_WORDS = 8

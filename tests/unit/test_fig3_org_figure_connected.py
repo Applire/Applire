@@ -65,8 +65,14 @@ def test_one_home_per_fact_at_the_writer_and_the_corrector():
 def test_every_writer_keeps_a_figure_on_its_own_achievement():
     """#856: a figure the profile states on its own is never written as the result
     of another statement's work; the connection needs ONE statement holding both."""
-    for prompt in (cv_tailoring.SYSTEM_PROMPT, cv_tailoring.V2_SYSTEM_PROMPT,
-                   cv_segmented.WORK_SECTION_SYSTEM_PROMPT):
+    for prompt in (cv_tailoring.SYSTEM_PROMPT, cv_segmented.WORK_SECTION_SYSTEM_PROMPT):
         p = _flat(prompt)
         assert "another statement's work" in p
         assert "SAME entry as the work" not in p
+    # ADR-104 bundle C-A: the v2 writer states GB-31's bar (the judge's): the same role's work
+    # may stand beside its result, a cause the profile does not record is never written, and a
+    # figure never goes into another role's or project's bullet.
+    p = _flat(cv_tailoring.V2_SYSTEM_PROMPT)
+    assert "never put a figure into a bullet about another role's or project's work" in p
+    assert "Never write that the work CAUSED the result" in p
+    assert "SAME entry as the work" not in p

@@ -201,7 +201,9 @@ async def _invoke_terminal_review(
 
     provider = AsyncMock()
     provider.aparse_json = AsyncMock(side_effect=_aparse)
-    norm = REGION_NORMS["DACH"]
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
+
+    norm = DocumentFacts.for_document("letter", language="de", pipeline="v2")
 
     with (
         patch("applire.services.cover_letter.review_and_refine",

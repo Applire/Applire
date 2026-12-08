@@ -31,6 +31,7 @@ and makes no LLM call itself. Mirrors the no-LLM style of
 
 import re
 from dataclasses import dataclass
+from typing import Any
 
 _TOKEN_RE = re.compile(r"\b[a-zA-ZÀ-ÿ0-9.#+\-]{2,}\b")
 
@@ -294,18 +295,37 @@ def body_word_count(letter_data: dict | None) -> int:
 
 
 def _render_word_floor_block(word_count: int, word_floor: int) -> str:
+    """v1 ONLY (ADR-104 cl. 2, ruling Q-R4): the WORD FLOOR CHECK block, v1's own copy.
+    v2 has no floor demand since family 1 (SG-24: length is never blocking)."""
     return (
-        "WORD FLOOR CHECK (deterministic, ADR-051 norm registry — never a "
-        "hard-coded number in this prompt):\n"
-        f"The current draft body is {word_count} words, under this letter's "
-        f"{word_floor}-word floor. This is a real issue ONLY when genuinely "
-        "selectable, grounded evidence was left out of the letter. Flag it and "
-        "name the issue 'insufficient selected evidence', instructing the "
-        "writer to add MORE content already grounded in the CANDIDATE SOURCE. "
-        "NEVER instruct padding with generic filler and NEVER invent content "
-        "to reach the floor — a thin, honest letter is preferable to a padded "
-        "or fabricated one."
+        "WORD FLOOR CHECK (deterministic, ADR-051 norm registry — never a hard-coded number in "
+        f"this prompt):\nThe current draft body is {word_count} words, under this letter's "
+        f"{word_floor}-word floor. This is a real issue ONLY when genuinely selectable, "
+        "grounded evidence was left out of the letter. Flag it and name the issue 'insufficient "
+        "selected evidence', instructing the writer to add MORE content already grounded in the "
+        "CANDIDATE SOURCE. NEVER instruct padding with generic filler and NEVER invent content "
+        "to reach the floor — a thin, honest letter is preferable to a padded or fabricated one."
     )
+
+
+#: The per-round measure line of the v2 reviewers (ADR-104 family 1): the body's word
+#: count, counted by code. The rule (the range, the class) is the reviewer's system
+#: wording of ``letter.length``; this line is only the fact it is applied to.
+BODY_WORDS_LINE = "BODY WORDS (counted by code on this draft): {count}"
+
+
+def body_words_reviewer_prompt_fn(base_fn):
+    """Wrap a v2 letter ``reviewer_prompt_fn`` so every round carries the CURRENT draft's
+    body word count (ADR-104 family 1). A prompt that already carries the final round's
+    RENDER MEASURE (which states the count) gets no second line."""
+
+    def fn(source: str, draft: dict) -> str:
+        prompt = base_fn(source, draft)
+        if "RENDER MEASURE (counted by code)" in prompt:
+            return prompt
+        return f"{prompt}\n\n{BODY_WORDS_LINE.format(count=body_word_count(draft))}"
+
+    return fn
 
 
 # ---------------------------------------------------------------------------
@@ -330,7 +350,8 @@ def within_word_budget(letter_data: dict | None, word_budget: int) -> bool:
 
 
 def word_floor_reviewer_prompt_fn(base_fn, word_floor: int):
-    """Wrap a ``reviewer_prompt_fn`` so every ADR-021 review iteration carries a
+    """v1 ONLY (ADR-104 cl. 2; v2 removed it in family 1, SG-24). Wrap a
+    ``reviewer_prompt_fn`` so every ADR-021 review iteration carries a
     deterministic WORD FLOOR CHECK against the CURRENT draft (#272 Task 6).
 
     ADR-051 sets an upper bound only (``letter_body_word_budget``), so a thin
@@ -477,7 +498,7 @@ def vault_role_titles(profile_json: dict | None) -> list[RoleTitle]:
     return titles
 
 
-def render_role_titles_block(titles: list[RoleTitle]) -> str:
+def render_role_titles_block(titles: list[RoleTitle], rule_set: Any = None) -> str:
     """The RECORDED JOB TITLES block — facts, then one narrow rule (#321).
 
     ADR-062 clause 2 applied the way ``render_figure_ownership_block`` applies
@@ -516,25 +537,13 @@ def render_role_titles_block(titles: list[RoleTitle]) -> str:
         if t.cv_form:
             line += f'; the CV states this same title in its language as "{t.cv_form}"'
         lines.append(line)
+    # ADR-104 cl. 4: the rule sentences are the ``titles.names`` entry's reviewer wording.
+    from applire.rules import block_text
+
     lines += [
         "",
-        "Whether a sentence states a TITLE for the candidate is YOUR judgement, "
-        "from the letter's own prose — describing what the candidate is "
-        "responsible for is not a title claim, and must never be flagged as "
-        "one. But where the letter does name the role the candidate holds or "
-        "held at one of their own positions, that name must be one of the "
-        "titles above (or the CV's form listed with it), for that same position, "
-        "character for character. A "
-        "title assembled out of a responsibility, an achievement, a "
-        "certification or a ledger term is ungrounded even though every word "
-        "of it appears somewhere in the vault: set approved=false and name the "
-        "recorded title the writer must use instead.",
-        "This holds in BOTH directions. A title that understates the recorded "
-        "one is as false as one that inflates it — the employer's own record is "
-        "what a reference call or an Arbeitszeugnis returns, and the CV, built "
-        "from this same vault, states the recorded title. Titles are names: "
-        "never ask for one to be translated into the letter's language, and "
-        "never ask for a title this list does not carry.",
+        block_text("titles.names", "block:role_titles", rule_set=rule_set, kind="letter"),
+        block_text("titles.names", "block:role_titles#both", rule_set=rule_set, kind="letter"),
     ]
     return "\n".join(lines)
 
@@ -601,7 +610,7 @@ def employer_stations(profile_json: dict | None, company: str | None) -> list[di
     return out
 
 
-def render_employer_record(stations: list[dict]) -> str:
+def render_employer_record(stations: list[dict], rule_set: Any = None) -> str:
     """One line for the writer's COMPANY & DOMAIN ENGAGEMENT block; ``""`` when the
     candidate has no recorded position at the target employer.
 
@@ -627,9 +636,10 @@ def render_employer_record(stations: list[dict]) -> str:
         "stays with that employer and is never placed here."
     )
     if any(s.get("ended") for s in stations):
-        line += (
-            " An ENDED position is the past: write it in the past tense and within its "
-            "dates (\"as … there from YYYY to YYYY, I …\") — it grounds no present-tense "
-            "knowledge of the employer today (its current teams, systems or ways of working)."
-        )
+        # ADR-104 cl. 4: the ``employer.ended_station`` entry's author wording.
+        from applire.rules import block_text
+
+        ended = block_text("employer.ended_station", "block:employer_record", rule_set=rule_set, kind="letter")
+        if ended:
+            line += " " + ended
     return line

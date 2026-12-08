@@ -984,7 +984,7 @@ async def test_v1_wiring_is_the_043_pipeline_no_short_ids_no_checks(db, monkeypa
     for key in ("checks_fn", "on_checks_settle", "generator_json_schema"):
         assert key not in terminal, key
     assert terminal["max_retries"] == cv_terminal_default()
-    assert _chain(calls, "cv_tailoring")["kwargs"]["generator_system"] is CV_TAILORING_REFINEMENT_PROMPT
+    assert _chain(calls, "cv_tailoring")["kwargs"]["generator_system"] == CV_TAILORING_REFINEMENT_PROMPT
     assert _chain(calls, "cv_tailoring")["kwargs"].get("generator_json_schema") is None
 
 
@@ -1028,15 +1028,15 @@ async def test_v2_wiring_short_ids_v2_prompts_and_checks_reach_the_chains(db, mo
     assert "work [w1]" in prompt and "education [e1]" in prompt and "languages [l1]" in prompt
 
     tailoring = _chain(calls, "cv_tailoring")["kwargs"]
-    assert tailoring["generator_system"] is V2_TAILORING_REFINEMENT_PROMPT
-    assert tailoring["reviewer_system"] is V2_REVIEW_SYSTEM_PROMPT
+    assert tailoring["generator_system"] == V2_TAILORING_REFINEMENT_PROMPT
+    assert tailoring["reviewer_system"] == V2_REVIEW_SYSTEM_PROMPT
 
     terminal = _chain(calls, "cv_terminal_review")["kwargs"]
     assert callable(terminal["checks_fn"])
     assert callable(terminal["on_checks_settle"])
     assert terminal["max_retries"] >= 2
-    assert terminal["reviewer_system"] is V2_TERMINAL_REVIEW_SYSTEM_PROMPT
-    assert terminal["generator_system"] is V2_TAILORING_REFINEMENT_PROMPT
+    assert terminal["reviewer_system"] == V2_TERMINAL_REVIEW_SYSTEM_PROMPT
+    assert terminal["generator_system"] == V2_TAILORING_REFINEMENT_PROMPT
 
 
 @pytest.mark.asyncio

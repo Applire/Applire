@@ -146,8 +146,12 @@
 # Used by: services/cv.py → reviewer.review_and_refine
 
 import json
+from typing import TYPE_CHECKING
 
 from applire.prompts.review_severity import review_output_schema
+
+if TYPE_CHECKING:  # pragma: no cover
+    from applire.rules import RuleSet
 
 # Shared building blocks (v8): ONE definition of the auditor role, the checks
 # and the mandate; two shape doors (prose round / terminal composed round).
@@ -555,15 +559,14 @@ def build_terminal_review_prompt(
 # swap, never for an extra bullet in a role at its ceiling).
 # ---------------------------------------------------------------------------
 
-_V2_BUDGET_RULE = """\
-BUDGET RULE (v2): ROLE BULLET BUDGETS in the source are per-role ceilings that count the
-role's bullets PLUS its nested project bullets, and nothing trims the document after this
-review. Never demand an additional bullet for a role at its ceiling: when evidence is
-missing there, demand a SWAP — name the weaker bullet it should replace, or the related
-bullet it should be merged into. Length is measured by code and raised as a CODE CHECK
-when it is over; never raise a length finding yourself.
+def _budget_rule(rule_set: "RuleSet | None") -> str:
+    """Bundle C-B (ADR-104, V5): the reviewers' BUDGET RULE is cv.role_budget's reviewer
+    wording (it was the module constant ``_V2_BUDGET_RULE``, moved byte-identical)."""
+    from applire.rules.render import block_text
 
-"""
+    text = block_text("cv.role_budget", "block:review_budget_rule", rule_set=rule_set, kind="cv")
+    return text + "\n\n" if text else ""
+
 
 _V2_SHAPE_NOTE_PROSE = """\
 SHAPE NOTE (v2, ADR-094): the draft contains the prose — `summary`, `work` (each entry an
@@ -608,13 +611,15 @@ _V1_DENIAL_BOUNDARY = (
     "text inside STATED LIMITS or any denial record\n"
     "NEVER grounds anything — a concept is never affirmed by its own denial —"
 )
-_V2_DENIAL_BOUNDARY = (
-    "a denial never grounds the concept it\n"
-    "denies, nor anything its statement says the candidate lacks or cannot claim — a concept is\n"
-    "never affirmed by its own denial; but a capability the candidate's own statement names as\n"
-    "something they DO have or did (\"no PSD2 licence work, but I set up least-privilege IAM on\n"
-    "AWS\") is the candidate's own answer and grounds that capability like any profile statement —"
-)
+#: The v2 boundary is the registry entry ``cv.limits`` (reviewer wording, ADR-104 step 0a).
+def _registry_denial_boundary() -> str:
+    from applire.rules.registry import _CV_LIMITS
+    from applire.rules.legacy import CR
+
+    return _CV_LIMITS.reviewer.at(CR)  # type: ignore[union-attr]
+
+
+_V2_DENIAL_BOUNDARY = _registry_denial_boundary()
 assert _CHECKS.count(_V1_DENIAL_BOUNDARY) == 1, "the SKILLS-LIST SCOPE boundary moved — re-anchor"
 #: Sorbet WP-Q7 (ruling Q7-1, 2026-11-16): check 5's title clause names the case the
 #: delivery-2a run 3 reviewer passed four rounds running — the posting's role title as
@@ -626,31 +631,48 @@ _V2_TITLE_CLAUSE = (
     "the posting's role title is the employer's, never the candidate's headline."
 )
 assert _CHECKS.count(_V1_TITLE_CLAUSE) == 1, "check 5's title clause moved \u2014 re-anchor"
-_V2_CHECKS = _CHECKS.replace(_V1_DENIAL_BOUNDARY, _V2_DENIAL_BOUNDARY).replace(
-    _V1_TITLE_CLAUSE, _V2_TITLE_CLAUSE
-)
+_V2_CHECKS_BASE = _CHECKS.replace(_V1_TITLE_CLAUSE, _V2_TITLE_CLAUSE)
 
-V2_REVIEW_SYSTEM_PROMPT = (
-    _AUDITOR_INTRO
-    + _V2_SHAPE_NOTE_PROSE
-    + _V2_BUDGET_RULE
-    + _V2_CHECKS
-    + "\n"
-    + _MANDATE_PROSE
-    + _schema_and_closer(structural_fields=False)
-)
 
-V2_TERMINAL_REVIEW_SYSTEM_PROMPT = (
-    _AUDITOR_INTRO
-    + _V2_SHAPE_NOTE_TERMINAL
-    + _V2_BUDGET_RULE
-    + _V2_CHECKS
-    + "\n"
-    + _TERMINAL_CHECKS
-    + _TERMINAL_BLOCKING_CHECKS
-    + _MANDATE_TERMINAL
-    + _schema_and_closer(structural_fields=True, plain_note=True)
-)
+def _v2_checks(rule_set: "RuleSet | None", site: str) -> str:
+    """v1's checks with v2's title clause and the document rules of ``rule_set`` spliced
+    in (ADR-104 step 0a): the denial boundary, the figure checks, the ledger checks."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble(site, _V2_CHECKS_BASE, rule_set or default_rule_set("cv"))
+
+
+def v2_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
+    return (
+        _AUDITOR_INTRO
+        + _V2_SHAPE_NOTE_PROSE
+        + _budget_rule(rule_set)
+        + _v2_checks(rule_set, "cv_tailoring:reviewer")
+        + "\n"
+        + _MANDATE_PROSE
+        + _schema_and_closer(structural_fields=False)
+    )
+
+
+def v2_terminal_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
+    return (
+        _AUDITOR_INTRO
+        + _V2_SHAPE_NOTE_TERMINAL
+        + _budget_rule(rule_set)
+        + _v2_checks(rule_set, "cv_terminal_review:reviewer")
+        + "\n"
+        + _TERMINAL_CHECKS
+        + _TERMINAL_BLOCKING_CHECKS
+        + _MANDATE_TERMINAL
+        + _schema_and_closer(structural_fields=True, plain_note=True)
+    )
+
+
+#: The default configuration's renders (what every generation reads in step 0a).
+_V2_CHECKS = _v2_checks(None, "cv_tailoring:reviewer")
+V2_REVIEW_SYSTEM_PROMPT = v2_review_system_prompt()
+V2_TERMINAL_REVIEW_SYSTEM_PROMPT = v2_terminal_review_system_prompt()
 
 _V1_LENGTH_SENTENCE = (
     "Length is enforced by a "

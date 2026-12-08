@@ -3222,6 +3222,7 @@
     "qualificationNamed": "An entry in your profile names this qualification.",
     "otherLanguageNotChecked": "No entry in your profile has this name, and part of your profile is in another language — names are not checked across languages, so this stays open rather than marked as wrong.",
     "honestDenial": "An honest denial or a task someone else did — nothing about you that your profile would need to back.",
+    "learningClause": "An intention to get up to speed on something — nothing about your past that your profile would need to back.",
     "figuresFromStatedLimit": "The figure comes from a limit you stated yourself — an honest restatement, not a new claim.",
     "groundedUnion": "Backed by several entries of your profile together.",
     "ledgerBackingQuote": "The job analysis backed “{skill}” with a verified word-for-word quote from your profile.",

@@ -566,7 +566,7 @@ def figure_ownership_facts(
     )
 
 
-def render_figure_ownership_block(facts: list[FigureOwnership]) -> str:
+def render_figure_ownership_block(facts: list[FigureOwnership], rule_set: Any = None) -> str:
     """The reviewer's FIGURE OWNERSHIP block — facts, then one narrow rule.
 
     ADR-062 clause 2 applied literally: the replacement for a heuristic is the
@@ -585,6 +585,8 @@ def render_figure_ownership_block(facts: list[FigureOwnership]) -> str:
     """
     if not facts:
         return ""
+    from applire.rules import block_text
+
     lines = [
         "FIGURE OWNERSHIP (deterministic vault lookup — this is ground truth, do "
         "not re-derive it). Each figure below appears in this draft AND in the "
@@ -623,15 +625,13 @@ def render_figure_ownership_block(facts: list[FigureOwnership]) -> str:
         "claim to the employer that owns it, or remove the claim. A borrowed "
         "claim kept as a vague, unattributed sentence is a worse defect, not a "
         "fix.",
-        "Any claim the writer rewrites MUST name, in its own sentence, the "
-        "employer it belongs to — an unanchored claim escapes every check that "
-        "runs after you. Never ask for a figure to be invented, moved to a "
-        "position this list does not name, or added to reach a number.",
+        # ADR-104 cl. 4: the closer is the ``anchor.run`` entry's reviewer wording.
+        block_text("anchor.run", "block:figure_closer", rule_set=rule_set, kind="letter"),
     ]
     return "\n".join(lines)
 
 
-def figure_ownership_reviewer_prompt_fn(base_fn, profile: Any):
+def figure_ownership_reviewer_prompt_fn(base_fn, profile: Any, rule_set: Any = None):
     """Wrap a ``reviewer_prompt_fn`` so every ADR-021 review iteration carries
     the vault ownership of the CURRENT draft's figures (#299, ADR-062 clause 2).
 
@@ -667,7 +667,7 @@ def figure_ownership_reviewer_prompt_fn(base_fn, profile: Any):
             len(facts),
             [(f.raw, f.owners) for f in facts],
         )
-        return f"{prompt}\n\n{render_figure_ownership_block(facts)}"
+        return f"{prompt}\n\n{render_figure_ownership_block(facts, rule_set)}"
 
     return fn
 
@@ -1007,7 +1007,12 @@ def letter_figure_findings(letter_data: dict[str, Any], profile: Any) -> list[di
 
     Same machinery, same firing rule (``_guard_paragraph`` per paragraph; its
     rewritten text is discarded). Each finding: ``raw``, ``kind``, ``sentence``,
-    ``foreign_owners``, ``paragraph_index``. Pure; never logs a removal."""
+    ``foreign_owners``, ``paragraph_index``, ``foreign_owner_labels``, and where the
+    letter PLACES the figure (ADR-104 family 2, the employer run): ``placed_by`` —
+    ``"sentence"`` when the sentence itself names one employer, ``"letter"`` when the
+    letter names only one — and ``placed_label``, that employer's name. Read after the
+    firing rule, never part of it: the finding's text says what the predicate found
+    instead of asking for a name in the sentence. Pure; never logs a removal."""
     body = (letter_data or {}).get("body") or {}
     paragraphs = body.get("paragraphs") if isinstance(body, dict) else None
     if not paragraphs:
@@ -1028,6 +1033,14 @@ def letter_figure_findings(letter_data: dict[str, Any], profile: Any) -> list[di
             d["foreign_owner_labels"] = sorted(
                 {labels.get(o, "another position") for o in d["foreign_owners"]}
             )
+            placed = _find_employer_anchor(d["sentence"], candidates)
+            if placed is not None:
+                d["placed_by"] = "sentence"
+            elif len(letter_named_ids) == 1:
+                placed, d["placed_by"] = next(iter(letter_named_ids)), "letter"
+            else:  # pragma: no cover - the firing rule fires on one of the two only
+                d["placed_by"] = None
+            d["placed_label"] = labels.get(placed, "another employer") if placed else None
         findings.extend(dropped)
     return findings
 

@@ -48,6 +48,16 @@ each per round — ``tests/files/review_rewrite/cases.json``):**
 
 from __future__ import annotations
 
+def _editor_prompt(base: str) -> str:
+    """A passage editor's system prompt with the document rules spliced in (ADR-104,
+    bundle L-E: the never-translate sentence is ``language.document``). One text serves
+    the CV and the letter editors; it is assembled from the letter's default configuration."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble("review_rewrite:letter_editor", base, default_rule_set("letter"))
+
+
 REVIEW_REWRITE_SYSTEM_PROMPT = """\
 You remove wording from one passage of a job-application document — a CV section or \
 one paragraph of a cover letter. The candidate's profile does not back that wording \
@@ -87,6 +97,7 @@ markers. Add no heading and no blank line. Write in the OUTPUT LANGUAGE, the lan
 the passage is already in; never translate.
 7. Output only the edited passage exactly as it should now read: no commentary, no \
 quotation marks around it, no markdown."""
+REVIEW_REWRITE_SYSTEM_PROMPT = _editor_prompt(REVIEW_REWRITE_SYSTEM_PROMPT)
 
 
 
@@ -132,6 +143,7 @@ Write in the OUTPUT LANGUAGE, the language the passage is already in; never \
 translate.
 6. Output only the edited passage exactly as it should now read: no commentary, no \
 quotation marks around it, no markdown."""
+REVIEW_FIGURE_REWRITE_SYSTEM_PROMPT = _editor_prompt(REVIEW_FIGURE_REWRITE_SYSTEM_PROMPT)
 
 
 #: Layout description per passage kind — rule 6 points at it. Keyed by the
@@ -210,23 +222,35 @@ def build_review_rewrite_prompt(
 # One prompt for the modes so the shared rules exist once (ADR-066); #856 adds
 # DROP RESULT ("Nein, Zahl herausnehmen").
 
-DELIVERY_EDIT_SYSTEM_PROMPT = """\
+#: The edit's role text. Rules 2 (a number only if the SENTENCE has it) and 3 (keep every
+#: fact) are the registry entries ``figure.equality`` and ``fix.keeps_claim`` (ADR-104
+#: step 0a), spliced in at their markers. One prompt serves the CV and the letter (ADR-066);
+#: it is assembled from the letter's default configuration for both.
+_DELIVERY_EDIT_ROLE = """\
 You edit ONE sentence of a job-application document (a CV bullet or a sentence of a \
 cover letter) because the candidate answered a question about it. You are an editor \
 making one change, not a writer improving the text.
 
 Rules:
 1. Do exactly the change named under TASK — nothing else.
-2. Add nothing: no claim, skill, tool, figure, employer, date or qualification that the \
-SENTENCE or the PROFILE EXCERPT does not state. A number may only appear if the \
-SENTENCE already contains it, or (for the task NARROW) the PROFILE EXCERPT states it.
-3. Keep every fact the task does not remove: employers, titles, dates, numbers, tools, \
-results. Keep the original words wherever the task does not force a change.
+<<figure.equality>>\
+<<fix.keeps_claim>>\
 4. Write in the OUTPUT LANGUAGE. One sentence or one bullet line, the same form as the \
 input (a CV bullet stays a bullet without a marker; a letter sentence stays a full \
 sentence).
 5. Output only the edited sentence: no commentary, no quotation marks, no markdown. \
 When the task leaves nothing true to say, output exactly: <EMPTY>"""
+
+
+def delivery_edit_system_prompt(rule_set=None) -> str:
+    """The delivery edit's system prompt with the document rules spliced in."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble("review_delivery:edit", _DELIVERY_EDIT_ROLE, rule_set or default_rule_set("letter"))
+
+
+DELIVERY_EDIT_SYSTEM_PROMPT = delivery_edit_system_prompt()
 
 _DELIVERY_TASKS = {
     "move": (

@@ -52,6 +52,7 @@ from typing import Any
 
 from applire.prompts.review_severity import SEVERITY_BLOCKING
 from applire.services.ats_audit import duplicate_project_pairs, redundant_bullet_pairs
+from applire.rules.render import block_text
 from applire.services.review_issues import ReviewIssue
 
 #: Redundant pairs demanded per corrector round. Two, deliberately: the measured
@@ -95,12 +96,8 @@ def _issue_text(loc_a: str, text_a: str, loc_b: str, text_b: str) -> str:
     return (
         f"two delivered bullets state the same achievement — [{loc_a}] "
         f'"{_quote(text_a)}" and [{loc_b}] "{_quote(text_b)}". '
-        "A reader sees the same accomplishment twice and reads it as padding. "
-        "Merge them into the single bullet that carries the most specific evidence, or "
-        "drop the weaker wording — but every figure, name and detail that appears in "
-        "only ONE of the two must survive in what you keep. If the two genuinely state "
-        "different achievements, leave both and say so in your output; never invent a "
-        "difference to justify keeping them."
+        # bundle C-B (ADR-104, Q-R5): the remedy sentences are cv.redundancy's
+        + block_text("cv.redundancy", "block:redundancy_pair", kind="cv")
     )
 
 

@@ -179,6 +179,7 @@ async def test_the_drafting_corrector_runs_on_the_writer_budget(db):
 
 async def _invoke_terminal(db, cl, *, measures, condense_payloads, script, seen):
     from applire.norms import REGION_NORMS
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
     from applire.services.cover_letter import _terminal_review_letter
 
     payloads = list(condense_payloads)
@@ -212,7 +213,7 @@ async def _invoke_terminal(db, cl, *, measures, condense_payloads, script, seen)
             provider=provider,
             corrector_prompt_fn=lambda prev, fb, src: "corrector prompt stub",
             wrap_reviewer=lambda base_fn: base_fn,
-            norm=REGION_NORMS["DACH"],
+            norm=DocumentFacts.for_document("letter", language="de", pipeline="v2"),
             profile=None,
             cv_data={"contact": {}},
             pre_gen={},

@@ -900,25 +900,7 @@ def render_scope_positioning_block(
         items.append("\n".join(lines))
     if not items:
         return ""
-    header = [
-        "=== POSITIONING: SCOPE (ADR-070) — the candidate's own scale evidence ===",
-        "The posting states a quantified scope requirement (team scope / budget). The",
-        "candidate's REAL scale evidence is listed below — it is the strongest available",
-        "answer to the posting's scale question, and it is REQUIRED content: state it",
-        "honestly and prominently, as exactly what its own unit/semantics say it is.",
-        "NEVER state or imply the posting's own figure as something the candidate has",
-        "done, led, or held — the posting's number is the employer's question; the",
-        "values below are the candidate's answer.",
-        "Each line below is labelled exactly what it is (#562): \"typed vault value\" is the",
-        "candidate's own recorded figure, NOT independently verified; only \"attested in the",
-        "vault\" is a verified quote — never call a typed value \"attested\".",
-        "For a CV: EVERY line below is carried in its matching role, its figure kept",
-        "verbatim. An \"attested in the vault\" line is a DIFFERENT fact from the typed",
-        "team size beside it (e.g. a whole site covered as deputy) — it gets its own",
-        "statement in that role, never dropped because the typed value already answers",
-        "the scale question: a fact the letter states and the CV omits reads to the",
-        "reader as a contradiction (786:242). For a cover letter: fold ONE honest,",
-        "specific statement of this scale into the positioning/motivation content.",
-        "",
-    ]
-    return "\n".join(header + items)
+    from applire.rules import block_text
+
+    # ADR-104 bundle L-E: the rule text is the registry entry ``scope.positioning``.
+    return block_text("scope.positioning", "block:scope_header", kind="letter") + "\n" + "\n".join(items)

@@ -359,8 +359,12 @@ async def apply_statement_check(
     own = own_summary_sentences(raw_profile, document_language) if kind == "cv" else set()
     named = (_limit_concepts(raw_profile) + [f for f, _ in _denied_forms(keyword_ledger)]) if own else []
     own_exempt: list[int] = []
+    learning: list[int] = []
     for i, r in enumerate(results):
         if not _asked(r.verdict):
+            continue
+        if is_lone_learning_clause(r.claim.text):
+            learning.append(i)  # MD-RR23: the einarbeiten clause on its own, no call
             continue
         if confirmed and backed_by_confirmed_skill(r, confirmed, limits):
             exempt.append(i)  # SG-21: backed by the computed fact, no call
@@ -389,6 +393,8 @@ async def apply_statement_check(
         out[i] = ClaimResult(claim=out[i].claim, verdict=_confirmed_skill_verdict(out[i].verdict))
     for i in own_exempt:
         out[i] = ClaimResult(claim=out[i].claim, verdict=_computed_backed_verdict(out[i].verdict, OWN_SUMMARY))
+    for i in learning:
+        out[i] = ClaimResult(claim=out[i].claim, verdict=_learning_clause_verdict(out[i].verdict))
     unchecked = 0
     for i, (outcome, replies, analysis, entry) in outcomes:
         if outcome is None:
@@ -756,17 +762,25 @@ def _denied_forms(keyword_ledger: list[dict[str, Any]] | None) -> list[tuple[str
 #: myself with / become familiar with" followed by the term, with nothing between but
 #: articles and a coordinated list ("on roadmap and delivery planning"). DE: "mich in /
 #: mit <object> einarbeiten / vertraut machen" and "mir <object> aneignen", the term inside
-#: the object. Closed lists; anything else — a bare "will", "build up", an unclear clause —
+#: the object, or the object first ("in X werde ich mich … einarbeiten", "in X arbeite ich
+#: mich … ein"). Closed lists; anything else — a bare "will", "build up", an unclear clause —
 #: holds (fail-closed: the rule rests on what the person said).
-_LEARN_EN = re.compile(
-    r"\b(?:learn|learning|get up to speed (?:on|with)|getting up to speed (?:on|with)|"
-    r"familiari[sz]e myself with|familiari[sz]ing myself with|become familiar with|get familiar with)\s+$")
+_LEARN_EN_VERBS = (
+    r"(?:learn|learning|get up to speed (?:on|with)|getting up to speed (?:on|with)|"
+    r"familiari[sz]e myself with|familiari[sz]ing myself with|become familiar with|get familiar with)")
+_LEARN_EN = re.compile(r"\b" + _LEARN_EN_VERBS + r"\s+$")
 _LIST_WORDS = frozenset({"the", "a", "an", "and", "or", "&"})
 _COORD = frozenset({"and", "or", "&"})
 _LEARN_DE = re.compile(
     r"\bmich\s+(?:in|mit)\s+(?P<obj>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?"
     r"(?:einarbeiten|einzuarbeiten|vertraut\s+machen|vertraut\s+zu\s+machen)\b"
-    r"|\bmir\s+(?P<obj2>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich)\s+)?(?:aneignen|anzueignen)\b")
+    r"|\bmir\s+(?P<obj2>[^,;:.]{1,80}?)\s+(?:(?:schnell|zügig|rasch|gründlich)\s+)?(?:aneignen|anzueignen)\b"
+    # MD-RR21 (2026-12-06): the einarbeiten clause's taught word orders (EINARBEITEN_EXAMPLES),
+    # the object first: "in X werde ich mich schnell einarbeiten", "in X arbeite ich mich … ein".
+    r"|\bin\s+(?P<obj3>[^,;:.]{1,80}?)\s+(?:werde|will|möchte|kann|würde)\s+ich\s+mich\s+"
+    r"(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?(?:einarbeiten|vertraut\s+machen)\b"
+    r"|\bin\s+(?P<obj4>[^,;:.]{1,80}?)\s+arbeite\s+ich\s+mich\s+"
+    r"(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?ein\b")
 _NEW_CLAIM = re.compile(r"\b(?:ich|habe|hat|bin|war|wurde|i|i've|i'm)\b")
 
 
@@ -789,11 +803,53 @@ def _in_learning_clause(text: str, start: int, end: int) -> bool:
             return True
     # DE: the term inside the object of "mich in … einarbeiten" / "mir … aneignen"
     for m in _LEARN_DE.finditer(folded):
-        name = "obj" if m.group("obj") is not None else "obj2"
+        name = next(g for g in ("obj", "obj2", "obj3", "obj4") if m.group(g) is not None)
         s, e = m.span(name)
         if s <= start and end <= e and not _NEW_CLAIM.search(folded[s:e]):
             return True
     return False
+
+
+#: MD-RR23: a statement that is ONLY a learning clause — the einarbeiten clause (G-1, MD6-2:
+#: "never a claim to be verified") that the extractor split off at ";" — is not asked. The
+#: closed forms above, whole-statement: an optional joining word, the person as subject with a
+#: closed list of modals, the learning verb, ONE object with no figure and no claim word, an
+#: optional "quickly". Anything more (a second clause, a figure, "I led …") goes to the judge.
+_LONE_EN = re.compile(
+    r"^(?:(?:and|but|so)\s+)?(?:i\s+(?:will\s+|would\s+|can\s+|am\s+(?:ready|keen|eager)\s+to\s+|"
+    r"intend\s+to\s+|plan\s+to\s+|want\s+to\s+)?|i'll\s+)(?:(?:quickly|soon)\s+)?"
+    + _LEARN_EN_VERBS + r"\s+(?P<obj>[^,;:.!?]{1,80}?)(?:\s+(?:quickly|fast|rapidly|soon))?\s*[.!]?$")
+_LONE_DE_LEAD = re.compile(
+    r"^(?:(?:und|aber)\s+)?(?:ich\s+(?:werde|will|möchte|kann|würde)\s+|(?:werde|will|möchte|kann|würde)\s+ich\s+|"
+    r"ich\s+arbeite\s+)?(?:(?:schnell|zügig|rasch|gründlich|gern|gerne)\s+)?$")
+_LONE_TAIL = re.compile(r"^\s*[.!]?\s*$")
+_LONE_STRIP = " \t\n\u2026;,"
+_DIGIT = re.compile(r"(?<!\w)\d")  # a figure; a digit inside a name ("HL7") is not one
+
+
+def is_lone_learning_clause(text: str) -> bool:
+    """Is the whole statement one learning clause (MD-RR23)? Fail-closed: no match → asked."""
+    folded = " ".join((text or "").casefold().split()).strip(_LONE_STRIP).replace("\u2019", "'")
+    if not folded or _DIGIT.search(folded):
+        return False
+    m = _LONE_EN.match(folded)
+    if m is not None:
+        return not _NEW_CLAIM.search(m.group("obj"))
+    m = _LEARN_DE.search(folded)
+    if m is None or not _LONE_DE_LEAD.match(folded[:m.start()]) or not _LONE_TAIL.match(folded[m.end():]):
+        return False
+    name = next(g for g in ("obj", "obj2", "obj3", "obj4") if m.group(g) is not None)
+    return not _NEW_CLAIM.search(m.group(name))
+
+
+def _learning_clause_verdict(old: ClaimVerdict) -> ClaimVerdict:
+    return ClaimVerdict(
+        verdict="not_applicable", checker="statement_check", evidence=list(old.evidence),
+        detail="A clause of intent to get up to speed on something — it claims nothing about "
+               "the person's past (RULING G-1, MD6-2); not asked.",
+        figures=list(old.figures), detail_key="learningClause",
+        detail_params={**(old.detail_params or {}), "statement_check": "learning_clause"},
+    )
 
 
 def apply_denied_term_rule(

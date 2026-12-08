@@ -80,40 +80,20 @@ def active_pins(pins: Iterable[FactPin], target: str) -> list[FactPin]:
 # presence measurement (it reads as an honest miss). The letter keeps the
 # natural-weave instruction: letters are prose, and the reviewer enforces the
 # pinned_facts positioning key there (check 4).
-_BLOCK_HEADER_CV = {
-    "en": (
-        "PINNED FACTS (user-selected, REQUIRED):\n"
-        "The candidate pinned these facts. Reproduce each quote below "
-        "WORD-FOR-WORD as its own bullet in its matching entry (or verbatim "
-        "in its section for skills/certifications/education) — never "
-        "paraphrase, shorten, or extend it. A reworded pin counts as "
-        "missing."
-    ),
-    "de": (
-        "PINNED FACTS (vom Kandidaten angeheftet, VERPFLICHTEND):\n"
-        "Der Kandidat hat diese Fakten angeheftet. Gib jedes Zitat unten "
-        "WORTWÖRTLICH als eigenen Bullet im passenden Eintrag wieder (bzw. "
-        "verbatim in seiner Sektion bei Kenntnissen/Zertifizierungen/"
-        "Ausbildung) — niemals umformulieren, kürzen oder erweitern. Ein "
-        "umformulierter Pin gilt als fehlend."
-    ),
-}
-_BLOCK_HEADER_LETTER = {
-    "en": (
-        "PINNED FACTS (user-selected, REQUIRED):\n"
-        "The candidate pinned these facts — each MUST appear in the letter, "
-        "woven naturally, quoting the fact's own wording as closely as the "
-        "sentence allows. State only what the quote states; never extend or "
-        "inflate it."
-    ),
-    "de": (
-        "PINNED FACTS (vom Kandidaten angeheftet, VERPFLICHTEND):\n"
-        "Der Kandidat hat diese Fakten angeheftet — jeder MUSS im Anschreiben "
-        "erscheinen, natürlich eingewoben, so nah am Wortlaut des Zitats wie "
-        "der Satz erlaubt. Nur wiedergeben, was das Zitat aussagt; niemals "
-        "erweitern oder aufblähen."
-    ),
-}
+def _cv_block_header(lang: str) -> str:
+    """The CV's PINNED FACTS writer header: the registry entry ``cv.pinned`` (ADR-104,
+    MD-RR31); the pins themselves stay here."""
+    from applire.rules import block_text
+
+    return block_text("cv.pinned", f"block:pinned_cv_writer#{lang}", kind="cv")
+
+
+def _letter_block_header(lang: str) -> str:
+    """The letter's PINNED FACTS header: the registry entry ``pinned.verbatim`` (ADR-104,
+    bundle L-E); the pins themselves stay here."""
+    from applire.rules import block_text
+
+    return block_text("pinned.verbatim", f"block:pinned_writer#{lang}", kind="letter")
 
 
 def _entry_label(pin: FactPin, profile: MasterProfileData) -> str:
@@ -135,14 +115,11 @@ def _entry_label(pin: FactPin, profile: MasterProfileData) -> str:
 # ("do not insert the conflicted pin") — re-inserting a ledger-conflicted quote the
 # next round's check 6(b) would strike again. The corrector's block is a reference:
 # insert only what the feedback names, never what it marks conflicted/overridden.
-_BLOCK_HEADER_CV_CORRECTOR = (
-    "PINNED FACTS (reference for corrections):\n"
-    "The candidate pinned these vault quotes. Insert a quote — word-for-word, as its "
-    "own bullet in its entry (a skill pin verbatim into `skills`) — ONLY when the REVIEW "
-    "FEEDBACK names it as missing. Keep every pinned quote already in the draft intact. "
-    "Never insert a quote the feedback marks as conflicted or overridden by a truth "
-    "finding, and never insert one the feedback does not name."
-)
+def _cv_corrector_header() -> str:
+    """The corrector's reference header: ``cv.pinned``'s rewriter wording (MD-RR31)."""
+    from applire.rules import block_text
+
+    return block_text("cv.pinned", "block:pinned_cv_corrector", kind="cv")
 
 
 def render_pinned_facts_block(
@@ -162,10 +139,9 @@ def render_pinned_facts_block(
         return ""
     lang = "de" if (language or "").startswith("de") else "en"
     if audience == "corrector":
-        lines = [_BLOCK_HEADER_CV_CORRECTOR]
+        lines = [_cv_corrector_header()]
     else:
-        header = _BLOCK_HEADER_CV if target == "cv" else _BLOCK_HEADER_LETTER
-        lines = [header[lang]]
+        lines = [_cv_block_header(lang) if target == "cv" else _letter_block_header(lang)]
     for pin in selected:
         lines.append(f'- "{pin.quote}" ({_entry_label(pin, profile)})')
     return "\n".join(lines)
@@ -278,13 +254,13 @@ def pinned_facts_positioning_entry(pins: Iterable[FactPin]) -> dict | None:
     selected = active_pins(pins, "letter")
     if not selected:
         return None
+    from applire.rules import block_text
+
     quotes = "; ".join(f'"{p.quote}"' for p in selected)
     return {
         "required": True,
-        "instruction": (
-            "The candidate PINNED these facts — each must appear in the "
-            f"letter, woven naturally, never extended: {quotes}"
-        ),
+        "instruction": block_text("pinned.verbatim", "block:pinned_instruction", kind="letter",
+                                  values={"quotes": quotes}),
     }
 
 
@@ -487,42 +463,30 @@ def render_pinned_facts_check_block(
     because the output language governs it, the reviewer's input does not."""
     if not (demand or conflicted or present or already_demanded or report_only):
         return ""
-    lines = [
-        "PINNED FACTS CHECK (deterministic word-for-word scan — this is ground truth, do "
-        "not re-derive it, and raise check 7 ONLY for the DEMAND entries below). Status "
-        "of every pinned vault quote for this CV against the current draft:"
-    ]
+    from applire.rules import block_text
+
+    def rule(part: str) -> str:  # ADR-104 MD-RR31: the check's rule text is cv.pinned's
+        return block_text("cv.pinned", f"block:pinned_cv_check#{part}", kind="cv")
+
+    lines = [rule("head")]
     if present:
-        lines.append("PRESENT — verified word-for-word in the draft; no action, never an issue:")
+        lines.append(rule("present"))
         for pin, label in present:
             lines.append(f'  - entry id {pin.entry_id} ({label}): "{pin.quote}"')
     if demand:
-        lines.append(
-            "DEMAND — check 7, blocking: name the entry id and the quote's first words in "
-            "your feedback; the corrector inserts the quote verbatim from the PINNED FACTS "
-            "block in its source."
-        )
+        lines.append(rule("demand"))
         for pin, label in demand:
             lines.append(f'  - entry id {pin.entry_id} ({label}): "{pin.quote}"')
     if already_demanded:
-        lines.append(
-            "ALREADY DEMANDED this loop and still absent — a pin is demanded at most once; "
-            "do NOT demand it again (it is reported as unmet):"
-        )
+        lines.append(rule("already"))
         for pin, label in already_demanded:
             lines.append(f'  - entry id {pin.entry_id} ({label}): "{pin.quote}"')
     if report_only:
-        lines.append(
-            "REPORT ONLY — absent, but this entry type is joined by code after the writer "
-            "or has no CV section; the corrector cannot author it: do NOT demand it:"
-        )
+        lines.append(rule("report_only"))
         for pin, label in report_only:
             lines.append(f'  - entry id {pin.entry_id} ({label}): "{pin.quote}"')
     if conflicted:
-        lines.append(
-            "LEDGER CONFLICT — the quote carries a DO-NOT-CLAIM term of the Keyword Ledger; "
-            "truth outranks the pin: do NOT demand it (it is reported as unmet, naming the term):"
-        )
+        lines.append(rule("conflict"))
         for pin, label, terms in conflicted:
             lines.append(
                 f'  - entry id {pin.entry_id} ({label}): "{pin.quote}" — term(s): {", ".join(terms)}'

@@ -350,3 +350,32 @@ def build_projects_prompt(
         f"CANDIDATE PROFILE:\n{json.dumps(profile, ensure_ascii=False, indent=2)}\n\n"
         "Return the standalone-projects JSON."
     )
+
+
+# ADR-104 (MD-RR31, delivery tier): the system prompt each segmented call sends. The
+# module constants above are the BASE: v1's copy (ADR-104 cl. 2) and what a call without
+# a generation's rule set sends. With the v2 chain's rule set, the registry's wording of
+# cv.figure_subject, cv.agency, cv.language, cv.role_budget and cv.skills_list is spliced
+# in at its anchors (``rules.legacy.SPANS``, sites ``cv_segmented:<section>``) — today
+# byte-identical to the base.
+_SYSTEM_BASES = {
+    "outline": OUTLINE_SYSTEM_PROMPT,
+    "work": WORK_SECTION_SYSTEM_PROMPT,
+    "summary": SUMMARY_SECTION_SYSTEM_PROMPT,
+    "skills": SKILLS_SECTION_SYSTEM_PROMPT,
+    "projects": PROJECTS_SECTION_SYSTEM_PROMPT,
+}
+
+
+def segmented_system_prompt(section: str, rule_set=None) -> str:
+    """The ``section`` call's system prompt: the base, assembled from ``rule_set`` when the
+    generation passes one. Equal bytes hand back the module constant itself (identity, as
+    the other v2 builders do)."""
+    base = _SYSTEM_BASES[section]
+    if rule_set is None:
+        return base
+    from applire.rules.legacy import assemble
+
+    out = assemble(f"cv_segmented:{section}", base, rule_set)
+    return base if out == base else out
+

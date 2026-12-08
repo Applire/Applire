@@ -89,6 +89,11 @@ class Site:
     #: structure" (the condense): the 10-18 gate re-run saw Luna answer the appended
     #: field instruction with a recipient-only object on 2 of 46 condenses.
     analysis: bool = True
+    #: ADR-104 cl. 4: the audience the document rule registry renders for at this site
+    #: (author | reviewer | rewriter); ``None`` for a call outside the document rules
+    #: (job analysis, gap analysis). The rendered rule block is chosen from here, never
+    #: from an argument at a call site (``applire.rules.render_for_site``).
+    audience: str | None = None
 
 
 _CV_REVIEW_NEXT = (
@@ -118,34 +123,37 @@ SITES: dict[str, Site] = {
     "gap_analysis:writer": Site(2, "gap", "writer", "you classify each requirement against the profile",
                                 "The CV and letter writers use your classification to choose what to stress."),
     "cv:writer": Site(3, "cv", "writer", "you write the tailored CV",
-                      "Reviewers check your draft next; then the audit; then the candidate sends it."),
-    "cv_tailoring:reviewer": Site(4, "cv", "reviewer", "you review the CV draft for grounding", _CV_REVIEW_NEXT),
-    "cv_tailoring:corrector": Site(4, "cv", "corrector", "you revise the CV draft", _CV_CORRECTOR_NEXT),
-    "cv_language:reviewer": Site(4, "cv", "reviewer", "you check the CV is in one language", _CV_REVIEW_NEXT),
-    "cv_language:corrector": Site(4, "cv", "corrector", "you fix the CV's language", _CV_CORRECTOR_NEXT),
+                      "Reviewers check your draft next; then the audit; then the candidate sends it.", audience="author"),
+    "cv_tailoring:reviewer": Site(4, "cv", "reviewer", "you review the CV draft for grounding", _CV_REVIEW_NEXT, audience="reviewer"),
+    "cv_tailoring:corrector": Site(4, "cv", "corrector", "you revise the CV draft", _CV_CORRECTOR_NEXT, audience="rewriter"),
+    "cv_language:reviewer": Site(4, "cv", "reviewer", "you check the CV is in one language", _CV_REVIEW_NEXT, audience="reviewer"),
+    "cv_language:corrector": Site(4, "cv", "corrector", "you fix the CV's language", _CV_CORRECTOR_NEXT, audience="rewriter"),
     "cv_language_recheck:reviewer": Site(4, "cv", "reviewer", "you re-check the CV is in one language",
-                                         _CV_REVIEW_NEXT),
-    "cv_language_recheck:corrector": Site(4, "cv", "corrector", "you fix the CV's language", _CV_CORRECTOR_NEXT),
+                                         _CV_REVIEW_NEXT, audience="reviewer"),
+    "cv_language_recheck:corrector": Site(4, "cv", "corrector", "you fix the CV's language", _CV_CORRECTOR_NEXT, audience="rewriter"),
     "cv_terminal_review:reviewer": Site(4, "cv", "reviewer", "you review the assembled CV before delivery",
-                                        _CV_REVIEW_NEXT),
-    "cv_terminal_review:corrector": Site(4, "cv", "corrector", "you revise the assembled CV", _CV_CORRECTOR_NEXT),
+                                        _CV_REVIEW_NEXT, audience="reviewer"),
+    "cv_terminal_review:corrector": Site(4, "cv", "corrector", "you revise the assembled CV", _CV_CORRECTOR_NEXT, audience="rewriter"),
     "cover_letter:writer": Site(5, "letter", "writer", "you write the cover letter",
                                 "Reviewers check your draft next; then it is condensed to its page, "
-                                "audited and sent by the candidate."),
+                                "audited and sent by the candidate.", audience="author"),
     "cover_letter:reviewer": Site(6, "letter", "reviewer", "you review the letter for grounding",
-                                  _LETTER_REVIEW_NEXT),
-    "cover_letter:corrector": Site(6, "letter", "corrector", "you revise the letter", _LETTER_CORRECTOR_NEXT),
+                                  _LETTER_REVIEW_NEXT, audience="reviewer"),
+    "cover_letter:corrector": Site(6, "letter", "corrector", "you revise the letter", _LETTER_CORRECTOR_NEXT, audience="rewriter"),
     "letter_terminal_review:reviewer": Site(6, "letter", "reviewer",
-                                            "you review the assembled letter before delivery", _LETTER_REVIEW_NEXT),
+                                            "you review the assembled letter before delivery", _LETTER_REVIEW_NEXT, audience="reviewer"),
     "letter_terminal_review:corrector": Site(6, "letter", "corrector", "you revise the assembled letter",
-                                             _LETTER_CORRECTOR_NEXT),
+                                             _LETTER_CORRECTOR_NEXT, audience="rewriter"),
+    # ADR-104 step 0a: the condense runs on the WRITER's system prompt
+    # (``build_system_prompt``), so it reads the author render; cl. 2 names the condense a
+    # rewriter, which changes its bytes and comes with the length family (step 0b).
     "letter_condense:writer": Site(6, "letter", "editor", "you shorten the letter to fit its page",
                                    "The shortened letter is audited and sent; nothing restores what you cut.",
-                                   analysis=False),
+                                   analysis=False, audience="author"),
     "review_rewrite:editor": Site(4, "cv", "editor", "you rewrite one passage a reviewer flagged",
-                                  "Your passage replaces the flagged one in the delivered document."),
+                                  "Your passage replaces the flagged one in the delivered document.", audience="rewriter"),
     "review_rewrite:letter_editor": Site(6, "letter", "editor", "you rewrite one passage a reviewer flagged",
-                                         "Your passage replaces the flagged one in the delivered letter."),
+                                         "Your passage replaces the flagged one in the delivered letter.", audience="rewriter"),
 }
 
 #: The shared review loop names its two calls by chain id + role; its generator is

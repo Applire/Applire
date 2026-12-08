@@ -1475,7 +1475,7 @@ def _in_place_of_line(entry: dict[str, Any], audience: str) -> str:
 
 
 def render_ledger_prompt_block(
-    keyword_ledger: list[dict[str, Any]] | None, *, audience: str = "cv"
+    keyword_ledger: list[dict[str, Any]] | None, *, audience: str = "cv", rule_set: Any = None
 ) -> str:
     """Render the Keyword Ledger as a prompt fragment shared by the CV and cover-letter
     generators (ADR-048 §8 / US200/US201).
@@ -1504,12 +1504,15 @@ def render_ledger_prompt_block(
     # a per-item delimiter would ship the delimiter inside the candidate's CV.
     from applire.services.untrusted_text import items_note
 
+    # ADR-104 cl. 4: the rule sentences are the registry's author wordings
+    # (``ledger.missing_term``, ``ledger.do_not_claim``); the rows stay here.
+    from applire.rules import block_text
+
+    _kind = "letter" if audience == "letter" else "cv"
     lines: list[str] = [
         "KEYWORD LEDGER (ADR-048) — grounding strictly OUTRANKS coverage:",
         items_note("concept terms, surface forms and evidence quotes"),
-        "Surface a claimable keyword ONLY where the listed profile evidence supports it; "
-        "if surfacing it would need any stretch, drop it. These are estimates of an "
-        "unknowable target, so do NOT over-stuff. NEVER claim a do-not-claim term.",
+        block_text("ledger.missing_term", "block:ledger_writer", rule_set=rule_set, kind=_kind),
         "",
         "CLAIMABLE (supported by the profile — surface these, using the evidence as your basis):",
     ]
@@ -1635,8 +1638,7 @@ def render_ledger_prompt_block(
 
     lines += [
         "",
-        "DO NOT CLAIM (the analysis found no evidence for these in the profile; never present "
-        "these as something the candidate has, has done, or knows):",
+        block_text("ledger.do_not_claim", "block:ledger_writer#dnc", rule_set=rule_set, kind=_kind),
     ]
     if unknown:
         for concept in unknown:
@@ -1888,7 +1890,7 @@ def keyword_only_honest_gaps(keyword_ledger: list[dict[str, Any]] | None) -> lis
 
 
 def render_ledger_reviewer_block(
-    keyword_ledger: list[dict[str, Any]] | None,
+    keyword_ledger: list[dict[str, Any]] | None, rule_set: Any = None,
 ) -> str:
     """Render the Keyword Ledger as a block appended to the REVIEWER source (ADR-048 §8 /
     US202).
@@ -1904,7 +1906,10 @@ def render_ledger_reviewer_block(
         return ""
 
     # ADR-084 embedding point 16 (Form B) — the reviewer's copy of point 15.
+    from applire.rules import block_text
     from applire.services.untrusted_text import items_note
+
+    letter = getattr(rule_set, "kind", "letter") == "letter"
 
     lines: list[str] = [
         "KEYWORD LEDGER (ADR-048) — reference for your grounding judgments and the "
@@ -1913,10 +1918,7 @@ def render_ledger_reviewer_block(
         "",
         # GB-26 (2026-11-30): a claimable term the draft does not show is the writer's
         # hint and the person's optional note — never a reviewer's issue.
-        "CLAIMABLE KEYWORDS (the candidate truthfully supports these). Reference list for "
-        "your grounding judgments. A term on this list that the draft does not show is "
-        "NEVER an issue: do not raise, demand or waive it — the person sees what is still "
-        "missing as an optional note:",
+        block_text("ledger.missing_term", "block:ledger_reviewer", rule_set=rule_set, kind="letter"),
     ]
     quoted = False
     if claimable:
@@ -1950,8 +1952,12 @@ def render_ledger_reviewer_block(
                     f"reading {unheld} overstates; never ask to keep or add it]{cited}"
                 )
                 continue
+            # Bundle L-B (family 9, ADR-104): the letter reviewer states the listed-only
+            # rule, so its rows carry the writer's marker (the fact, V-1b); bundle C-B: the
+            # CV reviewers state it too, so the CV's view carries it as well.
+            listed = f" {LISTED_ONLY_MARKER}" if entry.get("listed_only") is True else ""
             lines.append(
-                f"  - {entry.get('concept', '')} [forms: {forms}]{cited}"
+                f"  - {entry.get('concept', '')} [forms: {forms}]{listed}{cited}"
                 f"{_in_place_of_line(entry, 'reviewer')}"
             )
     else:
@@ -1973,13 +1979,7 @@ def render_ledger_reviewer_block(
 
     lines += [
         "",
-        "DO NOT CLAIM (no evidence in the profile found or verified by the analysis). Flag "
-        "any of these that the draft "
-        "presents as something the candidate has, has done, or knows — that is a fabrication. "
-        "Whose fact? Judge the SENTENCE, not the term (#420): a sentence stating the "
-        "EMPLOYER's product/market from the job_description (\"Ihr Umfeld der ...\", their "
-        "domain), or naming the candidate's OWN honest absence of the term, is NOT a claim "
-        "to it and must never be flagged:",
+        block_text("ledger.do_not_claim", "block:ledger_reviewer#dnc", rule_set=rule_set, kind="letter"),
     ]
     if forbidden:
         for concept in forbidden:
@@ -2342,7 +2342,7 @@ def forbidden_terms_in_draft(
     ]
 
 
-def render_forbidden_presence_block(present_terms: list[str]) -> str:
+def render_forbidden_presence_block(present_terms: list[str], rule_set: Any = None) -> str:
     """The reviewer's DO-NOT-CLAIM PRESENCE block — the fact, then the two
     judgements that remain (ADR-021 amended 2026-08-13, clauses 4 and 5).
 
@@ -2352,6 +2352,7 @@ def render_forbidden_presence_block(present_terms: list[str]) -> str:
     forbidden list at all (:func:`forbidden_presence_reviewer_prompt_fn`).
     """
     # ADR-084 embedding point 18 (Form B).
+    from applire.rules import block_text
     from applire.services.untrusted_text import items_note
 
     lines = [
@@ -2366,22 +2367,15 @@ def render_forbidden_presence_block(present_terms: list[str]) -> str:
         lines.append("  (none — the scan finds no DO NOT CLAIM term in this draft.)")
     lines += [
         "",
-        "Presence is therefore settled and is NOT yours to determine. For a term "
-        "listed above, judge ONLY how it is used: the SUBJECT TEST decides whose "
-        "fact the sentence states, and in a sentence about the CANDIDATE the term "
-        "may appear as an ASPIRATION (wanting to grow into it) but never as a "
-        "POSSESSION (asserting it is already held). Never file a DO-NOT-CLAIM "
-        "issue about a term that is not listed above and that you cannot QUOTE "
-        "from the draft.",
-        "The scan folds ENGLISH verb forms only, so a German inflection or "
-        "compound can defeat it. If a DO NOT CLAIM term really does appear in a "
-        "form the scan missed, you may still raise it — your issue MUST then "
-        "quote the exact words of the draft that carry it.",
+        # ADR-104 cl. 4 (bundle L-B, family 10): the ``ledger.do_not_claim`` entry's words.
+        block_text("ledger.do_not_claim", "block:dnc_presence", rule_set=rule_set, kind="letter"),
     ]
     return "\n".join(lines)
 
 
-def forbidden_presence_reviewer_prompt_fn(base_fn, keyword_ledger: list[dict[str, Any]] | None):
+def forbidden_presence_reviewer_prompt_fn(
+    base_fn, keyword_ledger: list[dict[str, Any]] | None, rule_set: Any = None,
+):
     """Wrap a ``reviewer_prompt_fn`` so every round carries which DO-NOT-CLAIM
     terms the CURRENT draft actually contains (ADR-021 amended 2026-08-13).
 
@@ -2410,12 +2404,12 @@ def forbidden_presence_reviewer_prompt_fn(base_fn, keyword_ledger: list[dict[str
             len(forbidden),
             present,
         )
-        return f"{prompt}\n\n{render_forbidden_presence_block(present)}"
+        return f"{prompt}\n\n{render_forbidden_presence_block(present, rule_set)}"
 
     return fn
 
 
-def render_coverage_retention_block(entries: list[dict[str, Any]]) -> str:
+def render_coverage_retention_block(entries: list[dict[str, Any]], rule_set: Any = None) -> str:
     """Render, for the CORRECTOR, the claimable terms the draft it is patching
     ALREADY surfaces (#306). Returns "" when empty.
 
@@ -2437,6 +2431,7 @@ def render_coverage_retention_block(entries: list[dict[str, Any]]) -> str:
     for entry in entries:
         surface = ", ".join(entry.get("surface_forms") or [entry.get("concept", "")])
         forms.append(f"  - {entry.get('concept', '')} [forms: {surface}]")
+    from applire.rules import block_text
     from applire.services.untrusted_text import items_note
 
     # ADR-084 embedding point 19 (Form B) — the CORRECTOR's copy.
@@ -2448,17 +2443,17 @@ def render_coverage_retention_block(entries: list[dict[str, Any]]) -> str:
             items_note("concept terms and surface forms"),
             *forms,
             "",
-            "Your corrected draft MUST still contain every one of them. Fixing what "
-            "the review flagged is not a licence to drop a term that is already on "
-            "the page — a rewritten sentence must carry its grounded content over. "
-            "EXCEPTION — the grounding waiver: if the review shows a claim is "
-            "ungrounded, correct the claim; grounding strictly outranks coverage, and "
-            "no term may be kept by writing something untrue.",
+            # ADR-104 cl. 4: the ``ledger.missing_term`` entry's rewriter wording; the
+            # letter's is the soft list (bundle L-B, family 4, C-L4), the CV's is unchanged.
+            block_text("ledger.missing_term",
+                       "block:coverage_retention#letter"
+                       if getattr(rule_set, "kind", "letter") == "letter" else "block:coverage_retention",
+                       rule_set=rule_set, kind="letter"),
         ]
     )
 
 
-def coverage_corrector_prompt_fn(base_fn, keyword_ledger: list[dict[str, Any]] | None):
+def coverage_corrector_prompt_fn(base_fn, keyword_ledger: list[dict[str, Any]] | None, rule_set: Any = None):
     """Wrap a ``generator_prompt_fn`` so every CORRECTOR retry sees the coverage
     the draft it is patching already holds (#306 — the loop's twin of
     :func:`coverage_reviewer_prompt_fn`).
@@ -2498,7 +2493,7 @@ def coverage_corrector_prompt_fn(base_fn, keyword_ledger: list[dict[str, Any]] |
                 len(present),
                 [e.get("concept", "") for e in present],
             )
-            prompt = f"{prompt}\n\n{render_coverage_retention_block(present)}"
+            prompt = f"{prompt}\n\n{render_coverage_retention_block(present, rule_set)}"
         return prompt
 
     return fn

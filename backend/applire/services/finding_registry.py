@@ -236,6 +236,7 @@ _DOC: dict[str, Entry] = {
     **{f"oracle:{k}": _e("S") for k in (
         "crossLanguageEquivalent", "entailmentNarrow", "figuresFromStatedLimit", "figuresTrace",
         "fromLetterForm", "groundedUnion", "honestDenial", "noCheckableContent",
+        "learningClause",  # MD-RR23: the einarbeiten clause on its own (not_applicable)
         "noCloseEvidence", "qualificationNamed", "triageEmployerFact",
         "postingTermNotHeld", "postingTermOtherLanguage",  # Sorbet WP-Q7 (MD-Q15)
         "statementBacked", "statementCannotTell", "levelNotCompared",  # ADR-103: the call's own non-flag answers

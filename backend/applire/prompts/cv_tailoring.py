@@ -204,6 +204,7 @@ import json
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from applire.rules import RuleSet
     from applire.services.cv_budget import BudgetResult
 
 SYSTEM_PROMPT = """\
@@ -587,7 +588,7 @@ V2_TITLE_PHRASE_RULE = (
 )
 assert SYSTEM_PROMPT.count(_V2_RULE5_ANCHOR) == 1, "rule 5 moved \u2014 re-anchor _V2_RULE5_ANCHOR"
 
-V2_SYSTEM_PROMPT = (
+_V2_WRITER_BASE = (
     SYSTEM_PROMPT.replace(_V2_RULE5_ANCHOR, V2_TITLE_PHRASE_RULE).replace(_V2_RULE3_ANCHOR, _V2_RULE3_ANCHOR + " " + V2_NOT_YET_REACHED_RULE)
     .replace(_V2_RULE7_ANCHOR, _V2_RULE7_ANCHOR + " " + V2_PRODUCT_MODULES_RULE)
     .replace(_V1_FACTS_PARAGRAPH, _V2_FACTS_PARAGRAPH)
@@ -596,6 +597,19 @@ V2_SYSTEM_PROMPT = (
     .replace(_V2_RULE2_ANCHOR, _V2_RULE2_ANCHOR + " " + V2_LISTED_ONLY_RULE)
     .replace(_RULE8_JOB_TITLES, "employers (GxP")
 )
+
+
+def v2_system_prompt(rule_set: "RuleSet | None" = None) -> str:
+    """The v2 CV writer's system prompt: v1's text with its v2 role-text swaps and the
+    document rules of ``rule_set`` spliced in (ADR-104 step 0a; byte-identical)."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble("cv:writer", _V2_WRITER_BASE, rule_set or default_rule_set("cv"))
+
+
+#: The default configuration's render (what every generation reads in step 0a).
+V2_SYSTEM_PROMPT = v2_system_prompt()
 
 #: #767 — the v2 writer's response as a JSON schema (``LLM_STRUCTURED_OUTPUT=auto``;
 #: a host that refuses it falls back to JSON mode on its own, #756). Mirrors
@@ -711,9 +725,10 @@ def build_v2_fields_block(
             f"(or its name in the OUTPUT LANGUAGE); level — \"{lg.get('level') or ''}\" (translate the words only; keep every code and qualifier it states, add none)"
         )
     if skills_cap:
-        lines.append(
-            f"SKILLS LIST CAP: at most {skills_cap} entries, the most relevant to this job first."
-        )
+        from applire.rules.render import block_text
+
+        # bundle C-B (ADR-104, V4): the cap sentence is cv.skills_list's; the number stays here
+        lines.append(block_text("cv.skills_list", "block:skills_cap", kind="cv", values={"cap": skills_cap}))
     if required_vault_skills:
         lines.append(
             f"{JD_REQUIRED_SKILLS_HEAD} — each must be findable in the skills list, "
@@ -834,9 +849,23 @@ assert CV_TAILORING_REFINEMENT_PROMPT.count(_V1_OUTPUT_BULLET) == 1
 
 #: The v2 corrector (drafting and terminal loops): the v1 corrector with the two
 #: sentences v2 makes false replaced, plus the v2 addendum.
-V2_TAILORING_REFINEMENT_PROMPT = (
+_V2_REFINEMENT_BASE = (
     CV_TAILORING_REFINEMENT_PROMPT.replace(_V1_DELIVERED_BULLET_TAIL, _V2_DELIVERED_BULLET_TAIL)
     .replace(_V1_REJOIN_SENTENCE, _V2_REJOIN_SENTENCE)
     .replace(_V1_CUT_SENTENCE, "")
     .replace(_V1_OUTPUT_BULLET, V2_REFINEMENT_ADDENDUM.strip("\n") + "\n" + _V1_OUTPUT_BULLET)
 )
+
+
+def v2_refinement_prompt(rule_set: "RuleSet | None" = None, site: str = "cv_tailoring:corrector") -> str:
+    """The v2 CV corrector's system prompt (drafting or terminal ``site``): the base above
+    with the document rules of ``rule_set`` spliced in ahead of its output bullet (ADR-104,
+    bundle C-A)."""
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
+
+    return assemble(site, _V2_REFINEMENT_BASE, rule_set or default_rule_set("cv"))
+
+
+#: The default configuration's render (both sites render the same text).
+V2_TAILORING_REFINEMENT_PROMPT = v2_refinement_prompt()

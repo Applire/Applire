@@ -16,17 +16,28 @@ from __future__ import annotations
 
 import json
 
-POINT_CLASS_SYSTEM_PROMPT = """You sort the open findings of a final review of a job-application document into three classes. You do not judge whether a finding is right, you do not add or drop findings, and you do not rewrite them.
+#: Family P (ADR-104, MD-SG28): the class definitions (truth | coverage | form and the two
+#: tie-breaks) are the registry entry ``point.class``, read at the class call's site; the
+#: role sentence and the answer's shape stay here.
+_SITE = "terminal_point_class:classifier"
 
-- truth: the finding says the document states something the candidate's profile does not back as written — untrue, unbacked, overstated, attributed to the wrong role, or the same claim said twice.
-- coverage: the finding says something the profile backs, or the job posting asks for, is missing from the document or not shown clearly enough. A finding that only says that a job-posting term or requirement the profile records is absent or not named in the document is coverage — also when the profile records it in other words or another language.
-- form: the finding is about spelling, the written form of a name, shape, length or the size of a list — not about whether a statement is true.
 
-A finding that is about both truth and something else is truth. When you are unsure, answer truth.
+def _class_rule(part: str) -> str:
+    from applire.rules.render import default_render
 
-Respond ONLY with a valid JSON object — no markdown, no explanations:
-{"classes": [{"index": 0, "class": "truth" or "coverage" or "form"}]}
-One entry per finding, by its index."""
+    return default_render("letter", _SITE).parts[part]
+
+
+_CLASSES = _class_rule("point.class")
+POINT_CLASS_SYSTEM_PROMPT = (
+    "You sort the open findings of a final review of a job-application document into three classes. "
+    "You do not judge whether a finding is right, you do not add or drop findings, and you do not "
+    "rewrite them.\n\n"
+    + _CLASSES
+    + "\n\nRespond ONLY with a valid JSON object — no markdown, no explanations:\n"
+    '{"classes": [{"index": 0, "class": "truth" or "coverage" or "form"}]}\n'
+    "One entry per finding, by its index."
+)
 
 
 #: Appended to the truth line when the call carries the profile's record
@@ -38,12 +49,8 @@ One entry per finding, by its index."""
 #: the OEE rise) to truth without the lookup. Replayed old vs new on the captured class
 #: calls (gpt-6-luna@eu, n = 10): A12 advice 0 → 8/10; first-set A10 points 2, 2, 1 →
 #: 7, 7, 7/10; truth points kept 109 → 110/110; advice points 95 → 110/110.
-_SURFACE_SENTENCE = (
-    " A finding that asks to show, move or surface a claim (a certificate, a figure, a "
-    "result, a team size, a title) is coverage when the candidate's profile below records "
-    "that claim and truth when it does not, however it is worded: look it up."
-)
-_TRUTH_LINE = "- truth: the finding says the document states something the candidate's profile does not back as written — untrue, unbacked, overstated, attributed to the wrong role, or the same claim said twice."
+_SURFACE_SENTENCE = _class_rule("point.class#s.profile")
+_TRUTH_LINE = _CLASSES.split("\n", 1)[0]
 POINT_CLASS_WITH_PROFILE_SYSTEM_PROMPT = POINT_CLASS_SYSTEM_PROMPT.replace(
     _TRUTH_LINE, _TRUTH_LINE + _SURFACE_SENTENCE, 1
 )

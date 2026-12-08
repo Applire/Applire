@@ -1,0 +1,603 @@
+{
+ "anchor.run::author::cover_letter:writer|letter_condense:writer": "1137b399e0abb41a029be58136d59da4a7d6535985cf88f1cf11aa078ee7cfd2",
+ "anchor.run::classifier": null,
+ "anchor.run::judge::statement_check:letter|statement_check:cv": "62bd15b7c3bf23d76beed66479a2e7add3078c069407a5e4fc896189cc0d0d7c",
+ "anchor.run::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "#565, ADR-062 cl. 2",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "anchor.run::reviewer::block:figure_closer": "3148fc7007d2dcd204cceb10a5184d902af9c781e6eace6ee58bc6b6fc7c6628",
+ "anchor.run::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "7b66e2350bdf9ab0d5ea5518ac83ca2a28b8d65850f23c3877dd659e9778f909",
+ "anchor.run::rewriter::block:letter_figure_finding": "53d09286449d8565397c4309908963c55a115adcc0585c9e0cdc1983ac0c22fc",
+ "anchor.run::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "2abaebda0d191fc989c46eaa9dec1e14ac02f6833c09247d2e7e17682507fb63",
+ "availability.input::author::cover_letter:writer|letter_condense:writer": "57a62cd8ca2b2b0d2a184cde5d59966bbc6233d55237fc0d121ac1c0650c3095",
+ "availability.input::author::cover_letter:writer|letter_condense:writer#s.testimony": "8190065fc21a9e787490ae848638ce2014b0f9e02273aceafca46643ba198046",
+ "availability.input::classifier": null,
+ "availability.input::judge": null,
+ "availability.input::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "784:L31 (Hazelnut build 2)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "availability.input::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "febdca23d5c29f771831e9b75662ea500374e38498c8cf3f535912103977af9e",
+ "availability.input::rewriter::block:availability_finding": "d7a0bfa013b67845b6af4ee40aa160e3e6625083b206fe982732a284c0d1d328",
+ "availability.input::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "af8d355d37c691a4b7f51df48d5c69f08b8770a1e54578036e754a72cdd23fda",
+ "cv.agency::author::cv:writer": "e213dbcd0f40547da98baa41fc1ff78f7892c052a792e5d3a5ac0f4f42b5ce44",
+ "cv.agency::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects": "c4c1a0ea5926a979a74bafbf313e4371f627365b0cd2496a3dae569b3fc1c0c8",
+ "cv.agency::classifier": null,
+ "cv.agency::judge": null,
+ "cv.agency::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "#289",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.agency::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer": "14c1db7c8a2705b7af395051569275cf7b47e2b85b4e19a98b6e4085ee54b39d",
+ "cv.agency::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "2edc2432c0c84c15041d830a8503287d6b06523ac80388328c5e4d34a67b908e",
+ "cv.figure_subject::author::cv:writer": "bb9887293eecc4324b4fcde8c7d366266a16e3d9952fc1d0f27fec9176480787",
+ "cv.figure_subject::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects#s.seg_cause": "d2098b7bc127df414b4f5dd8317f06ecb6a168b83e7da14ba7cc9afd0586f97e",
+ "cv.figure_subject::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects#s.seg_subject": "68838523defa25de051efb39aeb42996d22e13cb18a17aaaf811299df3c7a469",
+ "cv.figure_subject::classifier": null,
+ "cv.figure_subject::judge::statement_check:cv#s.no_figure": "b35b723442ba5e8009b68ca96ab711ba7a0e7ab3b9942c364031b7a36830165b",
+ "cv.figure_subject::judge::statement_check:letter|statement_check:cv": "622dcd876836aab7e690569772b15055dce3daf76b2c5c079159a22592962ff1",
+ "cv.figure_subject::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "GB-31, #375/#856",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.figure_subject::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer": "e77643e8c576374519ef779e04f8240668110475786c05569293e82abcc9b639",
+ "cv.figure_subject::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.cause": "75d5019b010b6e2c7aa04e69ecc0a53e453a31ad8c1a9b4c9000bd8e8ced883f",
+ "cv.figure_subject::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.remedy": "a0474bcae8d76d8df26ee83666e5d60824f2f0721e8ba7622e9f2be1a284e347",
+ "cv.figure_subject::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "6030af96f9667d4f0eea696443ff5ac00ca9bd7c1c3a3545f02a061d693d5dc7",
+ "cv.language::author::cv:writer": "7794e222454fb7c10002b36dd53d9d34baa78700fef6c2b03a892cf2d27bd6d7",
+ "cv.language::author::cv_segmented:outline|cv_segmented:work|cv_segmented:summary|cv_segmented:skills|cv_segmented:projects#s.seg": "6cc01789b99d9382b9306afebda6fed72075b8ec2960354a4e23d1e4d7a9f316",
+ "cv.language::classifier": null,
+ "cv.language::judge": null,
+ "cv.language::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-094 cl. L (US369), MD6-11",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.language::reviewer::cv_language:reviewer": "92d23ce01dccea32b88b70100e5af0a5577a7a878fb5d32dacd2e75cf32231e5",
+ "cv.language::rewriter::cv_language:corrector": "c4aeb6d0ee895707bab87c7d9dd0450bc34c6ea3bda018f5e6210d2345696c81",
+ "cv.limits::author::block:stated_limits": "000b1d3a7ff4fff24d9c05700c9f9a6289c770411fc5e6dc70076053bf7f6271",
+ "cv.limits::author::cv:writer": "ff47d8aefa18e108f0d602aa257af9537283fe0a79b19eda0238e1a02c5d7730",
+ "cv.limits::classifier": null,
+ "cv.limits::judge": null,
+ "cv.limits::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-075 (DEL-1, DEL-5)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.limits::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer": "082fe67ff413b0b100b62e4768d023989ae127597919df94c6f367779d2f37e9",
+ "cv.limits::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.invented": "faed684fe4684179030ef6663ebc1957f5a84d9f83ab0f8dda2783badbd96303",
+ "cv.limits::rewriter": null,
+ "cv.pinned::author::block:pinned_cv_writer#de": "677de1e023164d71ff58c2274895f868aaca4eb62f43d94524b3082df20b7c6b",
+ "cv.pinned::author::block:pinned_cv_writer#en": "eca19dd945fb1a9bb78a5240f8f0d1d1c1fafc3835767991556d37b64438417c",
+ "cv.pinned::classifier": null,
+ "cv.pinned::judge": null,
+ "cv.pinned::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-077 (#580)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.pinned::reviewer::block:pinned_cv_check#already": "c5d8ee7e868231ce77e67287a3084cf84a559e7eed61e41c701ab63d3ea08178",
+ "cv.pinned::reviewer::block:pinned_cv_check#conflict": "9ebf56a9411116cb4ff94fc34b8a115d869e7f9a4d7585243449273c878f99a5",
+ "cv.pinned::reviewer::block:pinned_cv_check#demand": "c3dcf41414fa0c0c2f2f41ea94f861aed6b1d2bd09f9b906db976722017b0a45",
+ "cv.pinned::reviewer::block:pinned_cv_check#head": "bbb44804077c87b684c0edce64754f5be1e9a21597746b575b6aedd3a28d1b03",
+ "cv.pinned::reviewer::block:pinned_cv_check#present": "320479a0227b733d0d2c0baee4749396ddf85286193358b60fe4a5fc57c68d2f",
+ "cv.pinned::reviewer::block:pinned_cv_check#report_only": "e41809f3baa2e8bf5464ed23fcbc11427827ce35958a4a88262976fbe8735cbe",
+ "cv.pinned::rewriter::block:pinned_cv_corrector": "893f4b2017f52459b19e111d5217a1cc2878a4f9e4e774ef0eae13a85441c6a7",
+ "cv.redundancy::author::cv:writer": "07247fad3fbbb1f38598362684d64f84473ec0061348d1f1f366f98ec058df24",
+ "cv.redundancy::classifier": null,
+ "cv.redundancy::judge": null,
+ "cv.redundancy::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "#668 (Q-R5)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.redundancy::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer": "1b535fe25a1ba9c4216433434fd4c8ab3d4160f1b97cef3f548e91861129c29f",
+ "cv.redundancy::rewriter::block:redundancy_pair": "8d5500e7b98fab9797d6648cfab92fca39912667a613f90566808ff92bdc8773",
+ "cv.redundancy::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "79e2bcf13eb8dc59a0a4420dfe1e5598f635d58253c2d7e02834401e698255e5",
+ "cv.role_budget::author::cv:writer": "78b48d01d9d94db0beeac27ffc2f57273e3e19734bc11353451678ee03b1905c",
+ "cv.role_budget::author::cv_segmented:outline": "3afe5570bd96ca67c1700ad186ded8694dd54b916c9190d5774deedad60ee6a2",
+ "cv.role_budget::author::cv_segmented:work": "4b6b18460e6b4482c64f5b2bdc6504b9182c743413883ce9ad57903f9ebcfb8e",
+ "cv.role_budget::classifier": null,
+ "cv.role_budget::judge": null,
+ "cv.role_budget::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-076 cl. 2 (WP-C)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.role_budget::reviewer::block:review_budget_rule": "fed1260382e6c28deef9be7df63ee4cd02b98b31bf7e38932fc1623912e28a24",
+ "cv.role_budget::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "cefe22c1c7e5f98da1a5d6a7ecaea7d43d14e6412643b2f495284c61bc727b95",
+ "cv.skills_list::author::block:skills_cap": "771fabd2163f39cf7f9cbdfd6c8f2b52acb49ad22e95350406be2e56a8260d32",
+ "cv.skills_list::author::cv:writer": "78cb1b083f8d927417a46229f128a2b9266d4dde7b59be6164f1c43c6e5d8c21",
+ "cv.skills_list::author::cv:writer#s.backing": "7b978029daec86c6d536b7e8d91de511e549954dbb810c83f818da8d21797788",
+ "cv.skills_list::author::cv_segmented:skills": "88c38ee6543e536312d7d471863b909042a29f6fd2f9f624462aca5740d0bd58",
+ "cv.skills_list::classifier": null,
+ "cv.skills_list::judge::statement_check:letter|statement_check:cv": "4c7439c8124b756123ecb477ac36442132d171f457ec6b9892146e669b665c68",
+ "cv.skills_list::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "MD-SG22 (SG-24)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "cv.skills_list::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.skills": "bd3dae6a931761c77c5b23277f9b0f8c593e5656134a4ec63b4a3e9cbed50829",
+ "cv.skills_list::rewriter": null,
+ "employer.ended_station::author::block:employer_record": "1f3182a3c3d0f7edaede40791dc005ac2c26233efd2821146f8c816e28bc764b",
+ "employer.ended_station::classifier": null,
+ "employer.ended_station::judge": null,
+ "employer.ended_station::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "G-2, ADR-057 amended 2026-11-04 (784:142)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "employer.ended_station::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "d672c60f64f8f4a0359a5f2b6262f3fbb0ce63dff58b8eaf0586e24886dd51b6",
+ "employer.ended_station::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "c866b659c776ac02d90e1432f62b3e1434dabca2fc98bc7eac911810f138a443",
+ "employer.facts_source::author::cover_letter:writer|letter_condense:writer": "015b368a931666cefad21a6fa7ca3918d0d14fd50f7463ae7c96cecf11a233a2",
+ "employer.facts_source::classifier": null,
+ "employer.facts_source::judge": null,
+ "employer.facts_source::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "G-2 (ADR-057 amended 2026-11-04)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "employer.facts_source::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "73dca30bb52251c66aa6b819257cbbd44f549d154d887a53334f40d160a4ad68",
+ "employer.facts_source::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "3b41c8621472a78b42cb8393410843626833fdbf47eefad4fefa6f775ed35ad4",
+ "figure.cause::author::cover_letter:writer|letter_condense:writer": "b18002ea9b81e36a5bdc67000157b84cd45f0c90e673c9568b97bd4dbbed6d71",
+ "figure.cause::classifier": null,
+ "figure.cause::judge::statement_check:letter|statement_check:cv": "622dcd876836aab7e690569772b15055dce3daf76b2c5c079159a22592962ff1",
+ "figure.cause::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "GB-31, #856",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "figure.cause::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "eb1abb0f1037feb668288ab085403215abce2791f673d750740ef9ce47f44875",
+ "figure.cause::rewriter": null,
+ "figure.equality::author": null,
+ "figure.equality::classifier": null,
+ "figure.equality::judge::statement_check:letter|statement_check:cv": "2e9091f7df88e288d736b911ccb0db5cd51ad07f4fd086b0d1666700ea110adf",
+ "figure.equality::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv",
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "784:134; ADR-021",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "figure.equality::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "baa7ed8b10baafbfec49f2f3507343ce47e4e66c4ca338cf80fd72a391300fee",
+ "figure.equality::rewriter::review_delivery:edit": "ab26e2c161e50162a0a11f3db570b4700d0461ec7bda6ce810fd7cd117ca4514",
+ "figure.whole_career::author": null,
+ "figure.whole_career::classifier": null,
+ "figure.whole_career::judge::statement_check:letter|statement_check:cv": "ba92e3414f080e9ccf5dfc148b20eaba3f2a6596a82b156901ad130c9eaf4706",
+ "figure.whole_career::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "784:134",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "figure.whole_career::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "76aab41d557f0cd8f799e11924df69a53e6763d41975dc6e05b953c1ddb454fd",
+ "figure.whole_career::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "580ea925e06bd58b380d6233656c342894363dbd5a26fc75bc680d3929334685",
+ "fix.keeps_claim::author": null,
+ "fix.keeps_claim::classifier": null,
+ "fix.keeps_claim::judge": null,
+ "fix.keeps_claim::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv",
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-021, #565",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "fix.keeps_claim::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "129a9ef689d3623b4e7331373c4632e74e71e910537055fb2eeefb03d52be2a2",
+ "fix.keeps_claim::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer#s.redundancy": "c8d663d5aaf0e0793f532379631a8ea64dddf0bb5bdc06113972d36faf01f4d7",
+ "fix.keeps_claim::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "bdb2b417c3b832e6cf9c46e6534887ebc9735010e3651ed241a7e37e36f53892",
+ "fix.keeps_claim::rewriter::cover_letter:corrector|letter_terminal_review:corrector#s.fix": "e52d0e4d8eb60dc31c59b29198f91c15b4d9e0b4cc5e4064e4db465e69678950",
+ "fix.keeps_claim::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector#s.fix": "80b88239d4286df35223e30d2b161c02f31dddcc1a1d06051db978bfb4607657",
+ "fix.keeps_claim::rewriter::review_delivery:edit": "43bdf927b7f37ca5e1cad15ca9e34d39f66ca0ac0a26d94d4cbda9eeaba1a316",
+ "gap.ladder::author::block:clause_free": "993af68d4f3309475cbe2011ab733ac4710bd4642ab7d8bbd5e07100d6b59abb",
+ "gap.ladder::author::block:gap_sentence": "884e6f09d897f6eb589beb234ca25220438856db0d20f5a5837505573d2bf9ca",
+ "gap.ladder::author::block:scope_own_frame": "9c2056db37e6249e51fd0ff8d64a3294e2cd675a74f0ca7dedccb0b04e9e74de",
+ "gap.ladder::author::cover_letter:writer|letter_condense:writer": "77d689cebe5cf7ce17915870cb53a3caed6388f3b8417ea1c510544e7e567e21",
+ "gap.ladder::author::cover_letter:writer|letter_condense:writer#s.unmet": "fa0cea1ebd2d4bbbeab746a83736f79f25bf88380771df81a33a901e239ff9de",
+ "gap.ladder::classifier": null,
+ "gap.ladder::judge": null,
+ "gap.ladder::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "G-1, DEL-2, MD6-2, MD6-4, L-1",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "gap.ladder::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "a723d9dcc687cecb6d5d5ccc8189017f3f96b8a739596d8766c9f9b120468b0c",
+ "gap.ladder::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer#s.check4": "211ec7cf2718b8be1d2df3bf4bd7a0ac22692668e9d90742e5a7ba0e90b3d897",
+ "gap.ladder::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer#s.half": "f94423569d386d0c4b20605ceeeca833bfa2816b1ff95ab547d500074677d5c2",
+ "gap.ladder::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "136396ae09dd7b1cd59bdde1f89da7581b2e634cb7fc11468a6b41e7e5ab34cd",
+ "gap.ladder::rewriter::cover_letter:corrector|letter_terminal_review:corrector#s.preserve": "1c189fa43fadfb36b229ccb8afaedcfde2e1d2aa9a571865f363d36c89c80de5",
+ "language.document::author::block:condense_language": "4a782bf5969ea0ace75fda1aa45db6eebabfa34c96f2a0fb13b204972352d393",
+ "language.document::author::block:language_opener": "46c487710dde8b177e8a1830426563654c87ee857583fb00093b3b446bf447ad",
+ "language.document::classifier": null,
+ "language.document::judge": null,
+ "language.document::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-094 cl. L (US369), W1-2",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "language.document::reviewer::block:language_check": "183ff2c0ae9caecfd11ae2032d613522f3a3c904d4c35326fa8c765330cd8e07",
+ "language.document::reviewer::block:language_check#whole": "ec1f8af30938d4351d4efd0d0659092cabf124c9ed8df647ba2d29cc3b9731c2",
+ "language.document::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "b706a4c06f009ab2ba43ffe828fa80ed4cbc44bbc8756f445478fe5b74fc455b",
+ "language.document::rewriter::block:document_language": "4afbfa0424266750afa80326feed47c78e710cb49e0877cdad5b084a0c37faeb",
+ "language.document::rewriter::block:language_finding": "f50793d4beb98b8e60327cfcf3c0d66e9a1769c0ec08781334650191d80bb3ad",
+ "language.document::rewriter::block:language_finding#whole": "f545b2cd81e201cb8b04cd2cc280d1047b852c3ee17b8f3222299ae9565f7214",
+ "language.document::rewriter::review_delivery:edit": "255ff5b3c5bb35a09336b81e25c37baa17dcb3333afea93d8521379809fca3c7",
+ "language.document::rewriter::review_rewrite:editor|review_rewrite:letter_editor": "5ff55af392d1dcac4a8a989f53dd5a5169ae47aa0c5f1439a9607fcb24123e21",
+ "ledger.do_not_claim::author::block:ledger_writer#dnc": "35ac2438d41ae6a37c31a192865618b7672cab36142feb21d19ec4063863b4a6",
+ "ledger.do_not_claim::author::cover_letter:writer|letter_condense:writer": "a75abab2d1736a65dd018e6582e31eaeb4ee9135ee997a7b61eeb5a08173e90d",
+ "ledger.do_not_claim::author::cover_letter:writer|letter_condense:writer#s.ledger": "41c593dda1285b89bf9fbc8318e9eae9945c981560c431a03e546304a56192ed",
+ "ledger.do_not_claim::classifier": null,
+ "ledger.do_not_claim::judge": null,
+ "ledger.do_not_claim::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv",
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-048 §8",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "ledger.do_not_claim::reviewer::block:dnc_presence": "f7dd90b16f283b80161099f5190bbb72ae4761fa9ce1203c8c70e5aa4f845880",
+ "ledger.do_not_claim::reviewer::block:ledger_reviewer#dnc": "a12fcc9e91b88fdbc8fbb160857d05d2fdedb58b62de38b9eff077e15cc94981",
+ "ledger.do_not_claim::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "f7a804d2bfeb06073c0aebc79c6054ceab47c1ae4f2a509fb471a90909d8219e",
+ "ledger.do_not_claim::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.cv": "0ab41bc9bc54aa53967f10f2057f961243bf97305bd364684dec89fd81a7cae7",
+ "ledger.do_not_claim::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "9d6d100b9a48caa7bc44510a57101c6c0884553764161a4137824d5fa4eaffa7",
+ "ledger.listed_only::author::cover_letter:writer|letter_condense:writer": "1448b5d9dfe7f108fc5279943034b4b69368cf49f84b7ae0285dda3a3a8ed81e",
+ "ledger.listed_only::author::cv:writer#s.cv": "74b54b0c328eba5f36a8dfab01e5151b491196d7aef92794cc53efbc7e1d88f6",
+ "ledger.listed_only::classifier": null,
+ "ledger.listed_only::judge": null,
+ "ledger.listed_only::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv",
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "V-1 = B (787:L11), V-1b",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "ledger.listed_only::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "cc7a0575ff159864fa247168aeee4705b1b8a016cb72fa3a0cce3fd88c4a2887",
+ "ledger.listed_only::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.cv": "8a7f12ef51aa194bc73b853b2b13c6ebc9a8f6ab6547ae8d9c7c5f6b7eee1153",
+ "ledger.listed_only::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "3256f7ac3a720f1354cce6c555e2af4368ded44b1d72f218233e5923db48eff9",
+ "ledger.listed_only::rewriter::cv_tailoring:corrector|cv_terminal_review:corrector": "6b953d748ee8c6a09b08ab1c6fb5d25ebea844e5521391a047e823887a5f12e0",
+ "ledger.missing_term::author::block:ledger_writer": "77899746ca3c81dcd595150a339886708544fc333cda32a2828f8d41cedc8ae9",
+ "ledger.missing_term::author::block:retained_terms": "f8c070af1d12bde194f12a4267e2560e648af75dd8e9eefed03703d404a4a2dd",
+ "ledger.missing_term::classifier": null,
+ "ledger.missing_term::judge": null,
+ "ledger.missing_term::meta": {
+  "blocks": "never",
+  "documents": [
+   "cv",
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "GB-26, ADR-048 amended 2026-11-30",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "ledger.missing_term::reviewer::block:ledger_reviewer": "e8efed9f046910c7a206a8686f548630c1ddc6571b781456d62f6a25686e854b",
+ "ledger.missing_term::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "d62b885de796a6be5ac5c4a8f82e234a2f73319820b06fa8cc2f8f2a3b4f4873",
+ "ledger.missing_term::reviewer::cv_tailoring:reviewer|cv_terminal_review:reviewer#s.cv": "ba61338c0822ec922d68e0c3cf16c4a7b46565215779b736461259f25860aede",
+ "ledger.missing_term::rewriter::block:coverage_retention": "a99040e11eeb2b7c8cb3ad7010d46c795d5d60635e46eecedbb30738d6d8ae2b",
+ "ledger.missing_term::rewriter::block:coverage_retention#letter": "37c772d8e97c006a1a718d9e09fb4422d0db285bdd2856182215eb8f5414cb4d",
+ "ledger.missing_term::rewriter::block:cv_gap_hint": "428558a306c8354747654f6fc283ad732035c5051a8d7cd9c4e62e6be1198a71",
+ "ledger.missing_term::rewriter::block:cv_gap_hint#general": "5cdf442ea9b1ab19bd0a84e82c5a8b0e35a95837a2717dce6f09adb03e5c0ec8",
+ "letter.length::author::cover_letter:writer#facts": "eca9c02bcfc13ead3ae4a573bf345f0fa9d2eaa54ff6a27c74d9a0e746ed3290",
+ "letter.length::classifier": null,
+ "letter.length::judge": null,
+ "letter.length::meta": {
+  "blocks": "advice",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [
+   "word_budget",
+   "word_floor",
+   "letter_pages",
+   "letter_pages_word"
+  ],
+  "owner": "SG-24, SG-25 (ADR-104 cl. 7 item 1); the numbers: ADR-051 region norm or the operator setting",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "letter.length::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "e8d45157e8390a17fc7eafaeccbec64c1498142d9823ceb317e5bbe6da0bcd37",
+ "letter.length::rewriter::block:render_measure": "fae05c611514e9c58c9a7716465967f06f50020a31e13fe669506c91c6147393",
+ "limits.stated::author::block:not_owed": "37dd5231dfcf9cb4a6a5ba3fd7bf1e10f51b12bd628c573e46304a312b7515f6",
+ "limits.stated::author::cover_letter:writer|letter_condense:writer": "f75a3079ba4701fd75c1556eded153ab3f3ebacf347a0e0e1b9d74d294c7c4b1",
+ "limits.stated::classifier": null,
+ "limits.stated::judge::statement_check:letter|statement_check:cv": "21b9782231980b4bb5eb8efe5f8eda66ad1db2a335dd9d4433d653c6cfecec03",
+ "limits.stated::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-075 amended 2026-09-20 (#532)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "limits.stated::reviewer::block:invented_limit_finding": "5bdacc167299692107e3beccb734504c7a98747b29fcd06680920f84ad818e51",
+ "limits.stated::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "bd8f20ea9d3754ec08af70c3ebcebeadf5eeecbc88515dbd4488349c64f8bd3d",
+ "limits.stated::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "aef4d471f83d1380f16f338f5daadb5301af488de3411714261791f2675195bc",
+ "pinned.verbatim::author::block:pinned_condense": "f232466470124e4ad423bc09206f5cc06d474cbcceba89cae660999423eba197",
+ "pinned.verbatim::author::block:pinned_writer#de": "73bbb7f7ef2d301e6bfef5b0d96b31c53f7b2c1f930b7c76cf632d65ef728488",
+ "pinned.verbatim::author::block:pinned_writer#en": "ce8ff592d694e02cd82fb22419b809760b8d69cfcd2f811dd1d6ed941befd242",
+ "pinned.verbatim::classifier": null,
+ "pinned.verbatim::judge": null,
+ "pinned.verbatim::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-077",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "pinned.verbatim::reviewer::block:pinned_instruction": "6f5da77b86f22467260fec2888a053488cd827d69631286b2024d1a2631d3e30",
+ "pinned.verbatim::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "807cb0289b39e0b024e8214e0138badccb892b210f53616d049c2c5918e49d03",
+ "pinned.verbatim::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "759db79c94a352085a52dbe3af239e6b131464ee39e261eecbb06fde8e0596dc",
+ "point.class::author": null,
+ "point.class::classifier::terminal_point_class:classifier": "29c2e547ba8c5fd40971a23aeb12f317828eef486175bfa12ed2a235dcbc0a0c",
+ "point.class::classifier::terminal_point_class:classifier#s.profile": "18728ea6a0255325e3c65a41e16d0ee6c32efad20d2f0aeffa41d8da9d7d2f0d",
+ "point.class::judge": null,
+ "point.class::meta": {
+  "blocks": "never",
+  "documents": [
+   "cv",
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-040 §4 (DH-1, DH-1b), ADR-102, MD-SG28",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "point.class::reviewer": null,
+ "point.class::rewriter": null,
+ "redundancy::author::cover_letter:writer|letter_condense:writer": "f1bf934b9295803b120c680aa30ff44f1fe33ef1980b74d11387d6b99db69939",
+ "redundancy::classifier": null,
+ "redundancy::judge": null,
+ "redundancy::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "#668",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "redundancy::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "bb3b8bcc24ad4990186a1078d1b9667d70bccaa1d8c62fb388b31116528f5917",
+ "redundancy::rewriter::cover_letter:corrector|letter_terminal_review:corrector#s.redundancy": "f9cc20bb26327a2e210193356953364b7d3efb594605a41e2fde45b11dc10fc2",
+ "scope.positioning::author::block:scope_header": "5a304aaa02750ad2d95e3d1363113bfadb298fc42db0ccab3c6deaffba478567",
+ "scope.positioning::classifier": null,
+ "scope.positioning::judge": null,
+ "scope.positioning::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "cv",
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "ADR-070 (#562)",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "scope.positioning::reviewer::block:scope_instruction": "27897b3e526efad5eb9c34295ac31109f17e062f1bd6c4ff5f06dfef14a698f5",
+ "scope.positioning::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "7a060acc88e1afbad1fa2ff2fc36a513cc7da55aeba0b94f239d320a2259ebb6",
+ "scope.positioning::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "3b9c6ee6e941ce57811ebe812220d59fb6440b277f3ddf398c7f2af9db39e7ea",
+ "titles.names::author::cover_letter:writer|letter_condense:writer": "f734211559328c5f625a80a89f218e27d180811f10e7a31be1e7508bacc7cb55",
+ "titles.names::classifier": null,
+ "titles.names::judge": null,
+ "titles.names::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "R-2, #321, W1-2",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "titles.names::reviewer::block:role_titles": "81251850b2df1b2c7d41c42c259beba3a6ebf25af86e04b1b784943e323c00e8",
+ "titles.names::reviewer::block:role_titles#both": "edba1b4ad77d772a8a5edeec58e36754b11a841687ad76111baf0c2759caaade",
+ "titles.names::rewriter::block:name_finding": "716852523c9c676724e6761ade782292ad50266367285a2f109cd58f5baa871d",
+ "titles.names::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "75f9a8948595633b8d0665dcb64c334cb32b3856af23d5972c527fde6af0aabf",
+ "withheld.detail::author::block:not_owed": "59a569b1321db2304e9fe7649950734c0893346347a7e427bfa77e2ef3840417",
+ "withheld.detail::author::cover_letter:writer|letter_condense:writer": "05eedd42bdc7924ccd945ff25bbca8405256f3e3dcd5eb770f9b8bc74827e22a",
+ "withheld.detail::classifier": null,
+ "withheld.detail::judge": null,
+ "withheld.detail::meta": {
+  "blocks": "blocking",
+  "documents": [
+   "letter"
+  ],
+  "legacy": false,
+  "markets": "ALL",
+  "needs": [],
+  "owner": "DEL-1",
+  "pipelines": [
+   "v2"
+  ]
+ },
+ "withheld.detail::reviewer::cover_letter:reviewer|letter_terminal_review:reviewer": "4ec3fdda6c861994d298076700e08897524756b61631866280703ebc48d6f0d3",
+ "withheld.detail::rewriter::cover_letter:corrector|letter_terminal_review:corrector": "6f1790810c1bbc4f2bb8d86157aff4cc5347355b73599172860acb418a5e9e69"
+}

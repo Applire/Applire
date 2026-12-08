@@ -51,6 +51,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from applire.rules import RuleSet
     from applire.services.cv_v2 import V2Terminal
     from applire.services.cv_budget import BudgetResult
     from applire.services.ledger_restore import PreseedPlan
@@ -101,6 +102,8 @@ from applire.schemas.cv import (
 from applire.prompts.review_cv_language import (
     CV_LANGUAGE_REFINEMENT_PROMPT,
     CV_LANGUAGE_REVIEW_SYSTEM_PROMPT,
+    cv_language_refinement_prompt,
+    cv_language_review_system_prompt,
     build_cv_language_refinement_prompt,
     build_cv_language_review_prompt,
     language_pass_posting_terms,
@@ -427,8 +430,13 @@ async def generate_cv_segmented(
     vault_evidence_items: "list | None" = None,
     pinned_facts_block: str | None = None,
     user_id: uuid.UUID | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """Outline-then-expand CV tailoring (ADR-047 §1 / US189) — the segmented path.
+
+    ``rule_set`` (ADR-104, MD-RR31): the generation's rule set; each call's system prompt
+    is assembled from it (:func:`applire.prompts.cv_segmented.segmented_system_prompt`).
+    Without one (v1), the module constants are sent, as before.
 
     One small outline call produces a shared tailoring directive; then one call per
     work-experience entry plus one each for summary / skills / standalone projects,
@@ -462,17 +470,20 @@ async def generate_cv_segmented(
     entry with no owned items gets no block, exactly as before.
     """
     from applire.prompts.cv_segmented import (
-        OUTLINE_SYSTEM_PROMPT,
-        PROJECTS_SECTION_SYSTEM_PROMPT,
-        SKILLS_SECTION_SYSTEM_PROMPT,
-        SUMMARY_SECTION_SYSTEM_PROMPT,
-        WORK_SECTION_SYSTEM_PROMPT,
         build_outline_prompt,
         build_projects_prompt,
         build_skills_prompt,
         build_summary_prompt,
         build_work_section_prompt,
+        segmented_system_prompt,
     )
+
+    # ADR-104 (MD-RR31): one rule set for every call of the segmented writer.
+    outline_system = segmented_system_prompt("outline", rule_set)
+    work_system = segmented_system_prompt("work", rule_set)
+    summary_system = segmented_system_prompt("summary", rule_set)
+    skills_system = segmented_system_prompt("skills", rule_set)
+    projects_system = segmented_system_prompt("projects", rule_set)
 
     token_budget = SEGMENT_MAX_TOKENS
 
@@ -488,7 +499,7 @@ async def generate_cv_segmented(
 
     directive = await provider.aparse_json(
         build_outline_prompt(job_analysis, profile, output_language, keyword_ledger, budget),
-        system=OUTLINE_SYSTEM_PROMPT,
+        system=outline_system,
         temperature=0.3,
         max_tokens=token_budget,
     )
@@ -511,7 +522,7 @@ async def generate_cv_segmented(
                 vault_evidence_block=owned_evidence,
                 pinned_facts_block=pinned_facts_block,
             ),
-            system=WORK_SECTION_SYSTEM_PROMPT,
+            system=work_system,
             temperature=0.3,
             max_tokens=token_budget,
         )
@@ -526,7 +537,7 @@ async def generate_cv_segmented(
             directive, job_analysis, profile, output_language, keyword_ledger,
             stated_limits_block,
         ),
-        system=SUMMARY_SECTION_SYSTEM_PROMPT, temperature=0.3, max_tokens=token_budget,
+        system=summary_system, temperature=0.3, max_tokens=token_budget,
     )
     skills_res = await provider.aparse_json(
         build_skills_prompt(
@@ -534,11 +545,11 @@ async def generate_cv_segmented(
             stated_limits_block,
             pinned_facts_block=pinned_facts_block,
         ),
-        system=SKILLS_SECTION_SYSTEM_PROMPT, temperature=0.3, max_tokens=token_budget,
+        system=skills_system, temperature=0.3, max_tokens=token_budget,
     )
     projects_res = await provider.aparse_json(
         build_projects_prompt(directive, job_analysis, profile, output_language),
-        system=PROJECTS_SECTION_SYSTEM_PROMPT, temperature=0.3, max_tokens=token_budget,
+        system=projects_system, temperature=0.3, max_tokens=token_budget,
     )
 
     return {
@@ -576,6 +587,7 @@ async def _tailor_cv_with_fallback(
     vault_evidence_items: "list | None" = None,
     pinned_facts_block: str | None = None,
     v2_fields_block: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """Produce the tailored CV PROSE draft: single call on the fast path, segmented as
     the fallback (ADR-047 §1/§2). On a known-small declared cap, segment upfront;
@@ -602,6 +614,7 @@ async def _tailor_cv_with_fallback(
             scope_positioning_block=scope_positioning_block,
             vault_evidence_items=vault_evidence_items,
             pinned_facts_block=pinned_facts_block,
+            rule_set=rule_set,
         )
     try:
         # Stage label (build-2 contract 2): this is the FIRST writer call of the
@@ -633,7 +646,7 @@ async def _tailor_cv_with_fallback(
         # E068 / ADR-094 (CV_PIPELINE=v2 only): the v2 writer — the VAULT FIELDS block
         # before the closing instruction, the derived v2 system prompt, and (#767) the
         # response schema under LLM_STRUCTURED_OUTPUT=auto.
-        from applire.prompts.cv_tailoring import V2_SYSTEM_PROMPT
+        from applire.prompts.cv_tailoring import v2_system_prompt
         from applire.services.cv_v2 import v2_writer_schema
 
         closer = "Return the tailored CV prose JSON."
@@ -641,7 +654,7 @@ async def _tailor_cv_with_fallback(
         schema = v2_writer_schema()
         return await _prompt_context.aparse_json(
             provider, "cv:writer", user_prompt,
-            system=V2_SYSTEM_PROMPT,
+            system=v2_system_prompt(rule_set),
             temperature=0.3,
             max_tokens=CV_GENERATION_MAX_TOKENS,
             **({"json_schema": schema} if schema else {}),
@@ -665,6 +678,7 @@ async def _tailor_cv_with_fallback(
             scope_positioning_block=scope_positioning_block,
             vault_evidence_items=vault_evidence_items,
             pinned_facts_block=pinned_facts_block,
+            rule_set=rule_set,
         )
 
 
@@ -1138,6 +1152,7 @@ async def _review_cv_language(
     chain_id: str = "cv_language",
     checks_fn=None,
     posting_terms: tuple[str, ...] = (),
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """Enforce that the tailored CV's prose + skill tags are entirely in the target-job
     language (ADR-038), retrying via the ADR-021 review_and_refine loop. The tailoring
@@ -1178,9 +1193,10 @@ async def _review_cv_language(
         source=language_name(output_language),
         draft=draft,
         generator_prompt_fn=generator_fn,
-        generator_system=CV_LANGUAGE_REFINEMENT_PROMPT,
+        # bundle C-B (ADR-104, V8): rendered per call from the generation's rule set
+        generator_system=cv_language_refinement_prompt(rule_set),
         reviewer_prompt_fn=reviewer_fn,
-        reviewer_system=CV_LANGUAGE_REVIEW_SYSTEM_PROMPT,
+        reviewer_system=cv_language_review_system_prompt(rule_set),
         provider=provider,
         max_retries=CV_LANGUAGE_REVIEW_MAX_RETRIES,
         generator_max_tokens=CV_GENERATION_MAX_TOKENS,
@@ -1470,6 +1486,7 @@ async def _second_language_round(
     v2_shape_check: bool,
     cv_id: Any = None,
     posting_terms: tuple[str, ...] = (),
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """ADR-099 cl. 9 (UAT-3f): ONE more ``cv_language`` pass, bounded by its own
     retry budget, when the composed CV still fails the document-language check.
@@ -1526,6 +1543,7 @@ async def _second_language_round(
             chain_id="cv_language_second",
             checks_fn=_checks,
             posting_terms=posting_terms,
+            rule_set=rule_set,
         )
     except Exception as exc:
         record_review_degradation("cv_language_second", "review", type(exc).__name__, 1)
@@ -1547,6 +1565,7 @@ async def _terminal_language_recheck(
     round_no: int = 0,
     v2_shape_check: bool = False,
     posting_terms: tuple[str, ...] = (),
+    rule_set: "RuleSet | None" = None,
 ) -> dict:
     """#759 (ADR-076 clause 3 / ADR-038 amended 2026-10-08) — the language pass is
     the LAST prose writer again.
@@ -1592,6 +1611,7 @@ async def _terminal_language_recheck(
             chain_id="cv_language_recheck",
             checks_fn=checks_fn,
             posting_terms=posting_terms,
+            rule_set=rule_set,
         )
     except Exception as exc:
         # #786 (WP-T): the whole pass failed — recorded like a failed review step.
@@ -5106,6 +5126,15 @@ async def _render_cv_background(
                 from applire.services.cv_v2 import PIPELINE_V2, cv_pipeline
 
                 pipeline = cv_pipeline()
+                # ADR-104 cl. 3: the document rules, compiled ONCE per generation from one
+                # DocumentFacts (market = norms.DEFAULT_REGION); the writer, both
+                # reviewers and the ledger blocks below read this set.
+                cv_rules = None
+                if pipeline == PIPELINE_V2:
+                    from applire.rules import DocumentFacts, compile_rules
+
+                    cv_rules = compile_rules("cv", DocumentFacts.for_document(
+                        "cv", language=document_language, pipeline=pipeline))
                 # 786:190 (Hazelnut build 8, ADR-078 cl. 4 narrowing): under v2 a
                 # skill's DERIVED span leaves the view the writer, the reviewer and
                 # every corrector read; the EXPERIENCE DURATIONS block below is the
@@ -5157,6 +5186,7 @@ async def _render_cv_background(
                     vault_evidence_items=vault_evidence_items,
                     pinned_facts_block=pinned_facts_block,
                     v2_fields_block=v2_fields_block,
+                    rule_set=cv_rules,
                 )
                 writer_draft = prose_draft
 
@@ -5174,7 +5204,7 @@ async def _render_cv_background(
                 # claimable term the draft does not show is never a reviewer issue.
                 from applire.services.keyword_ledger import render_ledger_reviewer_block
 
-                ledger_block = render_ledger_reviewer_block(keyword_ledger)
+                ledger_block = render_ledger_reviewer_block(keyword_ledger, cv_rules)
                 if ledger_block:
                     source_material = f"{source_material}\n\n{ledger_block}"
 
@@ -5229,12 +5259,12 @@ async def _render_cv_background(
                 ensure_pinned_fact_signal_registered()
 
                 if pipeline == PIPELINE_V2:
-                    from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
-                    from applire.prompts.review_cv_tailoring import V2_REVIEW_SYSTEM_PROMPT
+                    from applire.prompts.cv_tailoring import v2_refinement_prompt
+                    from applire.prompts.review_cv_tailoring import v2_review_system_prompt
                     from applire.services.cv_v2 import v2_writer_schema
 
-                    loop_generator_system = V2_TAILORING_REFINEMENT_PROMPT
-                    loop_reviewer_system = V2_REVIEW_SYSTEM_PROMPT
+                    loop_generator_system = v2_refinement_prompt(cv_rules, "cv_tailoring:corrector")
+                    loop_reviewer_system = v2_review_system_prompt(cv_rules)
                     loop_schema = v2_writer_schema()
                 else:
                     loop_generator_system = CV_TAILORING_REFINEMENT_PROMPT
@@ -5391,6 +5421,7 @@ async def _render_cv_background(
                     preseed=preseed_plan,
                     checks_fn=language_checks,
                     posting_terms=language_terms,
+                    rule_set=cv_rules,
                 )
                 v2_terminal = None
                 if pipeline == PIPELINE_V2:
@@ -5404,7 +5435,7 @@ async def _render_cv_background(
                         language=document_language,
                         budget=budget,
                         pins=tuple(cv_pins),
-                    ))
+                    ), rule_set=cv_rules)
 
                 # ADR-099 cl. 9 (UAT-3f, WP-B): a SECOND bounded language round when
                 # the composed CV still carries prose not written in the document
@@ -5436,6 +5467,7 @@ async def _render_cv_background(
                     v2_shape_check=v2_terminal is not None,
                     cv_id=cv_id,
                     posting_terms=language_terms,
+                    rule_set=cv_rules,
                 )
                 if v2_terminal is not None and prose_draft is not _pre_second:
                     prose_draft = carry_v2_fields(prose_draft, _pre_second)
@@ -6920,6 +6952,14 @@ def _cv_prose_shape_ok(draft: Any) -> bool:
     )
 
 
+def _cv_default_rules():
+    """The CV's default rule set (ADR-104): what a CV block reads when no generation's
+    set is at hand (the v1 path; identical bytes to the v2 default in step 0a)."""
+    from applire.rules import default_rule_set
+
+    return default_rule_set("cv")
+
+
 async def _terminal_review(
     record: GeneratedCV,
     db: AsyncSession,
@@ -7188,7 +7228,8 @@ async def _terminal_review(
 
             present = claimable_present_entries(delivered, keyword_ledger)
             if present:
-                prompt = f"{prompt}\n\n{render_coverage_retention_block(present)}"
+                _rules = v2.rule_set if v2 is not None else None
+                prompt = f"{prompt}\n\n{render_coverage_retention_block(present, _rules or _cv_default_rules())}"
         return prompt
 
     # #563 (D) / #542: the settle report, and the deterministic under-claim signal.
@@ -7301,13 +7342,13 @@ async def _terminal_review(
     terminal_reviewer_system = TERMINAL_REVIEW_SYSTEM_PROMPT
     terminal_max_retries = CV_TERMINAL_REVIEW_MAX_RETRIES
     if v2 is not None:
-        from applire.prompts.cv_tailoring import V2_TAILORING_REFINEMENT_PROMPT
-        from applire.prompts.review_cv_tailoring import V2_TERMINAL_REVIEW_SYSTEM_PROMPT
+        from applire.prompts.cv_tailoring import v2_refinement_prompt
+        from applire.prompts.review_cv_tailoring import v2_terminal_review_system_prompt
         from applire.services.cv_v2 import carry_v2_fields, v2_writer_schema
         from applire.services.load_bearing import stringify_draft
 
-        terminal_generator_system = V2_TAILORING_REFINEMENT_PROMPT
-        terminal_reviewer_system = V2_TERMINAL_REVIEW_SYSTEM_PROMPT
+        terminal_generator_system = v2_refinement_prompt(v2.rule_set, "cv_terminal_review:corrector")
+        terminal_reviewer_system = v2_terminal_review_system_prompt(v2.rule_set)
         terminal_max_retries = max(v2.max_retries, CV_TERMINAL_REVIEW_MAX_RETRIES)
         v2.note_measure(prose_draft, measured)
         v2_kwargs = dict(
@@ -7368,6 +7409,7 @@ async def _terminal_review(
             round_no=rounds,
             v2_shape_check=v2 is not None,
             posting_terms=posting_terms,
+            rule_set=v2.rule_set if v2 is not None else None,
         )
         if v2 is not None:
             settled = carry_v2_fields(settled, handed_to_recheck)

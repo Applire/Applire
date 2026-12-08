@@ -215,6 +215,39 @@ def test_the_denied_term_rule_leaves_these(text, verdict, key):
     assert stc.apply_denied_term_rule([r], LEDGER) == [r]
 
 
+# MD-RR21 (2026-12-06): the gap ladder's own taught forms are the person's denial or a
+# learning clause — "X is new to me" (12 of 13 deniedTermNamed verdicts in 180 measured
+# letter chains) and the einarbeiten examples with the object first.
+@pytest.mark.parametrize("text", [
+    "Kubernetes is new to me, but I ran Docker in production for three years.",
+    "Kubernetes and Helm are new to me, but I ran Docker.",
+    "Kubernetes is still new to me; Docker I ran for years.",
+    "Kubernetes is new to my experience, but the platform work I did carries over.",
+    "Kubernetes ist neu für mich, aber Docker habe ich drei Jahre betrieben.",
+    "Kubernetes ist für mich neu; Docker betreibe ich seit Jahren.",
+    "Mit Kubernetes habe ich noch nicht gearbeitet; in Kubernetes werde ich mich schnell einarbeiten.",
+    "Mit Kubernetes habe ich noch nicht gearbeitet; in Kubernetes arbeite ich mich schnell ein.",
+    "Mit Helm habe ich gearbeitet, und in Kubernetes werde ich mich zügig einarbeiten.",
+    "Docker habe ich betrieben, und in Kubernetes arbeite ich mich gerne ein.",
+])
+def test_the_denied_term_rule_leaves_the_taught_gap_forms(text):
+    r = _result(text, verdict="grounded", key=None)
+    assert stc.apply_denied_term_rule([r], LEDGER) == [r]
+
+
+@pytest.mark.parametrize("text", [
+    "Kubernetes is new to me, but I ran Kubernetes for three years.",       # the second occurrence claims it
+    "Kubernetes is new to the team, and I led its rollout.",                 # "new to" someone else
+    "Kubernetes ist im Team neu, und ich habe die Einführung geleitet.",     # "neu" without "für mich"
+    "Kubernetes ist neu für mich, aber Kubernetes-Cluster habe ich betrieben.",
+    "In Kubernetes habe ich Cluster betrieben und werde mich schnell einarbeiten.",  # the object holds a claim
+    "In Kubernetes werde ich mich schnell einarbeiten, nachdem ich Kubernetes betrieben habe.",
+])
+def test_the_denied_term_rule_still_holds_the_term_named_as_the_persons_own(text):
+    out = stc.apply_denied_term_rule([_result(text, verdict="grounded", key=None)], LEDGER)
+    assert (out[0].verdict.verdict, out[0].verdict.detail_key) == ("unbacked", "deniedTermNamed")
+
+
 # ── the audit: incomplete when unchecked; the new keys cross the schema ─────
 
 CV = {"summary": "Backend engineer building Python services.", "work_history": [
@@ -378,3 +411,46 @@ def test_a_language_line_with_the_stored_level_or_already_flagged_is_not_added()
 def test_a_denied_term_named_as_the_persons_own_beside_a_promise_still_holds(text):
     out = stc.apply_denied_term_rule([_result(text, verdict="grounded", key=None)], LEDGER)
     assert out[0].verdict.detail_key == "deniedTermNamed"
+
+
+# ── MD-RR23: a statement that is only the einarbeiten clause is not asked ──────
+
+@pytest.mark.parametrize("text", [
+    "I will get up to speed on it quickly.",
+    "I am ready to get up to speed on Storyline quickly.",
+    "and I will get up to speed on roadmap and delivery planning quickly.",
+    "I get up to speed on Power BI quickly.",
+    "in Business Cases für Investitionsentscheidungen arbeite ich mich schnell ein.",
+    "In HL7 werde ich mich schnell einarbeiten.",
+    "Ich werde mich in die Validierung nach DIN EN ISO einarbeiten.",
+    "…; in Replenishment Planning werde ich mich zügig einarbeiten.",
+])
+def test_a_lone_learning_clause_is_not_applicable_and_not_asked(text):
+    prov = ScriptedProvider({}, default="not_backed")
+    out, unchecked = asyncio.run(stc.apply_statement_check(
+        [_result(text, verdict="grounded", key=None, location="body.paragraphs[2]")], document_kind="cover_letter",
+        document_language="en", profile=PROFILE, provider=prov, letter_data={}))
+    assert prov.calls == [] and unchecked == 0
+    assert out[0].verdict.verdict == "not_applicable" and out[0].verdict.detail_key == "learningClause"
+
+
+@pytest.mark.parametrize("text", [
+    "I will get up to speed on X; I led X for 2 years.",             # a second clause claims it
+    "I will get up to speed on Kubernetes, which I ran for two years.",
+    "I will get up to speed on the 3 platforms quickly.",             # a figure
+    "I led the rollout and will get up to speed on Helm quickly.",   # a claim before the clause
+    "My Rise courses give me a foundation from which I will get up to speed on Storyline.",
+    "I am a fast learner.",                                          # no learning verb with an object
+    "Mit HL7 habe ich nicht gearbeitet; darin werde ich mich schnell einarbeiten.",  # the gap too
+    "In Kubernetes habe ich Cluster betrieben und werde mich schnell einarbeiten.",
+    "Ich werde mich in die Plattform einarbeiten, die ich betrieben habe.",
+    "Kubernetes habe ich betrieben und in Helm werde ich mich schnell einarbeiten.",  # a claim before it
+    "I will get up to speed on the platform I built.",               # a claim inside the object
+])
+def test_a_learning_clause_beside_a_claim_still_goes_to_the_judge(text):
+    assert not stc.is_lone_learning_clause(text)
+    prov = ScriptedProvider({}, default="not_backed")
+    out, _ = asyncio.run(stc.apply_statement_check(
+        [_result(text, verdict="grounded", key=None, location="body.paragraphs[2]")], document_kind="cover_letter",
+        document_language="en", profile=PROFILE, provider=prov, letter_data={}))
+    assert prov.calls and out[0].verdict.verdict == "unbacked"

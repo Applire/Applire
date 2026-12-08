@@ -37,7 +37,10 @@ matching the letter_data schema. The user prompt provides all context.
 """
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # pragma: no cover
+    from applire.rules import RuleSet
 
 SYSTEM_PROMPT = """You are an expert DACH career coach writing a professional Bewerbungsschreiben (German cover letter).
 Output ONLY a single valid JSON object. No markdown, no explanation, no prose outside the JSON.
@@ -251,14 +254,19 @@ Rules:
 #      of its recorded alternate forms, picked for the document language — never a
 #      free translation.
 
-_V2_OPENER = (
-    "You are an expert DACH career coach writing a cover letter whose document "
-    "language is {name}. Every sentence of the letter body is written in {name} — "
-    "whatever language the job description, the candidate profile, the testimony "
-    "or these instructions are written in.\n"
+#: The opener's language sentence is the registry entry ``language.document`` (ADR-104,
+#: bundle L-E, ``block:language_opener``); the output-format line stays here.
+_V2_OPENER_FORMAT = (
     "Output ONLY a single valid JSON object. No markdown, no explanation, no prose "
     "outside the JSON.\n"
 )
+
+
+def _v2_opener(name: str, rule_set: "RuleSet | None") -> str:
+    from applire.rules import block_text
+
+    return block_text("language.document", "block:language_opener", rule_set=rule_set, kind="letter",
+                      values={"name": name}) + _V2_OPENER_FORMAT
 
 _V2_SCHEMA = """
 The JSON must match this schema exactly:
@@ -289,24 +297,22 @@ _V1_TITLES_RULE_TAIL = (
 #: condense moved every term into one list in the closing. Replay of the logged
 #: condense (Luna, 6 + 6): that block 4/6 closings with >= 8 terms; the same block plus
 #: a placement rule 3/6; THIS soft list 0/6, 6/6 on one page, 17-18 of 19 terms kept.
-_V2_RETAINED_TERMS_PLACEMENT = (
-    "Keep a term only where it sits inside a sentence that carries its evidence (the "
-    "employer, the action, the result). Never gather terms into a list or an enumeration, "
-    "and never move them into the closing paragraph; if a term loses its sentence while "
-    "shortening, drop the term."
-)
+#: The placement rule is the registry entry ``ledger.missing_term`` (block:retained_terms,
+#: bundle L-B); the letter corrector's keep list states the same bar.
 
 
-def render_condense_retained_terms(concepts: list[str]) -> str:
+def render_condense_retained_terms(concepts: list[str], rule_set: "RuleSet | None" = None) -> str:
     """The v2 condense's view of the coverage it already has (c53686b6, reworded for
     F1): the terms as a SOFT, code-scanned list plus the placement rule — never the
     corrector's "must still contain every one" block. "" when there are none."""
     concepts = [c for c in concepts if isinstance(c, str) and c.strip()]
     if not concepts:
         return ""
+    from applire.rules import block_text
+
     return (
         "JOB-POSTING TERMS ALREADY IN THIS LETTER (code scan): " + ", ".join(concepts)
-        + ".\n" + _V2_RETAINED_TERMS_PLACEMENT
+        + ".\n" + block_text("ledger.missing_term", "block:retained_terms", rule_set=rule_set, kind="letter")
     )
 
 
@@ -322,23 +328,14 @@ V2_CLOSING_RULE = (
 #: period / start date with no input. The rule now names the forms and the only two
 #: sources. v2 only.
 #: Founder ruling V-1 = B (787:L11): the KEYWORD LEDGER's listed-only marker is the
-#: fact (keyword_ledger.LISTED_ONLY_MARKER); this is the letter's rule. v2 only.
-V2_LISTED_ONLY_RULE = (
-    "LISTED-ONLY TERMS: a KEYWORD LEDGER row marked [listed only — no role bullet or story "
-    "states it] is a term the candidate lists without saying what they did with it. You may "
-    "NAME it inside a list of tools or methods; never narrate it as a responsibility, an "
-    "ownership or an outcome (\"verantwortete X\", \"I led X\", \"X reduced …\")."
-)
+#: fact (keyword_ledger.LISTED_ONLY_MARKER); the letter's rule is the registry entry
+#: ``ledger.listed_only`` (bundle L-B), spliced in at this placeholder. v2 only.
+_V2_LISTED_ONLY_SLOT = "<<ledger.listed_only>>"
 
+#: v1's availability rule; v2's wording (784:L31: v1's one-line rule was violated in the
+#: writer's FIRST draft on 14 of 41 Ministral v2 gate letters, 5c2f056b) is the registry
+#: entry ``availability.input`` (ADR-104 step 0a), spliced in its place.
 _V1_AVAILABILITY_RULE = "- Include Eintrittstermin in body only if availability is provided.\n"
-_V2_AVAILABILITY_RULE = (
-    "- AVAILABILITY ONLY FROM INPUT: state when the candidate could start — availability, a\n"
-    "  notice period (Kündigungsfrist), a start date (Eintrittstermin), \"flexible\" or\n"
-    "  \"immediate\" — ONLY when the user message gives a Kündigungsfrist / frühester Eintritt\n"
-    "  line or an AVAILABILITY TESTIMONY block, and then only as given. Without either, the\n"
-    "  letter says nothing about it: the closing needs interest and a call to action, nothing\n"
-    "  more.\n"
-)
 
 _V1_OVERSTATE_ANCHOR = "never overstate the seniority/impact the candidate data supports.\n"
 #: Hazelnut adversarial re-run + W3-3 arm (2026-10-17): ministral wrote a recorded 99.9 %
@@ -351,21 +348,8 @@ _V2_TARGET_RULE = (
     "    \"not_yet_reached\" lists lines the candidate confirmed are not reached yet: an aim, never a result.\n"
 )
 
-_V2_TITLES_RULE_TAIL = (
-    "  for the position it is listed under — or one of that position's recorded alternate\n"
-    "  forms (the RECORDED NAME FORMS block, when present), choosing the form written in the\n"
-    "  document language where one exists. A title is a name — copy the chosen form exactly;\n"
-    "  never translate, shorten, generalise, upgrade or downgrade it yourself (where the profile\n"
-    "  records two, \"Fertigungsmeister / Schichtleiter\", the whole string or one of its named\n"
-    "  halves is correct). The same holds for employer, institution and degree names.\n"
-    "  CROSS-LANGUAGE (the candidate data is in another language than the letter): a position\n"
-    "  with ONE recorded title and no form in the letter language gets its title translated\n"
-    "  into the letter language, at the same level (\"Produktionsleiter\" -> \"Production\n"
-    "  Manager\", never \"Head of\"); employer, institution, degree, certification and\n"
-    "  vocational-qualification names stay exactly as recorded. Every other word of a recorded\n"
-    "  fact is written in the letter language — a recorded term or abbreviation of the other\n"
-    "  language (\"KVP\", \"Vertretung\") is said in the letter language's own words."
-)
+#: W1-2 (#709/#716): the v2 titles rule (recorded alternate forms, cross-language) is the
+#: registry entry ``titles.names`` (ADR-104 step 0a), spliced over v1's titles bullet.
 
 
 def _v1_rules() -> str:
@@ -374,26 +358,32 @@ def _v1_rules() -> str:
     return sep.lstrip("\n") + rules
 
 
-def build_system_prompt(language: str | None, *, pipeline: str = "v1") -> str:
+def build_system_prompt(
+    language: str | None,
+    *,
+    pipeline: str = "v1",
+    rule_set: "RuleSet | None" = None,
+    site: str = "cover_letter:writer",
+) -> str:
     """The letter writer's system prompt for ``pipeline`` and the document language.
 
     ``v1`` returns :data:`SYSTEM_PROMPT` itself, unchanged, for every language.
     ``v2`` = the language-stating opener + the code-owned-field schema + v1's rules
-    with the titles rule widened to the recorded alternate forms (W1-2). The
-    condense calls use this same prompt (``services/cover_letter._condense_call``)."""
+    with the document rules (ADR-104) spliced in from ``rule_set`` (the generation's;
+    the default configuration when ``None``). The condense calls use this same prompt
+    (``services/cover_letter._condense_call``) with ``site="letter_condense:writer"``."""
     if pipeline != "v2":
         return SYSTEM_PROMPT
+    from applire.rules import default_rule_set
+    from applire.rules.legacy import assemble
     from applire.services.letter_v2 import language_name
 
     rules = _v1_rules()
-    assert _V1_TITLES_RULE_TAIL in rules, "the titles rule moved — re-anchor _V1_TITLES_RULE_TAIL"
-    rules = rules.replace(_V1_TITLES_RULE_TAIL, _V2_TITLES_RULE_TAIL)
     assert _V1_OVERSTATE_ANCHOR in rules, "the overstate rule moved — re-anchor _V1_OVERSTATE_ANCHOR"
     rules = rules.replace(_V1_OVERSTATE_ANCHOR, _V1_OVERSTATE_ANCHOR + _V2_TARGET_RULE)
-    assert _V1_AVAILABILITY_RULE in rules, "the availability rule moved — re-anchor _V1_AVAILABILITY_RULE"
-    rules = rules.replace(_V1_AVAILABILITY_RULE, _V2_AVAILABILITY_RULE)
-    rules = rules + "\n- " + V2_CLOSING_RULE + "\n- " + V2_LISTED_ONLY_RULE + "\n"
-    return _V2_OPENER.format(name=language_name(language)) + _V2_SCHEMA + "\n" + rules
+    rules = rules + "\n- " + V2_CLOSING_RULE + "\n- " + _V2_LISTED_ONLY_SLOT + "\n"
+    rules = assemble(site, rules, rule_set or default_rule_set("letter", language=language))
+    return _v2_opener(language_name(language), rule_set) + _V2_SCHEMA + "\n" + rules
 
 
 #: How many positions / bullets per position the CANDIDATE PROFILE block carries.
@@ -512,6 +502,7 @@ def build_cover_letter_prompt(
     recorded_name_forms_block: str | None = None,
     tool_durations_block: str | None = None,
     employer_record: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> str:
     """Build the user-turn prompt for the LLM.
 
@@ -643,7 +634,15 @@ def build_cover_letter_prompt(
     # it reads as a constraint on the CANDIDATE PROFILE material, not the JD.
     # letter_pages is interpolated here (never hard-coded) so SYSTEM_PROMPT can
     # point at this line instead of stating a literal page count (ADR-051 §1).
-    if word_budget:
+    if rule_set is not None:
+        # ADR-104 cl. 3: the per-document values the rules name, from the generation's
+        # DocumentFacts (the letter.length entry's author wording at ``#facts``).
+        from applire.rules import render_for_site
+
+        facts_block = render_for_site(rule_set, "cover_letter:writer").facts_block
+        if facts_block:
+            lines += ["", facts_block]
+    elif word_budget:
         if letter_pages:
             page_word = "page" if letter_pages == 1 else "pages"
             budget_line = (
@@ -890,6 +889,13 @@ def _language_name(language: str) -> str:
     return language_name(language)
 
 
+def _rule_block(rule_id: str, location: str, **values: str) -> str:
+    """A code-written block's rule text from the registry (ADR-104 cl. 4)."""
+    from applire.rules import block_text
+
+    return block_text(rule_id, location, kind="letter", values=values)
+
+
 def build_condense_prompt(
     letter_data: dict[str, Any], word_budget: int, page_count: int, letter_pages: int,
     pinned_quotes: list[str] | None = None,
@@ -930,7 +936,7 @@ def build_condense_prompt(
             # language" let the 10-12 weak-tier condense switch an English letter
             # to German (it ran on the German-opening writer system prompt).
             "Keep the same JSON structure, tone, recipient and factual claims. "
-            f"Write every sentence in {_language_name(language)}."
+            + _rule_block("language.document", "block:condense_language", name=_language_name(language))
         ] if language else [
             "Keep the same JSON structure, the same language, tone, recipient and factual claims.",
         ]),
@@ -945,9 +951,8 @@ def build_condense_prompt(
         # condense-regenerate has no deterministic backstop — a miss is
         # reported, never silently accepted).
         *([
-            "- The candidate's PINNED FACTS — each of these user-pinned quotes "
-            "must remain stated (verbatim in substance): "
-            + "; ".join(f'"{q}"' for q in pinned_quotes)
+            _rule_block("pinned.verbatim", "block:pinned_condense",
+                        quotes="; ".join(f'"{q}"' for q in pinned_quotes))
         ] if pinned_quotes else []),
         *([
             # ADR-094 clause L3 (v2, adversarial probe B 2026-10-17): every fact stays
@@ -975,6 +980,7 @@ def render_measure_block(
     word_budget: int,
     page_count: int | None,
     letter_pages: int,
+    rule_set: "RuleSet | None" = None,
 ) -> str:
     """ADR-076 amended 2026-08-29 (3-L1, #547 residual): the RENDER MEASURE
     block — a per-round, code-computed FACT (ADR-062 clause 1), wired into
@@ -1016,10 +1022,11 @@ def render_measure_block(
                 "SHORTEN the body."
             )
     else:
-        lines.append(
-            "Your patch must not lengthen the body — replace, never append, "
-            f"never add a paragraph; keep the body at or under {word_budget} words."
-        )
+        # ADR-104 family 1: the rewriter's one length wording, the upper bound read from
+        # the generation's facts (the same number the writer and the reviewer read).
+        from applire.rules import block_text
+
+        lines.append(block_text("letter.length", "block:render_measure", rule_set=rule_set, kind="letter"))
     lines.append("")
     lines.append(
         "Meet the ceiling by tightening wording, never by dropping one of these:"

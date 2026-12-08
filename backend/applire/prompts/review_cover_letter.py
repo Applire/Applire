@@ -120,8 +120,12 @@
 # could neither flag the absence nor tell an honest gap-naming from a forbidden claim.
 
 import json
+from typing import TYPE_CHECKING
 
 from applire.prompts.review_severity import review_output_schema
+
+if TYPE_CHECKING:  # pragma: no cover
+    from applire.rules import RuleSet
 
 # Shared building blocks (v3): ONE definition of the grounding role, the
 # authority model, the subject test, the checks and the minor channel; two
@@ -426,6 +430,7 @@ def build_terminal_review_prompt(
     word_budget: int,
     condense_exhausted: bool,
     document_language: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> str:
     """Build the TERMINAL-round reviewer user prompt (#539, ADR-076 clause 3).
 
@@ -449,15 +454,18 @@ def build_terminal_review_prompt(
         document_language: R2-5 (T-1 = A) — the letter's pinned language; names
                     the language of each issue's ``note``. ``None`` = no line.
     """
+    # v2 (ADR-104 family 1): the range is the letter.length rule's, stated in the
+    # system prompt from the generation's facts; the measure line carries the count.
+    budget = "" if rule_set is not None else f", word budget: {word_budget}"
     if page_count is not None:
         measure = (
             f"measured pages: {page_count}, page norm: {letter_pages}; "
-            f"body words: {word_count}, word budget: {word_budget}"
+            f"body words: {word_count}{budget}"
         )
     else:
         measure = (
             f"page measure unavailable for this round (page norm: {letter_pages}); "
-            f"body words: {word_count}, word budget: {word_budget}"
+            f"body words: {word_count}{budget}"
         )
     if condense_exhausted:
         measure += (
@@ -466,6 +474,16 @@ def build_terminal_review_prompt(
         )
     from applire.prompts.review_severity import note_language_line
 
+    if rule_set is not None:
+        # ADR-104 family 1: the length rule (a non-blocking point outside the range) is
+        # the reviewer's system wording; this line is the measure, counted by code.
+        measure_line = f"RENDER MEASURE (counted by code): {measure}.\n\n"
+    else:  # v1 keeps its copy (ADR-104 cl. 2)
+        measure_line = (
+            f"RENDER MEASURE (context only): {measure}. Length is enforced by a bounded "
+            "condense mechanism that has already run — NEVER raise a length, word-count "
+            "or page-count finding.\n\n"
+        )
     return (
         "Terminal review: the letter below is the COMPOSED artifact exactly as it "
         "will be delivered (see SHAPE NOTE — TERMINAL ROUND).\n\n"
@@ -473,9 +491,7 @@ def build_terminal_review_prompt(
         f"CANDIDATE SOURCE (source of truth):\n{source_material}\n\n"
         f"COMPOSED COVER LETTER (the delivered letter):\n"
         f"{json.dumps(composed_json, ensure_ascii=False, indent=2)}\n\n"
-        f"RENDER MEASURE (context only): {measure}. Length is enforced by a "
-        "bounded condense mechanism that has already run — NEVER raise a "
-        "length, word-count or page-count finding.\n\n"
+        f"{measure_line}"
         "Does the letter body contain only claims grounded in the source — no invented "
         "dates, employers, titles, achievements, or metrics? Also check any "
         "'positioning_requested' block in the CANDIDATE SOURCE: is every REQUIRED "
@@ -622,24 +638,18 @@ _V1_CLOSING_DEMAND = (
     "   genuine paragraph (interest + call to action, availability folded in), never a bare\n"
     "   terminal line."
 )
-_V2_CLOSING_DEMAND = (
+#: v2's closing demand without availability: its availability sentence is the registry
+#: entry ``availability.input`` (ADR-104 step 0a), spliced in after this head.
+_V2_CLOSING_HEAD = (
     "``closing`` is always required: a\n"
     "   genuine paragraph (interest + call to action), never a bare terminal line.\n"
-    "   Availability, a notice period or a start date belongs in it ONLY when\n"
-    "   ``positioning_requested`` carries an ``availability`` entry or the candidate's stated\n"
-    "   inputs give one; without either, such a sentence is an INVENTED candidate fact —\n"
-    "   flag it, and never ask for one."
 )
 _V1_CORRECTOR_ANCHOR = "- Preserve the language, tone, structure, and every part the reviewer did not flag.\n"
-_V2_CORRECTOR_RULES = (
-    "- NO AVAILABILITY WITHOUT INPUT (784:L31): never add or keep a sentence about when the\n"
-    "  candidate could start — availability, a notice period (Kündigungsfrist), a start date\n"
-    "  (Eintrittstermin), \"flexible\" timing — unless the CANDIDATE SOURCE gives one (a\n"
-    "  ``positioning_requested.availability`` entry or the candidate's stated availability).\n"
-    "  When a review asks for one without such input, write the closing without it.\n"
-    "- LISTED-ONLY TERMS (ruling V-1): a KEYWORD LEDGER row marked\n"
-    "  [listed only — no role bullet or story states it] may be named in a list of tools or\n"
-    "  methods, never narrated as a responsibility, ownership or outcome.\n"
+#: The corrector's v2-only role text. The registry's corrector bullets (NO AVAILABILITY
+#: WITHOUT INPUT, the job titles, LISTED-ONLY TERMS and DO NOT CLAIM) are spliced in
+#: before it. A FIGURE KEEPS WHAT IT COUNTS (784:134) is the registry entry
+#: ``figure.whole_career`` (bundle L-D), assembled over this base text.
+_V2_CORRECTOR_ROLE_RULES = (
     # 784:134 (Hazelnut build 8, case B of the build-6 delivery): consolidating a
     # repetition, the last correction wrote the candidate's career-wide "zehn Jahre
     # ISO-9001-Auditpraxis" into the sentence about the role that started later. The
@@ -661,37 +671,66 @@ def _v2(text: str, old: str, new: str) -> str:
     return text.replace(old, new)
 
 
-V2_REVIEW_SYSTEM_PROMPT = _v2(REVIEW_SYSTEM_PROMPT, _V1_CLOSING_DEMAND, _V2_CLOSING_DEMAND)
 #: 784:142 (Hazelnut build 8; G-2, ADR-057 amended 2026-11-04): the writer is told an
 #: ENDED station grounds no present-tense knowledge of the employer today; the final
 #: review had no sentence for it, and luna's final review let "Ihre Arbeitsweise und
 #: Ihre Systemlandschaft kenne ich daher aus eigener Praxis" (left 2018) pass.
 #: Replay of the captured terminal call: luna blocking 1/6 -> 3/5 (+1 minor), Sonnet
 #: 3/3 blocking; the same letter without the sentence: no Nordlicht finding 0/6.
-_V1_EMPLOYER_FACT_CHECK = (
-    "   or achievements that is in neither ``job_description`` nor ``candidate_record`` (G-2).\n"
-    "   Treat it exactly like an invented candidate fact.\n"
-)
-_V2_EMPLOYER_FACT_CHECK = _V1_EMPLOYER_FACT_CHECK + (
-    "   ``candidate_record`` grounds the PAST: a position marked ``\"ended\": true`` supports\n"
-    "   what the candidate did there, within its dates, never a claim in the present tense\n"
-    "   that they know the employer as it is today — its way of working, its systems, its\n"
-    "   team (\"Ihre Arbeitsweise kenne ich aus eigener Praxis\", \"I know your platform\").\n"
-    "   Flag such a sentence here; the remedy is to state the past work with its dates.\n"
-)
-V2_TERMINAL_REVIEW_SYSTEM_PROMPT = _v2(
-    _v2(TERMINAL_REVIEW_SYSTEM_PROMPT, _V1_CLOSING_DEMAND, _V2_CLOSING_DEMAND),
-    _V1_EMPLOYER_FACT_CHECK, _V2_EMPLOYER_FACT_CHECK,
-)
-V2_COVER_LETTER_REFINEMENT_PROMPT = _v2(
-    COVER_LETTER_REFINEMENT_PROMPT, _V1_CORRECTOR_ANCHOR, _V2_CORRECTOR_RULES + _V1_CORRECTOR_ANCHOR
-)
+#: The sentence is the registry entry ``employer.ended_station`` (terminal reviewer only),
+#: spliced in after check 3 (ADR-104 step 0a).
 
 
-def letter_loop_prompts(is_v2: bool) -> tuple[str, str, str]:
+def _rules(rule_set: "RuleSet | None") -> "RuleSet":
+    from applire.rules import default_rule_set
+
+    return rule_set or default_rule_set("letter")
+
+
+def v2_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
+    """The v2 loop reviewer's system prompt: v1's text with the document rules of
+    ``rule_set`` spliced in (ADR-104 step 0a; byte-identical to the pre-step prompt)."""
+    from applire.rules.legacy import assemble
+
+    base = _v2(REVIEW_SYSTEM_PROMPT, _V1_CLOSING_DEMAND, _V2_CLOSING_HEAD)
+    return assemble("cover_letter:reviewer", base, _rules(rule_set))
+
+
+def v2_terminal_review_system_prompt(rule_set: "RuleSet | None" = None) -> str:
+    """The v2 final reviewer's system prompt (as :func:`v2_review_system_prompt`)."""
+    from applire.rules.legacy import assemble
+
+    base = _v2(TERMINAL_REVIEW_SYSTEM_PROMPT, _V1_CLOSING_DEMAND, _V2_CLOSING_HEAD)
+    return assemble("letter_terminal_review:reviewer", base, _rules(rule_set))
+
+
+def v2_corrector_system_prompt(
+    rule_set: "RuleSet | None" = None, *, site: str = "cover_letter:corrector"
+) -> str:
+    """The v2 corrector's system prompt, one text for its three mounts: the drafting
+    loop and the truth round (``cover_letter:corrector``) and the final review
+    (``letter_terminal_review:corrector``)."""
+    from applire.rules.legacy import assemble
+
+    base = _v2(COVER_LETTER_REFINEMENT_PROMPT, _V1_CORRECTOR_ANCHOR, _V2_CORRECTOR_ROLE_RULES + _V1_CORRECTOR_ANCHOR)
+    return assemble(site, base, _rules(rule_set))
+
+
+#: The default configuration's renders (DACH, every rule ALL): what every generation
+#: reads in step 0a. Services pass their generation's ``RuleSet`` to the functions above.
+V2_REVIEW_SYSTEM_PROMPT = v2_review_system_prompt()
+V2_TERMINAL_REVIEW_SYSTEM_PROMPT = v2_terminal_review_system_prompt()
+V2_COVER_LETTER_REFINEMENT_PROMPT = v2_corrector_system_prompt()
+
+
+def letter_loop_prompts(is_v2: bool, rule_set: "RuleSet | None" = None) -> tuple[str, str, str]:
     """``(reviewer, terminal reviewer, corrector)`` system prompts for the pipeline."""
     if is_v2:
-        return V2_REVIEW_SYSTEM_PROMPT, V2_TERMINAL_REVIEW_SYSTEM_PROMPT, V2_COVER_LETTER_REFINEMENT_PROMPT
+        return (
+            v2_review_system_prompt(rule_set),
+            v2_terminal_review_system_prompt(rule_set),
+            v2_corrector_system_prompt(rule_set),
+        )
     return REVIEW_SYSTEM_PROMPT, TERMINAL_REVIEW_SYSTEM_PROMPT, COVER_LETTER_REFINEMENT_PROMPT
 
 

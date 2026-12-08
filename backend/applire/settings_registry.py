@@ -1599,6 +1599,37 @@ _register_all(
             ),
         ),
         SettingEntry(
+            env_var="LETTER_BODY_MIN_WORDS",
+            source="config",
+            default="",
+            section="LLM behaviour",
+            # relabel to the release that ships (release commit)
+            introduced_in="0.47.0",
+            description=(
+                "The cover letter body's lower bound in words (50-1000; empty = the region\n"
+                "norm, 200 for DACH). The writer is told the range; a body below it is a\n"
+                "non-blocking point of the final review, never a rewrite and never a hold.\n"
+                "Must be below LETTER_BODY_MAX_WORDS. Changeable on the admin settings panel."
+            ),
+            notes="ADR-104 cl. 7 item 1, founder rulings SG-24 and SG-25 (family 1, length).",
+        ),
+        SettingEntry(
+            env_var="LETTER_BODY_MAX_WORDS",
+            source="config",
+            default="",
+            section="LLM behaviour",
+            # relabel to the release that ships (release commit)
+            introduced_in="0.47.0",
+            description=(
+                "The cover letter body's upper bound in words (50-1000; empty = the region\n"
+                "norm, 300 for DACH). The writer, the reviewer, the corrector and the\n"
+                "shortening pass read this one number. The page norm still bounds the\n"
+                "letter: an upper bound above what fits on the page is cut back by the\n"
+                "page condense. Changeable on the admin settings panel."
+            ),
+            notes="ADR-104 cl. 7 item 1, founder rulings SG-24 and SG-25 (family 1, length).",
+        ),
+        SettingEntry(
             env_var="CV_MAX_SKILLS",
             source="constants",
             default="24",
@@ -1814,6 +1845,9 @@ PANEL_KEYS: tuple[str, ...] = (
     "OPS_PROVIDER_PROBE",
     # ADR-096 cl. 1 (ADR-093 amended 2026-10-22): who pays for model work.
     "LLM_KEY_MODE",
+    # ADR-104 cl. 7 item 1 (SG-25): the instance's operator sets the letter's word range.
+    "LETTER_BODY_MIN_WORDS",
+    "LETTER_BODY_MAX_WORDS",
 )
 
 # ADR-086 — the ops layer's own settings, defined next to their defaults so a

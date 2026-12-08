@@ -38,6 +38,7 @@ import uuid
 import dataclasses
 from dataclasses import dataclass, field as dataclass_field
 from datetime import date, datetime, timezone
+from typing import TYPE_CHECKING
 from pathlib import Path
 
 from fastapi import BackgroundTasks
@@ -106,6 +107,9 @@ from applire.utils.language_detection import resolve_jd_language
 from applire.utils.letter_date import format_letter_date
 from applire.utils.recipient_extraction import extract_recipient_from_jd
 from applire.content_log import content_logger
+
+if TYPE_CHECKING:  # pragma: no cover
+    from applire.rules import RuleSet
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -894,20 +898,13 @@ _STATED_LIMITS_CONSTRAINT = (
 # wrote both denials in. Replayed on those reviewer rounds (gpt-6-luna, n=37 per arm):
 # a demand for a limit sentence 4/37 -> 1/37 (round 184: 4/13 -> 0/13); the
 # terminal reviewer on the two-denial draft flagged them 0/5 -> 2/5.
-_STATED_LIMITS_NOT_OWED = (
-    "CONSTRAINT ONLY — owed nothing. These are the candidate's own words about what "
-    "they cannot claim, and the ONLY limits the vault holds. The letter discloses "
-    "none of them beyond the gap(s) ``gap_positioning`` names (RULING G-1): no "
-    "further disclosure, no gap, no \"no (further) experience\" sentence drawn from "
-    "one, and a review never demands one — a letter that writes one has a finding. A draft must "
-    "not contradict one — and must not invent one either. A concept named inside a "
-    "statement as something the candidate DOES have is a strength, not a limit: claim "
-    "it plainly. Everything the Keyword Ledger marks claimable stays fully claimable "
-    "unless a statement here denies it. "
-    "A statement that only withholds detail (\"kann ich nicht nennen\", no figure or "
-    "example given) is NOT a limit: use the detail it gives, and never write the "
-    "withholding into the letter (RULING DEL-1)."
-)
+def _stated_limits_not_owed() -> str:
+    """ADR-104 bundle L-C (families 5 and 12): the instruction is the ``limits.stated`` and
+    ``withheld.detail`` entries' wordings (was the constant ``_STATED_LIMITS_NOT_OWED``)."""
+    from applire.rules import block_text
+
+    return (block_text("limits.stated", "block:not_owed", kind="letter") + " "
+            + block_text("withheld.detail", "block:not_owed", kind="letter"))
 
 
 def _constraining_stated_limits_entry(limits: list[str]) -> dict:
@@ -919,7 +916,7 @@ def _constraining_stated_limits_entry(limits: list[str]) -> dict:
     never contradict a limit, never invent one. It carries no ``required`` flag,
     so reviewer check 4 does not demand content that does not exist.
     """
-    return {"limits": limits, "instruction": _STATED_LIMITS_NOT_OWED}
+    return {"limits": limits, "instruction": _stated_limits_not_owed()}
 
 
 # `build_stated_limits_entry` — DELETED 2026-11-04 (RULING G-1, ADR-075 amended).
@@ -1593,6 +1590,18 @@ async def _render_cover_letter_body(
 
                 pipeline = letter_pipeline()
                 is_v2 = pipeline == "v2"
+                # ADR-104 cl. 3: the document rules, compiled ONCE per generation from
+                # one DocumentFacts (market = norms.DEFAULT_REGION until the market
+                # selector exists); every contributing call below reads this set.
+                # ADR-104 family 1 (SG-25): the facts carry the operator's word range
+                # (or the region norm), read once here for BOTH pipelines — every word
+                # number of this generation (writer, reviewers, corrector, condense,
+                # final floor) is this object's.
+                from applire.rules import DocumentFacts, compile_rules
+
+                letter_facts = DocumentFacts.for_document(
+                    "letter", language=detected_language, pipeline=pipeline)
+                letter_rules = compile_rules("letter", letter_facts) if is_v2 else None
                 if is_v2:
                     logger.info("LETTER_PIPELINE=v2 cl=%s language=%s", cl_id, detected_language)
                     if tailored_cv is None and profile is not None:
@@ -2001,16 +2010,14 @@ async def _render_cover_letter_body(
                     # ADR-070 clause 3: the reviewer requires it (check 4), the corrector
                     # preserves it, and the "testimony" field grounds its figures for
                     # check 1 (a positioning testimony is a valid FIGURES source there).
+                    from applire.rules import block_text as _block_text
+
                     positioning_requested["scope_positioning"] = {
                         "testimony": scope_positioning_block,
                         "required": True,
-                        "instruction": (
-                            "REQUIRED content: state the candidate's real, attested scope "
-                            "honestly — grounded ONLY in the typed values and attested "
-                            "quote in 'testimony' above, as exactly what their stated "
-                            "unit/semantics say. NEVER state or imply the posting's own "
-                            "figure as something the candidate has done, led, or held. "
-                            "Its absence from the letter body is a review issue."
+                        "instruction": _block_text(
+                            "scope.positioning", "block:scope_instruction", rule_set=letter_rules,
+                            kind="letter",
                         ),
                     }
 
@@ -2029,8 +2036,9 @@ async def _render_cover_letter_body(
                 # norm registry — the CV's guarantee shape, extended to letters. NO
                 # component may hard-code a word/page number (ADR-051 §1); this is the
                 # sole read of REGION_NORMS for the generation + condense path below.
-                from applire.norms import DEFAULT_REGION, REGION_NORMS
-                norm = REGION_NORMS[DEFAULT_REGION]
+                # ADR-104 family 1: the generation's facts (above) — the page norm of its
+                # market and the word range (setting or norm); never REGION_NORMS here.
+                norm = letter_facts
                 provider = get_provider()
                 # #271 Task 1: the SAME de-chromed JD excerpt the writer AND the
                 # reviewer (grounding_source below) both see — never re-sliced
@@ -2074,7 +2082,7 @@ async def _render_cover_letter_body(
                     tool_duration_facts,
                 )
 
-                writer_system = build_system_prompt(detected_language, pipeline=pipeline)
+                writer_system = build_system_prompt(detected_language, pipeline=pipeline, rule_set=letter_rules)
                 recorded_name_forms_block = (
                     render_recorded_name_forms_block(
                         recorded_name_forms(profile.profile_json if profile else {}),
@@ -2132,7 +2140,7 @@ async def _render_cover_letter_body(
                     detected_language=detected_language,
                     keyword_ledger=keyword_ledger,
                     role_title=job_role_title,
-                    word_budget=norm.letter_body_word_budget,
+                    word_budget=norm.word_budget,
                     letter_pages=norm.letter_pages,
                     company_name=job_company_name,
                     gap_testimony=gap_testimony,
@@ -2144,13 +2152,14 @@ async def _render_cover_letter_body(
                     # from round 2 onwards — on the one call that decides whether the
                     # disclosure is ever drafted at all.
                     gap_ladder_block=gap_ladder_block,
-                    employer_record=render_employer_record(employer_record) or None,
+                    employer_record=render_employer_record(employer_record, letter_rules) or None,
                     unaddressed_requirements_block=unaddressed_requirements_block,
                     vault_evidence_block=vault_evidence_block,
                     scope_positioning_block=scope_positioning_block,
                     pinned_facts_block=pinned_facts_block,
                     recorded_name_forms_block=recorded_name_forms_block,
                     tool_durations_block=tool_durations_block,
+                    rule_set=letter_rules,
                 )
                 # Explicit budget to match CV generation (cv.py): a signed letter must
                 # never close its JSON early under budget pressure (F-B, ADR-009 amendment).
@@ -2233,7 +2242,7 @@ async def _render_cover_letter_body(
                     coverage_corrector_prompt_fn,
                     render_ledger_reviewer_block,
                 )
-                ledger_block = render_ledger_reviewer_block(keyword_ledger)
+                ledger_block = render_ledger_reviewer_block(keyword_ledger, letter_rules)
                 if ledger_block:
                     grounding_source = f"{grounding_source}\n\n{ledger_block}"
                 # #321 (ADR-062 clause 2): the vault's own recorded job titles, as
@@ -2259,7 +2268,8 @@ async def _render_cover_letter_body(
                 _vault_profile = profile.profile_json if profile else {}
                 role_titles_block = render_role_titles_block(
                     # Ruling R-2: the CV's translated title is the same title.
-                    with_cv_role_forms(vault_role_titles(_vault_profile), _vault_profile, tailored_cv)
+                    with_cv_role_forms(vault_role_titles(_vault_profile), _vault_profile, tailored_cv),
+                    letter_rules,
                 )
                 if role_titles_block:
                     grounding_source = f"{grounding_source}\n\n{role_titles_block}"
@@ -2303,6 +2313,7 @@ async def _render_cover_letter_body(
                 from applire.services.cover_letter_positioning import (
                     body_word_count,
                     has_closing_paragraph,
+                    body_words_reviewer_prompt_fn,
                     within_word_budget,
                     word_floor_reviewer_prompt_fn,
                 )
@@ -2337,9 +2348,13 @@ async def _render_cover_letter_body(
                     # passed silently since only an upper bound existed). Composes
                     # on top of the two wrappers above exactly like they compose
                     # with each other — no new LLM call, no new loop.
-                    fn = word_floor_reviewer_prompt_fn(
-                        fn, word_floor=norm.letter_body_word_floor
-                    )
+                    # ADR-104 family 1 (SG-24): v2 has no floor demand — the reviewer
+                    # states the range as a non-blocking point (its system wording) and
+                    # reads the count from this per-round line. v1 keeps its copy.
+                    if letter_rules is not None:
+                        fn = body_words_reviewer_prompt_fn(fn)
+                    else:
+                        fn = word_floor_reviewer_prompt_fn(fn, word_floor=norm.word_floor)
                     # #299 (ADR-062 clause 2): a FOURTH deterministic wrapper — each
                     # reviewer iteration also carries the vault OWNERSHIP of every
                     # grounded figure in the CURRENT draft ("figure N appears in the
@@ -2353,7 +2368,7 @@ async def _render_cover_letter_body(
                     # 2026-07-24 — threading existing vault data into an existing
                     # prompt is bugfix-grade).
                     fn = figure_ownership_reviewer_prompt_fn(
-                        fn, profile.profile_json if profile else {}
+                        fn, profile.profile_json if profile else {}, rule_set=letter_rules
                     )
                     # #531 (ADR-021 amended 2026-08-13, clause 4): a FIFTH
                     # deterministic wrapper — which DO-NOT-CLAIM terms the CURRENT
@@ -2366,7 +2381,7 @@ async def _render_cover_letter_body(
                     # substitute for supplying the answer. Positive direction only —
                     # the fold is English-only, so a term the scan misses stays
                     # raisable, at the price of a quote.
-                    fn = forbidden_presence_reviewer_prompt_fn(fn, keyword_ledger)
+                    fn = forbidden_presence_reviewer_prompt_fn(fn, keyword_ledger, letter_rules)
                     # #731 (2026-09-20 founder UAT): a SIXTH deterministic wrapper —
                     # the CLAIMABLE-side twin of the wrapper above. A denial of
                     # "vector databases" cannot floor a ledger row labelled "RAG
@@ -2403,7 +2418,7 @@ async def _render_cover_letter_body(
                 # budget in the writer prompt, the page-gated condense pass below,
                 # and the LETTER_OVER_BUDGET line for an over-budget primary settle.
                 def _within_budget(draft: dict) -> bool:
-                    return within_word_budget(draft, norm.letter_body_word_budget)
+                    return within_word_budget(draft, norm.word_budget)
 
                 # #306 (b): the retain_if/prefer_if substitution must not be
                 # evidence-blind — charter run #7 case 2 substituted an earlier
@@ -2430,7 +2445,7 @@ async def _render_cover_letter_body(
                 # clause 1) and the block states the SAME grounding-outranks-
                 # coverage precedence the reviewer block does (ADR-062 clause 4).
                 _ledger_corrector_prompt_fn = coverage_corrector_prompt_fn(
-                    build_retry_prompt, keyword_ledger
+                    build_retry_prompt, keyword_ledger, letter_rules
                 )
 
                 # ADR-076 amended 2026-08-29 (3-L1, #547 residual): the DRAFTING
@@ -2453,9 +2468,10 @@ async def _render_cover_letter_body(
                     prompt = _ledger_corrector_prompt_fn(previous_draft, feedback, source)
                     block = render_measure_block(
                         word_count=body_word_count(previous_draft),
-                        word_budget=norm.letter_body_word_budget,
+                        word_budget=norm.word_budget,
                         page_count=None,
                         letter_pages=norm.letter_pages,
+                        rule_set=letter_rules,
                     )
                     if is_v2:
                         from applire.services.letter_v2 import language_name
@@ -2463,9 +2479,13 @@ async def _render_cover_letter_body(
                         _name = language_name(detected_language)
                         from applire.prompts.cover_letter import V2_CLOSING_RULE
 
+                        from applire.rules import block_text as _block_text
+
+                        _doc_lang = _block_text("language.document", "block:document_language",
+                                                rule_set=letter_rules, kind="letter",
+                                                values={"name": _name})
                         block = (
-                            f"{block}\n\nDOCUMENT LANGUAGE: {_name}. Every sentence of the "
-                            f"letter body you return is written in {_name}.\n\n"
+                            f"{block}\n\n{_doc_lang}\n\n"
                             f"CLOSING: {V2_CLOSING_RULE}"
                         )
                     return f"{prompt}\n\n{block}"
@@ -2483,6 +2503,7 @@ async def _render_cover_letter_body(
                         named_gaps=named_concepts,
                         # ADV-1: the posting + this application's inputs.
                         sources_text=_letter_duration_sources(pre_gen, jd_excerpt),
+                        rule_set=letter_rules,
                     )
                     if is_v2
                     else None
@@ -2492,12 +2513,14 @@ async def _render_cover_letter_body(
                     source=grounding_source,
                     draft=letter_data,
                     generator_prompt_fn=corrector_prompt_fn,
-                    generator_system=letter_loop_prompts(is_v2)[2],
+                    generator_system=letter_loop_prompts(is_v2, letter_rules)[2],
                     reviewer_prompt_fn=reviewer_prompt_fn,
-                    reviewer_system=letter_loop_prompts(is_v2)[0],
+                    reviewer_system=letter_loop_prompts(is_v2, letter_rules)[0],
                     provider=provider,
                     max_retries=LLM_REVIEW_MAX_RETRIES,
                     chain_id="cover_letter",
+                    # ADR-104 cl. 5(e): an advice entry's tagged point never opens a round.
+                    advice_tags=letter_rules.advice_tags() if letter_rules is not None else (),
                     draft_shape_ok=letter_shape_ok,
                     # M5.4.2 (2) (founder, 2026-09-11): the CORRECTOR gets the
                     # writer's own budget. `review_and_refine`'s default is
@@ -2548,7 +2571,7 @@ async def _render_cover_letter_body(
                         profile_json=profile.profile_json if profile else {},
                         source_material=grounding_source,
                         provider=provider,
-                        system=letter_loop_prompts(is_v2)[2],
+                        system=letter_loop_prompts(is_v2, letter_rules)[2],
                         document="cover_letter",
                         prompt_fn=corrector_prompt_fn,
                     )
@@ -2571,9 +2594,9 @@ async def _render_cover_letter_body(
                 # loop, an over-budget settle that never trips the page gate below
                 # ships wordy — recorded, never resolved by reverting content.
                 _settled_word_count = body_word_count(letter_data)
-                if _settled_word_count > norm.letter_body_word_budget:
+                if _settled_word_count > norm.word_budget:
                     log_letter_over_budget(
-                        "cover_letter", _settled_word_count, norm.letter_body_word_budget
+                        "cover_letter", _settled_word_count, norm.word_budget
                     )
 
                 # ADR-076 clause 3 (#539): ONE composition site. The seven
@@ -2685,6 +2708,7 @@ async def _render_cover_letter_body(
                     v2_signal_fn=v2_signal_fn,
                     availability_given=availability_given,
                     duration_sources=_letter_duration_sources(pre_gen, jd_excerpt),
+                    rule_set=letter_rules,
                 )
                 pin_floor_hits |= tr.pin_floor_hits
                 letter_data = tr.draft
@@ -2705,11 +2729,11 @@ async def _render_cover_letter_body(
                 # fact, now under the terminal chain's name (the
                 # ``cover_letter_condense`` vocabulary is retired with the chain —
                 # watch-item counters must read the new chain id).
-                if condense_used and measured.word_count > norm.letter_body_word_budget:
+                if condense_used and measured.word_count > norm.word_budget:
                     log_letter_over_budget(
                         "letter_terminal_review",
                         measured.word_count,
-                        norm.letter_body_word_budget,
+                        norm.word_budget,
                     )
 
                 # SUBJECT-IDENTITY gate (#539 evidence layer 1 — the letter mount
@@ -2761,7 +2785,7 @@ async def _render_cover_letter_body(
                             profile_json=profile.profile_json if profile else {},
                             grounding_source=grounding_source,
                             provider=provider,
-                            system=letter_loop_prompts(is_v2)[2],
+                            system=letter_loop_prompts(is_v2, letter_rules)[2],
                             corrector_prompt_fn=corrector_prompt_fn,
                         )
                         if hold is None:
@@ -2833,6 +2857,7 @@ async def _render_cover_letter_body(
                         v2_signal_fn=v2_signal_fn,
                         availability_given=availability_given,
                         duration_sources=_letter_duration_sources(pre_gen, jd_excerpt),
+                        rule_set=letter_rules,
                     )
                     pdf_bytes, measured = tr.pdf_bytes, tr.measured
                     # Fold, never replace — the report call at the TOP of this loop
@@ -3289,6 +3314,7 @@ def _letter_v2_findings(
     availability_given: bool = True,
     named_gaps: list[str] | None = None,
     sources_text: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> list[LetterFinding]:
     """Every v2 deterministic finding except the language one (which has its own
     fact, block and ATS row in ``services/letter_v2``).
@@ -3306,14 +3332,26 @@ def _letter_v2_findings(
 
     out = _letter_format_findings(letter_data)
     try:
+        # ADR-104 cl. 4: the instruction is the ``anchor.run`` entry's rewriter wording;
+        # the row (figure, owners, sentence) stays here.
+        from applire.rules import block_text
+
+        fix = block_text("anchor.run", "block:letter_figure_finding", rule_set=rule_set, kind="letter")
         for f in letter_figure_findings(letter_data, profile_json or {}):
             owners = ", ".join(f.get("foreign_owner_labels") or []) or "another position"
+            # ADR-104 family 2: say what the predicate found — the sentence (or the
+            # letter, naming one employer) places the figure under another employer —
+            # never "this sentence does not name that employer", which the corrector
+            # read as a demand for the name in a later sentence of an anchored run.
+            placed = f.get("placed_label") or "another employer"
+            where = (f"this letter names only {placed}, which places it there"
+                     if f.get("placed_by") == "letter"
+                     else f"this sentence places it under {placed}")
             out.append(LetterFinding(
                 "figure",
                 f"Figure '{f['raw']}' is recorded in the candidate's profile only under "
-                f"{owners}, and this sentence does not name that employer. Re-anchor the "
-                "claim to the employer it belongs to, or drop the borrowed figure and keep "
-                f'the rest. Sentence: "{f["sentence"]}"',
+                f"{owners}, but {where}. {fix} "
+                f'Sentence: "{f["sentence"]}"',
                 subjects=(str(f["raw"]),),
             ))
     except Exception as _exc:  # pragma: no cover - a check never breaks generation
@@ -3336,7 +3374,7 @@ def _letter_v2_findings(
         from applire.services.letter_v2 import letter_name_findings
 
         for m in letter_name_findings(letter_data, profile_json or {}):
-            out.append(LetterFinding("names", m.text(), subjects=(m.span,)))
+            out.append(LetterFinding("names", m.text(rule_set), subjects=(m.span,)))
     except Exception as _exc:  # pragma: no cover - a check never breaks generation
         logger.warning("letter v2: name findings failed (%s)", type(_exc).__name__)
         clog.debug("letter v2: name findings failed", exc_info=True)
@@ -3375,7 +3413,7 @@ def _letter_v2_findings(
 
         stated_availability = availability_sentences(letter_data)
         if stated_availability:
-            out.append(LetterFinding("availability", availability_finding_text(stated_availability)))
+            out.append(LetterFinding("availability", availability_finding_text(stated_availability, rule_set)))
     return out
 
 
@@ -3390,7 +3428,7 @@ _V2_ADVISORY_FAMILIES = frozenset({"figure", "limit"})
 
 def _v2_checks_fn(compose_fn, *, profile_json, keyword_ledger, denied_concepts, language,
                   availability_given: bool = True, named_gaps: list[str] | None = None,
-                  sources_text: str | None = None):
+                  sources_text: str | None = None, rule_set: "RuleSet | None" = None):
     """ADR-094 clause L4 through W1's findings interface (``review_and_refine``'s
     ``checks_fn``): every v2 letter finding as a ``CheckFinding`` on the COMPOSED
     draft of the round. Language, salutation, sign-off and closing are BLOCKING
@@ -3411,11 +3449,15 @@ def _v2_checks_fn(compose_fn, *, profile_json, keyword_ledger, denied_concepts, 
         if not fact.clean:
             name = language_name(fact.language)
             quotes = " ".join(f'"{f.sentence}"' for f in fact.foreign[:3])
+            from applire.rules import block_text as _block_text
+
+            # ADR-104 bundle L-E: the remedy is the registry entry ``language.document``.
             remedy = (
-                f"The whole letter is not written in {name}: rewrite every sentence in "
-                f"{name}, keeping every fact, figure and paragraph."
+                _block_text("language.document", "block:language_finding#whole", kind="letter",
+                            values={"name": name})
                 if fact.majority_foreign
-                else f"Rewrite these sentence(s) in {name}, same facts: {quotes}"
+                else _block_text("language.document", "block:language_finding", kind="letter",
+                                 values={"name": name, "quotes": quotes})
             )
             out.append(CheckFinding(
                 check="letter.language",
@@ -3427,7 +3469,7 @@ def _v2_checks_fn(compose_fn, *, profile_json, keyword_ledger, denied_concepts, 
             composed, profile_json=profile_json,
             keyword_ledger=keyword_ledger, denied_concepts=denied_concepts,
             availability_given=availability_given, named_gaps=named_gaps,
-            sources_text=sources_text,
+            sources_text=sources_text, rule_set=rule_set,
         ):
             if per_family.get(f.family, 0) >= _V2_FINDINGS_PER_FAMILY:
                 continue
@@ -3599,7 +3641,7 @@ async def _persist_and_measure(
         page_count=page_count,
         letter_pages=norm.letter_pages,
         word_count=body_word_count(composed),
-        word_budget=norm.letter_body_word_budget,
+        word_budget=norm.word_budget,
         overflow_words=overflow_words,
     )
 
@@ -3615,14 +3657,14 @@ def _v2_page_target(m: "MeasuredLetter", all_measures, norm) -> int:
     (gate 3a451106: v2 letters of 260–300 words on 2 pages)."""
     if m.overflow_words is not None and m.page_count is not None and m.page_count > norm.letter_pages:
         margin = max(15, round(0.08 * m.word_count))
-        return max(1, min(m.word_count - m.overflow_words - margin, norm.letter_body_word_budget))
+        return max(1, min(m.word_count - m.overflow_words - margin, norm.word_budget))
     fits = [
         mm.word_count for mm in all_measures
         if mm.page_count is not None and mm.page_count <= norm.letter_pages
     ]
     if fits:
-        return min(max(fits), norm.letter_body_word_budget)
-    return norm.letter_body_word_budget
+        return min(max(fits), norm.word_budget)
+    return norm.word_budget
 
 
 def _log_subject_identity_letter(
@@ -3811,6 +3853,7 @@ async def _terminal_review_letter(
     v2_signal_fn=None,
     availability_given: bool = True,
     duration_sources: str | None = None,
+    rule_set: "RuleSet | None" = None,
 ) -> LetterTerminalReviewResult:
     """ADR-076 clause 3 (#539; amended 2026-08-29 for the #547 residual): the
     letter's TERMINAL review — the verdict that closes over the COMPOSED
@@ -3877,6 +3920,16 @@ async def _terminal_review_letter(
     # and runs no post-loop final length floor; its deterministic findings reach
     # the corrector through ``v2_signal_fn`` and the delivered letter's report.
     is_v2 = pipeline == "v2"
+    # ADR-104 cl. 3/4: the generation's rule set; the final review's corrector reads
+    # its own site's render (one text with the drafting corrector's in step 0a).
+    letter_rules = rule_set
+    if is_v2:
+        from applire.prompts.review_cover_letter import v2_corrector_system_prompt
+
+        terminal_corrector_system = v2_corrector_system_prompt(
+            letter_rules, site="letter_terminal_review:corrector")
+    else:
+        terminal_corrector_system = letter_loop_prompts(False)[2]
     if is_v2:
         final_floor = False
 
@@ -4099,13 +4152,15 @@ async def _terminal_review_letter(
             source=grounding_source,
             draft=d,
             generator_prompt_fn=_terminal_corrector_prompt_fn,
-            generator_system=letter_loop_prompts(is_v2)[2],
+            generator_system=terminal_corrector_system,
             reviewer_prompt_fn=_reviewer_prompt,
-            reviewer_system=letter_loop_prompts(is_v2)[1],
+            reviewer_system=letter_loop_prompts(is_v2, letter_rules)[1],
             provider=provider,
             max_retries=0,
             final_review=True,
             chain_id="letter_terminal_review",
+            # ADR-104 cl. 5(e): an advice entry's tagged point never opens a round.
+            advice_tags=letter_rules.advice_tags() if letter_rules is not None else (),
             draft_shape_ok=letter_shape_ok,
             generator_max_tokens=CV_GENERATION_MAX_TOKENS,
             signal_issues_fn=_limit_signal_fn,
@@ -4178,6 +4233,7 @@ async def _terminal_review_letter(
                     availability_given=availability_given,
                     named_gaps=named_gaps,
                     sources_text=duration_sources,
+                    rule_set=letter_rules,
                 )
             )
             # 784:134 / 784:82: a figure no source states that a step after the drafting
@@ -4321,7 +4377,7 @@ async def _terminal_review_letter(
             page_count=m.page_count,
             letter_pages=norm.letter_pages,
             word_count=m.word_count,
-            word_budget=norm.letter_body_word_budget,
+            word_budget=norm.word_budget,
             # The loop head below spends the single condense BEFORE any verdict
             # round, so an over-norm measure at review time means the bounded
             # rewrite is already spent or unavailable (section overrides /
@@ -4329,6 +4385,7 @@ async def _terminal_review_letter(
             condense_exhausted=over_norm,
             # R2-5 (T-1 = A, WP-T hunk): the language of each issue's plain note.
             document_language=cl.document_language,
+            rule_set=letter_rules if is_v2 else None,
         )
 
     _wrapped = wrap_reviewer(_terminal_base)
@@ -4377,9 +4434,10 @@ async def _terminal_review_letter(
         m = measure_cell["measured"]
         block = render_measure_block(
             word_count=m.word_count,
-            word_budget=norm.letter_body_word_budget,
+            word_budget=norm.word_budget,
             page_count=m.page_count,
             letter_pages=norm.letter_pages,
+            rule_set=letter_rules,
         )
         return f"{prompt}\n\n{block}"
 
@@ -4471,7 +4529,7 @@ async def _terminal_review_letter(
                         _subject_of(current),
                         # W3-3: v2 sizes from this delivery's own render measure.
                         _v2_page_target(m, all_measures, norm) if is_v2
-                        else norm.letter_body_word_budget,
+                        else norm.word_budget,
                         m.page_count,
                         letter_pages=norm.letter_pages,
                         # ADR-077 clause 3: the pins survive the shortening —
@@ -4483,7 +4541,8 @@ async def _terminal_review_letter(
                         retained_terms_block=_v2_retained_terms(current) if is_v2 else None,
                     ),
                     stage="letter_condense_pre_verdict",
-                    system=build_system_prompt(language, pipeline=pipeline),
+                    system=build_system_prompt(language, pipeline=pipeline, rule_set=letter_rules,
+                                               site="letter_condense:writer"),
                 )
                 current = condensed
                 entered_via_condense = True
@@ -4532,12 +4591,14 @@ async def _terminal_review_letter(
             source=grounding_source,
             draft=current,
             generator_prompt_fn=_terminal_corrector_prompt_fn,
-            generator_system=letter_loop_prompts(is_v2)[2],
+            generator_system=terminal_corrector_system,
             reviewer_prompt_fn=_reviewer_prompt,
-            reviewer_system=letter_loop_prompts(is_v2)[1],
+            reviewer_system=letter_loop_prompts(is_v2, letter_rules)[1],
             provider=provider,
             max_retries=LETTER_TERMINAL_REVIEW_MAX_RETRIES,
             chain_id="letter_terminal_review",
+            # ADR-104 cl. 5(e): an advice entry's tagged point never opens a round.
+            advice_tags=letter_rules.advice_tags() if letter_rules is not None else (),
             draft_shape_ok=letter_shape_ok,
             # M5.4.2 (2): the corrector's budget is the writer's — see the
             # drafting mount's call site for the reasoning. The terminal
@@ -4636,7 +4697,8 @@ async def _terminal_review_letter(
                         retained_terms_block=_v2_retained_terms(current),
                     ),
                     stage="letter_condense_final_floor",
-                    system=build_system_prompt(language, pipeline=pipeline),
+                    system=build_system_prompt(language, pipeline=pipeline, rule_set=letter_rules,
+                                               site="letter_condense:writer"),
                 )
                 await _apply(current)
             except Exception as floor_err:
@@ -4713,7 +4775,7 @@ async def _terminal_review_letter(
                 if mm.page_count is not None and mm.page_count <= norm.letter_pages
             ]
             target = (
-                max(in_norm_words) if in_norm_words else norm.letter_body_word_budget
+                max(in_norm_words) if in_norm_words else norm.word_budget
             )
             previous = current
             condensed = None
@@ -4776,12 +4838,14 @@ async def _terminal_review_letter(
                     source=grounding_source,
                     draft=current,
                     generator_prompt_fn=_terminal_corrector_prompt_fn,
-                    generator_system=letter_loop_prompts(is_v2)[2],
+                    generator_system=terminal_corrector_system,
                     reviewer_prompt_fn=_reviewer_prompt,
-                    reviewer_system=letter_loop_prompts(is_v2)[1],
+                    reviewer_system=letter_loop_prompts(is_v2, letter_rules)[1],
                     provider=provider,
                     max_retries=LETTER_TERMINAL_REVIEW_MAX_RETRIES,
                     chain_id="letter_terminal_review",
+                    # ADR-104 cl. 5(e): an advice entry's tagged point never opens a round.
+                    advice_tags=letter_rules.advice_tags() if letter_rules is not None else (),
                     draft_shape_ok=letter_shape_ok,
                     # M5.4.2 (2): the floor's own review round runs the same
                     # corrector with the same budget as the two mounts above.

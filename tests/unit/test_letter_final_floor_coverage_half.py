@@ -157,6 +157,7 @@ async def _invoke(
     db, cl, *, measures, condense_payloads, script, condense_raises_on=None
 ):
     from applire.norms import REGION_NORMS
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
     from applire.services.cover_letter import _terminal_review_letter
 
     payloads = list(condense_payloads)
@@ -195,7 +196,7 @@ async def _invoke(
             provider=provider,
             corrector_prompt_fn=lambda prev, fb, src: "corrector prompt stub",
             wrap_reviewer=lambda base_fn: base_fn,
-            norm=REGION_NORMS["DACH"],
+            norm=DocumentFacts.for_document("letter", language="de", pipeline="v2"),
             profile=None,
             cv_data={"contact": {}},
             pre_gen={},
@@ -355,6 +356,8 @@ async def test_the_truth_half_still_short_circuits_before_any_recondense(db):
     }
 
     from applire.norms import REGION_NORMS
+
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
     from applire.services.cover_letter import _terminal_review_letter
 
     queue = [_measure(1, 240), _measure(2, 285)]
@@ -399,7 +402,7 @@ async def test_the_truth_half_still_short_circuits_before_any_recondense(db):
             provider=provider,
             corrector_prompt_fn=lambda prev, fb, src: "corrector prompt stub",
             wrap_reviewer=lambda base_fn: base_fn,
-            norm=REGION_NORMS["DACH"],
+            norm=DocumentFacts.for_document("letter", language="de", pipeline="v2"),
             profile=None,
             cv_data={"contact": {}},
             pre_gen={},
@@ -597,6 +600,7 @@ async def _invoke_unspent(db, cl, *, measures, condense_payloads, script):
     """`_invoke` with `condense_spent=False` — the state the caller is in when the
     pre-verdict condense never ran."""
     from applire.norms import REGION_NORMS
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
     from applire.services.cover_letter import _terminal_review_letter
 
     payloads = list(condense_payloads)
@@ -631,7 +635,7 @@ async def _invoke_unspent(db, cl, *, measures, condense_payloads, script):
             provider=provider,
             corrector_prompt_fn=lambda prev, fb, src: "corrector prompt stub",
             wrap_reviewer=lambda base_fn: base_fn,
-            norm=REGION_NORMS["DACH"],
+            norm=DocumentFacts.for_document("letter", language="de", pipeline="v2"),
             profile=None,
             cv_data={"contact": {}},
             pre_gen={},
@@ -662,6 +666,7 @@ async def test_each_condense_call_runs_under_its_own_stage_label(db):
     uses the RESTORING context manager, never the imperative `set_stage`."""
     from applire.providers.llm import debug_log
     from applire.norms import REGION_NORMS
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
     from applire.services.cover_letter import _terminal_review_letter
 
     _job, _profile, cl = await _seed(db)
@@ -700,7 +705,7 @@ async def test_each_condense_call_runs_under_its_own_stage_label(db):
                 provider=provider,
                 corrector_prompt_fn=lambda prev, fb, src: "corrector prompt stub",
                 wrap_reviewer=lambda base_fn: base_fn,
-                norm=REGION_NORMS["DACH"],
+                norm=DocumentFacts.for_document("letter", language="de", pipeline="v2"),
                 profile=None,
                 cv_data={"contact": {}},
                 pre_gen={},
@@ -772,6 +777,7 @@ async def test_the_deviation_check_never_blocks_the_persist(db):
     """Fail-open by construction: the row is still written, byte-identical."""
     from applire.models.cover_letter import GeneratedCoverLetter
     from applire.norms import REGION_NORMS
+    from applire.rules import DocumentFacts  # ADR-104 family 1: the norm is the facts
     from applire.services.cover_letter import _persist_and_measure
 
     _job, _profile, cl = await _seed(db)
@@ -790,7 +796,7 @@ async def test_the_deviation_check_never_blocks_the_persist(db):
         patch("applire.services.ats_audit.extract_text_and_pages",
               return_value=("text", 1)),
     ):
-        await _persist_and_measure(cl, db, deviant, REGION_NORMS["DACH"])
+        await _persist_and_measure(cl, db, deviant, DocumentFacts.for_document("letter", language="de", pipeline="v2"))
 
     row = await db.get(GeneratedCoverLetter, cl.id)
     assert row.letter_data == deviant

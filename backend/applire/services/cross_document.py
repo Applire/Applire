@@ -1019,18 +1019,22 @@ def gap_ladder_rule(language: str | None, named: list[KeyGap]) -> str:
     Carries D-29's ONE HOME PER FACT over from the deleted REQUIRED block (Hazelnut
     build 5, delivery run 6: the writer re-introduced the candidate's main system in
     the gap paragraph; replay luna n=10×2, second introduction 8/20 -> 3/20)."""
+    from applire.rules import block_text
+
+    def rule(name: str) -> str:  # ADR-104 bundle L-C (family 7): the ``gap.ladder`` entry's
+        return block_text("gap.ladder", f"block:{name}", kind="letter")
+
     label = next((g.label for g in named if not g.scope), "X")
     return (
         "For EACH named gap write ONE sentence, inside the single honest-gap paragraph: "
-        "the gap first, as a plain fact about the work (\"Mit X habe ich noch nicht "
-        "gearbeitet\", \"X is new to me\"), then — in the SAME sentence — a transfer "
-        "argument grounded in the profile (a recorded capability that carries over). "
+        + rule("gap_sentence") + " "
         "ONE HOME PER FACT (D-29): when the transfer is a system or project the letter "
         "already introduced, the gap sentence names it back in a few words (\"no X "
         "experience, but that system …\") and never introduces it again (no second \"At "
         "<employer>, I lead …\"). "
         "Where the profile holds no such transfer, the sentence closes with the "
         f"einarbeiten clause instead, e.g. {_einarbeiten_examples(language, label)} "
+        + rule("clause_free") + " "
         + (
             "A SCOPE step (marked below) is not \"new to me\": its sentence states the "
             "candidate's real figures (as the SCOPE POSITIONING content gives them; a step "
@@ -1039,7 +1043,7 @@ def gap_ladder_rule(language: str | None, named: list[KeyGap]) -> str:
             "statement — never as something already done. Keep that step in the "
             "candidate's OWN recorded wording: reuse the words of their statement for it "
             "(e.g. their \"… wäre für mich der nächste Schritt\"), never a paraphrase of "
-            "your own (RULING Q2-2 = C). "
+            "your own (RULING Q2-2 = C). " + rule("scope_own_frame") + " "
             if any(g.scope for g in named) else ""
         )
         + "Never a list of lacks, never several gaps in one clause, never \"not recorded\", "
@@ -1176,19 +1180,10 @@ def render_stated_limits_block(limits: list[str], *, for_letter: bool = False) -
         ]
         lines.extend(f"  - {text}" for text in limits)
         return "\n".join(lines)
-    lines = [
-        "=== STATED LIMITS (the candidate's own words, verbatim) ===",
-        "In an interview the candidate said each of the following about what they "
-        "cannot claim. These are the ONLY limits the vault holds.",
-        "  1. Never write a claim one of these statements contradicts.",
-        "  2. Never manufacture a limit they do not state. A concept named INSIDE one "
-        "of these statements as something the candidate DOES have is a STRENGTH, not "
-        "a limit — an honest denial names the adjacent strengths that transfer.",
-        "Everything the Keyword Ledger marks claimable stays fully claimable unless a "
-        "statement below denies it. When in doubt, claim it plainly and without "
-        "qualification: an invented limit is exactly as untrue as an invented claim, "
-        "and it costs the candidate their own best evidence.",
-    ]
+    # ADR-104 bundle C-A: the CV's rule text is the ``cv.limits`` entry's block wording.
+    from applire.rules import block_text
+
+    lines = [block_text("cv.limits", "block:stated_limits", kind="cv")]
     lines.extend(f"  - {text}" for text in limits)
     return "\n".join(lines)
 
