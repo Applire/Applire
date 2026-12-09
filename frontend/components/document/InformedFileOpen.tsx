@@ -60,9 +60,14 @@ export interface AtClickState {
  * "cannot tell" — exactly the document page's fallback (`readOpenPointsAtClick`).
  */
 export async function readAtClick(kind: "cv" | "cover-letter", documentId: string): Promise<AtClickState> {
-  const base = `${API_BASE}/api/${kind}/${encodeURIComponent(documentId)}`;
+  const id = encodeURIComponent(documentId);
+  // Spelled out per kind, so the route tripwire (tests/unit/test_frontend_route_tripwire.py)
+  // reads each path against the backend's routes.
+  const reportUrl =
+    kind === "cv" ? `${API_BASE}/api/cv/${id}/ats-report` : `${API_BASE}/api/cover-letter/${id}/ats-report`;
+  const statusUrl = kind === "cv" ? `${API_BASE}/api/cv/${id}/status` : `${API_BASE}/api/cover-letter/${id}/status`;
   try {
-    const res = await fetch(`${base}/ats-report`);
+    const res = await fetch(reportUrl);
     if (res.ok) {
       const data = (await res.json()) as {
         report?: ATSReport | null;
@@ -78,7 +83,7 @@ export async function readAtClick(kind: "cv" | "cover-letter", documentId: strin
   } catch {
     // fall through to the status count
   }
-  const fallback = await readOpenPointsAtClick(`${base}/status`);
+  const fallback = await readOpenPointsAtClick(statusUrl);
   return { points: fallback.points, checking: false, unknown: fallback.unknown };
 }
 
