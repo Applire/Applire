@@ -27,6 +27,8 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { patchSubmittedCv, patchSubmittedCoverLetter } from "@/lib/api/applications";
 import { DocumentLanguageBadge } from "@/components/document/DocumentLanguageBadge";
+import { useInformedFileOpen } from "@/components/document/InformedFileOpen";
+import { documentHref } from "@/lib/flow-routing";
 import type { ApplicationDetail, CoverLetterSummary } from "@/app/(shell)/applications/[appId]/page";
 
 const API_BASE =
@@ -52,6 +54,7 @@ interface CvListItem {
 /**
  * ADR-107 (DL-1): a place outside the document page that opens the file names the open
  * points and links to the document, where the card and the notices are (FMEA SF-WRITE.160).
+ * Passive; the click on „PDF öffnen" itself goes through notice (b) (ADR-107 am. 2026-12-09).
  */
 function OpenPointsLink({ count, href, testid }: { count?: number | null; href: string | null; testid: string }) {
   const t = useTranslations("document.openPoints");
@@ -163,19 +166,10 @@ export function DossierDocumentsZone({
     return tCv("generationFailed");
   }
 
-  function openPdf(url: string) {
-    // #232: the backend derives pdf_url/html_url from its own configured
-    // origin, which can differ from the origin the browser actually reached
-    // this app on (behind a reverse proxy, a mismatched setting drops the
-    // port). Next.js proxies every /api/* path to the backend same-origin
-    // (see next.config rewrites), so for API paths the host is not
-    // trustworthy but the path is — always open those same-origin.
-    const resolved = new URL(url, window.location.origin);
-    const target = resolved.pathname.startsWith("/api/")
-      ? `${window.location.origin}${resolved.pathname}${resolved.search}`
-      : url;
-    window.open(target, "_blank", "noopener,noreferrer");
-  }
+  // ADR-107 amended 2026-12-09 (DL-3 shape b, FMEA SF-WRITE.160): „PDF öffnen" goes
+  // through the document page's pre-download notice while points are open — read at the
+  // click, never from the count this list loaded (#232's same-origin open lives there too).
+  const informed = useInformedFileOpen();
 
   async function handleMarkCvSent(cvId: string) {
     setSavingId(cvId);
@@ -258,6 +252,10 @@ export function DossierDocumentsZone({
             const templateLabel = templateKey ? tCv(templateKey) : cv.template ?? "";
             const readyLabel = [dateLabel, templateLabel].filter(Boolean).join(" · ");
             const pdfUrl = cv.pdf_url ?? `${API_BASE}/api/cv/${cv.cv_id}/pdf`;
+            // ADR-107 am. 2026-12-09: the page of THIS version, not the flow's newest CV.
+            const cvPageHref = application.flow_session_id
+              ? documentHref(application.flow_session_id, "cv", cv.cv_id)
+              : null;
 
             return (
               <div
@@ -334,14 +332,22 @@ export function DossierDocumentsZone({
                   {isReady && (
                     <OpenPointsLink
                       count={cv.open_points}
-                      href={application.flow_session_id ? `/flow/${application.flow_session_id}/cv` : null}
+                      href={cvPageHref}
                       testid="dossier-doc-open-points"
                     />
                   )}
                   {isReady && (
                     <button
                       type="button"
-                      onClick={() => openPdf(pdfUrl)}
+                      onClick={() =>
+                        void informed.open({
+                          kind: "cv",
+                          documentId: cv.cv_id,
+                          fileUrl: pdfUrl,
+                          pageHref: cvPageHref,
+                          setKey: application.id,
+                        })
+                      }
                       data-testid="dossier-doc-pdf"
                       className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-outline-variant text-on-surface hover:bg-surface-container"
                     >
@@ -405,6 +411,9 @@ export function DossierDocumentsZone({
               const isClGenerating = coverLetter.status === "pending" || coverLetter.status === "generating";
               const isClFailed = coverLetter.status === "failed";
               const clPdfUrl = coverLetter.pdf_url ?? `${API_BASE}/api/cover-letter/${coverLetter.cover_letter_id}/pdf`;
+              const clPageHref = application.flow_session_id
+                ? documentHref(application.flow_session_id, "cover_letter", coverLetter.cover_letter_id)
+                : null;
 
               return (
                 <div
@@ -467,14 +476,22 @@ export function DossierDocumentsZone({
                     {isClReady && (
                       <OpenPointsLink
                         count={coverLetter.open_points}
-                        href={application.flow_session_id ? `/flow/${application.flow_session_id}/cover-letter` : null}
+                        href={clPageHref}
                         testid="dossier-cl-open-points"
                       />
                     )}
                     {isClReady && (
                       <button
                         type="button"
-                        onClick={() => openPdf(clPdfUrl)}
+                        onClick={() =>
+                          void informed.open({
+                            kind: "cover-letter",
+                            documentId: coverLetter.cover_letter_id,
+                            fileUrl: clPdfUrl,
+                            pageHref: clPageHref,
+                            setKey: application.id,
+                          })
+                        }
                         data-testid="dossier-doc-pdf"
                         className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white border border-outline-variant text-on-surface hover:bg-surface-container"
                       >
@@ -513,6 +530,7 @@ export function DossierDocumentsZone({
           )}
         </div>
       )}
+      {informed.notice}
     </Card>
   );
 }

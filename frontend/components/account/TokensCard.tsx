@@ -79,6 +79,7 @@ export function TokensCard() {
         title={creating === "api" ? t("createDialogTitleApi") : t("createDialogTitleAgent")}
         placeholder={t("tokenNamePlaceholder")}
         testId="tokens-create-dialog"
+        agentWarning={creating === "agent"}
         onClose={() => setCreating(null)}
         onCreate={async (name) => {
           if (!creating) return { error: t("errorGeneric") };
