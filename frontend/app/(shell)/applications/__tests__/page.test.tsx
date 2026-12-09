@@ -315,3 +315,85 @@ describe("ApplicationDetailPage — cockpit header zone (US231)", () => {
     expect(screen.getByText("Senior")).toBeInTheDocument();
   });
 });
+
+// ADR-107 amended 2026-12-09 (DL-3 shape b at every web door, FMEA SF-WRITE.160): the
+// letter button opens the PDF through the document page's pre-download notice while points
+// are open, read at the click — the badge's load-time count can be missing or stale.
+describe("ApplicationDetailPage — the letter button goes through notice b (SF-WRITE.160)", () => {
+  const held = {
+    report: {
+      checks: [
+        {
+          id: "terminal-review", status: "fail", details_key: "terminal-review-open",
+          details_params: { count: 1 }, delivery_class: "A", resolver: "decide_open",
+          open_points_hash: "h".repeat(16),
+          notes: [{ kind: "finding", text: "f", plain: "Das Profil belegt das nicht.", point: true }],
+        },
+      ],
+      keywords: { present: [], missing: [], missing_claimable: [], missing_honest_gap: [], present_unsupported: [], claimable_concepts: [] },
+    },
+    review_state: null,
+    audit_pending: false,
+  };
+  const clean = { report: { checks: [], keywords: held.report.keywords }, review_state: null, audit_pending: false };
+
+  async function renderWithReview(review: unknown, app = baseApplication({ workflow_status: "completed" })) {
+    await renderPage({ app, hasCoverLetter: true });
+    const base = global.fetch;
+    global.fetch = vi.fn((input: string, init?: RequestInit) =>
+      String(input).includes("/ats-report")
+        ? Promise.resolve({ ok: true, status: 200, json: async () => review })
+        : (base as unknown as (i: string, n?: RequestInit) => Promise<unknown>)(input, init)
+    ) as unknown as typeof fetch;
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubGlobal("open", vi.fn());
+  });
+
+  it("open points (the badge had no count): the notice names them, the file waits", async () => {
+    await renderWithReview(held);
+    expect(screen.queryByTestId("application-cover-letter-open-points")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("application-cover-letter-open"));
+    expect(await screen.findByTestId("predownload-notice")).toHaveAttribute("data-state", "open-points");
+    expect(window.open).not.toHaveBeenCalled();
+    expect(pushMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("predownload-show-points"));
+    expect(pushMock).toHaveBeenCalledWith("/flow/flow-1/cover-letter?letter=cl-1");
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it("„Trotzdem herunterladen“ opens the letter's PDF", async () => {
+    await renderWithReview(held);
+    fireEvent.click(screen.getByTestId("application-cover-letter-open"));
+    fireEvent.click(await screen.findByTestId("predownload-download"));
+    expect(window.open).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/cover-letter\/cl-1\/pdf$/),
+      "_blank",
+      "noopener,noreferrer"
+    );
+  });
+
+  it("no flow: the notice still stands before the file", async () => {
+    await renderWithReview(held, baseApplication({ workflow_status: "completed", flow_session_id: null }));
+    fireEvent.click(screen.getByTestId("application-cover-letter-open"));
+    await screen.findByTestId("predownload-notice");
+    expect(screen.queryByTestId("predownload-show-points")).not.toBeInTheDocument();
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it("nothing open: the PDF opens as before", async () => {
+    await renderWithReview(clean);
+    fireEvent.click(screen.getByTestId("application-cover-letter-open"));
+    await waitFor(() =>
+      expect(window.open).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/cover-letter\/cl-1\/pdf$/),
+        "_blank",
+        "noopener,noreferrer"
+      )
+    );
+    expect(screen.queryByTestId("predownload-notice")).not.toBeInTheDocument();
+  });
+});

@@ -25,6 +25,9 @@ import {
 } from "@/lib/api/applications";
 import type { CoverLetterSummary } from "@/app/(shell)/applications/[appId]/page";
 
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
 vi.mock("@/lib/api/applications", () => ({
   patchSubmittedCv: vi.fn(),
   patchSubmittedCoverLetter: vi.fn(),
@@ -338,10 +341,13 @@ describe("DossierDocumentsZone (US232 — full version recall)", () => {
     const row = await screen.findByTestId("dossier-doc-row");
     fireEvent.click(within(row).getByTestId("dossier-doc-pdf"));
 
-    expect(window.open).toHaveBeenCalledWith(
-      `${window.location.origin}/api/cv/cv-wrong-host/pdf`,
-      "_blank",
-      "noopener,noreferrer"
+    // ADR-107 am. 2026-12-09: the click reads the review first (here: nothing open).
+    await waitFor(() =>
+      expect(window.open).toHaveBeenCalledWith(
+        `${window.location.origin}/api/cv/cv-wrong-host/pdf`,
+        "_blank",
+        "noopener,noreferrer"
+      )
     );
   });
 
@@ -402,5 +408,94 @@ describe("DossierDocumentsZone — withdrawn consent", () => {
     expect(screen.queryByText("Generation failed.")).not.toBeInTheDocument();
     expect(seen).toHaveBeenCalledTimes(1);
     window.removeEventListener(LOG_CONSENT_REQUIRED_EVENT, seen);
+  });
+});
+
+// ADR-107 amended 2026-12-09 (DL-3 shape b at every web door, FMEA SF-WRITE.160): the
+// dossier's „PDF öffnen" opens the file through the document page's pre-download notice
+// while points are open — read at the click, never from the count the list loaded.
+describe("DossierDocumentsZone (SF-WRITE.160 — „PDF öffnen“ goes through notice b)", () => {
+  function heldReport(count: number) {
+    return {
+      report: {
+        checks: [
+          {
+            id: "terminal-review", status: "fail", details_key: "terminal-review-open",
+            details_params: { count }, delivery_class: "A", resolver: "decide_open",
+            open_points_hash: "h".repeat(16),
+            notes: Array.from({ length: count }, (_, i) => ({ kind: "finding", text: `f${i}`, plain: `P${i}.`, point: true })),
+          },
+        ],
+        keywords: { present: [], missing: [], missing_claimable: [], missing_honest_gap: [], present_unsupported: [], claimable_concepts: [] },
+      },
+      review_state: null,
+      audit_pending: false,
+    };
+  }
+
+  /** The list answers `items`; every at-click review read answers `review`. */
+  function serve(items: unknown[], review: unknown) {
+    mockFetch.mockImplementation((url: string) =>
+      Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => (url.includes("/ats-report") ? review : url.includes("/status") ? { open_points: null } : items),
+      })
+    );
+  }
+
+  async function mount(items: unknown[], review: unknown, coverLetter: CoverLetterSummary | null = null) {
+    serve(items, review);
+    render(
+      withIntl(
+        <DossierDocumentsZone application={baseApplication()} coverLetter={coverLetter} onError={vi.fn()} onPinChange={vi.fn()} />
+      )
+    );
+  }
+
+  beforeEach(() => push.mockReset());
+
+  it("CV with open points: the notice names them and the file waits", async () => {
+    await mount(
+      [{ cv_id: "cv-old", status: "ready", template: "classic_german", created_at: "2026-07-10T09:00:00Z", open_points: 2 }],
+      heldReport(2)
+    );
+    fireEvent.click(await screen.findByTestId("dossier-doc-pdf"));
+    expect(await screen.findByTestId("predownload-notice")).toHaveAttribute("data-state", "open-points");
+    expect(window.open).not.toHaveBeenCalled();
+    expect(mockFetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/cv\/cv-old\/ats-report$/));
+
+    fireEvent.click(screen.getByTestId("predownload-download"));
+    expect(window.open).toHaveBeenCalledWith(`${window.location.origin}/api/cv/cv-old/pdf`, "_blank", "noopener,noreferrer");
+  });
+
+  it("the list said nothing (count missing) but the click finds points: the notice still stands", async () => {
+    await mount([{ cv_id: "cv-1", status: "ready", template: "classic_german", created_at: "2026-07-10T09:00:00Z" }], heldReport(1));
+    expect(screen.queryByTestId("dossier-doc-open-points")).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId("dossier-doc-pdf"));
+    expect(await screen.findByTestId("predownload-notice")).toBeInTheDocument();
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it("„Punkte ansehen“ and the count link open THIS version's page", async () => {
+    await mount(
+      [{ cv_id: "cv-old", status: "ready", template: "classic_german", created_at: "2026-07-10T09:00:00Z", open_points: 1 }],
+      heldReport(1)
+    );
+    expect(await screen.findByTestId("dossier-doc-open-points")).toHaveAttribute("href", "/flow/flow-1/cv?cv=cv-old");
+    fireEvent.click(screen.getByTestId("dossier-doc-pdf"));
+    fireEvent.click(await screen.findByTestId("predownload-show-points"));
+    expect(push).toHaveBeenCalledWith("/flow/flow-1/cv?cv=cv-old");
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
+  it("the letter row's „PDF öffnen“ goes through the same notice", async () => {
+    await mount([], heldReport(1), { ...COVER_LETTER, open_points: 1 });
+    const row = await screen.findByTestId("dossier-cl-row");
+    expect(within(row).getByTestId("dossier-cl-open-points")).toHaveAttribute("href", "/flow/flow-1/cover-letter?letter=cl-1");
+    fireEvent.click(within(row).getByTestId("dossier-doc-pdf"));
+    expect(await screen.findByTestId("predownload-notice")).toHaveAttribute("data-state", "open-points");
+    expect(mockFetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/cover-letter\/cl-1\/ats-report$/));
+    expect(window.open).not.toHaveBeenCalled();
   });
 });

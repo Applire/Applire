@@ -40,6 +40,8 @@ import { UserStatusChipSelect } from "@/components/applications/UserStatusChipSe
 import { StaleCvBanner } from "@/components/applications/StaleCvBanner";
 import { DossierDocumentsZone } from "@/components/applications/DossierDocumentsZone";
 import { DossierJourneyZone } from "@/components/applications/DossierJourneyZone";
+import { useInformedFileOpen } from "@/components/document/InformedFileOpen";
+import { documentHref } from "@/lib/flow-routing";
 import {
   DossierTrackingSidebar,
   type TrackingSavedPatch,
@@ -454,21 +456,29 @@ export default function ApplicationDetailPage() {
     }
   };
 
-  // ADR-107 (DL-1, FMEA SF-WRITE.160): with open points the letter opens on its page,
-  // where the card and the download notices name them; otherwise the PDF as before.
+  // ADR-107 amended 2026-12-09 (DL-3 shape b, FMEA SF-WRITE.160): the letter's PDF opens
+  // through the document page's pre-download notice while points are open, read at the
+  // click (the badge's load-time count can be missing or stale). A letter that is not
+  // ready opens its page, never a file URL.
   const letterOpenPoints = coverLetter?.status === "ready" ? coverLetter.open_points ?? 0 : 0;
+  const informedLetter = useInformedFileOpen();
   const handleCoverLetter = () => {
-    if (coverLetter && letterOpenPoints > 0 && application?.flow_session_id) {
-      router.push(`/flow/${application.flow_session_id}/cover-letter`);
+    if (!coverLetter) return;
+    const flowSessionId = application?.flow_session_id ?? null;
+    const pageHref = flowSessionId
+      ? documentHref(flowSessionId, "cover_letter", coverLetter.cover_letter_id)
+      : null;
+    if (coverLetter.status !== "ready") {
+      if (pageHref) router.push(pageHref);
       return;
     }
-    if (coverLetter) {
-      window.open(
-        `${API_BASE}/api/cover-letter/${coverLetter.cover_letter_id}/pdf`,
-        "_blank",
-        "noopener,noreferrer"
-      );
-    }
+    void informedLetter.open({
+      kind: "cover-letter",
+      documentId: coverLetter.cover_letter_id,
+      fileUrl: `${API_BASE}/api/cover-letter/${coverLetter.cover_letter_id}/pdf`,
+      pageHref,
+      setKey: application?.id ?? null,
+    });
   };
 
   // Start tailoring for a tracking-only application (no flow yet):
@@ -817,6 +827,7 @@ export default function ApplicationDetailPage() {
           </div>
         </div>
       </main>
+      {informedLetter.notice}
     </div>
   );
 }
