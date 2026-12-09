@@ -125,6 +125,28 @@ describe("readAtClick", () => {
     expect(await readAtClick("cv", "cv-1")).toEqual({ points: null, checking: false, unknown: true });
   });
 
+  it("a 200 without the review or the count is never read as clean (adversarial E2E 2026-12-09)", async () => {
+    serve(() => ok({}), () => ok({}));
+    expect(await readAtClick("cover-letter", "cl-1")).toEqual({ points: null, checking: false, unknown: true });
+  });
+
+  it("a malformed count is not a count", async () => {
+    serve(fail, () => ok({ open_points: "3" }));
+    expect((await readAtClick("cv", "cv-1")).unknown).toBe(true);
+  });
+
+  it("the server's count informs even when the review names no point", async () => {
+    serve(() => ok(CLEAN), () => ok({ open_points: 2 }));
+    const s = await readAtClick("cv", "cv-1");
+    expect(s.points).toMatchObject({ open: true, count: 2 });
+    expect(s.unknown).toBe(false);
+  });
+
+  it("a clean review with an unreadable count is still clean (the review is the authority)", async () => {
+    serve(() => ok(CLEAN), fail);
+    expect(await readAtClick("cv", "cv-1")).toEqual({ points: null, checking: false, unknown: false });
+  });
+
   it("a clean review lets the file through", async () => {
     serve(() => ok(CLEAN));
     expect(await readAtClick("cv", "cv-1")).toEqual({ points: null, checking: false, unknown: false });

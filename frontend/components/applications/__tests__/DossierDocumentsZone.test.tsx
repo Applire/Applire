@@ -337,6 +337,17 @@ describe("DossierDocumentsZone (US232 — full version recall)", () => {
         },
       ],
     });
+    // The click's reads (ADR-107 am. 2026-12-09): a clean review and no count.
+    const list = mockFetch.getMockImplementation();
+    mockFetch.mockImplementation((url: string, init?: RequestInit) =>
+      url.includes("/ats-report")
+        ? Promise.resolve({ ok: true, status: 200, json: async () => ({ report: { checks: [] }, review_state: null, audit_pending: false }) })
+        : url.includes("/status")
+          ? Promise.resolve({ ok: true, status: 200, json: async () => ({ open_points: null }) })
+          : list
+            ? list(url, init)
+            : Promise.resolve({ ok: true, status: 200, json: async () => [] })
+    );
 
     const row = await screen.findByTestId("dossier-doc-row");
     fireEvent.click(within(row).getByTestId("dossier-doc-pdf"));

@@ -22,7 +22,6 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
 import { PreDownloadNotice } from "@/components/review/PreDownloadNotice";
-import { readOpenPointsAtClick } from "@/components/document/OpenPointsAtDownload";
 import { refreshedState, type ReviewState } from "@/lib/api/document-review";
 import type { ATSReport } from "@/lib/ats-report";
 import { openPointsAtDownload, type DownloadPoints } from "@/lib/review-groups";
@@ -52,12 +51,36 @@ export interface AtClickState {
 }
 
 /**
+ * The server's own count of undecided points (`GET …/status` → `open_points`, the list's
+ * predicate). Strict: a number is the count, `null` is "none"; a missing key, another type,
+ * a failed request or unreadable JSON is "cannot tell" (adversarial E2E 2026-12-09: a 200
+ * without the key must never read as "nothing open").
+ */
+async function readStatusCount(statusUrl: string): Promise<number | "unknown"> {
+  try {
+    const res = await fetch(statusUrl);
+    if (!res.ok) return "unknown";
+    const data = (await res.json()) as Record<string, unknown> | null;
+    if (!data || typeof data !== "object" || !("open_points" in data)) return "unknown";
+    const n = data.open_points;
+    if (n === null) return 0;
+    return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
  * ADR-107 amended 2026-12-09 (FMEA SF-WRITE.160): what a place outside the document page
- * knows at the click. The served review (`ats-report`: report, `review_state`,
- * `audit_pending`) through the document page's own predicate (`openPointsAtDownload`), so
- * every web door names the same points; never the count the list loaded earlier (it can
- * be missing or stale). If that read fails, the status answer's count; if that fails too,
- * "cannot tell" — exactly the document page's fallback (`readOpenPointsAtClick`).
+ * knows at the click — never the count the list loaded earlier (it can be missing or stale).
+ * Two reads, side by side:
+ * - the served review (`ats-report`: report, `review_state`, `audit_pending`) through the
+ *   document page's own predicate (`openPointsAtDownload`), so every web door names the same
+ *   points in the same words;
+ * - the server's count (`status` → `open_points`), the predicate of the list and the agent.
+ * A running re-check is told. Points from either read inform (the review's lines when it
+ * has them, else the count). Clean only when a read SAYS clean and neither names a point;
+ * when neither read can be read, "cannot tell".
  */
 export async function readAtClick(kind: "cv" | "cover-letter", documentId: string): Promise<AtClickState> {
   const id = encodeURIComponent(documentId);
@@ -66,25 +89,33 @@ export async function readAtClick(kind: "cv" | "cover-letter", documentId: strin
   const reportUrl =
     kind === "cv" ? `${API_BASE}/api/cv/${id}/ats-report` : `${API_BASE}/api/cover-letter/${id}/ats-report`;
   const statusUrl = kind === "cv" ? `${API_BASE}/api/cv/${id}/status` : `${API_BASE}/api/cover-letter/${id}/status`;
-  try {
-    const res = await fetch(reportUrl);
-    if (res.ok) {
+
+  const readReport = async (): Promise<{ points: DownloadPoints | null; pending: boolean } | "unknown"> => {
+    try {
+      const res = await fetch(reportUrl);
+      if (!res.ok) return "unknown";
       const data = (await res.json()) as {
         report?: ATSReport | null;
         review_state?: ReviewState | null;
         audit_pending?: boolean;
-      };
-      if (data.audit_pending === true) return { points: null, checking: true, unknown: false };
-      if (data.report) {
-        const points = openPointsAtDownload(data.report, refreshedState({ review_state: data.review_state ?? null }));
-        return { points: points.open ? points : null, checking: false, unknown: false };
-      }
+      } | null;
+      if (data?.audit_pending === true) return { points: null, pending: true };
+      if (!data?.report || !Array.isArray(data.report.checks)) return "unknown";
+      const points = openPointsAtDownload(data.report, refreshedState({ review_state: data.review_state ?? null }));
+      return { points: points.open ? points : null, pending: false };
+    } catch {
+      return "unknown";
     }
-  } catch {
-    // fall through to the status count
+  };
+
+  const [review, count] = await Promise.all([readReport(), readStatusCount(statusUrl)]);
+  if (review !== "unknown" && review.pending) return { points: null, checking: true, unknown: false };
+  if (review !== "unknown" && review.points) return { points: review.points, checking: false, unknown: false };
+  if (typeof count === "number" && count > 0) {
+    return { points: { open: true, count, points: [], unreviewed: false }, checking: false, unknown: false };
   }
-  const fallback = await readOpenPointsAtClick(statusUrl);
-  return { points: fallback.points, checking: false, unknown: fallback.unknown };
+  if (review === "unknown" && count === "unknown") return { points: null, checking: false, unknown: true };
+  return { points: null, checking: false, unknown: false };
 }
 
 /** Opens an API path same-origin (#232: the backend's configured origin can differ from
