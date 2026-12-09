@@ -160,6 +160,10 @@ test.describe("Settings → Tokens", () => {
     await expect(page.getByTestId("tokens-agent-table-empty")).toHaveText("No tokens yet.");
     await page.getByTestId("tokens-agent-create").click();
     await page.getByTestId("tokens-create-dialog-name").fill("Claude Desktop (laptop)");
+    // ADR-107 am. 2026-12-09 (SF-MCP.30, founder shape b): the open-points warning is
+    // ticked before an agent token is created (agent-token-warning specs pin it in full).
+    await expect(page.getByTestId("tokens-create-dialog-submit")).toBeDisabled();
+    await page.getByTestId("tokens-create-dialog-understood").check();
     await page.getByTestId("tokens-create-dialog-submit").click();
 
     const shown = page.getByTestId("tokens-shown-once");

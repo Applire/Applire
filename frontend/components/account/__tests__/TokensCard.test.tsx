@@ -102,6 +102,9 @@ describe("TokensCard", () => {
     const submit = screen.getByTestId("tokens-create-dialog-submit");
     expect(submit).toBeDisabled();
     await user.type(screen.getByTestId("tokens-create-dialog-name"), "  Laptop  ");
+    // ADR-107 am. 2026-12-09 (SF-MCP.30, founder shape b): not before „Understood“ is ticked.
+    expect(submit).toBeDisabled();
+    await user.click(screen.getByTestId("tokens-create-dialog-understood"));
     await user.click(submit);
 
     const secret = await screen.findByTestId("tokens-shown-once-secret");
@@ -128,6 +131,41 @@ describe("TokensCard", () => {
     expect(document.body.textContent).not.toContain(SECRET_AGENT);
   });
 
+  it("SF-MCP.30: the agent dialog warns about open points and creates nothing until „Understood“ is ticked", async () => {
+    mockApi((url, method) =>
+      url === "/api/me/tokens" && method === "POST"
+        ? new Response(JSON.stringify({ ...tok({ id: "n", name: "X", prefix: "ab12cd34" }), token: SECRET_AGENT }), { status: 201 })
+        : undefined,
+    );
+    const user = userEvent.setup();
+    render(withIntl(<TokensCard />));
+    await screen.findByTestId("tokens-agent-table-empty");
+    await user.click(screen.getByTestId("tokens-agent-create"));
+
+    const warning = screen.getByTestId("tokens-create-dialog-warning");
+    expect(warning).toHaveTextContent("Before your agent sends anything");
+    expect(warning).toHaveTextContent("An agent can pass on a CV or cover letter that still has open points");
+    expect(warning).toHaveTextContent("Applire cannot check whether it does.");
+    expect(warning).toHaveTextContent("Ask your agent to show you the open points before anything is sent.");
+    // First-contact copy names the job, never the mechanism.
+    expect(warning.textContent).not.toMatch(/open_points|tell_person_before_sending/);
+
+    // Enter in the name field does not get around the box.
+    await user.type(screen.getByTestId("tokens-create-dialog-name"), "Laptop{Enter}");
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+    expect(screen.getByTestId("tokens-create-dialog-submit")).toBeDisabled();
+
+    // Cancel resets the box: a new dialog asks again.
+    await user.click(screen.getByTestId("tokens-create-dialog-understood"));
+    expect(screen.getByTestId("tokens-create-dialog-submit")).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(screen.getByTestId("tokens-agent-create"));
+    expect(screen.getByTestId("tokens-create-dialog-understood")).not.toBeChecked();
+    await user.type(screen.getByTestId("tokens-create-dialog-name"), "Laptop");
+    expect(screen.getByTestId("tokens-create-dialog-submit")).toBeDisabled();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
   it("create API token: scope 'api', curl snippet, no restart note", async () => {
     const created = { ...tok({ id: "new", name: "CI", scope: "api", prefix: "ef56gh78" }), token: SECRET_API };
     mockApi((url, method) =>
@@ -138,6 +176,9 @@ describe("TokensCard", () => {
     await screen.findByTestId("tokens-api-table-empty");
 
     await user.click(screen.getByTestId("tokens-api-create"));
+    // SF-MCP.30: API tokens (scripts) carry no warning and no box.
+    expect(screen.queryByTestId("tokens-create-dialog-warning")).toBeNull();
+    expect(screen.queryByTestId("tokens-create-dialog-understood")).toBeNull();
     await user.type(screen.getByTestId("tokens-create-dialog-name"), "CI");
     await user.click(screen.getByTestId("tokens-create-dialog-submit"));
 
@@ -157,6 +198,7 @@ describe("TokensCard", () => {
     await screen.findByTestId("tokens-agent-table-empty");
     await user.click(screen.getByTestId("tokens-agent-create"));
     await user.type(screen.getByTestId("tokens-create-dialog-name"), "X");
+    await user.click(screen.getByTestId("tokens-create-dialog-understood"));
     await user.click(screen.getByTestId("tokens-create-dialog-submit"));
     expect(await screen.findByRole("alert")).toHaveTextContent("That did not work. Try again.");
     expect(screen.queryByTestId("tokens-shown-once")).toBeNull();

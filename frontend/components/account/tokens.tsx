@@ -16,7 +16,7 @@
 
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Eye } from "lucide-react";
+import { AlertTriangle, Eye } from "lucide-react";
 
 import type { TokenCreated, TokenItem } from "./api";
 import { CopyField } from "./CopyField";
@@ -133,6 +133,7 @@ export function CreateTokenDialog({
   onClose,
   onCreate,
   testId,
+  agentWarning = false,
 }: {
   open: boolean;
   title: string;
@@ -141,27 +142,37 @@ export function CreateTokenDialog({
   /** Resolves with the created token, or a message to show. */
   onCreate: (name: string) => Promise<TokenCreated | { error: string }>;
   testId: string;
+  /** ADR-107 am. 2026-12-09 (FMEA SF-MCP.30, founder shape b): an AGENT token is created
+   *  only after the person has read that an agent may pass on a document with open points
+   *  and ticked „Verstanden“. API tokens (scripts) carry no warning. */
+  agentWarning?: boolean;
 }) {
   const t = useTranslations("account");
   const [name, setName] = useState("");
+  const [understood, setUnderstood] = useState(false);
+  const blocked = agentWarning && !understood;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const close = () => {
     setName("");
+    setUnderstood(false);
     setError(null);
     onClose();
   };
 
   async function submit() {
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed || blocked) return;
     setBusy(true);
     setError(null);
     const result = await onCreate(trimmed);
     setBusy(false);
     if ("error" in result) setError(result.error);
-    else setName("");
+    else {
+      setName("");
+      setUnderstood(false);
+    }
   }
 
   return (
@@ -176,7 +187,7 @@ export function CreateTokenDialog({
           <ActionButton
             tone="primary"
             data-testid={`${testId}-submit`}
-            disabled={busy || !name.trim()}
+            disabled={busy || !name.trim() || blocked}
             onClick={() => void submit()}
           >
             {t("createButton")}
@@ -203,6 +214,33 @@ export function CreateTokenDialog({
           />
         </label>
       </form>
+      {agentWarning && (
+        <>
+          <div
+            role="note"
+            data-testid={`${testId}-warning`}
+            className="mt-4 rounded-lg border border-warning/40 bg-warning-container px-3 py-2.5 text-[13px] leading-snug text-on-surface"
+          >
+            <p className="flex items-center gap-1.5 text-[13.5px] font-bold">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+              {t("agentWarnTitle")}
+            </p>
+            <p className="mt-1">{t("agentWarnBody1")}</p>
+            <p className="mt-1">{t("agentWarnBody2")}</p>
+            <p className="mt-1 font-semibold">{t("agentWarnAsk")}</p>
+          </div>
+          <label className="mt-3 flex items-center gap-2 text-[13.5px] font-semibold text-on-surface">
+            <input
+              type="checkbox"
+              data-testid={`${testId}-understood`}
+              checked={understood}
+              onChange={(e) => setUnderstood(e.target.checked)}
+              className="h-4 w-4 accent-teal"
+            />
+            {t("agentWarnTick")}
+          </label>
+        </>
+      )}
       {error && <DialogError>{error}</DialogError>}
     </Dialog>
   );
