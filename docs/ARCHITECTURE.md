@@ -1767,6 +1767,12 @@ The founder's rule: a download is never forbidden, but the person must be inform
 - **A clean final verdict with truth points opens the card (Bug #871).** The web counted such a row as passed and drew no card; it now reads the open-points row first. A minor note of a clean verdict is marked `severity: "minor"` and is advice, not a point.
 - **Upgrade effect.** Documents that were held (shared links and API tokens got 409) download after the upgrade; their open points still show on the card and in the notices.
 - **Amended 2026-12-09: the notice at every door in the app.** Two web places outside the document page opened a file with only a count beside the button: the application dossier's „PDF öffnen“ (every CV version and the letter) and the application page's letter button. They now show the same pre-download notice as the document page while points are open or a re-check runs. At the click they read the document's review and the server's count of open points, never the count the list loaded earlier. Points from either read inform. An answer that carries neither is treated as "cannot tell", never as "nothing open". „Punkte ansehen“ opens the page of that version. With nothing open the file opens as before. Not covered: a file URL typed or pasted into the address bar. The server serves it, and the app renders no plain link to a file route.
+- **Amended 2026-12-09: a warning when an agent token is created.** The dialog that creates an agent token (used by the stdio door and the remote `/mcp` door) warns the person:
+  - an agent may pass on a CV or letter that still has open points;
+  - Applire gives the agent the points and tells it to show them, but cannot check that it does;
+  - the person should ask the agent to show the open points before anything is sent.
+
+  The token is created only after the person ticks „Verstanden“ (Understood). API tokens for scripts carry no warning.
 
 ### Master Profile JSONB Shape
 
