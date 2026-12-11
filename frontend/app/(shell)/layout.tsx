@@ -90,8 +90,10 @@ export default function ShellLayout({ children }: { children: React.ReactNode })
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <AppSidebar userName={userName} />
           <div className="flex flex-col flex-1 min-w-0 overflow-y-auto">
-            <div className="flex-1">{children}</div>
-            <LegalFooter />
+            {children}
+            {/* ADR-097 am. 2026-12-11: a sibling of the page, never a wrapper — the
+                pages are flex items of this column and scroll inside themselves. */}
+            <LegalFooter className="mt-auto" />
           </div>
         </div>
       </div>
