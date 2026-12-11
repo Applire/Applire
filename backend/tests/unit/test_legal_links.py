@@ -20,6 +20,9 @@ from applire.services import legal_links
         "https://applire.de/datenschutz-beta.html#kontakt",
         "HTTPS://Example.org/privacy?lang=de",
         "  https://example.org/imprint  ",
+        "https://example.org:8443/imprint/",
+        "https://münchen.de/impressum",
+        "https://[2001:db8::1]/privacy",
     ],
 )
 def test_an_absolute_https_url_is_published(value):
@@ -46,6 +49,13 @@ def test_an_absolute_https_url_is_published(value):
         "https://example.org/\x7fimprint",
         "//example.org/imprint",
         "https://[::1/imprint",
+        "https://a.b:99999/imprint",
+        "https://a.b:abc/imprint",
+        "https://a.b\u200b/imprint",
+        "https://a.b/\u202eimprint",
+        "https://a.b\\.evil.com/imprint",
+        "https://./",
+        "https://example.org/" + "x" * 2100,
     ],
 )
 def test_anything_else_counts_as_unset(value):

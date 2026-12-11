@@ -14,6 +14,7 @@ names the key (never the value) once.
 
 from __future__ import annotations
 
+import unicodedata
 from urllib.parse import urlsplit
 
 from applire.config import settings
@@ -25,18 +26,30 @@ LEGAL_KEYS: tuple[tuple[str, str], ...] = (
 )
 
 
+#: A legal link longer than this is not a link anyone typed (browsers cope with
+#: far more; the cap keeps a pasted blob out of every page).
+MAX_URL_LENGTH = 2048
+
+
+def _unsafe_char(ch: str) -> bool:
+    """Whitespace, control, format (zero-width, bidi) and separator characters, and
+    the backslash, which browsers read as ``/`` in an https URL."""
+    return ch.isspace() or ch == "\\" or unicodedata.category(ch) in {"Cc", "Cf", "Zs", "Zl", "Zp"}
+
+
 def published_url(value: str | None) -> str | None:
     """The value when it is an absolute https URL with a host, else ``None``."""
     if not value:
         return None
     candidate = value.strip()
-    if not candidate or any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in candidate):
+    if not candidate or len(candidate) > MAX_URL_LENGTH or any(_unsafe_char(ch) for ch in candidate):
         return None
     try:
         parts = urlsplit(candidate)
+        parts.port  # raises ValueError for a port out of range or not a number
     except ValueError:
         return None
-    if parts.scheme.lower() != "https" or not parts.hostname:
+    if parts.scheme.lower() != "https" or not parts.hostname or parts.hostname.strip(".") == "":
         return None
     if parts.username is not None or parts.password is not None:
         return None

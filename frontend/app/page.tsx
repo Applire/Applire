@@ -22,6 +22,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { FirstRunScreen } from "@/components/onboarding/FirstRunScreen";
+import { LegalFooter } from "@/components/legal/LegalFooter";
 import { HarnessBanner } from "@/components/shell/HarnessBanner";
 import { AppSidebar } from "@/components/shell/AppSidebar";
 import { AppTopbar } from "@/components/shell/AppTopbar";
@@ -114,6 +115,8 @@ export default function Home() {
             <div className="flex flex-col flex-1 min-w-0 overflow-y-auto">
               <AppTopbar mode="section" titleKey="shell.welcome" />
               <FirstRunScreen importReady={authReady} />
+              {/* ADR-097 am. 2026-12-11: the operator's legal links, as in the shell. */}
+              <LegalFooter className="mt-auto" />
             </div>
           </div>
         </div>
@@ -147,6 +150,7 @@ export default function Home() {
           </p>
         </div>
       </footer>
+      <LegalFooter />
     </div>
   );
 }
