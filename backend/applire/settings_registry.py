@@ -1630,7 +1630,7 @@ _register_all(
             default="",
             section="LLM behaviour",
             # relabel to the release that ships (release commit)
-            introduced_in="0.47.0",
+            introduced_in="0.47.2",
             description=(
                 "The cover letter body's lower bound in words (50-1000; empty = the region\n"
                 "norm, 200 for DACH). The writer is told the range; a body below it is a\n"
@@ -1645,7 +1645,7 @@ _register_all(
             default="",
             section="LLM behaviour",
             # relabel to the release that ships (release commit)
-            introduced_in="0.47.0",
+            introduced_in="0.47.2",
             description=(
                 "The cover letter body's upper bound in words (50-1000; empty = the region\n"
                 "norm, 300 for DACH). The writer, the reviewer, the corrector and the\n"

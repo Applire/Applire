@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.2-beta] – 2026-12-11 (Sorbet, interim release)
+
+### Links to your imprint and privacy notice on every page (Sorbet; ADR-097 amended 2026-12-11)
+- **Two new optional settings, `LEGAL_IMPRINT_URL` and `LEGAL_PRIVACY_URL`.** Set them to the pages where you publish your imprint and privacy notice, and a footer links them („Impressum · Datenschutz" / "Imprint · Privacy notice") below the sign-in card, on every other signed-out page and at the bottom of the app. Both open in a new tab. Applire hosts no legal text itself.
+- **Only an absolute `https://` address is shown.** Any other value (a relative path, `http://`, `javascript:` …) counts as unset: no link appears, and the backend names the setting, not its value, once in the startup log.
+- **The photo consent links your privacy notice.** Its link used to point at `/privacy`, a page Applire never had. It now opens `LEGAL_PRIVACY_URL`, and it is not shown when that is unset.
+- `GET /api/auth/state` gains `legal_imprint_url` and `legal_privacy_url` (`null` when unset). Additive.
+
+### Open points at every door (Sorbet; ADR-107 amended 2026-12-09; #874)
+- **The dossier's „PDF öffnen" and the application page's letter button go through the same note as the document page.** While points are open, every click names them first and offers „Punkte ansehen" or „Trotzdem herunterladen".
+- **Creating an agent token warns first.** An agent can pass on a CV or letter that still has open points; Applire tells the agent to show them but cannot check that it does. „Erstellen" stays disabled until „Verstanden" is ticked. API tokens get no warning.
+
+### One source of document rules (Sorbet; ADR-104; #873)
+- **Every call that writes, reviews, corrects or checks a cover letter or CV now reads its rules from one registry**, worded for its own role. Each generation uses one rule set; the wording of every rule is pinned by tests. No change in what the rules say.
+- **The cover letter's length is two settings.** `LETTER_BODY_MIN_WORDS` and `LETTER_BODY_MAX_WORDS` (50–1000 words; empty = the region norm, 200–300 for DACH). An admin can change them in the settings panel.
+
+### Upgrade notes
+- New, optional: `LEGAL_IMPRINT_URL`, `LEGAL_PRIVACY_URL` (empty in code = no footer; absolute `https://` only). Anyone who runs an instance that others can reach should set both.
+- New, optional: `LETTER_BODY_MIN_WORDS`, `LETTER_BODY_MAX_WORDS` (empty in code = the region norm). Their registry label said 0.47.0 on `main`; it is corrected to 0.47.2, the release that ships them, so the version-jump notice names them after this update.
+- No migration. No removed or re-meant variable.
+
 ## [0.47.1-beta] – 2026-12-07 (Sorbet, interim release)
 
 ### A download is never refused; you are told what is open (Sorbet; ADR-107; founder rulings DL-1, DL-3; #871)

@@ -1,6 +1,6 @@
 {
   "name": "applire-frontend",
-  "version": "0.47.1-beta",
+  "version": "0.47.2-beta",
   "private": true,
   "type": "module",
   "scripts": {
