@@ -1656,7 +1656,10 @@
     "roleUser": "User",
     "signingOut": "Signing out …",
     "harnessBanner": "TEST MODE — sign-in is switched off (AUTH_HARNESS). For development and tests only, never with real data.",
-    "welcome": "Welcome"
+    "welcome": "Welcome",
+    "legalImprint": "Imprint",
+    "legalPrivacy": "Privacy notice",
+    "legalNavLabel": "Legal information"
   },
   "quickTailor": {
     "title": "Quick Tailor",

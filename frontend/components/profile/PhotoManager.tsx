@@ -23,6 +23,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { FramedPhoto, PhotoCropDialog } from "@/components/profile/PhotoCropDialog";
 import type { CropState } from "@/lib/photo-crop";
+import { useCurrentUser } from "@/lib/auth/current-user";
 
 // Non-user-facing Material Symbols identifier — a JS const, not a JSX literal.
 const PHOTO_ICON = "add_a_photo";
@@ -38,6 +39,8 @@ interface PhotoManagerProps {
 
 export function PhotoManager({ onPhotoChange, currentPhotoUrl }: PhotoManagerProps) {
   const t = useTranslations("profile.photo");
+  // ADR-097 am. 2026-12-11: the operator's privacy notice; no link when unset.
+  const privacyUrl = useCurrentUser().authState?.legal_privacy_url ?? null;
   const locale = useLocale();
   // Consent defaults to true when the user already has a photo (Replace path — no re-consent needed)
   const [consent, setConsent] = useState(!!currentPhotoUrl);
@@ -312,11 +315,21 @@ export function PhotoManager({ onPhotoChange, currentPhotoUrl }: PhotoManagerPro
               className="text-xs text-blue-800 leading-relaxed cursor-pointer"
             >
               {t("consentLabel")}
-              {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx */}
-              {" "}
-              <a href="/privacy" className="underline">
-                {t("privacyLink")}
-              </a>
+              {privacyUrl && (
+                <>
+                  {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx */}
+                  {" "}
+                  <a
+                    href={privacyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="photo-privacy-link"
+                    className="underline"
+                  >
+                    {t("privacyLink")}
+                  </a>
+                </>
+              )}
             </label>
           </div>
 

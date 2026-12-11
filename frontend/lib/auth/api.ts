@@ -45,6 +45,10 @@ export interface AuthState {
   log_consent_required?: boolean;
   /** The values the consent text names (only while `log_consent_required`). */
   log_consent_text?: LogConsentText | null;
+  /** ADR-097 am. 2026-12-11: the operator's imprint (absolute https URL) or null. */
+  legal_imprint_url?: string | null;
+  /** ADR-097 am. 2026-12-11: the operator's privacy notice (absolute https URL) or null. */
+  legal_privacy_url?: string | null;
 }
 
 /** `POST /api/auth/links/inspect` */

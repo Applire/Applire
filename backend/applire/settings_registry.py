@@ -1257,6 +1257,32 @@ _register_all(
             description="starttls | tls | none.",
         ),
         SettingEntry(
+            env_var="LEGAL_IMPRINT_URL",
+            source="config",
+            default="",
+            section="Network and access",
+            introduced_in="0.47.2",
+            example="https://example.org/imprint",
+            description=(
+                "Optional link to the operator's imprint (Impressum), shown in the footer of\n"
+                "every page. Must be an absolute https:// URL; any other value shows no link\n"
+                "and is named in the startup log. Applire hosts no legal text itself."
+            ),
+        ),
+        SettingEntry(
+            env_var="LEGAL_PRIVACY_URL",
+            source="config",
+            default="",
+            section="Network and access",
+            introduced_in="0.47.2",
+            example="https://example.org/privacy",
+            description=(
+                "Optional link to the operator's privacy notice, shown in the footer of every\n"
+                "page and next to the photo consent. Must be an absolute https:// URL; any\n"
+                "other value shows no link and is named in the startup log."
+            ),
+        ),
+        SettingEntry(
             env_var="APPLIRE_AGENT_TOKEN",
             source="config",
             default="",

@@ -1656,7 +1656,10 @@
     "roleUser": "Nutzer",
     "signingOut": "Wird abgemeldet …",
     "harnessBanner": "TESTMODUS — Anmeldung ist abgeschaltet (AUTH_HARNESS). Nur für Entwicklung und Tests, nie mit echten Daten.",
-    "welcome": "Willkommen"
+    "welcome": "Willkommen",
+    "legalImprint": "Impressum",
+    "legalPrivacy": "Datenschutz",
+    "legalNavLabel": "Rechtliche Hinweise"
   },
   "quickTailor": {
     "title": "Quick Tailor",

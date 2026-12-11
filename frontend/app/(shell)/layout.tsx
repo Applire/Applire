@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/shell/AppSidebar";
 import { HarnessBanner } from "@/components/shell/HarnessBanner";
+import { LegalFooter } from "@/components/legal/LegalFooter";
 import { ProviderKeyBanner, ProviderKeyDialog } from "@/components/shell/ProviderKeyNotices";
 import { ShellUserProvider } from "@/components/shell/ShellUserContext";
 import { LogConsentDialog } from "@/components/log-consent/LogConsentDialog";
@@ -89,7 +90,8 @@ export default function ShellLayout({ children }: { children: React.ReactNode })
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <AppSidebar userName={userName} />
           <div className="flex flex-col flex-1 min-w-0 overflow-y-auto">
-            {children}
+            <div className="flex-1">{children}</div>
+            <LegalFooter />
           </div>
         </div>
       </div>
