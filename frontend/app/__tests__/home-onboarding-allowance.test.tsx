@@ -58,3 +58,30 @@ describe("onboarding on / (in the shell frame)", () => {
     expect(dlg.textContent).toContain("Deine Lebenslauf-Importe für November sind aufgebraucht");
   });
 });
+
+describe("onboarding on / shows the operator's legal links (ADR-097 am. 2026-12-11)", () => {
+  it("links imprint and privacy notice in the shell frame", async () => {
+    api = mockApi({ current: community({}) });
+    const inner = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/api/profile/exists")) return new Response(JSON.stringify({ exists: false }), { status: 200 });
+      return inner(input, init);
+    }) as typeof fetch;
+    const authState = {
+      harness: false,
+      legal_imprint_url: "https://example.org/imprint",
+      legal_privacy_url: "https://example.org/privacy",
+    } as never;
+    render(
+      withIntl(
+        <CurrentUserProvider value={{ user: ME, status: "authenticated", authState }}>
+          <Home />
+        </CurrentUserProvider>,
+        "de",
+      ),
+    );
+    await screen.findByTestId("onboarding-in-shell");
+    expect(screen.getByTestId("legal-imprint-link").getAttribute("href")).toBe("https://example.org/imprint");
+    expect(screen.getByTestId("legal-privacy-link").getAttribute("href")).toBe("https://example.org/privacy");
+  });
+});

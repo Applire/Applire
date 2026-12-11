@@ -302,6 +302,10 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_security: str = "starttls"         # starttls | tls | none
+    # ADR-097 am. 2026-12-11 (LG-1): the operator's imprint and privacy notice,
+    # linked from every page. Only an absolute https:// URL is published.
+    legal_imprint_url: str = ""
+    legal_privacy_url: str = ""
     agent_link_ttl_minutes: int = 60        # signed document links (RD-8)
     audit_log_retention_days: int = 730     # 0 = keep forever
     applire_agent_token: str = ""           # MCP stdio process only (S-5)

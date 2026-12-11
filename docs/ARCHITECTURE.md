@@ -1612,6 +1612,12 @@ The review tab used to report what a generated document says that the profile do
 
 **Amended 2026-10-21 — a finding your profile already holds closes in one click (#797).** *It is true, add it to my profile* first checks the finding's own wordings against your whole profile (denied entries excluded). When every wording is there, nothing is asked: the finding closes as *In your profile*, with a receipt naming the profile line, and the card says when the word check still does not find it word for word. This `supported` decision is the one exception to "a listed finding stays open"; every other decision still only labels a finding the report no longer lists. A matching skill that was still unconfirmed is confirmed by the same click. Only when a wording is missing does the review ask where you did it.
 
+### ADR-097 — Demo Mode: Open Sign-Up With a Verified Address (accepted 2026-10, Sorbet; only the legal links built so far, v0.47.2-beta)
+
+Demo mode is a set of instance settings, not a separate build: open sign-up behind a verified address, a trial allowance, deletion after a period of inactivity, and links to the operator's imprint and privacy notice. Open sign-up is refused while the instance is unclaimed, has no working mail, or lacks either legal link. None of this is built yet except the legal links.
+
+**Amended 2026-12-11 — the legal links ship first, on every page.** `LEGAL_IMPRINT_URL` and `LEGAL_PRIVACY_URL` are environment settings (they join the admin settings panel with the rest of demo mode). Only an absolute `https://` URL is published; any other value counts as unset, and the startup log names the key, never the value. `GET /api/auth/state` carries both (`null` when unset). A footer links them on every signed-out page and in the signed-in app, and the photo consent links the privacy notice. With neither set, nothing is shown. Applire hosts no legal text itself: the operator links their own pages (`services/legal_links.py`, `components/legal/LegalFooter.tsx`).
+
 ### ADR-099 — What Reaches the Review Surface Is Decided by Class, Not by Producer (accepted 2026-10, Hazelnut build 5)
 
 A founder test of the 1.0 candidate found the review tab listing things nobody could act on: craft notes, findings between the letter and the CV, groups whose only honest answer was "this is fine". ADR-099 sorts every kind of finding into one of four classes, declared once in a code registry (`services/finding_registry.py`; a test fails when a producer emits an unregistered kind):

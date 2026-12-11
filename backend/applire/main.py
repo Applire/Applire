@@ -410,6 +410,11 @@ async def lifespan(app: FastAPI):
 
     if (mail_warning := mail_without_base_url_warning()) is not None:
         _applire_logger.warning(mail_warning)
+    # ADR-097 am. 2026-12-11: a legal URL that is set but unpublishable shows no link.
+    from applire.services.legal_links import invalid_settings_warning
+
+    if (legal_warning := invalid_settings_warning()) is not None:
+        _applire_logger.warning(legal_warning)
     subprocess.run(["alembic", "upgrade", "head"], check=True)
     # ADR-096 amended 2026-11-23: a plan provider's own start (its schema), after Core's.
     from applire.services.allowance_seam import plan_provider

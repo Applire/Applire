@@ -121,6 +121,10 @@ class AuthStateResponse(BaseModel):
     log_consent_required: bool = False
     #: The consent text values (instance settings, no personal data) when required.
     log_consent_text: "LogConsentText | None" = None
+    #: ADR-097 am. 2026-12-11: the operator's imprint and privacy notice, linked from
+    #: every page. ``None`` when unset or not an absolute https URL. Instance mode.
+    legal_imprint_url: str | None = None
+    legal_privacy_url: str | None = None
 
 
 # ---------------------------------------------------------------------------

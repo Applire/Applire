@@ -88,7 +88,7 @@ async def _installed_fresh(db: AsyncSession) -> bool:
 async def auth_state(db: AsyncSession = Depends(get_db)) -> AuthStateResponse:
     """What the sign-in and setup pages need before anyone is signed in (public)."""
     needs_setup = await setup_required(db)
-    from applire.services import log_consent
+    from applire.services import legal_links, log_consent
 
     consent_required = log_consent.content_logging_on()
     return AuthStateResponse(
@@ -100,6 +100,8 @@ async def auth_state(db: AsyncSession = Depends(get_db)) -> AuthStateResponse:
         oidc_button_label=settings.oidc_button_label,
         smtp_enabled=bool(settings.smtp_host.strip()),
         harness=_harness_on(),
+        legal_imprint_url=legal_links.imprint_url(),
+        legal_privacy_url=legal_links.privacy_url(),
     )
 
 

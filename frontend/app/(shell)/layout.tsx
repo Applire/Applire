@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { AppSidebar } from "@/components/shell/AppSidebar";
 import { HarnessBanner } from "@/components/shell/HarnessBanner";
+import { LegalFooter } from "@/components/legal/LegalFooter";
 import { ProviderKeyBanner, ProviderKeyDialog } from "@/components/shell/ProviderKeyNotices";
 import { ShellUserProvider } from "@/components/shell/ShellUserContext";
 import { LogConsentDialog } from "@/components/log-consent/LogConsentDialog";
@@ -90,6 +91,9 @@ export default function ShellLayout({ children }: { children: React.ReactNode })
           <AppSidebar userName={userName} />
           <div className="flex flex-col flex-1 min-w-0 overflow-y-auto">
             {children}
+            {/* ADR-097 am. 2026-12-11: a sibling of the page, never a wrapper — the
+                pages are flex items of this column and scroll inside themselves. */}
+            <LegalFooter className="mt-auto" />
           </div>
         </div>
       </div>

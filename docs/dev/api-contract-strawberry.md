@@ -97,7 +97,7 @@ the old `/health` body — 1c reduces it.
 
 | Method · path | Dep | Request | Response | Errors | Owner |
 |---|---|---|---|---|---|
-| `GET /api/auth/state` | public | — | `auth.AuthStateResponse` `{setup_required, oidc_enabled, oidc_button_label, smtp_enabled, harness, log_consent_required, log_consent_text}` (the last two: content-log consent, `false`/`null` unless `LOG_LEVEL=DEBUG`; the text carries instance settings only) | — | 1a |
+| `GET /api/auth/state` | public | — | `auth.AuthStateResponse` `{setup_required, oidc_enabled, oidc_button_label, smtp_enabled, harness, log_consent_required, log_consent_text, legal_imprint_url, legal_privacy_url}` (`log_consent_*`: content-log consent, `false`/`null` unless `LOG_LEVEL=DEBUG`; the text carries instance settings only. `legal_*_url`, since 0.47.2: the operator's `LEGAL_IMPRINT_URL` / `LEGAL_PRIVACY_URL` when an absolute `https://` URL, else `null` — ADR-097 am. 2026-12-11) | — | 1a |
 | `POST /api/setup` | public | `auth.SetupRequest` `{setup_token, email, password}` | 204 + session cookie | 403 `invalid_setup_token`, 409 `setup_done`, 409 `harness_active`, 422 `password_policy`, 403 `origin_mismatch` | 1a |
 | `POST /api/auth/login` | public | `auth.LoginRequest` `{email, password}` | 204 + session cookie | 401 `invalid_credentials`, 403 `account_disabled` (correct password only, W0B-3), 403 `origin_mismatch` | 1a |
 | `POST /api/auth/logout` | `require_session_user` | — | 204, cookie cleared, session row revoked | 401 | 1a |
