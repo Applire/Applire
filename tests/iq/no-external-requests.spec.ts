@@ -31,6 +31,9 @@ import { test, expect } from "@playwright/test";
 const PROXY_URL = process.env.APPLIRE_PROXY_URL ?? "http://localhost";
 
 test.describe("IQ — no request leaves the instance", () => {
+  // `next dev` on the CI stack compiles each page on its first visit.
+  test.setTimeout(180_000);
+
   test("the sign-in page loads its fonts and styles from the instance only", async ({ page }) => {
     const origin = new URL(PROXY_URL).origin;
     const foreign: string[] = [];
@@ -73,6 +76,32 @@ test.describe("IQ — no request leaves the instance", () => {
     expect(loaded.heading).toContain("loaded");
 
     await page.waitForLoadState("networkidle");
+    expect(foreign, `requests to another host: ${foreign.join(", ")}`).toEqual([]);
+    expect(cspViolations).toEqual([]);
+  });
+
+  test("the app's main pages contact no other host either", async ({ page }) => {
+    // On the CI stack the test harness signs every request in, so these pages
+    // render with their icons; on an instance with sign-in they redirect to
+    // /login, which is checked above.
+    const origin = new URL(PROXY_URL).origin;
+    const foreign: string[] = [];
+    const cspViolations: string[] = [];
+    page.on("request", (req) => {
+      const url = req.url();
+      if (/^(data|blob|about):/.test(url)) return;
+      if (new URL(url).origin !== origin) foreign.push(`${page.url()} -> ${url}`);
+    });
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && msg.text().includes("Content Security Policy")) {
+        cspViolations.push(msg.text());
+      }
+    });
+
+    for (const path of ["/", "/dashboard", "/profile", "/applications", "/documents", "/settings"]) {
+      await page.goto(`${PROXY_URL}${path}`, { waitUntil: "load" });
+      await page.waitForLoadState("networkidle");
+    }
     expect(foreign, `requests to another host: ${foreign.join(", ")}`).toEqual([]);
     expect(cspViolations).toEqual([]);
   });

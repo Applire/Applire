@@ -30,7 +30,7 @@ SCANNED_FILES = [
     ROOT / "nginx" / "self-hosted.conf",
     ROOT / "nginx" / "dev.conf",
 ]
-SUFFIXES = {".ts", ".tsx", ".js", ".mjs", ".jsx", ".css", ".scss", ".html", ".json", ".conf"}
+SUFFIXES = {".ts", ".tsx", ".js", ".mjs", ".jsx", ".css", ".scss", ".html", ".svg", ".json", ".conf"}
 
 # Font and asset CDNs a stylesheet, @import, <link> or <script> could point at.
 FOREIGN_ASSET_HOST = re.compile(
@@ -41,7 +41,29 @@ FOREIGN_ASSET_HOST = re.compile(
     re.I,
 )
 # next/font/google downloads from Google at every build; the fonts come from npm.
-NEXT_FONT_GOOGLE = re.compile(r"""["']next/font/google["']""")
+NEXT_FONT_GOOGLE = re.compile(r"""@?next/font/google""")
+
+# Structural check, whatever the host: an absolute URL in a place the browser
+# LOADS from (not a link the person clicks). The host list above names the usual
+# CDNs; this catches the one nobody listed (rsms.me, esm.sh, a bootstrap CDN).
+ABSOLUTE = r"""(?:https?:)?//[^\s"'`)]+"""
+LOADING_REFERENCES = [
+    # <link href>, <script src>, <img src>, <iframe src>, <source src/srcSet>, …
+    re.compile(
+        r"<(?:link|script|img|iframe|source|video|audio|embed|object|image|use)\b[^>]*?"
+        r"\b(?:href|src|srcSet|srcset|data|poster|xlinkHref)\s*=\s*\{?\s*[\"'`]" + ABSOLUTE,
+        re.I | re.S,
+    ),
+    # CSS: url(…) and @import with an absolute URL
+    re.compile(r"url\(\s*[\"']?" + ABSOLUTE, re.I),
+    re.compile(r"@import\s+(?:url\(\s*)?[\"']" + ABSOLUTE, re.I),
+    # JS: a module imported from another host
+    re.compile(r"""(?:\bfrom\s+|\bimport\s*\(\s*|\bimport\s+)[\"'`]""" + ABSOLUTE),
+]
+
+
+def _loading_references(text: str) -> list[str]:
+    return [m.group(0)[:120] for rx in LOADING_REFERENCES for m in rx.finditer(text)]
 
 
 def _is_test_file(path: Path) -> bool:
@@ -72,6 +94,41 @@ def test_no_shipped_file_names_a_font_or_asset_cdn(path):
     hits = sorted(set(m.group(0) for m in FOREIGN_ASSET_HOST.finditer(text)))
     assert not hits, f"{path.relative_to(ROOT)} names {hits}"
     assert not NEXT_FONT_GOOGLE.search(text), f"{path.relative_to(ROOT)} imports next/font/google"
+    loads = _loading_references(text)
+    assert not loads, f"{path.relative_to(ROOT)} loads from another host: {loads}"
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        '<link rel="stylesheet" href="https://rsms.me/inter/inter.css" />',
+        '<link\n  rel="preconnect"\n  href="https://cdn.fontshare.com"\n/>',
+        "<script src='//esm.sh/some-lib'></script>",
+        '<img alt="" src={"https://example.net/logo.png"} />',
+        "@import url('https://fonts.example.net/css?family=X');",
+        '@import "https://cdn.example.net/x.css";',
+        "src: url(https://cdn.example.net/f.woff2) format('woff2');",
+        'import confetti from "https://esm.sh/canvas-confetti";',
+        'const m = await import("https://cdn.example.net/m.js");',
+    ],
+)
+def test_the_scan_catches_a_load_from_a_host_nobody_listed(snippet):
+    assert _loading_references(snippet), snippet
+
+
+@pytest.mark.parametrize(
+    "snippet",
+    [
+        '<a href="https://github.com/Applire/Applire" target="_blank">docs</a>',
+        'placeholder="https://www.stepstone.de/..."',
+        '<link rel="manifest" href="/manifest.webmanifest" />',
+        "src: url(./files/inter-latin-wght-normal.woff2) format('woff2-variations');",
+        'import "@fontsource-variable/inter";',
+        '<img src="/icons/icon-192.png" alt="" />',
+    ],
+)
+def test_the_scan_spares_links_and_local_files(snippet):
+    assert not _loading_references(snippet), snippet
 
 
 def test_the_fonts_are_bundled_from_npm():
