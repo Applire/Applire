@@ -16,6 +16,13 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 import type { Metadata, Viewport } from "next";
+// The UI's fonts are bundled from npm and served by the instance (#877): a page
+// that fetched them from a font CDN would send every visitor's address there
+// before sign-in. The icon font keeps all four variable axes and
+// `font-display: block`, so no ligature name flashes as text while it loads.
+import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
+import "material-symbols/outlined.css";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { ServiceWorkerRegistration } from "@/components/pwa/ServiceWorkerRegistration";
@@ -53,14 +60,6 @@ export default async function RootLayout({
 
   return (
     <html lang="de" style={(schemeVars ?? undefined) as React.CSSProperties | undefined}>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block"
-        />
-      </head>
       <body className="font-body bg-neutral-light text-neutral-dark antialiased">
         <ServiceWorkerRegistration />
         <Providers>{children}</Providers>

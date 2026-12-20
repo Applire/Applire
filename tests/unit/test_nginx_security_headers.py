@@ -21,7 +21,14 @@ CONFIGS = ["self-hosted.conf", "dev.conf"]
 EXPECTED = {
     "X-Content-Type-Options": '"nosniff"',
     "X-Frame-Options": '"SAMEORIGIN"',
-    "Content-Security-Policy": "\"frame-ancestors 'self'\"",
+    # Fonts and stylesheets come from the instance only (#877): a browser
+    # refuses a font or stylesheet from any other host, so a visitor's address
+    # cannot reach a font CDN even if a dependency or a local change adds one.
+    # Inline styles stay allowed (React style attributes, Next's style tags).
+    # No script-src: Next's inline scripts would need a per-request nonce.
+    "Content-Security-Policy": (
+        "\"frame-ancestors 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'\""
+    ),
 }
 
 

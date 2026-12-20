@@ -120,8 +120,8 @@ async function networkFirstNavigation(request) {
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-  // Only same-origin GETs are ours. Everything else — POST/PATCH/DELETE, a font
-  // from Google, the backend behind another origin — is left to the browser
+  // Only same-origin GETs are ours. Everything else — POST/PATCH/DELETE, a file
+  // on another host, the backend behind another origin — is left to the browser
   // untouched, which is also why no mutation can be replayed from this cache.
   if (request.method !== "GET") return;
 
