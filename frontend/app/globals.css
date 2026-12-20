@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
 
 @theme {
   /* Brand Colors */
@@ -42,8 +41,8 @@
   --color-outline-variant: #c8cfe8;
   
   /* Fonts */
-  --font-heading: "Manrope", sans-serif;
-  --font-body: "Inter", sans-serif;
+  --font-heading: "Manrope Variable", "Manrope", sans-serif;
+  --font-body: "Inter Variable", "Inter", sans-serif;
   
   /* Shadows */
   --shadow-soft: 0 2px 8px rgba(0,0,0,0.08);
@@ -54,10 +53,10 @@
 }
 @layer base {
   html {
-    font-family: "Inter", system-ui, sans-serif;
+    font-family: "Inter Variable", "Inter", system-ui, sans-serif;
   }
   h1, h2, h3, h4, h5, h6 {
-    font-family: "Manrope", sans-serif;
+    font-family: "Manrope Variable", "Manrope", sans-serif;
   }
 }
 

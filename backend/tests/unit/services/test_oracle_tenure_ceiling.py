@@ -153,18 +153,26 @@ def test_ceiling_reaches_the_vault_index():
 @pytest.mark.asyncio
 async def test_tenure_overclaim_is_unbacked_and_names_the_derived_ceiling():
     """The honesty floor #214 removed, restored on the correct predicate."""
+    profile = _profile_started(2015)
     verdict = await verify_claim(
         Claim(
             text="Mit 25 Jahren Erfahrung in der Kunststofftechnik führe ich Werke.",
             location="body.paragraphs[1][0]",
         ),
-        _profile_started(2015),
+        profile,
     )
     assert verdict.verdict == "unbacked"
     assert verdict.checker == "numbers"
     assert verdict.detail is not None
     assert "25" in verdict.detail
-    assert str(_THIS_YEAR - 2015) in verdict.detail
+    # The detail names the derived ceiling to one decimal. Asserting the
+    # calendar-year difference (``_THIS_YEAR - 2015`` = "11") went red every
+    # December, once the open span 2015-01 -> today rounds up to "12.0"
+    # (2026-12-17, with no code change). Compare against the ceiling itself,
+    # and check that ceiling independently against calendar arithmetic.
+    ceiling = derive_tenure_ceiling_years(profile)
+    assert ceiling == pytest.approx(_years_since(2015), abs=0.1)
+    assert f"{ceiling:.1f} years" in verdict.detail
 
 
 @pytest.mark.asyncio
