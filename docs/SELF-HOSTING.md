@@ -706,6 +706,8 @@ If other people keep their CV data on your instance, you are the one who decides
 
 **Imprint and privacy notice.** When people other than you can reach the instance, link the pages where you publish your imprint and your privacy notice: `LEGAL_IMPRINT_URL` and `LEGAL_PRIVACY_URL` in `.env` (since 0.47.2). A footer then links them on the sign-in page, on every other signed-out page and at the bottom of the app, and the photo consent links the privacy notice. Only an absolute `https://` address is shown; any other value shows no link, and the backend names the setting in its startup log. Applire hosts no legal text: what the pages say, and whether you need them, is yours to decide.
 
+**What a visitor's browser contacts.** Since 0.47.3 a page of Applire loads nothing from another host: its fonts and icons are served by your instance, and the bundled nginx tells the browser to refuse fonts and stylesheets from anywhere else (`Content-Security-Policy`). Up to 0.47.2 every page, the sign-in page included, loaded its fonts from Google, which sent each visitor's address to Google before sign-in and without consent. Update if others can reach your instance. Your privacy notice still names the AI provider you configured, since the backend sends it the content of each generation. If you run your own reverse proxy in front, let the headers from nginx pass, or set the same ones there.
+
 ## 19. What Applire does not do for you
 
 - No automated off-host backup. `scripts/backup.sh` writes an archive; getting it off this machine (a NAS, object storage, another host) is on you.
