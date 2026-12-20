@@ -88,3 +88,14 @@ def test_the_fonts_are_bundled_from_npm():
         "material-symbols/outlined.css",
     ):
         assert f'import "{stylesheet}";' in layout, stylesheet
+
+
+def test_the_image_carries_the_font_licences():
+    """The font files ship inside the image, the packages' licence files do not
+    (the standalone build copies ``public/``, not ``node_modules``). OFL 1.1 and
+    Apache 2.0 both require the licence to travel with the font."""
+    notice = (FRONTEND / "public" / "licenses" / "fonts.txt").read_text()
+    for package in ("@fontsource-variable/inter", "@fontsource-variable/manrope", "material-symbols"):
+        assert package in notice, package
+    assert notice.count("SIL OPEN FONT LICENSE Version 1.1") >= 2
+    assert "Apache License" in notice and "Version 2.0, January 2004" in notice
