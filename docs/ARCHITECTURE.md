@@ -1149,7 +1149,7 @@ The obvious wider version of this rule was built first and measured: protecting 
 | 11434 | Ollama — only when started with `docker compose --profile ollama up` |
 | 3000 / 8001 | Frontend / backend **only when run standalone in development** (`next dev` / `uvicorn --port 8001`). In the Docker stack these stay internal (`expose`d, not published) and are reached through nginx on port 80. |
 
-**Amended 2026-11-30 (Sorbet):** the bundled nginx adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'` to every answer and does not name its version.
+**Amended 2026-11-30 (Sorbet):** the bundled nginx adds `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'` to every answer and does not name its version. **Amended 2026-12-20 (ADR-108):** the policy reads `frame-ancestors 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'`, so a browser takes fonts and stylesheets from the instance only.
 
 ### ADR-073 — What a Test Tier Is Responsible for Proving (accepted 2026-08-03)
 
@@ -1779,6 +1779,15 @@ The founder's rule: a download is never forbidden, but the person must be inform
   - the person should ask the agent to show the open points before anything is sent.
 
   The token is created only after the person ticks „Verstanden“ (Understood). API tokens for scripts carry no warning.
+
+### ADR-108 — The Browser Loads Nothing from a Third Party (accepted + built 2026-12, v0.47.3-beta)
+
+Up to v0.47.2-beta every page, the sign-in page included, loaded its fonts from Google: each visitor's address went to Google before sign-in and without consent, on every instance (Bug #877). Dynamic embedding of Google Fonts without consent was ruled a GDPR breach in Germany (LG München I, 3 O 17493/20), and the operator of an instance is the controller.
+
+- **Every resource a page loads comes from the instance.** Inter, Manrope and Material Symbols Outlined are pinned npm packages (`@fontsource-variable/inter`, `@fontsource-variable/manrope`, `material-symbols`) that the build bundles into `/_next/static/media/`. `next/font/google` is not used: it fetches from Google at every build and does not pin a version.
+- **The proxy enforces it in the browser** for fonts and stylesheets: `Content-Security-Policy: frame-ancestors 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'` on every answer. Inline styles stay allowed. There is no `script-src` yet: Next.js's inline scripts would need a per-request nonce, which is a decision of its own.
+- **Three checks.** A unit test scans the shipped frontend sources, the static files and both nginx configurations for font and asset CDN hosts and for `next/font/google`; this is the only check that sees a `<link rel="preconnect">`, which no policy governs. A second pins the header set. An IQ browser test opens `/login` through the proxy and fails on any request to another host, on any policy violation, and when a face does not load.
+- **A dependency that needs another host at runtime amends this decision**; it is not a code change. Behind your own reverse proxy, keep these headers or set the same ones there.
 
 ### Master Profile JSONB Shape
 
