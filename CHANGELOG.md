@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.3-beta] – 2026-12-20 (Sorbet, interim release)
+
+### No page loads anything from another server (Sorbet; ADR-108; Bug #877)
+- **Fonts and icons come from your instance.** Up to 0.47.2 every page, the sign-in page included, loaded Inter, Manrope and the Material Symbols icons from Google. Each visitor's browser sent its address to Google before sign-in and without consent, which a German court has ruled a GDPR breach (LG München I, 3 O 17493/20). The three fonts now ship in the frontend image from pinned npm packages (`@fontsource-variable/inter`, `@fontsource-variable/manrope`, `material-symbols`). Their licences are served at `/licenses/fonts.txt`.
+- **The bundled nginx tells the browser to refuse fonts and stylesheets from other hosts.** Its `Content-Security-Policy` now reads `frame-ancestors 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'`. Behind your own reverse proxy, let the header pass or set the same one there.
+- The icon font is about 4 MB, loaded once from your instance and then cached. Google sent the same full font before.
+
+### Fixed
+- A backend unit test about the tenure ceiling compared against the calendar year and failed every December with no code change. It now compares against the derived ceiling.
+
+### Upgrade notes
+- None: no new, removed or re-meant variable, no migration. Pull the new images; `applire-nginx` carries the new header. If you mount your own nginx config, add the `font-src 'self'; style-src 'self' 'unsafe-inline'` directives to its `Content-Security-Policy` line.
+- If others can reach your instance and your privacy notice named Google Fonts, you can drop that recipient after this update.
+
 ## [0.47.2-beta] – 2026-12-11 (Sorbet, interim release)
 
 ### Links to your imprint and privacy notice on every page (Sorbet; ADR-097 amended 2026-12-11)
