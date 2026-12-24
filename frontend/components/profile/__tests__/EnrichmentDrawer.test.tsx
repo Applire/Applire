@@ -168,4 +168,38 @@ describe("EnrichmentDrawer", () => {
       expect(respondMock).toHaveBeenLastCalledWith("sess-1", "Yes, same role"),
     );
   });
+
+  // TF-9 — the profile-completion question names its position by code, above
+  // the question; the receipt names where the answer was saved.
+  it("shows the position line above the question and the saved-to receipt under the answer", async () => {
+    const w2 = { entry_id: "w2", role: "Teamleiterin", company: "Stadtwerke Beispiel", start_date: "2022-07", is_current: true };
+    startMock.mockResolvedValueOnce({
+      session_id: "sess-1",
+      first_question: "Wie viele Personen hast du disziplinarisch geführt?",
+      gaps: [{ id: "g1", label: "team_size: Teamleiterin @ Stadtwerke Beispiel", status: "active" }],
+      estimated_questions: 2,
+      position: w2,
+    });
+    respondMock.mockResolvedValueOnce({
+      next_question: "In welcher Branche war das?",
+      gaps: [{ id: "g1", label: "team_size", status: "done" }],
+      done: false,
+      profile_updated: true,
+      position: w2,
+      saved_to: [w2],
+    });
+    render(withIntl(<EnrichmentDrawer open onClose={vi.fn()} />, "de"));
+
+    const line = await screen.findByTestId("question-position");
+    expect(line).toHaveTextContent("Zu deiner Stelle: Teamleiterin bei Stadtwerke Beispiel (Juli 2022 → heute)");
+    // The bubble holding the question opens with the line, above the text.
+    const bubble = screen.getByText("Wie viele Personen hast du disziplinarisch geführt?");
+    expect(bubble.firstElementChild).toBe(line);
+
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Sechs Personen." } });
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", ctrlKey: true });
+    const receipt = await screen.findByTestId("answer-saved-to");
+    expect(receipt).toHaveTextContent("Gespeichert unter: Teamleiterin bei Stadtwerke Beispiel (Juli 2022 → heute)");
+    expect(screen.getAllByTestId("question-position")).toHaveLength(2);
+  });
 });

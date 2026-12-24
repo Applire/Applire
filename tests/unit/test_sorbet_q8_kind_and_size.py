@@ -138,19 +138,19 @@ def test_a_stored_size_is_confirmed_in_the_kind_question():
     said = "Führung einer Schicht mit 14 Mitarbeitenden in der Blechumformung."
     de = _q({"company": "Rasselstein", "team_size": 14, "said": said}, "de")
     assert de["question"] == (
-        f"Du schreibst: »{said}« Im Profil stehen 14 Personen – stimmt das? War das disziplinarische "
+        f"Zu deiner Stelle bei Rasselstein schreibst du: »{said}« Im Profil stehen 14 Personen – stimmt das? War das disziplinarische "
         "Führung (Personalverantwortung) oder fachliche Anleitung? Wenn die Zahl nicht stimmt, "
         "ändere sie in deiner Antwort.")
     assert de["choices"] == ["Disziplinarisch (Personalverantwortung) – 14 Personen",
                              "Fachliche Anleitung – 14 Personen", "Beides – 14 Personen"]
     en = _q({"company": "Rasselstein", "team_size": 14, "said": said}, "en")
     assert en["question"] == (
-        f"You write: “{said}” Your profile shows 14 people – is that right? Was that line management "
+        f"For your position at Rasselstein, you write: “{said}” Your profile shows 14 people – is that right? Was that line management "
         "(disciplinary) or functional guidance? If the number is wrong, change it in your answer.")
     assert en["choices"] == ["Disciplinary (line management) – 14 people",
                              "Functional guidance – 14 people", "Both – 14 people"]
     one = _q({"company": "Weberit", "team_size": 1, "said": ""}, "de")
-    assert one["question"].startswith("Bei Weberit stehen im Profil 1 Person – stimmt das?")
+    assert one["question"].startswith("Zu deiner Stelle bei Weberit stehen im Profil 1 Person – stimmt das?")
     assert one["choices"][1] == "Fachliche Anleitung – 1 Person"
 
 
@@ -158,13 +158,13 @@ def test_an_unsized_role_is_asked_the_number_with_open_chips():
     said = "Fachliche Anleitung von zwei Werkstudierenden"
     de = _q({"company": "Kanzlei", "team_size": None, "said": said}, "de")
     assert de["question"] == (
-        f"Du schreibst: »{said}«. Wie viele Personen waren das, und war es disziplinarische "
+        f"Zu deiner Stelle bei Kanzlei schreibst du: »{said}«. Wie viele Personen waren das, und war es disziplinarische "
         "Führung (Personalverantwortung) oder fachliche Anleitung?")
     assert de["choices"] == ["Disziplinarisch (Personalverantwortung) – Anzahl Personen:",
                              "Fachliche Anleitung – Anzahl Personen:", "Beides – Anzahl Personen:"]
     en = _q({"company": "Kanzlei", "team_size": None, "said": said}, "en")
     assert en["question"] == (
-        f"You write: “{said}”. How many people was that, and was it line management "
+        f"For your position at Kanzlei, you write: “{said}”. How many people was that, and was it line management "
         "(disciplinary) or functional guidance?")
     assert en["choices"][0] == "Disciplinary (line management) – number of people:"
     # Every chip, sent as clicked or completed, is read back as its own option.
@@ -428,7 +428,8 @@ async def test_seam_a_corrected_chip_writes_kind_and_size(db):
     first, entry, reconciled = await _kind_turn(
         db, team_size=2, responsibilities=["Fachliche Anleitung von zwei Werkstudierenden."],
         answer="Fachliche Anleitung – 3 Personen")
-    assert first.question.startswith("Du schreibst: »Fachliche Anleitung von zwei Werkstudierenden.« "
+    assert first.question.startswith("Zu deiner Stelle als Controllerin bei Kanzlei Rhein schreibst du: "
+                                     "»Fachliche Anleitung von zwei Werkstudierenden.« "
                                      "Im Profil stehen 2 Personen – stimmt das?")
     assert (entry["team_size"], entry["leadership_kind"]) == (3, "functional")
     assert entry["leadership_kind_record"]["team_size"] == 3

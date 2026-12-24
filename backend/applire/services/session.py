@@ -69,7 +69,9 @@ from applire.schemas.session import (
     ConflictSummary,
     CurrentConflict,
     InterpretedAnswer,
+    OtherFactsResponse,
     InterviewState,
+    QuestionPosition,
     SessionCreateRequest,
     SessionCreateResponse,
     NoFigureRecorded,
@@ -85,6 +87,11 @@ from applire.services.interview import no_example as no_example_follow_up
 from applire.services.interview import refusal_reask
 from applire.services.profile.reconcile import no_figure as no_figure_items
 from applire.services.interview.budget import answered_question_count, derive_hard_ceiling
+from applire.services.interview.question_position import (
+    bound_position,
+    positions_written,
+    written_entity_ids,
+)
 from applire.services.interview.signals import is_termination_signal
 from applire.services.profile.reconcile.stance import (
     denial_release_corpus,
@@ -1632,6 +1639,9 @@ async def _handle_conflict_answer(
     resolution: str | None = None
     value: object = None
     interpreted = InterpretedAnswer()
+    # TF-6 — the typed reply's OTHER career facts (verbatim, checked in
+    # `interpret_reply`); offered only once this dispute is resolved.
+    other_facts: list[str] = []
 
     if outcome is not None:
         if outcome == "merge_confirm":
@@ -1709,6 +1719,8 @@ async def _handle_conflict_answer(
             elif reading.corrected_value is not None:
                 resolution, value = "manual", reading.corrected_value
                 interpreted = InterpretedAnswer(corrected_value=reading.corrected_value)
+            if resolution is not None:
+                other_facts = list(reading.other_facts)
             if resolution is None:
                 from applire.services.profile.decisions import default_follow_up, size_follow_up
 
@@ -1765,6 +1777,21 @@ async def _handle_conflict_answer(
 
         written = await _get_latest(db, record.user_id)
         profile_updated_at = written.updated_at if written is not None else None
+        # TF-6 (ADR-099 cl. 11 am. 2026-12-23) — a resolved dispute replaces
+        # any older offer. The facts are held HERE, server-side: the confirm
+        # door (`answer_other_facts`) reads them from this state only, never
+        # from the client, and nothing is saved until the person says yes.
+        if other_facts:
+            from applire.services.profile.reconcile.position_terms import sentences_with
+
+            state["pending_other_facts"] = {
+                "conflict_id": conflict_id, "facts": other_facts,
+                # The facts are cuts; the title check reads their sentences.
+                "spoken": sentences_with(other_facts, message),
+            }
+            interpreted = interpreted.model_copy(update={"other_facts": other_facts})
+        else:
+            state.pop("pending_other_facts", None)
 
     current_gap = state["critical_gaps"][current_idx]
     state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
@@ -2215,6 +2242,118 @@ async def review_merge_proposal(
         # 422, not 404: a 404 on this route means "not your session" (S-10).
         raise ValueError(f"conflict_not_in_review: {conflict_id}")
     return await propose_conflict_merge(conflict_id, db, provider, user_id=uid, choice=choice)
+
+
+#: TF-6 — the fields that name a new entry on the receipt, in this order.
+_ENTRY_NAME_KEYS = ("role", "degree", "name", "title", "language")
+_ENTRY_PLACE_KEYS = ("company", "institution", "organization", "issuer")
+
+
+def _written_items(value: object) -> list[str]:
+    """TF-6 — a change's new value as receipt lines: a text as is, each text of
+    a list (the added bullets), a new entry by its name and place."""
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    if isinstance(value, dict):
+        parts = [
+            next((str(value[k]).strip() for k in keys if str(value.get(k) or "").strip()), "")
+            for keys in (_ENTRY_NAME_KEYS, _ENTRY_PLACE_KEYS)
+        ]
+        label = ", ".join(p for p in parts if p)
+        return [label] if label else []
+    if isinstance(value, (list, tuple)):
+        return [line for item in value for line in _written_items(item)]
+    return []
+
+
+class NoPendingFacts(LookupError):
+    """TF-6 — the session holds no offer of other facts (never made, already
+    answered, or replaced): 409 ``no_pending_facts``. Nothing is written."""
+
+    def __init__(self) -> None:
+        super().__init__("no_pending_facts")
+
+
+async def answer_other_facts(
+    session_id: uuid.UUID,
+    accept: bool,
+    db: AsyncSession,
+    provider: LLMProvider,
+    *,
+    user_id: uuid.UUID | None = None,
+) -> OtherFactsResponse:
+    """TF-6 (founder ruling, ADR-099 cl. 11 am. 2026-12-23) — the person's yes
+    or no to the other facts their typed dispute reply carried.
+
+    The facts come ONLY from the offer this session holds
+    (``state["pending_other_facts"]``, written by `_handle_conflict_answer`);
+    the request carries no text. ``accept`` false drops the offer and writes
+    nothing. ``accept`` true runs the facts through the interview door
+    (`reconcile_interview_turn`) as the person's own statement, exactly like an
+    interview answer: same provenance, same stance/grounding/denial checks, the
+    same committer. ``gap`` and ``question`` stay empty: the dispute's question
+    carries CV values, which are not the person's words (F-1 precedent). A
+    failed reconcile raises ``ReconcileFailedError`` before anything is
+    committed and the offer stays, so the same yes can be sent again.
+
+    Raises ``LookupError`` for a missing or foreign session (S-10) and
+    :class:`NoPendingFacts` when there is no offer (also on a second call).
+    """
+    uid = resolve_user_id(user_id, site="session.answer_other_facts")
+    record = await owned_row(db, InterviewSession, session_id, uid)
+    if record is None:
+        raise LookupError(f"Session {session_id} not found")
+    state: InterviewState = dict(record.state or {})
+    pending = state.get("pending_other_facts") or {}
+    facts = [f for f in (pending.get("facts") or []) if isinstance(f, str) and f.strip()]
+    if not facts:
+        raise NoPendingFacts()
+
+    if not accept:
+        state.pop("pending_other_facts", None)
+        record.state = state
+        record.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        return OtherFactsResponse(accepted=False)
+
+    lang = await get_conversation_language(db, job_id=state.get("job_id"), user_id=record.user_id)
+    profile_record = await _load_profile(state["profile_id"], db)
+    turn = await reconcile_interview_turn(
+        db,
+        profile_record=profile_record,
+        gap="",
+        question="",
+        answer=" ".join(facts),
+        provider=provider,
+        session_id=str(record.id),
+        lang=lang,
+        spoken=pending.get("spoken") or None,
+    )
+    # R2-6 (4) — a turn whose record changed something carries no receipt.
+    if turn.changes and turn.no_write_receipt is not None:
+        turn.no_write_receipt = None
+    state.pop("pending_other_facts", None)
+    record.state = state
+    record.updated_at = datetime.now(timezone.utc)
+    # The door owns its transaction (ADR-063 cl. 6): vault and offer together.
+    await db.commit()
+
+    written: list[str] = []
+    for change in turn.changes:
+        if change.action == "removed":
+            continue
+        for item in _written_items(change.new_value):
+            if item not in written:
+                written.append(item)
+    return OtherFactsResponse(
+        accepted=True,
+        changes_applied=bool(turn.changes),
+        written=written,
+        denied_concepts=list(turn.denied_concepts),
+        no_write_receipt=turn.no_write_receipt,
+        open_questions=len(turn.conflict_summaries) + len(turn.pending_confirmations),
+        profile_updated_at=turn.written_at,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2981,6 +3120,20 @@ def _with_choice_presentation(response, state: dict):
     return response
 
 
+def _position_model(position: dict | None) -> QuestionPosition | None:
+    return QuestionPosition(**position) if position else None
+
+
+def _with_question_position(response, state: dict):
+    """TF-9 — fill the additive ``position`` of a create/turn response: the
+    position recorded with exactly the question this response carries
+    (``question_position.bound_position``); None for any other question."""
+    question = getattr(response, "question", None) or getattr(response, "first_question", None)
+    position = bound_position(state, question) if not getattr(response, "complete", False) else None
+    response.position = _position_model(position)
+    return response
+
+
 async def create_session(
     request: SessionCreateRequest,
     db: AsyncSession,
@@ -2996,6 +3149,7 @@ async def create_session(
     if record is not None:
         if response.choices:
             _with_choice_presentation(response, dict(record.state or {}))
+        _with_question_position(response, dict(record.state or {}))
         # #856 RULING M-5a — whether the switch belongs under the first question.
         response.no_figure_allowed = record.status != "complete" and _no_figure_allowed(record.state)
     return response
@@ -4701,6 +4855,13 @@ _NO_FIGURE_RECEIPT: contextvars.ContextVar[dict | None] = contextvars.ContextVar
 )
 
 
+#: TF-9 — the work entries the turn that answered a position-bound question
+#: saved to (``question_position.positions_written``), read by :func:`send_message`.
+_SAVED_TO: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "question_saved_to", default=None
+)
+
+
 def _no_figure_allowed(state: dict | None) -> bool:
     """#856 RULING M-5a — whether the turn now on screen is a gap question,
     the only turn the "Dazu habe ich keine Kennzahl" switch is offered on."""
@@ -4756,15 +4917,21 @@ async def send_message(
             raise NoFigureNotOffered()
     token = _NO_FIGURE_RECEIPT.set({"door": door} if no_figure else None)
     switch_token = no_figure_items.SWITCH_TURN.set(no_figure)
+    saved_token = _SAVED_TO.set(None)
     try:
         response = await _send_message_turn(
             session_id, message, db, provider, user_id=user_id,
             outcome=outcome, merged_text=merged_text,
         )
         receipt = _NO_FIGURE_RECEIPT.get()
+        saved_to = _SAVED_TO.get()
     finally:
         no_figure_items.SWITCH_TURN.reset(switch_token)
         _NO_FIGURE_RECEIPT.reset(token)
+        _SAVED_TO.reset(saved_token)
+    # TF-9 — the receipt of an answer to a question about a position: where it
+    # was saved, read from the committed changes.
+    response.saved_to = [QuestionPosition(**p) for p in saved_to] if saved_to else None
     if no_figure:
         receipt = dict(receipt or {})
         response.no_figure_recorded = NoFigureRecorded(
@@ -4779,6 +4946,7 @@ async def send_message(
             response.questions_asked = record.questions_asked
         state = dict(record.state or {})
         _with_choice_presentation(response, state)
+        _with_question_position(response, state)
         if state.get("entry") == "profile_review" and not response.complete:
             response.current_conflict = _current_conflict(state)
             response.follow_up_used = _follow_up_used(state)
@@ -5044,6 +5212,14 @@ async def _send_message_turn(
         # NF-12 — a chip's commit moved the row (its trail at least): its
         # basis is reported, written or not.
         turn.written_at = profile_record.updated_at
+    # TF-9 — this answer replied to a question about one position: the
+    # receipt names the work entries its committed changes were written onto
+    # (another position than the one asked about shows as that position).
+    if bound_position(state, current_question) is not None:
+        written = written_entity_ids(turn.changes)
+        for d in decisions:
+            written += written_entity_ids(getattr(d, "changes", None))
+        _SAVED_TO.set(positions_written(updated_profile or profile_record.profile_json, written))
     # WP-V — one closed question per proposal, right after this cluster.
     queue_bullet_replace_asks(state, turn.replace_proposals, current_idx)
     # F-1 (adv/vault) — not one of the chips: nothing was replaced; the
@@ -5908,6 +6084,7 @@ async def get_session_state(
         questions_asked=record.questions_asked,
         hard_ceiling=record.hard_ceiling,
         current_question=current_question,
+        current_position=_position_model(bound_position(state, current_question)),
         gaps_remaining=gaps_remaining,
         completeness_score=completeness,
         created_at=record.created_at,

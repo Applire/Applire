@@ -15,6 +15,14 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
+# Prompt version: v12.4 (TF-12, 2026-12-23 — v2 rule 5 gains one sentence: a figure from one
+#   employer's entry names that employer in the same summary sentence. Replay of one invented
+#   profile with two founder roles, old vs new, n=10 per variant and model: Sonnet 5.5 drafts
+#   with the other company's figures and no employer named 11/11 -> 0/19; Luna leaves the
+#   figures out in both arms (1/20 -> 0/20). The corrector gains "the document is about the
+#   person": given a finding that a figure's measure is not defined, it copied the remark into
+#   the bullet, Luna 9/10 and Sonnet 10/10 -> 0/15 and 0/10, the figure kept every time. That
+#   finding was constructed; the reviewer was not seen raising it on its own.)
 # Prompt version: v12.3 (786:241 Hazelnut build 4 WP-L, 2026-10-24 — rule 5 gains one clause:
 #   later summary sentences are noun phrases, never a subjectless verb ("Brings …"), the
 #   blind panel's "elliptic profile line". Luna replay of the captured Daniel writer call
@@ -588,8 +596,23 @@ V2_TITLE_PHRASE_RULE = (
 )
 assert SYSTEM_PROMPT.count(_V2_RULE5_ANCHOR) == 1, "rule 5 moved \u2014 re-anchor _V2_RULE5_ANCHOR"
 
+#: TF-12 (founder, 2026-12-23): a summary that opens with one company the person founded
+#: and goes on with "Track record includes <figures>" gives those figures to that company,
+#: although the profile holds them at another. Rule 1's per-entry rule exempts the summary,
+#: so nothing asked for the employer. Career totals (years of experience) belong to no
+#: single entry and stay free. v2 only (the v1 writer's size gate, test_545).
+_V2_RULE5_FIGURE_ANCHOR = 'no subjectless verb ("Brings \u2026").'
+V2_SUMMARY_FIGURE_RULE = (
+    "A figure or result taken from one employer's entry names that employer in the same "
+    "sentence: without the name a reader gives it to the role or company the summary "
+    "opened with."
+)
+assert SYSTEM_PROMPT.count(_V2_RULE5_FIGURE_ANCHOR) == 1, "rule 5 moved \u2014 re-anchor _V2_RULE5_FIGURE_ANCHOR"
+
 _V2_WRITER_BASE = (
-    SYSTEM_PROMPT.replace(_V2_RULE5_ANCHOR, V2_TITLE_PHRASE_RULE).replace(_V2_RULE3_ANCHOR, _V2_RULE3_ANCHOR + " " + V2_NOT_YET_REACHED_RULE)
+    SYSTEM_PROMPT.replace(_V2_RULE5_ANCHOR, V2_TITLE_PHRASE_RULE)
+    .replace(_V2_RULE5_FIGURE_ANCHOR, _V2_RULE5_FIGURE_ANCHOR + " " + V2_SUMMARY_FIGURE_RULE)
+    .replace(_V2_RULE3_ANCHOR, _V2_RULE3_ANCHOR + " " + V2_NOT_YET_REACHED_RULE)
     .replace(_V2_RULE7_ANCHOR, _V2_RULE7_ANCHOR + " " + V2_PRODUCT_MODULES_RULE)
     .replace(_V1_FACTS_PARAGRAPH, _V2_FACTS_PARAGRAPH)
     .replace(_V1_SCHEMA, _V2_SCHEMA)
@@ -847,13 +870,24 @@ assert CV_TAILORING_REFINEMENT_PROMPT.count(_V1_REJOIN_SENTENCE) == 1
 assert CV_TAILORING_REFINEMENT_PROMPT.count(_V1_CUT_SENTENCE) == 1
 assert CV_TAILORING_REFINEMENT_PROMPT.count(_V1_OUTPUT_BULLET) == 1
 
+#: TF-12 (founder, 2026-12-23): a finding that a figure's measure is not defined came back
+#: as a remark printed in the bullet ("the profile records 90% in the pilot phase").
+#: v2 only: the v1 corrector's size gate (test_refinement_prompts).
+V2_NO_PROFILE_REMARK_RULE = """\
+- THE DOCUMENT IS ABOUT THE PERSON: a finding may talk about the profile ("the profile
+  records …", "it does not say what the figure measures"); a line of the CV never does.
+  Never write that a figure is "recorded", "stated", "reported" or "not specified": that
+  is a remark about the profile too. Where the profile does not say what a figure measures,
+  write it as bare as the profile's own line does, for example "(result: 40%)".
+"""
+
 #: The v2 corrector (drafting and terminal loops): the v1 corrector with the two
-#: sentences v2 makes false replaced, plus the v2 addendum.
+#: sentences v2 makes false replaced, plus the v2 addendum and the rule above.
 _V2_REFINEMENT_BASE = (
     CV_TAILORING_REFINEMENT_PROMPT.replace(_V1_DELIVERED_BULLET_TAIL, _V2_DELIVERED_BULLET_TAIL)
     .replace(_V1_REJOIN_SENTENCE, _V2_REJOIN_SENTENCE)
     .replace(_V1_CUT_SENTENCE, "")
-    .replace(_V1_OUTPUT_BULLET, V2_REFINEMENT_ADDENDUM.strip("\n") + "\n" + _V1_OUTPUT_BULLET)
+    .replace(_V1_OUTPUT_BULLET, V2_REFINEMENT_ADDENDUM.strip("\n") + "\n" + V2_NO_PROFILE_REMARK_RULE + _V1_OUTPUT_BULLET)
 )
 
 

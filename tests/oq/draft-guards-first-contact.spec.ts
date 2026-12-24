@@ -178,6 +178,7 @@ test.describe('MD3-1 — the letter form is held', () => {
 
   test('typed notice period: back asks, a reload raises the browser prompt', async ({ page }) => {
     await openLetterForm(page, null);
+    await page.getByTestId('cl-availability-picker-other').click();
     await page.getByTestId('cl-availability').fill('sofort');
     await unloadGuardArmed(page);
     await page.goBack();
@@ -194,7 +195,7 @@ test.describe('MD3-1 — the letter form is held', () => {
 
   test('a value pre-filled from the profile is no draft', async ({ page }) => {
     await openLetterForm(page, '3 Monate zum Quartalsende');
-    await expect(page.getByTestId('cl-availability')).toHaveValue('3 Monate zum Quartalsende');
+    await expect(page.getByTestId('cl-availability-picker-months3Quarter')).toHaveAttribute('aria-checked', 'true');
     await unloadGuardArmed(page, false);
   });
 
@@ -213,7 +214,7 @@ test.describe('B3-11 / MD3-4 — save to profile and the caps', () => {
     const server = await openLetterForm(page, null);
     await expect(page.getByTestId('cl-save-availability')).toBeChecked();
     await expect(page.getByText('Auch im Profil speichern')).toBeVisible();
-    await page.getByTestId('cl-availability').fill('3 Monate zum Quartalsende');
+    await page.getByTestId('cl-availability-picker-months3Quarter').click();
     await page.getByTestId('cl-modal-generate').click();
     await expect(page.getByTestId('cover-letter-modal')).toHaveCount(0);
     expect(server.bodies[0]).toMatchObject({ availability: '3 Monate zum Quartalsende', save_availability_to_profile: true });
@@ -236,6 +237,7 @@ test.describe('B3-11 / MD3-4 — save to profile and the caps', () => {
     await page.getByTestId('cl-motivation').fill('x'.repeat(2100));
     await expect(page.getByTestId('cl-motivation')).toHaveValue('x'.repeat(2000));
     await expect(page.getByTestId('cl-motivation-count')).toHaveText('2.000 / 2.000 Zeichen');
+    await page.getByTestId('cl-availability-picker-other').click();
     for (const id of ['cl-recipient-name', 'cl-recipient-company', 'cl-availability', 'cl-salary']) {
       await page.getByTestId(id).fill('y'.repeat(320));
       await expect(page.getByTestId(id)).toHaveValue('y'.repeat(300));
@@ -243,7 +245,7 @@ test.describe('B3-11 / MD3-4 — save to profile and the caps', () => {
   });
 });
 
-test.describe('A-11 — first contact through "Lebenslauf oder Stelle hinzufügen"', () => {
+test.describe('A-11 — first contact through "Profil erweitern"', () => {
   // The German assertions need the German UI: CI's stub-admin backend serves English settings otherwise.
   test.beforeEach(async ({ page }) => {
     await page.route('**/api/settings', (r) => json(r, { ui_language: 'de', ui_language_explicit: true }));
@@ -258,14 +260,14 @@ test.describe('A-11 — first contact through "Lebenslauf oder Stelle hinzufüge
     await expect(page.getByTestId('profile-update-first-run')).toBeVisible();
     await expect(page.getByTestId('first-run-steps')).toBeVisible();
     await expect(page.getByText('Was hat sich geändert?')).toHaveCount(0);
-    await expect(page.getByText('Ich habe eine neue Stelle angetreten')).toHaveCount(0);
+    await expect(page.getByText('Berufserfahrung hinzufügen')).toHaveCount(0);
   });
 
   test('a user with a profile keeps the chooser', async ({ page }) => {
     await page.route('**/api/profile/exists', (r) => json(r, { exists: true }));
     await page.goto('/profile/upload');
     await expect(page.getByTestId('profile-update-chooser')).toBeVisible();
-    await expect(page.getByText('Ich habe eine neue Stelle angetreten')).toBeVisible();
+    await expect(page.getByText('Berufserfahrung hinzufügen')).toBeVisible();
     await expect(page.getByTestId('profile-update-first-run')).toHaveCount(0);
   });
 });

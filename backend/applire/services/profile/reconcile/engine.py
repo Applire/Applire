@@ -100,10 +100,13 @@ async def reconcile(
     source: str,
     provider: LLMProvider,
     lang: str = "en",
+    *,
+    spoken: str | None = None,
 ) -> ReconcileResult:
     """Reconcile ``new_info`` into ``profile`` via one LLM call (ADR-046).
 
     Returns a ``ReconcileResult`` of typed ops + folded ambiguities.
+    ``spoken``: see ``enforce_position_terms``; never shown to the model.
 
     Error classification (truncation integrity fix):
 
@@ -327,7 +330,9 @@ async def reconcile(
     # forbids it, the model still wrote "Stellvertreterin" for "die operative
     # Nummer zwei" (UX audit 4). After stance and attribution, so it reads the
     # bullets that will actually land.
-    ops = enforce_position_terms(ops, profile=profile, new_info=new_info, source=source)
+    ops = enforce_position_terms(
+        ops, profile=profile, new_info=new_info, source=source, spoken=spoken
+    )
     # RULING MD-6 (Sorbet WP-T, 2026-11-13) — a model-emitted engagement ask
     # (founder ruling V-5/V-6: "is this a separate position?") carries its own
     # entity op under `context["incoming"]` (+ `pending_bullets`), and the
@@ -342,7 +347,7 @@ async def reconcile(
         if isinstance(op, RequestConfirmation):
             op, extra = await _guard_engagement_ask(
                 op, profile=profile, new_info=new_info, source=source,
-                provider=provider, denials=stance_denials,
+                provider=provider, denials=stance_denials, spoken=spoken,
             )
             guard_asks.extend(extra)
         guarded_ops.append(op)
@@ -350,7 +355,7 @@ async def reconcile(
     for amb in ambiguities:
         amb, extra = await _guard_engagement_ask(
             amb, profile=profile, new_info=new_info, source=source,
-            provider=provider, denials=stance_denials,
+            provider=provider, denials=stance_denials, spoken=spoken,
         )
         guard_asks.extend(extra)
         guarded_ambiguities.append(amb)
@@ -447,6 +452,7 @@ async def _guard_engagement_ask(
     source: str,
     provider: LLMProvider,
     denials: list[str],
+    spoken: str | None = None,
 ) -> tuple[RequestConfirmation, list[RequestConfirmation]]:
     """RULING MD-6 — run the stance, attribution and position guards over the
     entity op and bullets an engagement ask carries, exactly as over a batch.
@@ -483,7 +489,9 @@ async def _guard_engagement_ask(
         batch, denials=denials, new_info=new_info, source=source, provider=provider,
     )
     batch = enforce_attribution(batch, profile=profile, new_info=new_info, source=source)
-    batch = enforce_position_terms(batch, profile=profile, new_info=new_info, source=source)
+    batch = enforce_position_terms(
+        batch, profile=profile, new_info=new_info, source=source, spoken=spoken
+    )
 
     entity = next((o for o in batch if getattr(o, "op", None) == op_name), None)
     bullets = [o for o in batch if getattr(o, "op", None) == "add_bullets"

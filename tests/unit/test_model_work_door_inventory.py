@@ -70,6 +70,8 @@ MODEL_WORK = frozenset({
     "POST /api/session/{session_id}/analyze-gaps",
     "POST /api/session/{session_id}/merge-proposal",
     "POST /api/session/{session_id}/message",
+    # TF-6: the yes to a dispute reply's other facts runs the interview door.
+    "POST /api/session/{session_id}/other-facts",
 })
 
 
@@ -255,7 +257,7 @@ NO_MODEL_WORK = frozenset({
 
 #: MCP tools: admits="model_work".
 MODEL_WORK_TOOLS = frozenset({
-    "analyze_gaps", "analyze_jd", "audit_document", "generate_cover_letter", "generate_cv",
+    "analyze_gaps", "analyze_jd", "answer_other_facts", "audit_document", "generate_cover_letter", "generate_cv",
     "import_cv", "propose_figure_out", "resolve_gap", "run_interview", "send_message", "submit_claims",
     "submit_testimony", "take_out_point",
 })

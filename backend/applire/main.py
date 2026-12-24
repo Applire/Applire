@@ -496,6 +496,22 @@ async def _scrubbed_http_exception_handler(request, exc: StarletteHTTPException)
     return await http_exception_handler(request, exc)
 
 
+from applire.services.profile.import_guard import ImportInProgressError  # noqa: E402
+
+
+@app.exception_handler(ImportInProgressError)
+async def _import_in_progress_handler(request, exc: ImportInProgressError):
+    # ADR-063 amended 2026-12-23 (TF-5): any door's write to a profile whose
+    # import runs. One answer for every route; the frontend's fetch layer shows
+    # one notice for it.
+    from fastapi.responses import JSONResponse
+
+    return JSONResponse(
+        status_code=409,
+        content={"detail": {"error_code": exc.error_code, "message": str(exc)}},
+    )
+
+
 # A request the validator refuses answers 422 with the field and the rule, for
 # any body a client can send; an error no route caught answers 500 with an id.
 install_request_boundary(app)

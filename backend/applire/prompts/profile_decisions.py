@@ -7,7 +7,9 @@ candidate's reply, two entries' identity fields) — never the whole profile.
 * ``MERGE_SYSTEM``      — "Zusammenführen": one sentence from two bullets, or
                           the two differing values to ask about.
 * ``REPLY_SYSTEM``      — a typed answer to a dispute → outcome | corrected
-                          value | ONE follow-up question.
+                          value | ONE follow-up question, plus the reply's
+                          OTHER career facts copied verbatim (``other_facts``,
+                          TF-6, ADR-099 cl. 11 am. 2026-12-23).
 * ``IDENTITY_SYSTEM``   — two entries with identical dates: the same position?
 * ``DUPLICATES_SYSTEM`` — merging two entries (U-11): which bullet pairs state
                           the same fact (any language), each with a proposal.
@@ -92,6 +94,12 @@ def build_merge_prompt(
     )
 
 
+# TF-6 (founder ruling, ADR-099 cl. 11 am. 2026-12-23): a typed reply can carry
+# more facts than the disputed field ("…, parallel I was a tutor at …"). The
+# "other_facts" paragraph was measured on synthetic cases (Sonnet 5.5 and Luna,
+# n=3 per case): recall 15/15, no false item 15/15, the dispute reading not
+# harmfully moved. Code keeps only items written in the reply
+# (``decisions.interpret_reply``); the person confirms before anything is saved.
 REPLY_SYSTEM = """You read a candidate's typed reply to a question about two values in their profile.
 
 The question showed the CURRENT value and a NEW value for one field of one entry
@@ -110,7 +118,15 @@ The values were shown in this order: CURRENT first, NEW second — "the first"
 means CURRENT, "the second" means NEW. A reply that names a date, number or
 word matching ONE value chooses that value.
 Never guess: when the reply is ambiguous, ask the follow_up.
-Output ONLY this JSON object: {"outcome": <key or null>, "corrected_value": <string or null>, "follow_up": <string or null>}"""
+Separately, list in "other_facts" every statement in the reply that gives a
+fact about the candidate's career OTHER than this field's value: another
+position, another date, a degree, an exam, a certificate, an employer, a duty.
+Copy each one EXACTLY as the reply writes it, one sentence or clause per item,
+never reworded, translated or completed. Reasons and remarks about the CVs
+("the other CV was old", "I made a typo") are not facts. The value you put in
+"corrected_value" is not an other fact. [] when there are none.
+
+Output ONLY this JSON object: {"outcome": <key or null>, "corrected_value": <string or null>, "follow_up": <string or null>, "other_facts": [<string>, ...]}"""
 
 _OUTCOME_MEANING = {
     "keep_current": "keep the CURRENT value",

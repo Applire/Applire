@@ -61,7 +61,10 @@ import pytest
 # the guidance lives in the guide.
 # ADR-107 (2026-12-07): open_points named in three tool descriptions (measured 20,333 ->
 # 20,503 chars, +170); raised from 20,400 by that delta plus 30.
-TOOL_SURFACE_CHAR_BUDGET = 20_600
+# TF-6 (ADR-099 cl. 11 am. 2026-12-23): raised from 20,600 for the tool
+# answer_other_facts (471 chars, a one-line description; measured 20,548 ->
+# 21,019); the guidance lives in the guide.
+TOOL_SURFACE_CHAR_BUDGET = 21_070
 
 # No single tool may cost more than this. `update_application` (2,053 chars) is
 # the grandfathered exception and the reason the rule exists: the budget went

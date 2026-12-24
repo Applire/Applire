@@ -39,9 +39,11 @@ interface Props {
   onAllDone?: () => void;
   /** Poll interval while imports are active; defaults to 5s. */
   pollMs?: number;
+  /** TF-5: the profile page says that edits wait for the import. */
+  variant?: "dashboard" | "profile";
 }
 
-export function ImportInProgressBanner({ onAllDone, pollMs = 5000 }: Props) {
+export function ImportInProgressBanner({ onAllDone, pollMs = 5000, variant = "dashboard" }: Props) {
   const t = useTranslations("dashboard");
   const [activeCount, setActiveCount] = useState(0);
   const wasActive = useRef(false);
@@ -93,7 +95,7 @@ export function ImportInProgressBanner({ onAllDone, pollMs = 5000 }: Props) {
       className="flex items-center gap-2.5 rounded-xl border border-outline-variant bg-warning-container px-4 py-3 mb-4"
     >
       <Loader2 className="h-4 w-4 shrink-0 animate-spin text-neutral-dark" aria-hidden />
-      <p className="text-[13px] text-neutral-dark">{t("importInProgress")}</p>
+      <p className="text-[13px] text-neutral-dark">{t(variant === "profile" ? "importInProgressProfile" : "importInProgress")}</p>
     </div>
   );
 }

@@ -1008,6 +1008,24 @@ export function headlineSplit(
   return { decide: d, look: count - d };
 }
 
+/**
+ * TF-9 (2026-12-23): the review tab's badge and the phone's badge. It showed
+ * "4" on the tab beside "Entwurf · 2 offene Punkte" in the header and "2" in the yellow
+ * box: the tab counted every A and U row (ADR-099 cl. 3), the header and the box the
+ * points to decide (ADR-107, `openPointsAtDownload`). One number now: while points are
+ * open to decide the badges show THAT count, the one the header, the box and the
+ * headline's first line name. Only when nothing is to decide do they show the rows to
+ * look at (the headline's "N Punkte zum Ansehen"), marked `look` so the page styles and
+ * labels them apart, never as open points. `null` = no badge.
+ */
+export type ReviewBadge = { kind: "decide" | "look"; count: number };
+
+export function reviewBadge(count: number, points: { open: boolean; count: number }): ReviewBadge | null {
+  if (points.open && points.count > 0) return { kind: "decide", count: points.count };
+  if (count > 0) return { kind: "look", count };
+  return null;
+}
+
 export function isUnreviewedAcknowledged(check: ATSCheck, reviewState: ReviewState | null | undefined): boolean {
   const current = check.unreviewed_changes_hash ?? null;
   return (reviewState?.decisions ?? []).some(

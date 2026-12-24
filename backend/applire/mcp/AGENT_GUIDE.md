@@ -1,6 +1,6 @@
 # Applire Agent Guide
 
-*Revision 2026-12-01 · re-fetch anytime with `get_guide`*
+*Revision 2026-12-23 · re-fetch anytime with `get_guide`*
 
 You are driving Applire — the open-source, agent-ready job application tool —
 on behalf of a real candidate. Division of labor: **you** elicit facts,
@@ -344,7 +344,9 @@ Caps: `motivation` up to 2,000 characters, every other text input up to 300;
 longer is refused with the field's name. `save_availability_to_profile`
 (default `false`): set it `true` only when the user asks for the notice period
 to be kept in their profile too — it then becomes the profile's
-`availability` (as on the web form's "also save in profile" box).
+`availability` (as on the web form's "also save in profile" box). A response
+with `availability_not_saved: "import_in_progress"` means the letter is written
+but the profile kept its old value; save it again once the import has finished.
 Editing a generated letter's sections is UI-only.
 
 **À-la-carte (BYOI)** (you write; preferred when your model is strong):
@@ -471,7 +473,11 @@ Editing a generated letter's sections is UI-only.
   exactly one employer): the letter's truthfulness check grounds each sentence
   on its own, and "30+ A/B tests" in a sentence after one about another company
   is checked against THAT company — and reported as belonging to a different
-  position. **In a CV you write, print each position's employer, role title,
+  position. The CV's summary follows the same rule: a figure from one employer
+  names that employer in its sentence. **A document never talks about the
+  profile** ("the profile records 90% without saying what it measures"): write
+  the figure as the profile has it, or ask the person what it measures.
+  **In a CV you write, print each position's employer, role title,
   and each language and level as the profile records them** (`get_profile`:
   `company` / `company_aliases`, `role` / `role_aliases`, `languages[].language`
   / `level`). A legal form ("GmbH", "Ltd"), letter case and a gendered title form
@@ -563,6 +569,12 @@ ever writes is flying blind.
     "Resolve" button starts. Each turn's `question` comes with `choices`; put
     the question to the human and relay their pick VERBATIM with
     `send_message` (the rules under *Interview confirmations* below apply).
+    A typed answer to a dispute can state more than the disputed value
+    ("…, and in parallel I was a tutor at …"). The response then lists those
+    statements, word for word from the reply, in `interpreted.other_facts`;
+    nothing of them is saved yet. Show them to the human, ask whether to add
+    them to their profile, and pass the answer to
+    `answer_other_facts(session_id, accept)`. Never accept for them.
     Nothing parked → it answers that the profile has no open issues. Known
     limit (the same in the UI): on this review a SKILL question answered with
     the "separate skill" or "merge" option records the answer but does not
@@ -801,6 +813,13 @@ apply it.
   `no_write_receipt` (`no_write`, `no_write_already_known`,
   `no_write_question_only`) says that turn stated something and the vault did
   not change — tell the human so; never report it as saved.
+- **A question about one position**: when a `run_interview` / `send_message`
+  result carries `position` (`role`, `company`, `start_date`, `end_date`,
+  `is_current`), the question is about that position. Show it above the
+  question every time ("About your position: Team Lead at Example Ltd
+  (2019-01 – 2022-06)"), so your user answers for the right one. After the
+  answer, `saved_to` lists the positions the answer was saved to; tell your
+  user, and if it is not the position they meant, say so.
 - **Interview confirmations**: when `send_message` returns
   `pending_confirmations`, the system is unsure whether a fact matches an
   existing profile entry (e.g. two role titles for one job) and is asking you

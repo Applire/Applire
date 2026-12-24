@@ -9,6 +9,8 @@
 // sentence was read as keep-existing). A typed answer is still `{message}` and
 // the response says how it was read (`interpreted`).
 
+import type { QuestionPosition } from "@/components/interview/PositionLine";
+
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ??
   (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
@@ -41,11 +43,28 @@ export interface Interpreted {
   verifier?: "passed" | "failed" | null;
   /** INTERFACE A1-4 — the dispute was gone already; nothing was written. */
   already_answered?: boolean | null;
+  /** TF-6 (ADR-099 cl. 11 am. 2026-12-23) — the typed reply's OTHER career
+   *  facts, verbatim. Offered only after a resolved dispute; nothing is saved
+   *  until the person answers through `answerOtherFacts`. */
+  other_facts?: string[] | null;
+}
+
+/** TF-6 — the receipt of the yes/no to the other facts. */
+export interface OtherFactsReceipt {
+  accepted: boolean;
+  changes_applied?: boolean;
+  written?: string[];
+  denied_concepts?: string[];
+  no_write_receipt?: string | null;
+  open_questions?: number;
+  profile_updated_at?: string | null;
 }
 
 export interface ReviewTurn {
   question?: string | null;
   choices: string[] | null;
+  /** TF-9 — the position the question is about (set by code; null otherwise). */
+  position?: QuestionPosition | null;
   current_conflict?: CurrentConflict | null;
   follow_up_used?: boolean;
   review_section?: string | null;
@@ -65,6 +84,8 @@ export interface ReviewReply extends ReviewTurn {
   interpreted?: Interpreted | null;
   /** ADV-8 — the profile's `updated_at` after this reply's write (the undo basis). */
   profile_updated_at?: string | null;
+  /** TF-9 — where the answer to a question about a position was saved. */
+  saved_to?: QuestionPosition[] | null;
 }
 
 export interface MergeProposal {
@@ -107,7 +128,12 @@ async function errorOf(res: Response): Promise<ReviewApiError> {
       code = detail;
       message = detail;
     } else if (detail && typeof detail === "object") {
-      code = typeof detail.code === "string" ? detail.code : null;
+      code =
+        typeof detail.code === "string"
+          ? detail.code
+          : typeof detail.error_code === "string"
+            ? detail.error_code
+            : null;
       message = typeof detail.message === "string" ? detail.message : (code ?? message);
     }
   } catch {
@@ -147,6 +173,12 @@ export function answerWithOutcome(
 
 export function answerWithText(sessionId: string, message: string): Promise<ReviewReply> {
   return postJson(`/api/session/${sessionId}/message`, { message }) as Promise<ReviewReply>;
+}
+
+/** TF-6 — the person's yes/no to the other facts of their last reply. The
+ *  server reads the facts from the offer it holds; the body carries none. */
+export function answerOtherFacts(sessionId: string, accept: boolean): Promise<OtherFactsReceipt> {
+  return postJson(`/api/session/${sessionId}/other-facts`, { accept }) as Promise<OtherFactsReceipt>;
 }
 
 export function requestMergeProposal(

@@ -16,7 +16,8 @@
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 """
-Gap analysis service — two-pass: rule-based pre-classification + LLM refinement.
+Gap analysis service — code computes the experience facts (durations), the LLM classifies
+every requirement, code may only lower a verdict afterwards (issue 859, ruling SF-3).
 
 Entry points:
   analyze_gaps(job_id, db, provider)              — canonical, job-scoped
@@ -63,7 +64,7 @@ from applire.services.gap_coverage import (
     resplit_cluster,
     with_left_open,
 )
-from applire.services.gap_inference import pre_classify
+from applire.services.gap_inference import experience_facts
 from applire.services.keyword_ledger import (
     _annotate_narrative_backed,
     _enforce_denial_stance,
@@ -367,8 +368,9 @@ async def analyze_gaps(
     Canonical gap analysis entry point.
 
     Resolves the latest MasterProfile and runs a two-pass analysis:
-      1. Rule-based pre-classification (pure Python, no LLM)
-      2. LLM refinement — confirms/rejects B candidates, classifies unresolved as B or C
+      1. Experience facts (pure Python, no LLM) — total years, each position's length,
+         the seniority threshold; no verdict on any requirement (SF-3)
+      2. LLM classification of every requirement; no string match raises its verdict
 
     Idempotent per (job, profile-fingerprint): when the inputs are unchanged it
     REUSES the latest stored gap_analyses row instead of re-running the LLM and
@@ -1452,8 +1454,15 @@ async def _run_analysis(
         await repoint_flow_gap_analysis(job.id, previous.id, db, user_id=user_id)
         return GapAnalysisResponse.model_validate(previous)
 
-    # Pass 1: rule-based pre-classification
-    pre = pre_classify(job_dict, profile.profile_json)
+    # Pass 1: the facts code computes from the profile's dates — durations only, no
+    # verdict (issue 859, founder ruling SF-3, ADR-062 clause 3). Every requirement is
+    # the classifier's to judge; the floors below lower a verdict (denial floor,
+    # claimable-backing heal). Two shipped rules still move a row up: the answer-driven
+    # merge keeps the person's previous row (ADR-089 cl. 5), and a denial the profile
+    # contradicts is reopened and re-read against the vault (``writer_ledger``,
+    # delivery run 3) — that re-read now covers the reopened rows only, never a row
+    # the classifier graded "gap" itself.
+    facts = experience_facts(job_dict, profile.profile_json)
 
     # ADR-069 clause 2 — assemble the scope confrontation (facts): the JD's
     # stated bars verbatim + the candidate's typed vault values with their
@@ -1471,7 +1480,7 @@ async def _run_analysis(
     # clusters, like the recorded limits) — citable only as that bar's limit.
     scope_answers = turn_scope_answers(previous.gap_clusters if previous is not None else None)
     user_prompt = build_user_prompt(
-        job_dict, exclude_unconfirmed(profile.profile_json), pre, scope_block,
+        job_dict, exclude_unconfirmed(profile.profile_json), facts, scope_block,
         scope_answers=scope_answers_view(scope_block, scope_answers),
     )
     data: dict = await _prompt_context.aparse_json(

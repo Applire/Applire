@@ -185,6 +185,7 @@ test.describe("Felix — Cover letter: generate, navigate, edit, restyle (PQ)", 
     await expect(page.getByTestId("cl-recipient-name")).toBeVisible();
 
     await page.getByTestId("cl-salary").fill("95.000 – 110.000 € p.a.");
+    await page.getByTestId("cl-availability-picker-other").click();
     await page.getByTestId("cl-availability").fill("3 Monate zum Monatsende");
     await page.getByTestId("cl-tone-formal").click();
 

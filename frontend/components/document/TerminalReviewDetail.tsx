@@ -5,6 +5,7 @@
 import { useTranslations } from "next-intl";
 import type { ATSCheck, CheckNote } from "@/lib/ats-report";
 import { isOpenPointNote } from "@/lib/review-groups";
+import { openPointLine } from "./OpenPointsAtDownload";
 
 /**
  * R2-5 (founder ruling 2026-10-24, Hazelnut build 4) — the `terminal-review`
@@ -20,11 +21,6 @@ import { isOpenPointNote } from "@/lib/review-groups";
  * Reviewer findings: the reviewer's own plain note (`plain`, in the document's
  * language) when it gave one; otherwise its words as written (ruling T-1).
  */
-
-/** A catalog key may not contain "." (next-intl namespace separator). */
-function catalogKey(key: string): string {
-  return key.replace(/\./g, "-");
-}
 
 export function hasTerminalReviewCard(check: ATSCheck | undefined): check is ATSCheck {
   return Boolean(
@@ -53,26 +49,8 @@ export function TerminalReviewDetail({
   const code = notes.filter((n) => n.kind === "code" && !(held && isOpenPointNote(n)));
   const pipeline = notes.filter((n) => n.kind === "note");
 
-  const codeLine = (n: CheckNote): string => {
-    const subjects = n.subjects ?? [];
-    const key = `code.${catalogKey(n.key ?? "")}`;
-    if (!n.key || !t.has(key)) return t("code.generic");
-    return t(key, {
-      term: subjects[0] ?? "",
-      terms: subjects.join(", "),
-    });
-  };
-  const noteLine = (n: CheckNote): string => {
-    const key = `note.${catalogKey(n.key ?? "")}`;
-    if (!n.key || !t.has(key)) return t("note.generic");
-    return t(key, { terms: (n.subjects ?? []).map((s) => `„${s}“`).join(" ") });
-  };
-  const findingLine = (n: CheckNote): string => {
-    if (n.kind === "code") return codeLine(n);
-    if (n.plain && n.plain.trim()) return n.plain;
-    if (n.text && n.text.trim()) return n.text;
-    return t("findingGeneric");
-  };
+  // TF-9: the one line function every surface reads (OpenPointsAtDownload).
+  const line = (n: CheckNote): string => openPointLine(t, n);
 
   const list = (items: CheckNote[], line: (n: CheckNote) => string, testid: string) => (
     <ul data-testid={testid} className="mt-1 list-disc space-y-0.5 pl-4">
@@ -93,16 +71,16 @@ export function TerminalReviewDetail({
   return (
     <span data-testid="terminal-review-detail" data-state={check.details_key ?? ""} className="block">
       <span className="block">{tAts(`checkDetails.${check.details_key}`, check.details_params ?? undefined)}</span>
-      {findings.length > 0 && list(findings, findingLine, "terminal-review-findings")}
+      {findings.length > 0 && list(findings, line, "terminal-review-findings")}
       {code.length > 0 && (
         <>
           <span className="mt-1.5 block font-semibold text-on-surface">
             {documentKind === "cv" ? t("codeHeadingCv") : t("codeHeadingLetter")}
           </span>
-          {list(code, codeLine, "terminal-review-code")}
+          {list(code, line, "terminal-review-code")}
         </>
       )}
-      {pipeline.length > 0 && list(pipeline, noteLine, "terminal-review-notes")}
+      {pipeline.length > 0 && list(pipeline, line, "terminal-review-notes")}
     </span>
   );
 }

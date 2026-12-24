@@ -108,6 +108,20 @@
         ]
       }
     },
+    "answer_other_facts": {
+      "accept": {
+        "required": true,
+        "types": [
+          "boolean"
+        ]
+      },
+      "session_id": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      }
+    },
     "apply_figure_out": {
       "basis": {
         "required": false,

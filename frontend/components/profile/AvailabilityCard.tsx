@@ -14,6 +14,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { formatDisplayDate } from "@/lib/profileDisplay";
+import { AvailabilityPicker } from "./AvailabilityPicker";
 
 export interface AvailabilityValue {
   text?: string | null;
@@ -94,18 +95,15 @@ export function AvailabilityCard({
       )}
       {editing && (
         <div className="mt-2 space-y-2">
-          <label htmlFor="availability-input" className="block text-xs text-on-surface-variant">
-            {t("label")}
-          </label>
-          <input
-            id="availability-input"
-            data-testid="availability-input"
-            type="text"
+          <p className="block text-xs text-on-surface-variant">{t("label")}</p>
+          <AvailabilityPicker
             value={draft}
+            onChange={setDraft}
+            inputId="availability-input"
+            inputTestId="availability-input"
+            testIdPrefix="availability-picker"
             maxLength={MAX_CHARS}
-            placeholder={t("placeholder")}
-            onChange={(e) => setDraft(e.target.value)}
-            className="w-full rounded-md border border-outline-variant bg-white px-3 py-2 text-sm text-on-surface"
+            disabled={busy}
           />
           <div className="flex flex-wrap items-center gap-2">
             <button

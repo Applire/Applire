@@ -186,11 +186,12 @@ async def _generate(db, job, **inputs):
     from applire.services.cover_letter import generate_cover_letter
 
     bg = MagicMock()
-    await generate_cover_letter(
+    response = await generate_cover_letter(
         CoverLetterGenerateRequest(job_id=job.id, **inputs), db, AsyncMock(), bg,
         "http://localhost", user_id=HARNESS_USER_ID,
     )
     bg.add_task.assert_called_once()
+    return response
 
 
 async def _stored(db, profile) -> dict | None:
@@ -208,6 +209,26 @@ async def test_a_new_notice_period_from_the_form_lands_on_the_profile(db):
     assert a["source"] == "letter_form"
     assert a["recorded_at"] > "2026-10-01"
     assert a["reminder_dismissed_at"] is None  # a new value clears the close (V-4)
+
+
+@pytest.mark.asyncio
+async def test_a_save_refused_by_a_running_import_is_reported(db):
+    """TF-5: the letter is written, the profile keeps its value, and the answer
+    says so (adversarial run 2026-12-24: it was only logged)."""
+    from applire.services.profile import import_guard
+
+    job, profile = await _seed(db, None)
+    import_guard.hold(HARNESS_USER_ID)
+    try:
+        refused = await _generate(db, job, availability="sofort")
+        unticked = await _generate(db, job, availability="sofort", save_availability_to_profile=False)
+    finally:
+        import_guard.release(HARNESS_USER_ID)
+    assert refused.availability_not_saved == "import_in_progress"
+    assert unticked.availability_not_saved is None
+    assert await _stored(db, profile) is None
+    assert (await _generate(db, job, availability="sofort")).availability_not_saved is None
+    assert (await _stored(db, profile))["text"] == "sofort"
 
 
 @pytest.mark.asyncio

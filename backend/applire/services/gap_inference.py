@@ -16,175 +16,98 @@
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 # Prompt version: N/A — pure Python, no LLM calls
-# Used by: services/gap.py → two-pass gap analysis (rule-based pre-pass)
+# Used by: services/gap.py and services/interview/coverage_judge.py → the EXPERIENCE FACTS
+#   block of the gap classifier prompt (prompts/gap_analysis.py)
 #
-# Deterministic rules applied before the LLM classifier call:
-#   1. Direct skill match          → Category A (matched)
-#   2. Tenure ≥ 4 years in role    → Category B candidate
-#   3. Seniority threshold met     → Category B candidate
-#   4. DACH context signal         → Category B candidate (generic)
-#
-# Adjacent skill inference and employer-context inference are LLM-only (MVP).
-# A static skill taxonomy is deferred to V2 (arc42 §11.2 tech debt).
+# Founder ruling SF-3 (2026-11-28, issue 859; ADR-062 clause 3): only facts remain. This
+# module computes durations from the profile's dates and nothing else:
+#   * total years of experience (the de-overlapped union of work, projects, volunteering —
+#     ADR-044 / US172),
+#   * the length of each position,
+#   * the posting's seniority threshold in years and whether the total meets it.
+# It no longer judges a requirement. Withdrawn: the substring skill match that labelled a
+# requirement "matched (direct)" (a skill "R" matched "Stakeholder Management", "JavaScript"
+# matched "Java"), the token-overlap "inferred_b" reasons (a requirement's word inside a
+# 4-year role's text "suggests domain familiarity") and the DACH keyword signal. Which
+# requirement a fact bears on, and whether the profile states a competence, is the
+# classifier's judgement; code may only lower a verdict afterwards.
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-
-
-# ---------------------------------------------------------------------------
-# Data structures
-# ---------------------------------------------------------------------------
+from typing import Any
 
 
 @dataclass
-class InferredCandidate:
-    """A JD requirement that rule-based logic suggests the candidate likely meets."""
+class PositionDuration:
+    """How long one dated profile entry lasted — a fact, not evidence of what was done."""
 
-    requirement: str
-    reason: str  # human-readable, passed to LLM as context
+    position: str
+    years: float
+    kind: str = "work"  # work | project | volunteer
 
 
 @dataclass
-class PreClassification:
-    """Output of the rule-based pre-pass. Passed as structured context to the LLM."""
+class ExperienceFacts:
+    """Durations computed from the profile's dates, handed to the gap classifier."""
 
-    matched: list[str] = field(default_factory=list)
-    """Requirements directly found in the profile (definite Category A)."""
+    total_experience_years: float = 0.0
+    positions: list[PositionDuration] = field(default_factory=list)
+    seniority_level: str | None = None
+    seniority_threshold_years: float | None = None
+    seniority_threshold_met: bool | None = None
 
-    inferred_b: list[InferredCandidate] = field(default_factory=list)
-    """Rule-inferred Category B candidates — LLM confirms or rejects."""
+    def as_prompt_dict(self) -> dict[str, Any]:
+        positions: list[dict[str, Any]] = []
+        for p in self.positions:
+            item: dict[str, Any] = {"position": p.position, "years": p.years}
+            if p.kind != "work":
+                item["kind"] = p.kind
+            positions.append(item)
+        return {
+            "total_experience_years": self.total_experience_years,
+            "positions": positions,
+            "seniority": {
+                "posting_level": self.seniority_level,
+                "threshold_years": self.seniority_threshold_years,
+                "met": self.seniority_threshold_met,
+            },
+        }
 
-    unresolved: list[str] = field(default_factory=list)
-    """Requirements with no rule-based signal — LLM classifies as B or C."""
 
+def experience_facts(job_analysis: dict, profile: dict) -> ExperienceFacts:
+    """The EXPERIENCE FACTS for one (posting, profile) pair. Pure; tolerant of gaps."""
+    job_analysis = job_analysis if isinstance(job_analysis, dict) else {}
+    profile = profile if isinstance(profile, dict) else {}
+    work = _entries(profile, "work_experience")
+    projects = _entries(profile, "projects")
+    volunteering = _entries(profile, "volunteer_activities")
 
-# ---------------------------------------------------------------------------
-# Public entry point
-# ---------------------------------------------------------------------------
+    total = round(_total_experience_years(work + projects + volunteering), 1)
 
-
-def pre_classify(job_analysis: dict, profile: dict) -> PreClassification:
-    """
-    Rule-based pre-pass over the JD requirements and candidate profile.
-
-    Returns a PreClassification that the LLM classifier uses as structured context,
-    reducing hallucination and focusing the LLM on judgement calls only.
-    """
-    required: list[str] = job_analysis.get("required_skills", [])
-    keywords: list[str] = job_analysis.get("keywords", [])
-    seniority: str = (job_analysis.get("seniority_level") or "").lower()
-
-    # Combine required skills and keywords; deduplicate while preserving order
-    all_requirements: list[str] = _dedup(required + keywords)
-
-    profile_skill_names = _extract_skill_names(profile)
-    work_entries: list[dict] = profile.get("work_experience", [])
-    project_entries: list[dict] = profile.get("projects", [])
-    volunteer_entries: list[dict] = profile.get("volunteer_activities", [])
-    education_entries: list[dict] = profile.get("education", [])
-    languages: list[dict] = profile.get("languages", [])
-
-    matched: list[str] = []
-    inferred_b: list[InferredCandidate] = []
-    unresolved: list[str] = []
-
-    # --- Rule 1: Direct skill match (Category A) ---
-    for req in all_requirements:
-        if _skill_matches(req, profile_skill_names):
-            matched.append(req)
-
-    matched_set = {r.lower() for r in matched}
-    unmatched = [r for r in all_requirements if r.lower() not in matched_set]
-
-    # --- Rule 2: Tenure ≥ 4 years signals domain depth (Category B candidate) ---
-    # Intentionally work-only: this feeds employment-seniority gap inference,
-    # which is role/job-oriented (tenure at a company, not volunteer tenure).
-    long_tenures = _roles_with_long_tenure(work_entries, min_years=4)
-
-    # --- Rule 3: Seniority threshold (Category B candidate) ---
-    # Cross-kind: projects and volunteering count toward total years (ADR-044 / US172).
-    all_experience_entries = work_entries + project_entries + volunteer_entries
-    total_experience_years = _total_experience_years(all_experience_entries)
-    seniority_met = _seniority_threshold_met(seniority, total_experience_years)
-
-    # --- Rule 4: DACH context signal (Category B candidate for cultural/market reqs) ---
-    dach_signal = _has_dach_context(education_entries, languages)
-
-    # Build inferred_b candidates from unmatched requirements
-    for req in unmatched:
-        reasons: list[str] = []
-
-        req_lower = req.lower()
-        req_tokens = [w for w in req_lower.split() if len(w) > 2]
-
-        # Tenure signal: if any long-tenure role's industry/tech/responsibilities overlaps with req
-        for tenure_role in long_tenures:
-            industry = (tenure_role.get("industry_context") or "").lower()
-            technologies = [t.lower() for t in (tenure_role.get("technologies") or [])]
-            company = (tenure_role.get("company") or "").lower()
-            responsibilities_text = " ".join(
-                (r or "").lower() for r in (tenure_role.get("responsibilities") or [])
-            )
-            achievements_text = " ".join(
-                (a or "").lower() for a in (tenure_role.get("achievements") or [])
-            )
-            if (
-                req_lower in industry
-                or any(token in industry for token in req_tokens)
-                or any(req_lower in t for t in technologies)
-                or req_lower in company
-                or req_lower in responsibilities_text
-                or any(token in responsibilities_text for token in req_tokens)
-                or req_lower in achievements_text
-                or any(token in achievements_text for token in req_tokens)
-            ):
-                years = tenure_role["_tenure_years"]
-                role_name = tenure_role.get("role") or "role"
-                company_name = tenure_role.get("company") or "employer"
-                reasons.append(
-                    f"Tenure {years:.0f}y as {role_name} at {company_name} suggests domain familiarity"
-                )
-
-        # Seniority signal: senior-level requirements may be met by years of experience
-        if seniority_met and any(
-            kw in req_lower
-            for kw in ("senior", "lead", "principal", "architect", "head of", "manager")
-        ):
-            reasons.append(
-                f"{total_experience_years:.0f} years total experience meets seniority bar"
+    positions: list[PositionDuration] = []
+    for kind, entries in (("work", work), ("project", projects), ("volunteer", volunteering)):
+        for entry in entries:
+            start = _parse_date(entry.get("start_date"))
+            end = _parse_date(entry.get("end_date")) if entry.get("end_date") else date.today()
+            if start is None or end is None or end < start:
+                continue  # no computable duration: no fact
+            positions.append(
+                PositionDuration(position=_position_label(entry), years=round(_tenure_years(entry), 1), kind=kind)
             )
 
-        # DACH signal: market/culture/language requirements
-        if dach_signal and any(
-            kw in req_lower
-            for kw in (
-                "german",
-                "deutsch",
-                "dach",
-                "austrian",
-                "swiss",
-                "business culture",
-                "stakeholder",
-            )
-        ):
-            reasons.append("DACH education or native German speaker detected in profile")
-
-        if reasons:
-            inferred_b.append(
-                InferredCandidate(
-                    requirement=req,
-                    reason="; ".join(reasons),
-                )
-            )
-        else:
-            unresolved.append(req)
-
-    return PreClassification(
-        matched=matched,
-        inferred_b=inferred_b,
-        unresolved=unresolved,
+    level = str(job_analysis.get("seniority_level") or "").strip()
+    threshold = _seniority_threshold(level)
+    return ExperienceFacts(
+        total_experience_years=total,
+        positions=positions,
+        # Only a word of code's own table reaches the unfenced facts block: the
+        # posting's string is posting text and stays inside the fenced JOB
+        # ANALYSIS block (ADR-084, SF-UNTRUSTED.2).
+        seniority_level=_seniority_key(level),
+        seniority_threshold_years=threshold,
+        seniority_threshold_met=(total >= threshold) if threshold is not None else None,
     )
 
 
@@ -193,26 +116,14 @@ def pre_classify(job_analysis: dict, profile: dict) -> PreClassification:
 # ---------------------------------------------------------------------------
 
 
-def _extract_skill_names(profile: dict) -> set[str]:
-    """Collect normalised skill names from profile.skills (str or dict)."""
-    names: set[str] = set()
-    for skill in profile.get("skills", []):
-        if isinstance(skill, dict):
-            name = skill.get("name") or skill.get("category") or ""
-        else:
-            name = str(skill)
-        if name:
-            names.add(name.lower())
-    return names
+def _entries(profile: dict, key: str) -> list[dict]:
+    return [e for e in (profile.get(key) or []) if isinstance(e, dict)]
 
 
-def _skill_matches(requirement: str, profile_skills: set[str]) -> bool:
-    """True if the requirement string has a direct case-insensitive match in profile skills."""
-    req_lower = requirement.lower()
-    if req_lower in profile_skills:
-        return True
-    # Check if any profile skill contains the requirement as a substring (e.g. "Python" in "Python 3.11")
-    return any(req_lower in s or s in req_lower for s in profile_skills)
+def _position_label(entry: dict) -> str:
+    title = entry.get("role") or entry.get("name") or entry.get("title") or "entry"
+    org = entry.get("company") or entry.get("organization")
+    return f"{title} @ {org}" if org else str(title)
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -221,33 +132,24 @@ def _parse_date(value: str | None) -> date | None:
         return None
     for fmt in ("%Y-%m-%d", "%Y-%m", "%Y"):
         try:
-            return datetime.strptime(value, fmt).date()
+            return datetime.strptime(str(value), fmt).date()
         except ValueError:
             continue
     return None
 
 
 def _tenure_years(entry: dict) -> float:
-    """Return the duration of a work entry in years. Treats None end_date as today."""
+    """Return the duration of a dated entry in years. Treats a missing end_date as today;
+    an end_date that does not parse gives no duration (0.0), never a guessed one."""
     start = _parse_date(entry.get("start_date"))
     if start is None:
         return 0.0
     end_raw = entry.get("end_date")
     end = _parse_date(end_raw) if end_raw else date.today()
+    if end is None:
+        return 0.0
     delta_days = (end - start).days
     return max(0.0, delta_days / 365.25)
-
-
-def _roles_with_long_tenure(work_entries: list[dict], min_years: float) -> list[dict]:
-    """Return work entries enriched with _tenure_years where tenure >= min_years."""
-    result = []
-    for entry in work_entries:
-        years = _tenure_years(entry)
-        if years >= min_years:
-            enriched = dict(entry)
-            enriched["_tenure_years"] = years
-            result.append(enriched)
-    return result
 
 
 def _total_experience_years(entries: list[dict]) -> float:
@@ -293,55 +195,26 @@ _SENIORITY_THRESHOLDS: dict[str, float] = {
 }
 
 
+def _seniority_key(seniority_level: str) -> str | None:
+    """The table key the posting's level matches, or None — a closed vocabulary."""
+    level = (seniority_level or "").lower()
+    for key in _SENIORITY_THRESHOLDS:
+        if key in level:
+            return key
+    return None
+
+
+def _seniority_threshold(seniority_level: str) -> float | None:
+    """Years the posting's seniority level stands for, or None for a level the table
+    does not know (never a guessed bar)."""
+    level = (seniority_level or "").lower()
+    for key, threshold in _SENIORITY_THRESHOLDS.items():
+        if key in level:
+            return threshold
+    return None
+
+
 def _seniority_threshold_met(seniority_level: str, total_years: float) -> bool:
     """True if candidate's total experience meets the JD's seniority level threshold."""
-    for key, threshold in _SENIORITY_THRESHOLDS.items():
-        if key in seniority_level:
-            return total_years >= threshold
-    return False
-
-
-_DACH_COUNTRIES = {"germany", "austria", "switzerland", "deutschland", "österreich", "schweiz"}
-_DACH_NATIVE_LANGUAGES = {"german", "deutsch", "french", "français", "italian", "italiano"}
-_NATIVE_PROFICIENCIES = {
-    "native_or_bilingual",
-    "native",
-    "bilingual",
-    "muttersprachler",
-    "c2",
-}
-
-
-def _has_dach_context(education_entries: list[dict], languages: list[dict]) -> bool:
-    """
-    True if the profile contains a DACH context signal:
-    - Education at an institution in a DACH country, OR
-    - Native/bilingual proficiency in German, French, or Italian
-    """
-    for edu in education_entries:
-        institution = (edu.get("institution") or edu.get("school_name") or "").lower()
-        country = (edu.get("country") or "").lower()
-        if country in _DACH_COUNTRIES:
-            return True
-        # Heuristic: well-known DACH university keywords
-        if any(kw in institution for kw in ("universität", "hochschule", "tu münchen", "eth", "epfl", "wu wien")):
-            return True
-
-    for lang in languages:
-        lang_name = (lang.get("language") or lang.get("name") or "").lower()
-        proficiency = (lang.get("proficiency") or lang.get("level") or "").lower().replace(" ", "_")
-        if lang_name in _DACH_NATIVE_LANGUAGES and proficiency in _NATIVE_PROFICIENCIES:
-            return True
-
-    return False
-
-
-def _dedup(items: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        key = item.lower()
-        if key not in seen:
-            seen.add(key)
-            result.append(item)
-    return result
+    threshold = _seniority_threshold(seniority_level)
+    return threshold is not None and total_years >= threshold

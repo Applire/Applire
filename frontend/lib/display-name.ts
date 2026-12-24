@@ -35,9 +35,37 @@ export function displayName(raw: string | null | undefined): string | null {
     .join("");
 }
 
-/** The first name token of the display name, or null. */
-export function firstNameOf(raw: string | null | undefined): string | null {
+// Academic and professional titles that lead a German name ("Dr. Anna Muster",
+// "Prof. Dr.-Ing. Jan Kühn", "Dipl.-Kfm. Max Weber", "Dr. rer. nat. Eva Roth").
+// A leading token is a title when
+// it is one of these words, with or without its dot and hyphenated parts; after
+// a title, the faculty parts of a doctorate ("rer.", "nat.", "med.", "h.c.")
+// are skipped too. Initials such as "J." are never titles.
+// "em." (emeritus) only with its dot: "Em" is a first name.
+const TITLE_HEAD = /^(?:(?:dr|prof|dipl|mag|priv|pd|apl|univ|ing|lic)\.?|em\.)(-[\p{L}.()]+)*$/iu;
+const DEGREE_PART = /^(?:\((?:fh|th|univ\.?)\)|(?:med|rer|nat|phil|habil|jur|iur|oec|pol|soc|dent|vet|sc|techn|theol|paed|h\.?\s?c|mult|dr)\.)$/iu;
+
+/** The name tokens after any leading academic title; the name itself when
+ *  nothing but titles is left. */
+export function nameTokensWithoutTitles(raw: string | null | undefined): string[] {
   const name = displayName(raw);
-  if (!name) return null;
-  return name.split(/\s+/)[0] || null;
+  if (!name) return [];
+  const tokens = name.split(/\s+/).filter(Boolean);
+  let i = 0;
+  let afterTitle = false;
+  while (i < tokens.length - 1) {
+    const tok = tokens[i];
+    if (TITLE_HEAD.test(tok) || (afterTitle && DEGREE_PART.test(tok))) {
+      afterTitle = true;
+      i += 1;
+      continue;
+    }
+    break;
+  }
+  return tokens.slice(i);
+}
+
+/** The first name token of the display name, past any academic title, or null. */
+export function firstNameOf(raw: string | null | undefined): string | null {
+  return nameTokensWithoutTitles(raw)[0] || null;
 }

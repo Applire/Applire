@@ -1715,6 +1715,10 @@ async def _persist_upload_record(
     worker sweeps. A door supplies the bytes; it cannot decline to persist them
     (ADR-066 cl. 1 — a door may not hold state the core does not).
     """
+    from applire.services.profile.import_guard import refuse_if_erased
+
+    # A person erased while the import ran: neither the file nor its text is kept.
+    await refuse_if_erased(db)
     content_hash = hashlib.sha256(source_bytes).hexdigest()
     file_path = await storage.save(source_bytes, filename)
     record = UploadRecord(
@@ -1788,6 +1792,31 @@ async def ingest_cv(
     who is importing) and adapt the returned :class:`IngestOutcome`; they decide
     nothing about the merge.
     """
+    from applire.services.profile import import_guard
+
+    user_id = resolve_owner(user_id)
+    with import_guard.erasure_watch(user_id):
+        return await _ingest_cv(
+            db, provider, storage, raw_text=raw_text, source_bytes=source_bytes,
+            filename=filename, content_type=content_type, created_via=created_via,
+            recipe=recipe, user_id=user_id, embedding_provider=embedding_provider,
+        )
+
+
+async def _ingest_cv(
+    db: AsyncSession,
+    provider: LLMProvider,
+    storage,  # StorageProvider — imported inline to avoid circular imports
+    *,
+    raw_text: str,
+    source_bytes: bytes,
+    filename: str,
+    content_type: str,
+    created_via: str,
+    recipe: ExtractionRecipe,
+    user_id: uuid.UUID | None = None,
+    embedding_provider: EmbeddingProvider | None = None,
+) -> IngestOutcome:
     emb_provider = embedding_provider or _DEFAULT_EMBEDDING_PROVIDER
     # The importer, resolved ONCE (ADR-092 cl. 2/4): the gate compares against
     # their vault, the merge writes it, and the UploadRecord is born theirs —
@@ -2178,10 +2207,79 @@ async def _apply_merge(
 
     The pre-merge gate (US167) is the caller's responsibility — by the time this
     runs the merge is authorised (clean upload, or a user-resolved staged merge).
+
+    ADR-063 amended 2026-12-23 (TF-5): runs inside ``import_guard.merge_scope`` —
+    one merge at a time per person, every other write to the profile refused
+    meanwhile. A write already in flight when the scope was entered moves the
+    row; the install notices (``ProfileMovedDuringImportError``) and the merge
+    runs once more on the fresh state. A second move fails the file.
     """
-    now = now or datetime.now(timezone.utc)
+    from applire.services.profile import import_guard
+
     user_id = resolve_owner(user_id)
+    with import_guard.erasure_watch(user_id):
+        return await _apply_merge_guarded(
+            db, incoming, source=source, emb_provider=emb_provider, provider=provider,
+            now=now, user_id=user_id, extraction_review=extraction_review,
+        )
+
+
+async def _apply_merge_guarded(
+    db: AsyncSession,
+    incoming: MasterProfileData,
+    *,
+    source: str,
+    emb_provider: EmbeddingProvider,
+    provider: LLMProvider,
+    now: datetime | None,
+    user_id: uuid.UUID,
+    extraction_review: "ExtractionReview | None",
+) -> ApplyMergeOutcome:
+    from applire.services.profile import import_guard
+    from applire.services.profile.commit import ProfileMovedDuringImportError
+
+    async with import_guard.merge_scope(user_id):
+        try:
+            return await _apply_merge_once(
+                db, incoming, source=source, emb_provider=emb_provider, provider=provider,
+                now=now, user_id=user_id, extraction_review=extraction_review,
+            )
+        except ProfileMovedDuringImportError as moved:
+            # Refused before any op was applied: nothing to undo in the session.
+            logger.info("_apply_merge: the profile moved during the merge; merging once more")
+            require_profile_id = moved.profile_id
+        return await _apply_merge_once(
+            db, incoming, source=source, emb_provider=emb_provider, provider=provider,
+            now=now, user_id=user_id, extraction_review=extraction_review,
+            require_profile_id=require_profile_id,
+        )
+
+
+async def _apply_merge_once(
+    db: AsyncSession,
+    incoming: MasterProfileData,
+    *,
+    source: str,
+    emb_provider: EmbeddingProvider,
+    provider: LLMProvider,
+    now: datetime | None,
+    user_id: uuid.UUID,
+    extraction_review: "ExtractionReview | None",
+    require_profile_id: uuid.UUID | None = None,
+) -> ApplyMergeOutcome:
+    now = now or datetime.now(timezone.utc)
     existing = await _get_latest(db, user_id)
+    if require_profile_id is not None and (existing is None or existing.id != require_profile_id):
+        # The re-run of a merge into a profile that is gone now: never fall
+        # into the creation branch (it would bring erased data back).
+        from applire.services.profile.commit import ProfileErasedDuringImportError
+
+        raise ProfileErasedDuringImportError()
+    if existing is not None:
+        # The merge must start from the row as it stands now, not from a copy an
+        # earlier read in this session cached (TF-5: the install compares this
+        # `updated_at` with a fresh read).
+        await db.refresh(existing)
 
     if existing:
         existing_data = MasterProfileData.model_validate(existing.profile_json)
@@ -2229,6 +2327,7 @@ async def _apply_merge(
                     restated=enrichment.restated,  # D-B3V6
                     kept_separate=enrichment.kept_separate,  # FS-6
                     extraction_review=extraction_review,  # 783:L41
+                    basis_updated_at=existing.updated_at,  # TF-5
                 ),
                 *verdict_ops,
             ],
@@ -2277,6 +2376,7 @@ async def _apply_merge(
                 merged=incoming,
                 changes=enrichment.changes,
                 extraction_review=extraction_review,  # 783:L41
+                expects_no_profile=True,  # TF-5
             ),
             *verdict_ops,
         ],

@@ -7,7 +7,7 @@
  * metered door, so an allowance refusal there must open the same dialog as inside
  * the shell (it said "Wir konnten diese Datei nicht lesen" with no dialog).
  */
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CurrentUserProvider } from "@/lib/auth";
@@ -47,14 +47,18 @@ describe("onboarding on / (in the shell frame)", () => {
       ),
     );
     await screen.findByTestId("onboarding-in-shell");
-    await act(async () => {
-      window.dispatchEvent(
-        new CustomEvent(ALLOWANCE_REFUSED_EVENT, {
-          detail: { code: "allowance_exhausted", action: "profile_import", renews_on: "2026-12-01" },
-        }),
-      );
+    // The listener is added in an effect, which can run after the frame is
+    // visible: repeat the event until it is heard (a busy machine lost it).
+    const dlg = await waitFor(() => {
+      act(() => {
+        window.dispatchEvent(
+          new CustomEvent(ALLOWANCE_REFUSED_EVENT, {
+            detail: { code: "allowance_exhausted", action: "profile_import", renews_on: "2026-12-01" },
+          }),
+        );
+      });
+      return screen.getByTestId("imports-zero-dialog");
     });
-    const dlg = await screen.findByTestId("imports-zero-dialog");
     expect(dlg.textContent).toContain("Deine Lebenslauf-Importe für November sind aufgebraucht");
   });
 });

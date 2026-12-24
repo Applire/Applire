@@ -186,6 +186,48 @@ describe("/invite + /reset (ADR-091 cl. 22)", () => {
     expect(tokenFromHash("")).toBe("");
   });
 
+  describe("privacy notice link under the invite intro", () => {
+    const invite = () =>
+      routes((url) =>
+        url.endsWith("/inspect")
+          ? json(200, { purpose: "invite", email: "mira.santos@example.org", state: "valid" })
+          : new Response(null, { status: 204 }),
+      );
+
+    it("shows when the operator set a privacy URL — new tab, noopener", async () => {
+      at("#tok123");
+      invite();
+      wrap(<SetPasswordPage purpose="invite" />, {
+        ...auth,
+        authState: { ...auth.authState, legal_privacy_url: "https://example.org/datenschutz" },
+      });
+      const link = await screen.findByTestId("invite-privacy-link");
+      expect(link).toHaveAttribute("href", "https://example.org/datenschutz");
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link.getAttribute("rel")).toContain("noopener");
+      expect(link).toHaveTextContent("Datenschutzhinweis lesen");
+    });
+
+    it("nothing when no privacy URL is set", async () => {
+      at("#tok123");
+      invite();
+      wrap(<SetPasswordPage purpose="invite" />, auth);
+      await screen.findByTestId("invite-card");
+      expect(screen.queryByTestId("invite-privacy-link")).toBeNull();
+    });
+
+    it("not on the reset page", async () => {
+      at("#tok123");
+      routes(() => json(200, { purpose: "reset", email: "mira.santos@example.org", state: "valid" }));
+      wrap(<SetPasswordPage purpose="reset" />, {
+        ...auth,
+        authState: { ...auth.authState, legal_privacy_url: "https://example.org/datenschutz" },
+      });
+      await screen.findByTestId("reset-card");
+      expect(screen.queryByTestId("invite-privacy-link")).toBeNull();
+    });
+  });
+
   it("no token → 'does not work', nothing posted", async () => {
     at("");
     const fetchMock = routes(() => json(200, {}));

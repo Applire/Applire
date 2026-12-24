@@ -16,6 +16,7 @@
  */
 
 import { PROVIDER_KEY_REQUIRED_EVENT, isProviderKeyErrorCode } from "../provider-key-events";
+import { IMPORT_IN_PROGRESS_CODE, IMPORT_IN_PROGRESS_EVENT } from "../import-guard-events";
 import { announceLogConsentRefusal, isLogConsentRefusalCode } from "../log-consent";
 import { API_BASE, isAuthPage, loginPathFor, readErrorCode } from "./api";
 import { handleAllowanceRefusal } from "../../components/plan/events";
@@ -105,6 +106,17 @@ export async function handleLogConsentRefusal(res: Response, url: string): Promi
   return true;
 }
 
+/**
+ * TF-5 (ADR-063 amended 2026-12-23) — a `409 import_in_progress` from any API
+ * call raises a window event the shell turns into one notice.
+ */
+export async function handleImportInProgressRefusal(res: Response, url: string): Promise<boolean> {
+  if (res.status !== 409 || !isApiUrl(url)) return false;
+  if ((await readErrorCode(res)) !== IMPORT_IN_PROGRESS_CODE) return false;
+  window.dispatchEvent(new CustomEvent(IMPORT_IN_PROGRESS_EVENT));
+  return true;
+}
+
 /** Idempotent. Wraps whatever `window.fetch` is at call time. */
 export function installAuthFetch(): void {
   if (typeof window === "undefined" || typeof window.fetch !== "function") return;
@@ -120,6 +132,7 @@ export function installAuthFetch(): void {
     if (res.status === 409) {
       void handleProviderKeyRefusal(res, requestUrl(input)).catch(() => {});
       void handleLogConsentRefusal(res, requestUrl(input)).catch(() => {});
+      void handleImportInProgressRefusal(res, requestUrl(input)).catch(() => {});
     }
     if (res.status === 409 || res.status === 503) {
       void handleAllowanceRefusal(res, requestUrl(input)).catch(() => {});

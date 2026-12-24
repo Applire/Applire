@@ -23,6 +23,47 @@ import { useTranslations } from "next-intl";
 import type { CheckNote } from "@/lib/ats-report";
 import type { DownloadPoints } from "@/lib/review-groups";
 
+/** The `ats.terminalReview` translator, as far as the line needs it. */
+type TerminalReviewT = {
+  (key: string, values?: Record<string, string | number>): string;
+  has: (key: string) => boolean;
+};
+
+/** A catalog key may not contain "." (next-intl namespace separator). */
+function catalogKey(key: string): string {
+  return key.replace(/\./g, "-");
+}
+
+/**
+ * The one sentence a terminal-review line says to the person, in the UI language.
+ * Every surface that lists these lines (the review card, the yellow box, the
+ * pre-download notice, the check row) reads this one function.
+ *
+ * TF-9 (2026-12-23: the notes were English in a German UI):
+ * - `code` (a deterministic check) and `note` (something the pipeline did) carry a
+ *   key: the catalog sentence in the UI language, with the document's words
+ *   (`subjects`) quoted verbatim. A key the catalog lacks reads the generic line,
+ *   never the backend's English `text` (that is the agent's diagnostic).
+ * - `finding` is the final reviewer's own free text: `plain` (written in the
+ *   document's language, R2-5) or its words as written. There is no code to
+ *   localise; it is shown as written, never machine-translated.
+ */
+export function openPointLine(tTR: TerminalReviewT, x: CheckNote): string {
+  if (x.key === "more") return tTR("more", { count: x.count ?? 0 });
+  const subjects = x.subjects ?? [];
+  if (x.kind === "code") {
+    const key = `code.${catalogKey(x.key ?? "")}`;
+    if (x.key && tTR.has(key)) return tTR(key, { term: subjects[0] ?? "", terms: subjects.join(", ") });
+    return tTR("code.generic");
+  }
+  if (x.kind === "note") {
+    const key = `note.${catalogKey(x.key ?? "")}`;
+    if (x.key && tTR.has(key)) return tTR(key, { terms: subjects.map((s) => `„${s}“`).join(" ") });
+    return tTR("note.generic");
+  }
+  return x.plain?.trim() || x.text?.trim() || tTR("findingGeneric");
+}
+
 /**
  * ADR-107 (founder rulings DL-1, DL-3): a download is never refused; the person is
  * informed. These pieces name the open points wherever a download starts — the lasting
@@ -31,16 +72,7 @@ import type { DownloadPoints } from "@/lib/review-groups";
  */
 export function useOpenPointLine(): (x: CheckNote) => string {
   const tTR = useTranslations("ats.terminalReview");
-  return (x: CheckNote): string => {
-    if (x.key === "more") return tTR("more", { count: x.count ?? 0 });
-    if (x.kind === "code") {
-      const key = `code.${(x.key ?? "").replace(/\./g, "-")}`;
-      const subjects = x.subjects ?? [];
-      if (x.key && tTR.has(key)) return tTR(key, { term: subjects[0] ?? "", terms: subjects.join(", ") });
-      return x.text?.trim() ? x.text : tTR("code.generic");
-    }
-    return x.plain?.trim() || x.text?.trim() || tTR("findingGeneric");
-  };
+  return (x: CheckNote): string => openPointLine(tTR, x);
 }
 
 export function OpenPointsList({ points, testid }: { points: CheckNote[]; testid: string }) {

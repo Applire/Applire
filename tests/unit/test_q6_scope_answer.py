@@ -125,7 +125,7 @@ def test_the_carry_forward_keeps_the_stored_answer():
 
 def test_the_prompt_shows_the_answer_and_asks_for_the_shortfall_sentence():
     from applire.prompts.gap_analysis import SYSTEM_PROMPT, build_user_prompt, scope_answers_view
-    from applire.services.gap_inference import PreClassification
+    from applire.services.gap_inference import ExperienceFacts
 
     rules = " ".join(SYSTEM_PROMPT.split())
     assert "copy that WHOLE sentence VERBATIM, first word to final punctuation, never a part of it and never two sentences, into \"stated_limit_quote\"" in rules
@@ -134,7 +134,7 @@ def test_the_prompt_shows_the_answer_and_asks_for_the_shortfall_sentence():
     block = [{"concept": _SCOPE, "kind": "team_size"}]
     view = scope_answers_view(block, _answers())
     assert view == [{"id": ANSWER_ID, "concept": _SCOPE, "statement": ANSWER}]
-    pre = PreClassification(matched=[], inferred_b=[], unresolved=[])
+    pre = ExperienceFacts()
     prompt = build_user_prompt({}, {}, pre, block, scope_answers=view)
     assert "SCOPE ANSWERS (the candidate's own answer" in prompt and ANSWER in prompt
     assert prompt.index("SCOPE ANSWERS (") < prompt.rindex("REQUIREMENTS")

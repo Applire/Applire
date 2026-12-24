@@ -36,6 +36,7 @@ from applire.services.profile.owner import resolve_owner
 from applire.models.session import InterviewSession
 from applire.providers import get_provider
 from applire.providers.llm.base import LLMProvider
+from applire.schemas.session import QuestionPosition
 from applire.schemas.enrich import (
     EnrichActionResponse,
     EnrichRespondRequest,
@@ -45,6 +46,11 @@ from applire.schemas.enrich import (
     GapItem,
 )
 from applire.services.interview.budget import derive_hard_ceiling
+from applire.services.interview.question_position import (
+    bound_position,
+    positions_written,
+    written_entity_ids,
+)
 from applire.services.interview.signals import is_termination_signal
 from applire.services.interview_graph import (
     gap_detector_mode_c,
@@ -120,6 +126,12 @@ async def _active_enrich_session(
     return result.scalars().first()
 
 
+def _position(state: dict, question: str | None) -> QuestionPosition | None:
+    """TF-9 — the position recorded with exactly this question (else None)."""
+    position = bound_position(state, question)
+    return QuestionPosition(**position) if position else None
+
+
 def _resume_response(session: InterviewSession) -> EnrichStartResponse:
     """Re-render the launch payload for an already in-flight enrich session,
     reflecting its current question and gap progress (resume, not restart)."""
@@ -137,6 +149,7 @@ def _resume_response(session: InterviewSession) -> EnrichStartResponse:
         first_question=state.get("current_question", ""),
         gaps=gap_items,
         estimated_questions=len(all_gaps),
+        position=_position(state, state.get("current_question")),
     )
 
 
@@ -306,6 +319,7 @@ async def start_enrich_session(
         first_question=first_question,
         gaps=gap_items,
         estimated_questions=len(gaps),
+        position=_position(state, first_question),
     )
 
 
@@ -386,6 +400,13 @@ async def respond_to_enrich(
             detail=answer_not_saved_detail(),
         )
     updated_profile_data = turn.profile_dict
+    # TF-9 — the receipt of an answer to a question about a position: the work
+    # entries the committed changes were written onto.
+    saved_to = (
+        [QuestionPosition(**p) for p in positions_written(
+            updated_profile_data, written_entity_ids(turn.changes))] or None
+        if bound_position(state, current_question) is not None else None
+    )
 
     # Mark gap addressed if the reconciler applied at least one change.
     # Deliberately NOT `or denial_recorded` — see above: a denial is persisted
@@ -426,6 +447,7 @@ async def respond_to_enrich(
             done=False,
             profile_updated=turn.addressed,
             pending_confirmations=_to_confirmation_prompts(turn.pending_confirmations, lang),
+            saved_to=saved_to,
         )
 
     next_question, done = await _next_question_or_done(
@@ -448,6 +470,8 @@ async def respond_to_enrich(
         gaps=gap_items,
         done=done,
         profile_updated=turn.addressed,
+        position=None if done else _position(state, next_question),
+        saved_to=saved_to,
     )
 
 
@@ -483,7 +507,10 @@ async def skip_gap(
         state.get("na_gaps", []),
         state["skipped_gaps"],
     )
-    return EnrichActionResponse(next_question=next_question, gaps=gap_items, done=done)
+    return EnrichActionResponse(
+        next_question=next_question, gaps=gap_items, done=done,
+        position=None if done else _position(state, next_question),
+    )
 
 
 @router.post("/{session_id}/na", response_model=EnrichActionResponse)
@@ -558,4 +585,7 @@ async def mark_gap_na(
         state["na_gaps"],
         state.get("skipped_gaps", []),
     )
-    return EnrichActionResponse(next_question=next_question, gaps=gap_items, done=done)
+    return EnrichActionResponse(
+        next_question=next_question, gaps=gap_items, done=done,
+        position=None if done else _position(state, next_question),
+    )

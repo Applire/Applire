@@ -226,7 +226,7 @@ async def generate_cover_letter(
     # B3-11 + MD3-5: the notice period typed for THIS letter also goes to the
     # profile when the door asks for it and it differs from the stored value.
     # Written in this transaction (the letter row's commit below carries it).
-    await _save_letter_availability_to_profile(request, profile, db, uid)
+    availability_not_saved = await _save_letter_availability_to_profile(request, profile, db, uid)
 
     # Build pre_gen_inputs for storage
     pre_gen_inputs = {
@@ -315,6 +315,7 @@ async def generate_cover_letter(
         html_url=f"{base_url}/api/cover-letter/{cl.id}/html",
         pdf_url=f"{base_url}/api/cover-letter/{cl.id}/pdf",
         expires_at=cl.expires_at,
+        availability_not_saved=availability_not_saved,
     )
 
 
@@ -327,7 +328,7 @@ async def _save_letter_availability_to_profile(
     profile,
     db: AsyncSession,
     uid: uuid.UUID,
-) -> bool:
+) -> str | None:
     """B3-11 (founder 2026-10-23) + MD3-5: "Auch im Profil speichern".
 
     When ``save_availability_to_profile`` is set and the letter's notice period
@@ -337,24 +338,32 @@ async def _save_letter_availability_to_profile(
     "letter_form"``, a reminder close cleared (a new value, ruling V-4). The same
     value is NOT re-written — a pre-filled field sent back unchanged is no
     re-confirmation, so it must not reset the 90-day staleness clock. Empty →
-    nothing (the letter form never clears the profile). Returns whether it wrote.
+    nothing (the letter form never clears the profile). Returns why a save that was due
+    did not happen, else ``None``.
     """
     if not request.save_availability_to_profile:
-        return False
+        return None
     text = (request.availability or "").strip()
     if not text:
-        return False
+        return None
     stored = (profile.profile_json or {}).get("availability") or {}
     if _availability_key(text) == _availability_key(stored.get("text")):
-        return False
+        return None
     from applire.services.profile import record_availability
+    from applire.services.profile.import_guard import ImportInProgressError
 
-    await record_availability(
-        db, text=text, source="manual_edit", door="letter_form",
-        user_id=uid, commit=False,
-    )
+    try:
+        await record_availability(
+            db, text=text, source="manual_edit", door="letter_form",
+            user_id=uid, commit=False,
+        )
+    except ImportInProgressError as exc:
+        # TF-5: the person's import is running; the letter is written anyway,
+        # the profile keeps its value (refused before anything changed).
+        logger.info("LETTER_AVAILABILITY_SKIPPED_IMPORT_RUNNING user_id=%s", uid)
+        return exc.error_code
     logger.info("LETTER_AVAILABILITY_SAVED user_id=%s", uid)
-    return True
+    return None
 
 
 

@@ -78,6 +78,34 @@ class MergeProposalRequest(BaseModel):
     choice: MergeChoice | None = None
 
 
+class OtherFactsRequest(BaseModel):
+    """TF-6 — the person's answer to the offer of their reply's other facts.
+    Carries no text: the facts come only from the server-held offer."""
+
+    accept: bool
+
+
+class OtherFactsResponse(BaseModel):
+    """TF-6 — what the confirm door did. ``accepted`` false = the offer was
+    dropped, nothing written. On ``accepted`` true the receipt of the interview
+    door the facts went through: ``written`` = the new values as the profile
+    holds them, ``denied_concepts`` = what the statement ruled out,
+    ``no_write_receipt`` = the #763 "nothing was recorded" reason,
+    ``open_questions`` = disputes/questions the statement raised that wait in
+    the profile, ``profile_updated_at`` = the row's basis after the write
+    (``None`` when it did not move)."""
+
+    accepted: bool
+    changes_applied: bool = False
+    written: list[str] = Field(default_factory=list)
+    denied_concepts: list[str] = Field(default_factory=list)
+    no_write_receipt: Literal[
+        "no_write", "no_write_already_known", "no_write_question_only"
+    ] | None = None
+    open_questions: int = 0
+    profile_updated_at: datetime | None = None
+
+
 class CurrentConflict(BaseModel):
     """ADR-099 cl. 11 — the dispute the profile review is asking about now,
     so the reader renders its outcome buttons (``outcomes``) instead of the
@@ -112,6 +140,27 @@ class InterpretedAnswer(BaseModel):
     #: ``outcome`` and ``verifier`` stay null and the UI offers no Undo. The
     #: UI reads THIS field to say "already answered".
     already_answered: bool = False
+    #: TF-6 (ADR-099 cl. 11 am. 2026-12-23) — the reply's OTHER career facts
+    #: (another position, a date, an exam …), each copied verbatim from the
+    #: reply and checked to be written there. Non-empty only after a dispute
+    #: the reply resolved; nothing is saved until the person confirms through
+    #: ``POST /api/session/{id}/other-facts`` (the server holds the offer).
+    other_facts: list[str] = Field(default_factory=list)
+
+
+class QuestionPosition(BaseModel):
+    """TF-9 (founder ruling 2026-12-23) — the work entry a
+    question is about, or an answer was saved to; set by code from the vault
+    (``services/interview/question_position.py``), never by the model. The web
+    client renders it as a fixed line above the question ("Zu deiner Stelle:
+    {role} bei {company} ({period})"); an agent shows it the same way."""
+
+    entry_id: str | None = None
+    role: str = ""
+    company: str = ""
+    start_date: str | None = None
+    end_date: str | None = None
+    is_current: bool | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -152,6 +201,9 @@ class SessionCreateResponse(BaseModel):
     # the lead-in above the chips; ``[]`` = plain lead-in, null = no lead-in data.
     choice_asks: list[str | None] | None = None
     choice_unmentioned: list[str] | None = None
+    # TF-9 (additive, optional) — the position the first question is about;
+    # null when it is not about one position.
+    position: QuestionPosition | None = None
     resumed: bool = False  # True only when resuming an in-progress session the
     # user has already answered at least one question in (drives the "welcome
     # back" banner). A freshly created/idempotently-returned session is False.
@@ -283,6 +335,12 @@ class SessionMessageResponse(BaseModel):
     # the lead-in above the chips; ``[]`` = plain lead-in, null = no lead-in data.
     choice_asks: list[str | None] | None = None
     choice_unmentioned: list[str] | None = None
+    # TF-9 (additive, optional) — the position the next ``question`` is about
+    # (null when it is not about one position), and, on a turn that answered a
+    # question about a position, the work entries this answer was saved to
+    # (read from the committed changes; null when nothing was saved on one).
+    position: QuestionPosition | None = None
+    saved_to: list[QuestionPosition] | None = None
     # Populated when complete=True
     reason: Literal["gaps_resolved", "user_ended", "max_questions_reached"] | None = None
     # RULING 787:L7 — set on EVERY turn since Hazelnut b3 (not only on
@@ -355,6 +413,8 @@ class SessionStateResponse(BaseModel):
     questions_asked: int
     hard_ceiling: int
     current_question: str | None  # None if session is complete
+    # TF-9 — the position ``current_question`` is about (agent recovery).
+    current_position: QuestionPosition | None = None
     gaps_remaining: int
     completeness_score: float
     created_at: datetime

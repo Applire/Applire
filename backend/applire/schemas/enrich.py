@@ -20,7 +20,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from applire.schemas.session import ConfirmationPrompt
+from applire.schemas.session import ConfirmationPrompt, QuestionPosition
 
 
 class EnrichStartRequest(BaseModel):
@@ -40,6 +40,8 @@ class EnrichStartResponse(BaseModel):
     first_question: str
     gaps: list[GapItem]
     estimated_questions: int
+    # TF-9 (additive) — the position the question is about, set by code.
+    position: QuestionPosition | None = None
 
 
 class EnrichRespondRequest(BaseModel):
@@ -54,6 +56,11 @@ class EnrichRespondResponse(BaseModel):
     # The reconciler flagged an ambiguity it will not guess (US185). When set,
     # next_question carries the confirmation question and these carry the options.
     pending_confirmations: list[ConfirmationPrompt] | None = None
+    # TF-9 (additive) — the position ``next_question`` is about, and the work
+    # entries this answer was saved to (read from the committed changes; null
+    # when nothing was saved on one).
+    position: QuestionPosition | None = None
+    saved_to: list[QuestionPosition] | None = None
 
 
 class EnrichActionResponse(BaseModel):
@@ -61,3 +68,4 @@ class EnrichActionResponse(BaseModel):
     next_question: str | None
     gaps: list[GapItem]
     done: bool
+    position: QuestionPosition | None = None  # TF-9

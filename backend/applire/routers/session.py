@@ -42,6 +42,8 @@ from applire.schemas.session import (
     SessionCreateRequest,
     SessionCreateResponse,
     MergeProposalRequest,
+    OtherFactsRequest,
+    OtherFactsResponse,
     ProfileReviewRequest,
     SessionMessageRequest,
     SessionMessageResponse,
@@ -58,9 +60,11 @@ from applire.schemas.profile import MergeProposalResponse
 from applire.services.session import (
     GapNotAskableError,
     NoFigureNotOffered,
+    NoPendingFacts,
     OutcomeNotOffered,
     OutcomeRequired,
     UnknownRequirement,
+    answer_other_facts,
     create_profile_review_session,
     create_session,
     get_session_state,
@@ -246,6 +250,50 @@ async def post_merge_proposal(
     except Exception as exc:
         raise internal_server_error(exc, where="session.merge_proposal", logger=logger)
     return MergeProposalResponse.from_proposal(p)
+
+
+@router.post(
+    "/{session_id}/other-facts",
+    response_model=OtherFactsResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def post_other_facts(
+    session_id: uuid.UUID,
+    body: OtherFactsRequest,
+    db: AsyncSession = Depends(get_db),
+    provider: LLMProvider = Depends(_get_provider),
+    user: User = Depends(require_user),
+) -> OtherFactsResponse:
+    """TF-6 (ADR-099 cl. 11 am. 2026-12-23) — yes/no to the other facts a
+    typed dispute reply carried. The facts are the session's held offer; the
+    body carries none. Yes = the interview door writes them as the person's
+    statement; no = dropped. No offer → 409 ``no_pending_facts``."""
+    try:
+        return await answer_other_facts(session_id, body.accept, db, provider, user_id=user.id)
+    except NoPendingFacts:
+        # Before the LookupError arm (it is one).
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail={"error_code": "no_pending_facts"}
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except ReconcileFailedError:
+        # R2-13 — nothing was committed; the offer stays, the same yes can be resent.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=answer_not_saved_detail(),
+        )
+    except LLMTimeoutError as exc:
+        raise HTTPException(status_code=status.HTTP_504_GATEWAY_TIMEOUT, detail=str(exc))
+    except LLMRateLimitError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+    except LLMProviderUnavailableError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=_provider_unavailable_detail(),
+        )
+    except Exception as exc:
+        raise internal_server_error(exc, where="session.post_other_facts", logger=logger)
 
 
 @router.post(

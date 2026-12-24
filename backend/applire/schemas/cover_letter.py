@@ -119,6 +119,10 @@ class CoverLetterGenerateResponse(BaseModel):
     html_url: str
     pdf_url: str
     expires_at: datetime
+    #: ADR-063 am. 2026-12-23 (additive): ``import_in_progress`` when the notice
+    #: period should also have gone to the profile and an import was running. The
+    #: letter is written; the profile keeps its value.
+    availability_not_saved: Optional[str] = None
 
 
 class CoverLetterStatusResponse(BaseModel):

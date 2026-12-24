@@ -251,8 +251,9 @@ def test_every_mcp_tool_that_builds_a_provider_is_admitted():
             else:
                 assert admits == "model_work", name
     # + propose_figure_out (RULING M-13: an edit and a reviewer call); + take_out_point
-    # (SG2-F: the web card's removal rewrite at the agent door)
-    assert sum(1 for a in tools.values() if a) == 13
+    # (SG2-F: the web card's removal rewrite at the agent door); + answer_other_facts
+    # (TF-6: the yes to a dispute reply's other facts runs the interview door)
+    assert sum(1 for a in tools.values() if a) == 14
 
 
 @pytest.mark.asyncio

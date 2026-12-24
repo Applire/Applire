@@ -109,7 +109,7 @@ async function setupCompleteJourney(page: Page): Promise<string> {
   if (!completionVisible) {
     await page.getByTestId('done-button').click();
     await expect(page.getByTestId('done-confirm')).toBeVisible();
-    await page.getByRole('button', { name: /End interview/i }).click();
+    await page.getByRole('button', { name: /End follow-up questions/i }).click();
   }
   await expect(page.getByTestId('completion-screen')).toBeVisible({
     timeout: 30000,

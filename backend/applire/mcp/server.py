@@ -121,6 +121,7 @@ _REPLY_UNREADABLE = (
     "The AI provider's reply could not be read — retry the same call."
 )
 from applire.services.profile.commit import StaleEditError, VaultWriteRevertedError
+from applire.services.profile.import_guard import ImportInProgressError
 from applire.models.application import UserStatus
 from applire.models.cover_letter import GeneratedCoverLetter
 from applire.models.cv import GeneratedCV
@@ -176,7 +177,7 @@ MAX_CV_BYTES = 10 * 1024 * 1024  # 10 MB pre-encode cap (ADR-010 amendment)
 # 2026-08-25 while the document it returned said 2026-07-25. An agent that
 # caches by version could not tell it had a stale document. Pinned in both
 # directions by `test_guide_version_matches_the_guides_own_revision_line`.
-GUIDE_VERSION = "2026-12-01"
+GUIDE_VERSION = "2026-12-23"
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -296,6 +297,9 @@ def _agent_call(fn):
                 return await _agent_call_body(fn, args, kwargs)
         except McpError:
             raise
+        except ImportInProgressError as exc:
+            # ADR-063 amended 2026-12-23 (TF-5): the person's import is running.
+            raise invalid_input(str(exc))
         except Exception as exc:
             # Error detail hardening: an exception a tool body (or the pin's
             # refresh) let escape would otherwise reach the agent as its raw
@@ -1466,6 +1470,44 @@ async def send_message(session_id: str, message: str, no_figure: bool = False) -
         except Exception as exc:
             raise internal_unexpected(exc, where="send_message")
     return _marked(result.model_dump(mode="json"), "session")
+
+
+@agent_tool(
+    admits="model_work",
+    description=(
+        "Answer send_message's interpreted.other_facts: show them to the person, "
+        "ask whether to add them to their profile, pass their yes/no as accept. "
+        "Never decide for them. Returns the receipt."
+    )
+)
+async def answer_other_facts(session_id: str, accept: bool) -> dict:
+    """TF-6 (ADR-099 cl. 11 am. 2026-12-23; ADR-054 parity) — the agent form of
+    the review card's „Übernehmen“ / „Nicht übernehmen“: the same service as
+    ``POST /api/session/{id}/other-facts``. The facts come from the session's
+    held offer only; this tool carries no text."""
+    sid = _parse_uuid(session_id, "session_id")
+    provider = get_provider()
+    uid = await _current_user_id()
+    async with get_db() as db:
+        await _owned(db, InterviewSession, sid, "interview session")
+        try:
+            result = await session_svc.answer_other_facts(
+                sid, bool(accept), db, provider, user_id=uid
+            )
+        except session_svc.NoPendingFacts:
+            raise invalid_input(
+                "no_pending_facts: this session holds no other facts to answer "
+                "(none were offered, or they were already answered)."
+            )
+        except LookupError as exc:
+            raise not_found(str(exc))
+        except ReconcileFailedError:
+            raise internal(_ANSWER_NOT_SAVED)
+        except ownership.OwnedNotFound:
+            raise  # foreign = missing: the wrapper answers not_found (S-10)
+        except Exception as exc:
+            raise internal_unexpected(exc, where="answer_other_facts")
+    return result.model_dump(mode="json")
 
 
 @agent_tool(

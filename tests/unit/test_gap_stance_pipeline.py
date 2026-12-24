@@ -182,7 +182,7 @@ async def test_denial_reaches_the_gap_llm_only_inside_the_labeled_section(db, se
     )
     i_profile = prompt.index("CANDIDATE PROFILE:")
     i_stmts = prompt.index("CANDIDATE INTERVIEW STATEMENTS")
-    i_pre = prompt.index("PRE-CLASSIFICATION:")
+    i_pre = prompt.index("EXPERIENCE FACTS")
     assert i_profile < i_stmts < i_pre
     assert _DENIAL not in prompt[i_profile:i_stmts], (
         "the denial must not sit unlabeled inside the CANDIDATE PROFILE dump"

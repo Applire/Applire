@@ -516,13 +516,19 @@ def test_md_q5_the_kind_question_is_per_role_with_the_fixed_options():
     q = leadership_kind_question(by_id[LEADERSHIP_KIND_ID], "de")
     # Q3-2 (Sorbet wave 2b): the stored size is confirmed in the same question,
     # and every chip carries it.
-    assert q == {"question": "Bei Weberit Kunststofftechnik GmbH stehen im Profil 38 Personen – stimmt das? "
+    # TF-9: the position is named in the text and carried as ``position``.
+    assert q == {"question": "Zu deiner Stelle als Produktionsleiter bei Weberit Kunststofftechnik GmbH "
+                             "stehen im Profil 38 Personen – stimmt das? "
                              "War das disziplinarische Führung (Personalverantwortung) oder fachliche "
                              "Anleitung? Wenn die Zahl nicht stimmt, ändere sie in deiner Antwort.",
                  "choices": ["Disziplinarisch (Personalverantwortung) – 38 Personen",
-                             "Fachliche Anleitung – 38 Personen", "Beides – 38 Personen"]}
+                             "Fachliche Anleitung – 38 Personen", "Beides – 38 Personen"],
+                 "position": {"entry_id": "w1", "role": "Produktionsleiter",
+                              "company": "Weberit Kunststofftechnik GmbH", "start_date": None,
+                              "end_date": None, "is_current": None}}
     assert leadership_kind_question(by_id[f"{LEADERSHIP_KIND_ID}-2"], "de")["question"].startswith(
-        "Bei Rasselstein Umformtechnik GmbH stehen im Profil 14 Personen – stimmt das?")
+        "Zu deiner Stelle als Schichtleiter bei Rasselstein Umformtechnik GmbH stehen im Profil "
+        "14 Personen – stimmt das?")
     en = leadership_kind_question(by_id[LEADERSHIP_KIND_ID], "en")
     assert en["choices"] == [OPTION_LABELS["en"][o] + " – 38 people" for o in ("disciplinary", "functional", "both")]
     assert en["choices"] == ["Disciplinary (line management) – 38 people", "Functional guidance – 38 people",
@@ -537,10 +543,11 @@ def test_md_q5_the_kind_question_quotes_the_persons_bullet():
     cluster = {"id": "leadership-kind", "kind": "leadership_kind",
                "entry": {"entry_id": "w1", "company": "Weberit", "team_size": 38, "said": f" {said} "}}
     assert leadership_kind_question(cluster, "de")["question"] == (
-        f"Du schreibst: »{said}«. Im Profil stehen 38 Personen – stimmt das? War das disziplinarische "
+        f"Zu deiner Stelle bei Weberit schreibst du: »{said}«. Im Profil stehen 38 Personen – stimmt das? War das disziplinarische "
         "Führung (Personalverantwortung) oder fachliche Anleitung? Wenn die Zahl nicht stimmt, "
         "ändere sie in deiner Antwort.")
-    assert leadership_kind_question(cluster, "en")["question"].startswith(f"You write: “{said}”.")
+    assert leadership_kind_question(cluster, "en")["question"].startswith(
+        f"For your position at Weberit, you write: “{said}”.")
 
 
 @pytest.mark.asyncio
@@ -563,7 +570,8 @@ async def test_a_full_interview_asks_scope_then_kind_and_each_turn_advances(db):
     ):
         r1 = await send_message(created.session_id, "Direkt 38, vertretungsweise 90.", db, provider)
         assert r1.complete is False
-        assert r1.question.startswith("Bei Weberit Kunststofftechnik GmbH stehen im Profil 38 Personen – stimmt das?")
+        assert r1.question.startswith("Zu deiner Stelle als Produktionsleiter bei Weberit Kunststofftechnik GmbH "
+                                      "stehen im Profil 38 Personen – stimmt das?")
         r2 = await send_message(created.session_id, "Disziplinarisch, über drei Schichtleiter.", db, provider)
     assert r2.complete is True
 

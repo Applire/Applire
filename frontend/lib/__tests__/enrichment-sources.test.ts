@@ -73,7 +73,7 @@ describe("enrichment source label map (US256)", () => {
   });
 
   it("agent_interview labels are the agreed wording", () => {
-    expect(sourcesNamespace(de as Catalog)["agent_interview"]).toBe("Agent-Interview");
-    expect(sourcesNamespace(en as Catalog)["agent_interview"]).toBe("Agent interview");
+    expect(sourcesNamespace(de as Catalog)["agent_interview"]).toBe("Antworten auf Rückfragen (über deinen KI-Assistenten)");
+    expect(sourcesNamespace(en as Catalog)["agent_interview"]).toBe("Answers to follow-up questions (via your AI assistant)");
   });
 });

@@ -64,6 +64,12 @@ interface MobileCommandBarProps {
    */
   openCount?: number | null;
   /**
+   * TF-9 (2026-12-23): what `openCount` counts — `decide` = the points to
+   * decide (the header's and the yellow box's number, red), `look` = rows only to
+   * look at (neutral). Default `decide`, the pre-TF-9 meaning.
+   */
+  openKind?: "decide" | "look";
+  /**
    * T-1 (ADR-081 cl. 7 amended 2026-10-22): when group 1 is clean, the number of
    * points that need a decision (`decisionCount`) — shown amber. Neither → no
    * badge: never the passed-check count (UX audit 2026-10-20: a green "33" read
@@ -107,6 +113,7 @@ export function MobileCommandBar({
   openFineTuneNonce,
   suspended = false,
   openCount = null,
+  openKind = "decide",
   decisionCount = null,
   onLeaveFineTune,
 }: MobileCommandBarProps) {
@@ -181,8 +188,12 @@ export function MobileCommandBar({
           {openCount !== null && openCount > 0 ? (
             <span
               data-testid="command-ats-open-badge"
-              aria-label={tReview("verdictFindings", { count: openCount })}
-              className="absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 flex items-center justify-center rounded-full bg-critical-container text-critical text-[11px] font-bold border border-surface-bright"
+              data-kind={openKind}
+              aria-label={tReview(openKind === "look" ? "delivery.headlineLook" : "delivery.headlineDecide", { count: openCount })}
+              title={tReview(openKind === "look" ? "delivery.headlineLook" : "delivery.headlineDecide", { count: openCount })}
+              className={`absolute -top-1.5 -right-1.5 min-w-5 h-5 px-1 flex items-center justify-center rounded-full text-[11px] font-bold border border-surface-bright ${
+                openKind === "look" ? "bg-surface-container-high text-on-surface-variant" : "bg-critical-container text-critical"
+              }`}
             >
               {openCount}
             </span>

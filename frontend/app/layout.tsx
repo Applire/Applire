@@ -36,7 +36,17 @@ export const metadata: Metadata = {
   // display mode, so the apple-* hints below are the only home-screen affordance
   // Safari has — and iOS has no `share_target` at all (ADR-050 amendment 4b's
   // recorded platform limit; `?jd_url=` is the substitute there).
-  icons: { apple: "/icons/apple-touch-icon.png" },
+  // The tab icon: an explicit `icons` object replaces Next's file-based
+  // `app/icon.png` link, so the page shipped without any <link rel="icon">
+  // (2026-12-23). `app/favicon.ico` answers the browser's
+  // default /favicon.ico request, which was a 404.
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
   appleWebApp: { capable: true, title: "Applire", statusBarStyle: "default" },
 };
 

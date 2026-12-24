@@ -225,6 +225,23 @@ def apply_overrides_to_tailored(
 # ---------------------------------------------------------------------------
 
 
+async def _render_language(record: GeneratedCV, db: AsyncSession, owner: uuid.UUID) -> str:
+    """The language the CV's template renders its chrome in (#4, ADR-038): the
+    record's PINNED language (E054 clause 3b), else the seam for a pre-migration row.
+    One helper, so the section editor names a section with the heading the preview
+    prints (TF-9) and the re-render below uses the same language."""
+    lang = record.document_language
+    if lang:
+        return lang
+    from applire.models.job import JobAnalysis
+    from applire.services.application import get_application_for_job
+    from applire.utils.language_detection import resolve_document_language
+
+    job = await db.get(JobAnalysis, record.job_analysis_id)
+    application = await get_application_for_job(record.job_analysis_id, owner, db)
+    return resolve_document_language(application, job) if job else "de"
+
+
 async def get_cv_sections(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID | None = None) -> CVSectionsResponse:
     """Load sections + overrides + gap hints for a CV.
 
@@ -262,6 +279,11 @@ async def get_cv_sections(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.U
 
     # Build section items
     sections: list[SectionItem] = []
+    # TF-9 (2026-12-23): the static sections carry the heading the document
+    # prints — the UI said "Einleitung" beside a preview headed "Profile".
+    from applire.templates.labels import cv_labels
+
+    headings = cv_labels(await _render_language(record, db, owner))
 
     # Introduction
     intro_content = overrides.get("introduction", snapshot.introduction)
@@ -272,6 +294,7 @@ async def get_cv_sections(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.U
             content=intro_content,
             has_override="introduction" in overrides,
             gaps=gap_map.get("introduction", []),
+            heading=headings["summary"],
         )
     )
 
@@ -299,6 +322,7 @@ async def get_cv_sections(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.U
             content=skills_content,
             has_override="skills" in overrides,
             gaps=gap_map.get("skills", []),
+            heading=headings["skills"],
         )
     )
 
@@ -427,17 +451,7 @@ async def patch_cv_section(
     # pin (pre-migration row) falls back to the seam.
     from applire.templates.labels import cv_labels
 
-    lang = record.document_language
-    if not lang:
-        from applire.models.job import JobAnalysis
-        from applire.services.application import get_application_for_job
-        from applire.utils.language_detection import resolve_document_language
-
-        job = await db.get(JobAnalysis, record.job_analysis_id)
-        application = await get_application_for_job(
-            record.job_analysis_id, owner, db
-        )
-        lang = resolve_document_language(application, job) if job else "de"
+    lang = await _render_language(record, db, owner)
     # #759 (ruling E5-2): same render-context step as cv.get_cv_html.
     from applire.services.cv import localize_languages
 

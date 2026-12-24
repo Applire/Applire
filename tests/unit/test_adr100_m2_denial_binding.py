@@ -47,7 +47,7 @@ from applire.prompts.gap_analysis import (
 from applire.services.cross_document import select_jd_relevant_limits
 from applire.services.gap import _apply_floors_to_merged, ledger_input_from_classification
 from applire.services.gap_coverage import _is_declined
-from applire.services.gap_inference import PreClassification
+from applire.services.gap_inference import ExperienceFacts
 from applire.services.keyword_ledger import (
     DENIED_BY_KEY,
     DENIED_EVIDENCE,
@@ -366,9 +366,9 @@ def test_the_classifier_sees_the_active_denials_with_their_ids():
     prompt = build_user_prompt(
         {"required_skills": ["Reference designs"], "nice_to_have_skills": [], "keywords": []},
         profile,
-        PreClassification(),
+        ExperienceFacts(),
     )
-    block = prompt.split("RECORDED DENIALS", 1)[1].split("PRE-CLASSIFICATION")[0]
+    block = prompt.split("RECORDED DENIALS", 1)[1].split("EXPERIENCE FACTS")[0]
     assert json.dumps("参考设计", ensure_ascii=False) in block
     assert "Kubernetes" not in prompt  # a withdrawn record is never shown
     profile_block = prompt.split("CANDIDATE PROFILE:")[1].split("RECORDED DENIALS")[0]
@@ -379,7 +379,7 @@ def test_no_block_without_a_live_denial():
     prompt = build_user_prompt(
         {"required_skills": ["Reference designs"], "nice_to_have_skills": [], "keywords": []},
         {**VAULT, "metadata": {"denied_concepts": []}},
-        PreClassification(),
+        ExperienceFacts(),
     )
     assert "RECORDED DENIALS" not in prompt
 

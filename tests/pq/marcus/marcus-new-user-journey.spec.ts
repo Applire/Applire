@@ -190,7 +190,7 @@ test.describe('Full Interview Mode', () => {
     await page.getByTestId('done-button').click();
     await expect(page.getByTestId('done-confirm')).toBeVisible();
     // Click "End interview" button inside the confirmation
-    await page.getByRole('button', { name: /End interview/i }).click();
+    await page.getByRole('button', { name: /End follow-up questions/i }).click();
 
     // Completion screen must appear
     await expect(page.getByTestId('completion-screen')).toBeVisible({ timeout: 30000 });
@@ -219,7 +219,7 @@ test.describe('Full Interview Mode', () => {
     // End early to reach completion screen quickly
     await page.getByTestId('done-button').click();
     await expect(page.getByTestId('done-confirm')).toBeVisible();
-    await page.getByRole('button', { name: /End interview/i }).click();
+    await page.getByRole('button', { name: /End follow-up questions/i }).click();
     await expect(page.getByTestId('completion-screen')).toBeVisible({ timeout: 30000 });
 
     // Click CTA
@@ -269,7 +269,7 @@ test.describe('Full Interview Mode', () => {
     await page.getByTestId('send-button').click();
 
     await expect(page.getByTestId('completion-screen')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('heading', { name: /Interview complete — (every topic discussed|no requirement open)/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Follow-up questions finished: (all topics covered|no requirement left open)/i })).toBeVisible();
     await expect(page.getByTestId('completion-open-count')).toBeVisible();
   });
 
@@ -313,7 +313,7 @@ test.describe('Full Interview Mode', () => {
     await page.getByTestId('send-button').click();
 
     await expect(page.getByTestId('completion-screen')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByRole('heading', { name: /Interview Limit Reached/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Question limit reached/i })).toBeVisible();
   });
 
   // 19.8 — cultural sensitivity badge for category B questions

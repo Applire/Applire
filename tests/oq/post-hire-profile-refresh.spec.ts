@@ -103,17 +103,17 @@ test.describe("Post-Hire Profile Refresh", () => {
     await page.goto("/profile/upload");
 
     // Both cards should be visible
-    await expect(page.getByRole("heading", { name: /Add a CV or role/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Add to your profile/i })).toBeVisible();
     await expect(page.getByText(/Upload a new CV/i)).toBeVisible();
-    await expect(page.getByText(/I started a new role/i)).toBeVisible();
+    await expect(page.getByText(/Add work experience/i)).toBeVisible();
   });
 
-  test("clicking 'I started a new role' navigates to the manual form", async ({ page }) => {
+  test("clicking 'Add work experience' navigates to the manual form", async ({ page }) => {
     await installMocks(page);
     await page.goto("/profile/upload");
 
-    // Click the "I started a new role" card
-    await page.getByText(/I started a new role/i).click();
+    // Click the "Add work experience" card
+    await page.getByText(/Add work experience/i).click();
 
     // Should navigate to /profile/upload?action=add-role&source=manual
     await expect(page).toHaveURL(/\/profile\/upload\?action=add-role&source=manual/);

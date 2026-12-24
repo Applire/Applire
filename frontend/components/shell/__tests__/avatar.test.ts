@@ -14,3 +14,11 @@ describe("avatar", () => {
     expect(avatarInitials(null, "anna@example.org")).toBe("A");
   });
 });
+
+describe("avatar skips academic titles (2026-12-23)", () => {
+  it("builds initials from the name, not the title", () => {
+    expect(avatarInitials("Dr. Anna Muster")).toBe("AM");
+    expect(avatarInitials("Prof. Dr.-Ing. Jan Kühn")).toBe("JK");
+    expect(avatarLetter("Dr. Anna Muster")).toBe("A");
+  });
+});

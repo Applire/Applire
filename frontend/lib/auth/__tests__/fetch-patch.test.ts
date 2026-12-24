@@ -198,3 +198,44 @@ describe("installAuthFetch — log-consent refusals (ADR-096 amended 2026-11-18)
     expect(((await res.json()) as { detail: { error_code: string } }).detail.error_code).toBe("log_consent_required");
   });
 });
+
+describe("installAuthFetch — import-in-progress refusals (TF-5)", () => {
+  let count = 0;
+  const onEvent = () => {
+    count += 1;
+  };
+  beforeEach(() => {
+    resetAuthFetchStateForTests();
+    setLocation("/profile");
+    count = 0;
+    window.addEventListener("applire:import-in-progress", onEvent);
+  });
+  afterEach(() => {
+    window.removeEventListener("applire:import-in-progress", onEvent);
+    window.fetch = realFetch;
+    Object.defineProperty(window, "location", { configurable: true, value: realLocation });
+  });
+  function install(res: Response) {
+    window.fetch = vi.fn(async () => res) as unknown as typeof fetch;
+    installAuthFetch();
+  }
+
+  it("dispatches on 409 import_in_progress and leaves the body readable", async () => {
+    install(jsonResponse(409, { detail: { error_code: "import_in_progress", message: "x" } }));
+    const res = await window.fetch("/api/profile/availability", { method: "PUT" });
+    await flush();
+    expect(count).toBe(1);
+    expect(((await res.json()) as { detail: { error_code: string } }).detail.error_code).toBe("import_in_progress");
+  });
+
+  it("stays quiet for the stale-edit 409 and for other codes", async () => {
+    install(jsonResponse(409, { detail: { error: "stale_edit", current: {} } }));
+    await window.fetch("/api/profile/skills", { method: "PATCH" });
+    await flush();
+    window.fetch = realFetch;
+    install(jsonResponse(409, { detail: { error_code: "provider_key_required" } }));
+    await window.fetch("/api/cv/generate");
+    await flush();
+    expect(count).toBe(0);
+  });
+});

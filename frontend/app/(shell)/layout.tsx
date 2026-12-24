@@ -25,9 +25,10 @@ import { LegalFooter } from "@/components/legal/LegalFooter";
 import { ProviderKeyBanner, ProviderKeyDialog } from "@/components/shell/ProviderKeyNotices";
 import { ShellUserProvider } from "@/components/shell/ShellUserContext";
 import { LogConsentDialog } from "@/components/log-consent/LogConsentDialog";
+import { ImportInProgressNotice } from "@/components/shell/ImportInProgressNotice";
 import { TestPlanNotices } from "@/components/plan/TestPlanNotices";
 import { loginPathFor, useCurrentUser } from "@/lib/auth";
-import { needsConsent } from "@/lib/log-consent";
+import { useConsentFirst } from "@/components/log-consent/useConsentFirst";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
 
@@ -39,12 +40,12 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "d
  * shows its own load errors.
  */
 export default function ShellLayout({ children }: { children: React.ReactNode }) {
-  const { status, authState, user } = useCurrentUser();
+  const { status, authState } = useCurrentUser();
   const router = useRouter();
   const pathname = usePathname();
   const [userName, setUserName] = useState<string | null>(null);
   // Board B2: at LOG_LEVEL=DEBUG a person without a current consent answers first.
-  const consentFirst = status === "authenticated" && needsConsent(user?.log_consent);
+  const consentFirst = useConsentFirst();
   const ready = (status === "authenticated" && !consentFirst) || status === "error";
 
   useEffect(() => {
@@ -55,12 +56,6 @@ export default function ShellLayout({ children }: { children: React.ReactNode })
     }
     router.replace(loginPathFor({ pathname: pathname ?? "/", search: window.location.search }));
   }, [status, authState?.setup_required, pathname, router]);
-
-  useEffect(() => {
-    if (!consentFirst) return;
-    const here = `${pathname ?? "/"}${window.location.search}`;
-    router.replace(here === "/" ? "/log-consent" : `/log-consent?next=${encodeURIComponent(here)}`);
-  }, [consentFirst, pathname, router]);
 
   useEffect(() => {
     if (!ready) return;
@@ -86,6 +81,7 @@ export default function ShellLayout({ children }: { children: React.ReactNode })
         <ProviderKeyBanner />
         <ProviderKeyDialog />
         <LogConsentDialog />
+        <ImportInProgressNotice />
         <TestPlanNotices />
         <div className="flex flex-1 min-h-0 overflow-hidden">
           <AppSidebar userName={userName} />

@@ -47,6 +47,7 @@ import {
   type PostingTermsState,
 } from "@/lib/posting-terms";
 import { ChoiceLeadIn, choiceButtonLabel } from "@/components/interview/ChoiceLeadIn";
+import { PositionLine, SavedToLine, type QuestionPosition } from "@/components/interview/PositionLine";
 import { isPastInterview, reopenedSummarySessionId } from "@/components/interview/reopened-summary";
 import { UnsavedEditDialog } from "@/components/document/UnsavedEditDialog";
 import { useUnsavedDraftGuard, type GuardedNav } from "@/components/document/useUnsavedDraftGuard";
@@ -108,6 +109,8 @@ interface SessionCreateResponse {
   // profile mention (lead-in); both optional, additive (ADR-095).
   choice_asks?: (string | null)[] | null;
   choice_unmentioned?: string[] | null;
+  // TF-9 — the position the question is about (set by code; null otherwise).
+  position?: QuestionPosition | null;
   // #856 (M-5a) — the backend's word on whether the "no figure" chip belongs under this question.
   no_figure_allowed?: boolean | null;
   // #856 delivery finding 9 — a session resumed while it waits on a confirmation.
@@ -171,6 +174,10 @@ interface MessageResponse {
   // #763 — the turn stated something and wrote nothing: the receipt's reason
   // (the same item the profile's Health hub shows). Absent/null = no receipt.
   no_write_receipt?: string | null;
+  // TF-9 — the position the next question is about, and where the answer to
+  // a question about a position was saved (read from the committed changes).
+  position?: QuestionPosition | null;
+  saved_to?: QuestionPosition[] | null;
 }
 
 /** One cluster-tracker row's state. `resolved` keeps its pre-ADR-089 meaning
@@ -235,6 +242,9 @@ interface Message {
   receipt?: string | null;
   // #856 — what the "no figure" chip recorded for this answer.
   noFigure?: NoFigureRecorded | null;
+  // TF-9 — a question's position (assistant) / where the answer was saved (user).
+  position?: QuestionPosition | null;
+  savedTo?: QuestionPosition[] | null;
 }
 
 interface CompletionData {
@@ -678,6 +688,8 @@ export default function InterviewPage({
   const [noFigureAllowed, setNoFigureAllowed] = useState(false);
   const [noFigureOn, setNoFigureOn] = useState(false);
   const [lastNoFigure, setLastNoFigure] = useState<NoFigureRecorded | null>(null);
+  // TF-9 — where the last answer to a question about a position was saved.
+  const [lastSavedTo, setLastSavedTo] = useState<QuestionPosition[] | null>(null);
   const [matchScore, setMatchScore] = useState<number | null>(null);
   // 783:195 — the finished interview's session, when the page is reopened later.
   const [reopenedSessionId, setReopenedSessionId] = useState<string | null>(null);
@@ -752,7 +764,13 @@ export default function InterviewPage({
           (sessionData.questions_asked ?? 1) <= 1 &&
           !seenThisSession("interview-intro", sessionData.session_id),
       );
-      setMessages([{ role: "assistant", content: sessionData.question ?? sessionData.first_question }]);
+      setMessages([
+        {
+          role: "assistant",
+          content: sessionData.question ?? sessionData.first_question,
+          position: sessionData.position ?? null,
+        },
+      ]);
       setChoices(sessionData.choices ?? null);
       setChoiceAsks(sessionData.choice_asks ?? null);
       setChoiceUnmentioned(sessionData.choice_unmentioned ?? null);
@@ -857,6 +875,7 @@ export default function InterviewPage({
     setPendingConflicts([]);
     setPendingConfirmations([]);
     setLastReceipt(null);
+    setLastSavedTo(null);
     // #856 — the chip rides this one turn only; it is off again after each send.
     const sendNoFigure = noFigureOn && noFigureAllowed;
     setNoFigureOn(false);
@@ -892,6 +911,14 @@ export default function InterviewPage({
         );
       }
 
+      if (data.saved_to?.length) {
+        const savedTo = data.saved_to;
+        setLastSavedTo(savedTo);
+        setMessages((prev) =>
+          prev.map((m, i) => (i === prev.length - 1 && m.role === "user" ? { ...m, savedTo } : m)),
+        );
+      }
+
       const cc = data.cluster_coverage;
       if (cc?.cluster_id) {
         setTurnCoverage((prev) => ({ ...prev, [cc.cluster_id]: cc }));
@@ -910,7 +937,7 @@ export default function InterviewPage({
         });
       } else {
         const nextQ = data.question ?? "";
-        setMessages((prev) => [...prev, { role: "assistant", content: nextQ }]);
+        setMessages((prev) => [...prev, { role: "assistant", content: nextQ, position: data.position ?? null }]);
         // #787 L7 (V): the server counts gap questions only and sends the
         // count on every turn — a confirmation / skill-merge turn does not
         // move it. Count client-side only against an older server.
@@ -1143,6 +1170,11 @@ export default function InterviewPage({
         <Card className="p-8 text-center">
           {/* #763 — the final answer's receipt must survive the completion
               screen, or the last turn reads as "nothing changed". */}
+          {lastSavedTo && (
+            <div className="text-left">
+              <SavedToLine positions={lastSavedTo} live className="mb-3 px-1" />
+            </div>
+          )}
           {lastReceipt && (
             <div className="text-left">
               <NoWriteReceipt answer={lastReceipt.answer} reason={lastReceipt.reason} />
@@ -1258,7 +1290,9 @@ export default function InterviewPage({
   // Interview screen (19.1) — split-screen layout
   // -------------------------------------------------------------------------
 
-  const currentQuestion = messages.filter((m) => m.role === "assistant").at(-1)?.content ?? "";
+  const currentAssistant = messages.filter((m) => m.role === "assistant").at(-1);
+  const currentQuestion = currentAssistant?.content ?? "";
+  const currentPosition = currentAssistant?.position ?? null;
   const exchangeCount = messages.length - 1;
 
   return (
@@ -1351,6 +1385,7 @@ export default function InterviewPage({
           {lastNoFigure && (
             <NoFigureReceiptLine receipt={lastNoFigure} live className="mb-3 px-1" />
           )}
+          {lastSavedTo && <SavedToLine positions={lastSavedTo} live className="mb-3 px-1" />}
           {lastReceipt && <NoWriteReceipt answer={lastReceipt.answer} reason={lastReceipt.reason} />}
 
           {/* Question card */}
@@ -1367,6 +1402,8 @@ export default function InterviewPage({
               </div>
             )}
 
+            {/* TF-9 — the position the question is about, set by code, above it. */}
+            {currentPosition && <PositionLine position={currentPosition} className="mb-2" />}
             <p data-testid="interview-question" className="font-heading text-lg font-semibold text-neutral-dark leading-relaxed">
               {currentQuestion}
             </p>
@@ -1399,6 +1436,9 @@ export default function InterviewPage({
               <div className="max-h-48 overflow-y-auto space-y-2 px-1 py-2">
                 {messages.slice(0, -1).map((msg, i) => (
                   <div key={i}>
+                    {msg.role === "assistant" && msg.position && (
+                      <PositionLine position={msg.position} className="mb-1 max-w-[85%]" />
+                    )}
                     <div
                       className={cn(
                         "max-w-[85%] rounded-xl px-3 py-2 text-sm",
@@ -1411,6 +1451,9 @@ export default function InterviewPage({
                     </div>
                     {msg.role === "user" && msg.noFigure && (
                       <NoFigureReceiptLine receipt={msg.noFigure} className="ml-auto mt-1 max-w-[85%] text-right" />
+                    )}
+                    {msg.role === "user" && msg.savedTo && (
+                      <SavedToLine positions={msg.savedTo} className="ml-auto mt-1 max-w-[85%] justify-end text-right" />
                     )}
                     {msg.role === "user" && msg.receipt && (
                       <NoWriteReceiptLine

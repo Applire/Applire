@@ -189,6 +189,7 @@ async def reconcile_interview_turn(
     propose_replace: bool = False,
     answer_about: str | None = None,
     placement: dict[str, str] | None = None,
+    spoken: str | None = None,
 ) -> InterviewTurnResult:
     """Reconcile one interview answer into the vault. ONE write path.
 
@@ -226,6 +227,8 @@ async def reconcile_interview_turn(
     ``placement`` (MD-SG15): this call re-reads a turn because the person
     answered the merge's "which employer was that?" card —
     ``{"statement": <the clause>, "answer": <their reply>}``.
+
+    ``spoken`` (TF-6): the sentences ``answer`` was cut from, for the title check.
     """
     before = MasterProfileData.model_validate(profile_record.profile_json)
     new_info = {"gap": gap, "question": question, "answer": answer}
@@ -271,7 +274,9 @@ async def reconcile_interview_turn(
     if placement:
         new_info[PLACEMENT_KEY] = dict(placement)
     with_earlier_placements(new_info, before)
-    result = await reconcile(before, new_info, _SOURCE, provider, lang)
+    result = await reconcile(
+        before, new_info, _SOURCE, provider, lang, **({"spoken": spoken} if spoken else {})
+    )
     # MD-SG15 — a "which employer?" ask carries the turn it came from, so the
     # card answer can re-read the person's own words.
     stamp_turn(result.ambiguities, question=question, answer=answer)
