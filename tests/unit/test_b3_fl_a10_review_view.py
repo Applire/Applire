@@ -176,13 +176,13 @@ def test_PIN_reconcile_prompt_every_interview_turn_writes_through_is_unchanged()
 
 def test_PIN_gap_prompt_the_interview_questions_come_from_keeps_its_statuses():
     from applire.prompts.gap_analysis import build_user_prompt
-    from applire.services.gap_inference import PreClassification
+    from applire.services.gap_inference import ExperienceFacts
 
     profile = _vault()
     prompt = build_user_prompt(
         {"role_title": "Platform Engineer", "required_skills": ["Kubernetes"],
          "nice_to_have_skills": [], "keywords": []},
-        profile, PreClassification(),
+        profile, ExperienceFacts(),
     )
     block = prompt.split("CANDIDATE PROFILE:")[1]
     assert '"status": "confirmed"' in block

@@ -199,7 +199,9 @@ test.describe("Mobile CV review command bar (390x844)", () => {
     // ADR-099 cl. 3: ONE number on the phone badge — the A+U rows the headline
     // counts (here the failed, unclassified reading-order check, counted as its
     // fallback row), never the passed checks; the second amber badge is gone.
+    // TF-9: with no point to decide the badge names the rows to look at, marked so.
     await expect(page.getByTestId("command-ats-open-badge")).toHaveText("1", { timeout: 5000 });
+    await expect(page.getByTestId("command-ats-open-badge")).toHaveAttribute("data-kind", "look");
     await expect(page.getByTestId("command-ats-decision-badge")).toHaveCount(0);
     await expect(page.getByTestId("command-ats-badge")).toHaveCount(0);
 

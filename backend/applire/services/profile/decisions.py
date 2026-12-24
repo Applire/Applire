@@ -5,8 +5,8 @@ outcomes a dispute offers, and the four small model calls behind "Zusammen-
 führen", a typed answer, the same-position question and the entry merge.
 
 Deterministic here: the outcome SET per dispute (a fact about the field), the
-membership check on every model answer, the presence of a corrected value in
-the candidate's own words, and whether a merge's two differing values are worth
+membership check on every model answer, the presence of a corrected value
+and of every offered OTHER fact (TF-6) in the candidate's own words, and whether a merge's two differing values are worth
 a question (``merge_values``). A merged sentence is the model's and the
 candidate confirms it (ADR-099 am. 2026-11-02, M-1e). Judgements are the
 model's (ADR-062 cl. 1).
@@ -181,6 +181,44 @@ class ReplyReading:
     outcome: str | None = None
     corrected_value: str | None = None
     follow_up: str | None = None
+    #: TF-6 (ADR-099 cl. 11 am. 2026-12-23) — the reply's OTHER career facts,
+    #: each written in the reply itself (:func:`_other_facts`). Returned beside
+    #: any reading; the session offers them only after a resolved dispute.
+    other_facts: tuple[str, ...] = ()
+
+
+#: TF-6 — bounds on the offered facts: a reply is a few sentences, and the
+#: person reads every item before anything is saved.
+MAX_OTHER_FACTS = 5
+MAX_OTHER_FACT_CHARS = 400
+
+
+def _other_facts(raw: Any, reply: str, corrected: str | None) -> tuple[str, ...]:
+    """The model's ``other_facts`` that code can verify (ADR-062 cl. 1): a
+    non-empty string written in the candidate's own reply (whitespace/case
+    normalised), not the corrected value itself, each once; at most
+    :data:`MAX_OTHER_FACTS` items of at most :data:`MAX_OTHER_FACT_CHARS`."""
+    if not isinstance(raw, list):
+        return ()
+    in_reply = _norm(reply)
+    skip = {_norm(corrected)} if corrected else set()
+    kept: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        text = " ".join(item.split())
+        key = _norm(text)
+        if not key or len(text) > MAX_OTHER_FACT_CHARS:
+            continue
+        # A fact the model composed, reworded or translated is never offered.
+        if key not in in_reply or key in skip or key in seen:
+            continue
+        seen.add(key)
+        kept.append(text)
+        if len(kept) == MAX_OTHER_FACTS:
+            break
+    return tuple(kept)
 
 
 _DEFAULT_FOLLOW_UP = {
@@ -230,7 +268,9 @@ async def interpret_reply(
                 ),
                 system=REPLY_SYSTEM,
                 temperature=0.1,
-                max_tokens=400,
+                # TF-6: room for ``other_facts`` beside the reading (a cut-off
+                # JSON object would lose the reading itself).
+                max_tokens=1200,
             )
     except Exception as exc:  # noqa: BLE001
         logger.warning("interpret_reply: model call failed; asking the follow-up: %s", type(exc).__name__)
@@ -238,21 +278,26 @@ async def interpret_reply(
         data = {}
     if not isinstance(data, dict):
         data = {}
+    raw_corrected = data.get("corrected_value")
+    facts = _other_facts(
+        data.get("other_facts"), reply,
+        raw_corrected.strip() if isinstance(raw_corrected, str) else None,
+    )
     outcome = data.get("outcome")
     if isinstance(outcome, str) and outcome in outcomes:
-        return ReplyReading(outcome=outcome)
-    corrected = data.get("corrected_value")
+        return ReplyReading(outcome=outcome, other_facts=facts)
+    corrected = raw_corrected
     if isinstance(corrected, str) and corrected.strip():
         value = corrected.strip()
         # A FACT (ADR-062 cl. 1): the value is written in the candidate's own
         # reply. A value the model composed is never written (RULING A1-1 A).
         if _norm(value) and _norm(value) in _norm(reply):
-            return ReplyReading(corrected_value=value)
+            return ReplyReading(corrected_value=value, other_facts=facts)
         logger.info("interpret_reply: corrected value not in the reply's own words; follow-up")
     follow = data.get("follow_up")
     if isinstance(follow, str) and follow.strip():
-        return ReplyReading(follow_up=follow.strip())
-    return ReplyReading(follow_up=default_follow_up(lang))
+        return ReplyReading(follow_up=follow.strip(), other_facts=facts)
+    return ReplyReading(follow_up=default_follow_up(lang), other_facts=facts)
 
 
 # ── U-9: the same position under two names ───────────────────────────────────

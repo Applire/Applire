@@ -28,6 +28,9 @@ import { AppSidebar } from "@/components/shell/AppSidebar";
 import { AppTopbar } from "@/components/shell/AppTopbar";
 import { ShellUserProvider } from "@/components/shell/ShellUserContext";
 import { TestPlanNotices } from "@/components/plan/TestPlanNotices";
+import { ProviderKeyDialog } from "@/components/shell/ProviderKeyNotices";
+import { LogConsentDialog } from "@/components/log-consent/LogConsentDialog";
+import { useConsentFirst } from "@/components/log-consent/useConsentFirst";
 import { loginPathFor, useCurrentUser } from "@/lib/auth";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
@@ -41,7 +44,9 @@ export default function Home() {
 
   // US330 (ADR-091): the first screen is for a signed-in person too.
   const { status: authStatus, authState } = useCurrentUser();
-  const authReady = authStatus === "authenticated" || authStatus === "error";
+  // Board B2: the same consent check as the (shell) layout — "/" sits outside it.
+  const consentFirst = useConsentFirst();
+  const authReady = (authStatus === "authenticated" && !consentFirst) || authStatus === "error";
 
 
   useEffect(() => {
@@ -82,6 +87,10 @@ export default function Home() {
     }
   }, [isReturningUser, router]);
 
+  if (consentFirst) {
+    return <div className="min-h-screen bg-surface-dim" data-testid="home-consent-pending" aria-busy="true" />;
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface-dim">
@@ -109,6 +118,8 @@ export default function Home() {
         <div className="flex h-screen flex-col overflow-hidden bg-surface-dim" data-testid="onboarding-in-shell">
           {/* DH item 1: the first import is a metered door too — its refusal
               opens the same allowance dialog as inside the shell. */}
+          <ProviderKeyDialog />
+          <LogConsentDialog />
           <TestPlanNotices />
           <div className="flex flex-1 min-h-0 overflow-hidden">
             <AppSidebar userName={null} />
@@ -128,6 +139,8 @@ export default function Home() {
   return (
     <div className="min-h-screen flex flex-col bg-surface-dim">
       <HarnessBanner />
+      <ProviderKeyDialog />
+      <LogConsentDialog />
       {/* Header */}
       <header className="bg-white border-b border-gray-200 px-4 py-4">
         <div className="max-w-4xl mx-auto flex items-center justify-between">

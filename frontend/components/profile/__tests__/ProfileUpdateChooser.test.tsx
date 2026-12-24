@@ -58,7 +58,7 @@ describe("ProfileUpdateChooser", () => {
       "href",
       "/profile/upload?action=upload"
     );
-    expect(screen.getByRole("link", { name: /I started a new role/i })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Add work experience/i })).toHaveAttribute(
       "href",
       "/profile/upload?action=add-role&source=manual"
     );
@@ -69,7 +69,7 @@ describe("ProfileUpdateChooser", () => {
     render(withIntl(<ProfileUpdateChooser />, "de"));
     await waitFor(() => screen.getByTestId("profile-update-chooser"));
     expect(screen.getByText(/Neuen Lebenslauf hochladen/)).toBeInTheDocument();
-    expect(screen.getByText(/Ich habe eine neue Stelle angetreten/)).toBeInTheDocument();
+    expect(screen.getByText(/Berufserfahrung hinzufügen/)).toBeInTheDocument();
   });
 
   // Hazelnut b3 A-11 — first contact through the sidebar entry.
@@ -79,7 +79,7 @@ describe("ProfileUpdateChooser", () => {
     await waitFor(() => screen.getByTestId("profile-update-first-run"));
     expect(screen.getByTestId("first-run")).toBeInTheDocument();
     expect(screen.queryByText(/Was hat sich geändert/)).toBeNull();
-    expect(screen.queryByText(/neue Stelle angetreten/)).toBeNull();
+    expect(screen.queryByText(/Berufserfahrung hinzufügen/)).toBeNull();
   });
 
   it("while the check runs, neither frame flashes", () => {

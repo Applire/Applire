@@ -172,10 +172,21 @@ describe("MobileCommandBar", () => {
       // red because command-ats-open-badge disappeared), and reverting —
       // confirmed clean with `git diff --stat`.
       expect(badge.textContent).toContain("3");
-      expect(badge.getAttribute("aria-label")).toBe(
-        "3 places in the document are not covered by your profile."
-      );
+      // TF-9: the badge says what it counts — the points to decide, the header's number.
+      expect(badge.getAttribute("aria-label")).toBe("3 points to decide");
+      expect(badge.getAttribute("data-kind")).toBe("decide");
+      expect(badge.className).toContain("bg-critical-container");
       expect(screen.queryByTestId("command-ats-decision-badge")).toBeNull();
+    });
+
+    it("TF-9: rows only to look at are labelled and styled apart, never as points to decide", () => {
+      renderBar({ openCount: 2, openKind: "look" });
+      const badge = screen.getByTestId("command-ats-open-badge");
+      expect(badge.textContent).toBe("2");
+      expect(badge.getAttribute("data-kind")).toBe("look");
+      expect(badge.getAttribute("aria-label")).toBe("2 points to look at");
+      expect(badge.className).toContain("bg-surface-container-high");
+      expect(badge.className).not.toContain("bg-critical-container");
     });
 
     it("T-1: the red open count pre-empts the amber decision count", () => {

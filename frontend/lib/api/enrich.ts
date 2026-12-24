@@ -16,6 +16,7 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 import { getApiErrorMessage, translateApiError } from "./errors";
+import type { QuestionPosition } from "@/components/interview/PositionLine";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
 
@@ -30,6 +31,8 @@ export interface EnrichSession {
   first_question: string;
   gaps: GapItem[];
   estimated_questions: number;
+  // TF-9 — the position the question is about (set by code; null otherwise).
+  position?: QuestionPosition | null;
 }
 
 // US179 — the health hub now gates the enrich button on field_gaps (role-aware
@@ -59,12 +62,18 @@ export interface EnrichRespondResult {
   profile_updated: boolean;
   // The reconciler flagged an ambiguity it will not guess (US185).
   pending_confirmations?: PendingConfirmation[];
+  // TF-9 — the position the next question is about, and where this answer
+  // was saved (read from the committed changes).
+  position?: QuestionPosition | null;
+  saved_to?: QuestionPosition[] | null;
 }
 
 export interface EnrichActionResult {
   next_question: string | null;
   gaps: GapItem[];
   done: boolean;
+  position?: QuestionPosition | null;
+  saved_to?: QuestionPosition[] | null;
 }
 
 export async function startEnrichSession(

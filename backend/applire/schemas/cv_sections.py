@@ -69,6 +69,11 @@ class SectionItem(BaseModel):
     content: str     # Snapshot content merged with override (override wins)
     has_override: bool
     gaps: list[GapHintItem]
+    #: TF-9 (2026-12-23): the heading the rendered document prints above this
+    #: section ("Profil" / "Profile", "Kenntnisse" / "Skills"), from the same
+    #: language-keyed labels the template renders (ADR-038). Set for the two static
+    #: sections; None for entry sections, whose label already is their own text.
+    heading: Optional[str] = None
 
 
 class CVSectionsResponse(BaseModel):

@@ -24,6 +24,8 @@ import { useTranslations } from "next-intl";
 import { UnsavedEditDialog } from "@/components/document/UnsavedEditDialog";
 import { useUnsavedDraftGuard, type GuardedNav } from "@/components/document/useUnsavedDraftGuard";
 import { isAllowanceRefusal } from "@/components/plan/events";
+import { AvailabilityPicker } from "@/components/profile/AvailabilityPicker";
+import { IMPORT_IN_PROGRESS_CODE, IMPORT_IN_PROGRESS_EVENT } from "@/lib/import-guard-events";
 
 type CLTone = "formal" | "professional" | "conversational";
 
@@ -231,6 +233,11 @@ export function GenerateCoverLetterModal({
         throw new Error(typeof detail === "string" && detail.trim() ? detail : "");
       }
       const data = await res.json();
+      // The letter is written, but the notice period did not reach the profile:
+      // an import is running. The shell's notice says so.
+      if ((data as { availability_not_saved?: string }).availability_not_saved === IMPORT_IN_PROGRESS_CODE) {
+        window.dispatchEvent(new Event(IMPORT_IN_PROGRESS_EVENT));
+      }
       // The inputs are used now — drop the draft guard before the page moves on.
       await draftGuard.disarm();
       onGenerated((data as { cover_letter_id: string }).cover_letter_id, inputs);
@@ -285,21 +292,20 @@ export function GenerateCoverLetterModal({
 
         {/* Availability */}
         <div>
-          <label className="flex items-center gap-1 text-xs font-semibold text-neutral-600 uppercase tracking-wide mb-1">
+          <p className="flex items-center gap-1 text-xs font-semibold text-neutral-600 uppercase tracking-wide mb-1">
             {t("availabilityLabel")}
             <span className="font-normal text-neutral-400 normal-case">{t("optionalHint")}</span>
-          </label>
-          <input
-            className="w-full border border-neutral-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            placeholder={t("availabilityPlaceholder")}
+          </p>
+          <AvailabilityPicker
             value={availability}
-            maxLength={LETTER_FIELD_MAX}
-            onChange={(e) => {
+            onChange={(next) => {
               availabilityTouched.current = true;
-              setAvailability(e.target.value);
+              setAvailability(next);
               setAvailabilityFromProfile(false);
             }}
-            data-testid="cl-availability"
+            inputTestId="cl-availability"
+            testIdPrefix="cl-availability-picker"
+            maxLength={LETTER_FIELD_MAX}
           />
           {availabilityFromProfile && (
             <p className="mt-1 text-xs text-neutral-500" data-testid="cl-availability-profile-hint">

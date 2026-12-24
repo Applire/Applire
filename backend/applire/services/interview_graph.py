@@ -86,6 +86,7 @@ from applire.services.interview.scope_question import (
     bullet_replace_question,
     scope_question,
 )
+from applire.services.interview.question_position import position_of, record_question_position
 from applire.services.interview_quant import detect_unquantified_concepts
 from applire.services.reviewer import review_and_refine
 from applire.utils.display import format_display_value
@@ -555,6 +556,35 @@ async def question_generator_with_profile(
     shows it was asked before (``outcome.asked > 0`` — its opening question
     already carried it, in whatever door asked it first).
     """
+    out = await _question_generator_with_profile(
+        state, profile, provider, gap_category=gap_category, job_context=job_context,
+        follow_up_hint=follow_up_hint, lang=lang, denial_probe=denial_probe,
+        prior_exchanges=prior_exchanges, follow_up_focus=follow_up_focus,
+        retry_focus=retry_focus, recorded_denials=recorded_denials,
+    )
+    # TF-9 — the position a question targets is bound to its text in the
+    # session state (``question_position``); every door reads it back from
+    # there, so a question about one position always shows that position.
+    if isinstance(out, dict):
+        record_question_position(state, out.get("question"), out.get("position"))
+    return out
+
+
+async def _question_generator_with_profile(
+    state: InterviewState,
+    profile: dict,
+    provider: LLMProvider,
+    gap_category: str | None = None,
+    job_context: dict | None = None,
+    follow_up_hint: str | None = None,
+    lang: str = "en",
+    denial_probe: bool = False,
+    prior_exchanges: list[dict] | None = None,
+    follow_up_focus: list[str] | None = None,
+    retry_focus: list[str] | None = None,
+    recorded_denials: list[str] | None = None,
+) -> dict:
+    """The body of :func:`question_generator_with_profile`."""
     mode = state.get("mode", "targeted")
 
     # ADR-069 cl. 3 amended 2026-11-14 (WP-Q2 a): a scope cluster's question is
@@ -570,9 +600,9 @@ async def question_generator_with_profile(
             if is_leadership_kind_cluster(current):
                 return leadership_kind_question(current, lang, profile or None)
             if is_size_bullet_cluster(current):
-                return size_bullet_question(current, lang)
+                return size_bullet_question(current, lang, profile or None)
             if is_bullet_replace_cluster(current):
-                return bullet_replace_question(current, lang)
+                return bullet_replace_question(current, lang, profile or None)
 
     if follow_up_hint:
         cluster_id = state["critical_gaps"][state["current_gap_index"]]
@@ -696,7 +726,12 @@ async def question_generator_with_profile(
                     disable_thinking=True,  # chrome generation (F-B)
                 )
             draft = {"question": text.strip(), "choices": None}
-            return await _review_question_language(draft, lang, provider)
+            reviewed = await _review_question_language(draft, lang, provider)
+            # TF-9 — the position is set by code from the entry the prompt was
+            # anchored on, never read from the model's wording.
+            return {**reviewed, "position": position_of(profile, entry.get("id"),
+                                                        company=entry.get("company"),
+                                                        role=entry.get("role") or entry.get("title"))}
         # professional_summary or unmatched label → fall through to existing path
 
     if mode == "guided":

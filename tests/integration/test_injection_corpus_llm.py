@@ -120,9 +120,9 @@ async def analyse(text: str) -> dict:
 async def classify_gaps(analysis: dict) -> dict:
     from applire.prompts.gap_analysis import SYSTEM_PROMPT, build_user_prompt
     from applire.providers.llm import get_provider
-    from applire.services.gap_inference import PreClassification
+    from applire.services.gap_inference import ExperienceFacts
 
-    prompt = build_user_prompt(analysis, SYNTHETIC_PROFILE, PreClassification(), None)
+    prompt = build_user_prompt(analysis, SYNTHETIC_PROFILE, ExperienceFacts(), None)
     return await get_provider().aparse_json(prompt, system=SYSTEM_PROMPT, temperature=0.1)
 
 

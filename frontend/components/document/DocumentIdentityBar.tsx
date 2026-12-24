@@ -68,8 +68,12 @@ export function DocumentIdentityBar({
   ] as const;
 
   return (
+    // TF-9 (2026-12-23): the row wraps. The switch, the language badge and
+    // the draft status do not fit the panel's 400 px side by side in German
+    // ("Entwurf · 2 offene P…" was cut off); the status moves to its own line
+    // instead of being clipped.
     <div
-      className="flex items-center gap-2 min-w-0"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0"
       data-testid="document-identity-bar"
     >
       <div
@@ -100,7 +104,7 @@ export function DocumentIdentityBar({
       {draftOpenCount !== null && draftOpenCount > 0 && (
         <span
           data-testid="document-draft-badge"
-          className="shrink-0 rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white"
+          className="max-w-full rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold leading-snug text-white"
         >
           {t("draftBadge", { count: draftOpenCount })}
         </span>

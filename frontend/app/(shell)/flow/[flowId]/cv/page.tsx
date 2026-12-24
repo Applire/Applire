@@ -37,6 +37,7 @@ import { DocumentExportFooter } from "@/components/document/DocumentExportFooter
 import { ReviewSurface, type EditFindingRequest } from "@/components/document/ReviewSurface";
 import { RefinementSidebar, type SidebarTab } from "@/components/document/RefinementSidebar";
 import { ContentTab, type ContentTabHandle, type GapHintItem, type SectionItem } from "@/components/cv/ContentTab";
+import { sectionDisplayLabel } from "@/components/cv/section-label";
 import { EditContextStrip, type EditContext, type SaveReceipt } from "@/components/document/EditContextStrip";
 import { UnsavedEditDialog } from "@/components/document/UnsavedEditDialog";
 import { NewVersionDialog } from "@/components/document/NewVersionDialog";
@@ -56,7 +57,8 @@ import { GenerateCoverLetterModal } from "@/components/cover-letter/GenerateCove
 import { PreDownloadNotice, predownloadNoticeSeen } from "@/components/review/PreDownloadNotice";
 import { MarkAppliedPrompt } from "@/components/applications/MarkAppliedPrompt";
 import { getSettings, setHidePredownloadNotice } from "@/lib/api/settings";
-import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsAtDownload } from "@/lib/review-groups";
+import { openGroup1Count, buildReviewGroups, buildDeliveryView, openPointsAtDownload, reviewBadge } from "@/lib/review-groups";
+import { ReviewTabBadge } from "@/components/document/ReviewTabBadge";
 import {
   OpenPointsInlineNotice,
   readOpenPointsAtClick,
@@ -961,10 +963,14 @@ export default function CVPage({
       setAtsRefresh((n) => n + 1);
     };
 
+    // TF-9: the same name the section editor shows — the document's own heading
+    // for a static section, the UI word only when the response has none.
     const sectionLabel = (sectionId: string): string => {
+      const section = cvSections.find((s) => s.section_id === sectionId);
+      if (section) return sectionDisplayLabel(section, t);
       if (sectionId === "introduction") return t("sectionIntroduction");
       if (sectionId === "skills") return t("sectionSkills");
-      return cvSections.find((s) => s.section_id === sectionId)?.label ?? sectionId;
+      return sectionId;
     };
 
     // #737 — leave *Bearbeiten* only past the unsaved-draft question.
@@ -1151,8 +1157,8 @@ export default function CVPage({
 
     // ADR-081 cl. 6, carried onto the tab strip and the collapsed rail: group
     // 1's count is the one send-blocking number and may never be invisible.
-    // ADR-099 cl. 3: the tab badge and the phone badge count the SAME A+U rows
-    // the surface's headline counts — one function, one number.
+    // ADR-099 cl. 3: the A+U rows the surface's headline counts — one function.
+    // The badges read `tabBadge` below (TF-9).
     const group1Count = buildDeliveryView({
       atsReport: recheckUnread ? null : atsReport,
       truthReport: recheckUnread ? null : truthReport,
@@ -1164,21 +1170,17 @@ export default function CVPage({
       extraCounted: pageCardOpen ? 1 : 0,
       pageCardFromPage: true,
     }).count;
+    // TF-9 (2026-12-23): ONE number. The tab and the phone badge show the points
+    // to decide — what the header's draft badge, the yellow box and the headline's first
+    // line name — and only when none is open the rows to look at, labelled apart.
+    const tabBadge = reviewBadge(group1Count, openPointsAtDownload(recheckUnread ? null : atsReport, reviewState));
 
     const sidebarTabs: SidebarTab[] = [
       {
         id: "review",
         label: tDoc("tabReview"),
         icon: <ClipboardCheck className="w-4 h-4" aria-hidden="true" />,
-        badge:
-          !reviewLoading && group1Count > 0 ? (
-            <span
-              data-testid="tab-badge-review"
-              className="inline-flex min-w-4 items-center justify-center rounded-full bg-critical-container px-1 text-[10px] font-bold text-critical"
-            >
-              {group1Count}
-            </span>
-          ) : undefined,
+        badge: !reviewLoading && tabBadge ? <ReviewTabBadge badge={tabBadge} /> : undefined,
         body: renderReviewSurface("panel"),
       },
       {
@@ -1264,7 +1266,7 @@ export default function CVPage({
                   applicationId={flowState.application_id}
                   documentLanguage={docLanguage}
                   overriddenSectionLabels={
-                    cvSections.filter((s) => s.has_override).map((s) => s.label)
+                    cvSections.filter((s) => s.has_override).map((s) => sectionDisplayLabel(s, t))
                   }
                   // ADR-038 clause 6: the switch IS the existing regeneration
                   // path — same template, new GeneratedCV, overrides fall.
@@ -1465,7 +1467,8 @@ export default function CVPage({
               openReviewNonce={reviewSheetNonce}
               openFineTuneNonce={fineTuneNonce}
               suspended={mobileLocating}
-              openCount={!reviewLoading ? group1Count : null}
+              openCount={!reviewLoading && tabBadge ? tabBadge.count : null}
+              openKind={tabBadge?.kind ?? "decide"}
               decisionCount={null}
               onLeaveFineTune={(proceed) => {
                 if (!editDraft.dirty) {

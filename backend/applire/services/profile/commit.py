@@ -83,6 +83,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Sequence
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applire.models.profile import MasterProfile, authorized_profile_write
@@ -105,7 +106,8 @@ from applire.services.profile.reconcile.apply import (
 )
 from applire.services.profile.reconcile.denial_grounding import refusal_reason
 from applire.services.profile.reconcile.import_bridge import _to_pending_confirmation
-from applire.services.profile.reconcile.ops import CommitOp, RequestConfirmation
+from applire.services.profile.import_guard import refuse_if_erased, refuse_if_importing
+from applire.services.profile.reconcile.ops import ApplyImportMerge, CommitOp, RequestConfirmation
 from applire.services.profile.reconcile.stance import (
     park_denial_scope_confirmations,
     park_offered_choice_confirmations,
@@ -445,16 +447,93 @@ def _as_utc_instant(value: datetime) -> datetime:
     return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
 
 
-def _refuse_stale_basis(ops: Sequence[CommitOp], record: MasterProfile) -> None:
+class ProfileMovedDuringImportError(Exception):
+    """ADR-063 amended 2026-12-23 (TF-5): an import's install found the profile
+    changed since the import read it — a write that was already in flight when
+    the import guard was entered. Raised BEFORE any op is applied; the import
+    re-reads and merges once more (``services/profile._apply_merge``)."""
+
+    error_code = "profile_changed"
+
+    def __init__(self, profile_id: object | None = None) -> None:
+        #: The row the import was merging into; ``None`` on a first import.
+        #: The re-run must find the same row, or the profile was erased.
+        self.profile_id = profile_id
+        super().__init__(
+            "profile_changed: the profile changed while the import was being merged"
+        )
+
+
+class ProfileErasedDuringImportError(Exception):
+    """TF-5: the profile an import was merging into was deleted or tombstoned
+    meanwhile (erasure, retention). NOT retried: a re-run would find no profile
+    and create one from the file — the erased data back."""
+
+    error_code = "profile_erased"
+
+    def __init__(self) -> None:
+        super().__init__("profile_erased: the profile was deleted while the import ran")
+
+
+async def _fresh_state(db: AsyncSession, record: MasterProfile) -> datetime | None:
+    """The row's ``updated_at`` as stored now; ``None`` when the row is gone or
+    tombstoned. A column select, not the ORM row: the session's cached row is
+    stale by construction (`expire_on_commit=False`, and a re-select returns the
+    identity-mapped instance without refreshing it)."""
+    row = (
+        await db.execute(
+            select(MasterProfile.updated_at, MasterProfile.deleted_at).where(
+                MasterProfile.id == record.id
+            )
+        )
+    ).one_or_none()
+    if row is None or row.deleted_at is not None:
+        return None
+    return _as_utc_instant(row.updated_at)
+
+
+async def _fresh_updated_at(db: AsyncSession, record: MasterProfile) -> datetime | None:
+    return await _fresh_state(db, record)
+
+
+async def _refuse_stale_basis(
+    db: AsyncSession, ops: Sequence[CommitOp], record: MasterProfile
+) -> None:
     """The lost-update check, opt-in per op: only ops that carry a basis are
-    compared; `None` is every pre-E055 caller and stays last-write-wins."""
+    compared; `None` is every pre-E055 caller and stays last-write-wins.
+    Compared with a FRESH read of the row (ADR-063 amended 2026-12-23)."""
+    bases = [b for b in (getattr(op, "basis_updated_at", None) for op in ops if not isinstance(op, ApplyImportMerge)) if b is not None]
+    if not bases:
+        return
+    current = await _fresh_updated_at(db, record)
+    if current is None:
+        # Fail closed: the row is gone or tombstoned since the door read it.
+        raise LookupError("No profile found")
+    for basis in bases:
+        if current != _as_utc_instant(basis):
+            raise StaleEditError(current, _as_utc_instant(basis))
+
+
+async def _refuse_moved_import_basis(
+    db: AsyncSession, ops: Sequence[CommitOp], record: MasterProfile | None
+) -> None:
+    """ADR-063 amended 2026-12-23 (TF-5): an import installs a profile merged
+    from the state it read. If the row moved since (or appeared, on a first
+    import), installing it would overwrite that change."""
+    if any(isinstance(op, ApplyImportMerge) for op in ops):
+        await refuse_if_erased(db)
     for op in ops:
-        basis = getattr(op, "basis_updated_at", None)
-        if basis is None:
+        if not isinstance(op, ApplyImportMerge):
             continue
-        current = record.updated_at
-        if _as_utc_instant(current) != _as_utc_instant(basis):
-            raise StaleEditError(_as_utc_instant(current), _as_utc_instant(basis))
+        if op.expects_no_profile:
+            if record is not None:
+                raise ProfileMovedDuringImportError()
+        elif op.basis_updated_at is not None:
+            fresh = await _fresh_state(db, record) if record is not None else None
+            if fresh is None:
+                raise ProfileErasedDuringImportError()
+            if fresh != _as_utc_instant(op.basis_updated_at):
+                raise ProfileMovedDuringImportError(record.id)
 
 
 def _refloor_persisted_denied_status(
@@ -624,6 +703,7 @@ async def commit_ops(
     # Lazy: applire.services.profile imports this package's siblings.
     from applire.services.profile import _compute_embedding, _get_latest
     from applire.services.profile.snapshots import capture_pre_merge_snapshot
+    from applire.services.profile.owner import resolve_owner
 
     # G-5 (ADR-059 amended 2026-10-24) — the reserved seam is OPEN, for exactly
     # one act: the un-denial intake carries `WithdrawDenial` ops and nothing
@@ -661,8 +741,12 @@ async def commit_ops(
 
     if record is None:
         record = await _get_latest(db, user_id)
+    # ADR-063 amended 2026-12-23 (TF-5): no other write to a profile while an
+    # import runs for it. Before anything is read into the batch or written.
+    refuse_if_importing(record.user_id if record is not None else resolve_owner(user_id))
+    await _refuse_moved_import_basis(db, ops, record)
     if record is not None:
-        _refuse_stale_basis(ops, record)
+        await _refuse_stale_basis(db, ops, record)
     if record is None:
         # #480 PR 8 — CREATION is the committer's act too. The three sites that
         # used to construct the row themselves (both first-import writers and

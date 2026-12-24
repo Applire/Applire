@@ -49,3 +49,34 @@ describe("firstNameOf", () => {
     expect(firstNameOf(null)).toBeNull();
   });
 });
+
+describe("firstNameOf skips academic titles (2026-12-23)", () => {
+  it.each([
+    ["Dr. Anna Muster", "Anna"],
+    ["Dr Anna Muster", "Anna"],
+    ["DR. ANNA MUSTER", "Anna"],
+    ["Prof. Dr. Jan Kühn", "Jan"],
+    ["Prof. Dr.-Ing. Jan Kühn", "Jan"],
+    ["Dipl.-Kfm. Max Weber", "Max"],
+    ["Dipl.-Ing. (FH) Max Weber", "Max"],
+    ["Dr. rer. nat. Eva Roth", "Eva"],
+    ["Dr. med. dent. Eva Roth", "Eva"],
+    ["Prof. Dr. h.c. mult. Eva Roth", "Eva"],
+    ["Mag. Lisa Huber", "Lisa"],
+  ])("%s → %s", (input, expected) => {
+    expect(firstNameOf(input)).toBe(expected);
+  });
+
+  it("keeps initials and names that only look like titles", () => {
+    expect(firstNameOf("J. R. Smith")).toBe("J.");
+    expect(firstNameOf("Drago Petrović")).toBe("Drago");
+    expect(firstNameOf("Ingrid Berg")).toBe("Ingrid");
+    expect(firstNameOf("Emma Prof")).toBe("Emma");
+    expect(firstNameOf("Em Watson")).toBe("Em");
+    expect(firstNameOf("em. Prof. Dr. Jan Kühn")).toBe("Jan");
+  });
+
+  it("returns the title when nothing else is there", () => {
+    expect(firstNameOf("Dr.")).toBe("Dr.");
+  });
+});

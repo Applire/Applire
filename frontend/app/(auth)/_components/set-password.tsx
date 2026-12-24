@@ -221,6 +221,19 @@ export function SetPasswordPage({ purpose }: { purpose: "invite" | "reset" }) {
       <AuthSubtitle>
         {isInvite ? t("inviteIntro", { email: link.email }) : t("resetIntro", { email: link.email })}
       </AuthSubtitle>
+      {isInvite && authState?.legal_privacy_url && (
+        <p className="-mt-2 mb-4">
+          <a
+            href={authState.legal_privacy_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="invite-privacy-link"
+            className="text-[13px] font-medium text-primary underline underline-offset-2 hover:opacity-80"
+          >
+            {t("invitePrivacyLink")}
+          </a>
+        </p>
+      )}
       <form onSubmit={(e) => submit(e, link)} noValidate>
         {/* Hidden username so password managers file the new password under the right account. */}
         <input type="email" autoComplete="username" value={link.email} readOnly hidden />

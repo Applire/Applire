@@ -532,3 +532,37 @@ class TestClusterDedupe:
         )
         hints = self._flatten(gap_map, general)
         assert sorted(h.label for h in hints) == ["Azure", "DevSecOps"]
+
+
+class TestStaticSectionHeadingFollowsTheDocument:
+    """TF-9 (2026-12-23): the section editor named the summary "Einleitung" while
+    the preview beside it printed "Profile". The static sections carry the heading the
+    template renders — the same language-keyed labels (ADR-038)."""
+
+    @pytest.mark.asyncio
+    async def test_pinned_english_cv_names_profile_and_skills(self, db_with_ledger_cv):
+        from applire.models.cv import GeneratedCV
+        from applire.services.cv_section_editor import get_cv_sections
+
+        ctx = db_with_ledger_cv
+        cv = await ctx["db"].get(GeneratedCV, ctx["cv_id"])
+        cv.document_language = "en"
+        await ctx["db"].commit()
+
+        result = await get_cv_sections(ctx["cv_id"], ctx["db"])
+        by_id = {s.section_id: s for s in result.sections}
+        assert by_id["introduction"].heading == "Profile"
+        assert by_id["skills"].heading == "Skills"
+        # the API id and the legacy label stay the contract
+        assert by_id["introduction"].label == "Introduction"
+
+    @pytest.mark.asyncio
+    async def test_unpinned_row_takes_the_render_seam_language(self, db_with_ledger_cv):
+        from applire.services.cv_section_editor import get_cv_sections
+
+        ctx = db_with_ledger_cv
+        result = await get_cv_sections(ctx["cv_id"], ctx["db"])
+        by_id = {s.section_id: s for s in result.sections}
+        # the job asks for German; the preview renders "Profil" / "Kenntnisse"
+        assert by_id["introduction"].heading == "Profil"
+        assert by_id["skills"].heading == "Kenntnisse"

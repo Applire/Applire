@@ -112,10 +112,10 @@ def _p05_grounding_facts() -> str:
 
 def _p06_gap_analysis() -> str:
     from applire.prompts.gap_analysis import build_user_prompt
-    from applire.services.gap_inference import PreClassification
+    from applire.services.gap_inference import ExperienceFacts
 
     return build_user_prompt(
-        _job_analysis_dict(), {"skills": []}, PreClassification(),
+        _job_analysis_dict(), {"skills": []}, ExperienceFacts(),
         [{"concept": "team size", "jd_quote": f"ca. 120 Mitarbeitende. {CANARY}"}],
     )
 

@@ -177,7 +177,7 @@ async def rejudge_open_members(
     from applire.prompts import preamble as _prompt_context
     from applire.constants import GAP_ANALYSIS_MAX_TOKENS
     from applire.prompts.gap_analysis import SYSTEM_PROMPT, build_user_prompt
-    from applire.services.gap_inference import pre_classify
+    from applire.services.gap_inference import experience_facts
     from applire.services.keyword_ledger import (
         DENIED_BY_KEY,
         _annotate_narrative_backed,
@@ -203,8 +203,8 @@ async def rejudge_open_members(
     job = _narrowed_job(job_inputs, targets)
     claimable_vault = exclude_unconfirmed(profile_json)
     try:
-        pre = pre_classify(job, profile_json)
-        prompt = build_user_prompt(job, claimable_vault, pre, None)
+        facts = experience_facts(job, profile_json)
+        prompt = build_user_prompt(job, claimable_vault, facts, None)
         data = await _prompt_context.aparse_json(
             provider, SITE, prompt,
             system=SYSTEM_PROMPT,

@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from applire.services.profile.import_guard import refuse_if_importing
 from applire.models.profile import MasterProfile
 from applire.models.user import User
 from applire.schemas.profile import MasterProfileData, PhotoCrop
@@ -92,6 +93,7 @@ async def upload_photo(
 
     user = await _get_user(user_id, db)
     profile = await _get_profile(db, user_id)
+    refuse_if_importing(profile.user_id)  # TF-5: no write while an import runs
 
     profile_data = MasterProfileData.model_validate(profile.profile_json)
     old_path = profile_data.personal_info.photo_url
@@ -134,6 +136,7 @@ async def delete_photo(
     """Remove stored photo file and clear consent. No-op if no photo on file."""
     user = await _get_user(user_id, db)
     profile = await _get_profile(db, user_id)
+    refuse_if_importing(profile.user_id)  # TF-5: no write while an import runs
 
     profile_data = MasterProfileData.model_validate(profile.profile_json)
     if profile_data.personal_info.photo_url:
@@ -215,6 +218,7 @@ async def set_photo_crop(
     shows this photo picks the new framing up at its next render.
     """
     profile = await _get_profile(db, user_id)
+    refuse_if_importing(profile.user_id)  # TF-5: no write while an import runs
     profile_data = MasterProfileData.model_validate(profile.profile_json)
     if not profile_data.personal_info.photo_url:
         raise LookupError("No profile photo on file")

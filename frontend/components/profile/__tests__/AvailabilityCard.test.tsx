@@ -47,6 +47,7 @@ describe("AvailabilityCard (D-B3V7)", () => {
     const onProfileUpdated = vi.fn();
     render(withIntl(<AvailabilityCard value={null} apiBase="" locale="en" onProfileUpdated={onProfileUpdated} />, "en"));
     fireEvent.click(screen.getByTestId("availability-edit"));
+    fireEvent.click(screen.getByTestId("availability-picker-other"));
     fireEvent.change(screen.getByTestId("availability-input"), { target: { value: "  sofort " } });
     fireEvent.click(screen.getByTestId("availability-save"));
     await waitFor(() => expect(onProfileUpdated).toHaveBeenCalledWith(updated));
@@ -62,6 +63,38 @@ describe("AvailabilityCard (D-B3V7)", () => {
     fireEvent.click(screen.getByTestId("availability-edit"));
     fireEvent.click(screen.getByTestId("availability-save"));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    expect(screen.getByTestId("availability-input")).toBeInTheDocument();
+    expect(screen.getByTestId("availability-save")).toBeInTheDocument();
+  });
+
+  it("a preset chip saves its label in the UI language", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(withIntl(<AvailabilityCard value={null} apiBase="" locale="en" onProfileUpdated={() => {}} />, "en"));
+    fireEvent.click(screen.getByTestId("availability-edit"));
+    fireEvent.click(screen.getByTestId("availability-picker-months3"));
+    fireEvent.click(screen.getByTestId("availability-save"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ text: "3 months" });
+  });
+
+  it("a stored preset (either language) preselects its chip; another value fills the text field", () => {
+    const { unmount } = render(
+      withIntl(
+        <AvailabilityCard value={{ text: "3 months" }} apiBase="" locale="de" onProfileUpdated={() => {}} />,
+        "de",
+      ),
+    );
+    fireEvent.click(screen.getByTestId("availability-edit"));
+    expect(screen.getByTestId("availability-picker-months3")).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByTestId("availability-input")).toBeNull();
+    unmount();
+    render(
+      withIntl(
+        <AvailabilityCard value={{ text: "ab 1. Mai" }} apiBase="" locale="de" onProfileUpdated={() => {}} />,
+        "de",
+      ),
+    );
+    fireEvent.click(screen.getByTestId("availability-edit"));
+    expect(screen.getByTestId("availability-input")).toHaveValue("ab 1. Mai");
   });
 });

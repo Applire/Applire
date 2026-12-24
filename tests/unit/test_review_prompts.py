@@ -276,6 +276,12 @@ class TestProfileServiceReviewIntegration:
                  new=AsyncMock(),
              ), \
              patch("applire.services.session.get_ui_language", new=AsyncMock(return_value="en")), \
+             patch(
+                 # TF-5: the install re-reads the row's updated_at; this DB is a
+                 # mock, so the fresh read answers "unchanged".
+                 "applire.services.profile.commit._fresh_state",
+                 new=AsyncMock(side_effect=lambda db, rec: rec.updated_at),
+             ), \
              patch("applire.services.profile.LLM_REVIEW_MAX_RETRIES", 2):
             storage = LocalStorageProvider(str(tmp_path))
             await _import_from_text(

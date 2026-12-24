@@ -1073,6 +1073,13 @@ class ApplyImportMerge(BaseModel):
     # #707 — the merge's `match_existing` receipts, riding the same path as
     # `not_applied` (only the intake computes them; empty for every other batch).
     matched: list[MatchReceipt] = Field(default_factory=list)
+    #: ADR-063 amended 2026-12-23 (TF-5) — the ``updated_at`` of the row the
+    #: merge was computed from. ``commit_ops`` compares it with a fresh read and
+    #: refuses (``ProfileMovedDuringImportError``) when the row moved: installing
+    #: the merge would overwrite that change. ``None`` = not checked.
+    basis_updated_at: datetime | None = None
+    #: The same check for a first import: the merge expects no profile yet.
+    expects_no_profile: bool = False
     #: D-B3V6 (ruling V-3 = A) — bullets the restatement check held back.
     restated: list[RestatedReceipt] = Field(default_factory=list)
     kept_separate: list[KeptSeparateReceipt] = Field(default_factory=list)  # FS-6

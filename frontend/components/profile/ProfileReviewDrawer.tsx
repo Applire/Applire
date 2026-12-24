@@ -48,6 +48,7 @@ import {
   groupNotAppliedItems,
 } from "@/components/profile/HealthPanel";
 import { ConflictCard } from "@/components/profile/ConflictCard";
+import { OtherFactsCard } from "@/components/profile/OtherFactsCard";
 import {
   type CommitOutcome,
   type ConflictOutcome,
@@ -57,6 +58,7 @@ import {
   type ReviewReply,
   type ReviewTurn,
   ReviewApiError,
+  answerOtherFacts,
   answerWithOutcome,
   answerWithText,
   interpretedOutcome,
@@ -65,10 +67,14 @@ import {
   startReview,
 } from "@/lib/profile-review";
 import { undoLastMerge } from "@/lib/profile-merge";
+import { PositionLine, SavedToLine, type QuestionPosition } from "@/components/interview/PositionLine";
 
 interface Message {
   role: "assistant" | "user";
   content: string;
+  // TF-9 — a question's position (assistant) / where the answer was saved (user).
+  position?: QuestionPosition | null;
+  savedTo?: QuestionPosition[] | null;
 }
 
 interface Notice {
@@ -191,6 +197,10 @@ export function ProfileReviewDrawer({
   const [outcomeOnly, setOutcomeOnly] = useState(false);
   const [mergeUnavailable, setMergeUnavailable] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<Notice | null>(null);
+  // TF-6 — the other facts the last typed reply carried (server-held offer);
+  // `key` remounts the card for each new offer.
+  const [otherFacts, setOtherFacts] = useState<{ key: number; facts: string[] } | null>(null);
+  const offerSeq = useRef(0);
   const [progress, setProgress] = useState<{ total: number; remaining: number; first: boolean } | null>(null);
   const [answer, setAnswer] = useState("");
   const [loading, setLoading] = useState(false);
@@ -231,7 +241,7 @@ export function ProfileReviewDrawer({
     setFollowUpUsed(Boolean(turn.follow_up_used));
     setOutcomeOnly(false);
     if (!turn.current_conflict && turn.question) {
-      setMessages((prev) => [...prev, { role: "assistant", content: turn.question! }]);
+      setMessages((prev) => [...prev, { role: "assistant", content: turn.question!, position: turn.position ?? null }]);
     }
   }, []);
 
@@ -245,6 +255,7 @@ export function ProfileReviewDrawer({
     setOutcomeOnly(false);
     setMergeUnavailable(new Set());
     setNotice(null);
+    setOtherFacts(null);
     setProgress(null);
     setAnswer("");
     setDone(false);
@@ -310,6 +321,21 @@ export function ProfileReviewDrawer({
   const afterReply = useCallback(
     (result: ReviewReply, onScreen: CurrentConflict | null, typed: boolean, userLine: string) => {
       const read = result.interpreted ?? null;
+      // TF-9 — the receipt: where the answer to a question about a position was saved.
+      const savedTo = result.saved_to?.length ? result.saved_to : null;
+      if (savedTo) {
+        setMessages((prev) =>
+          prev.map((m, i) => (i === prev.length - 1 && m.role === "user" ? { ...m, savedTo } : m)),
+        );
+      }
+      // TF-6 — a resolved dispute (`outcome` set) replaces the offer, exactly
+      // as on the server; a follow-up, an already-answered dispute or another
+      // kind of question leaves an earlier offer standing.
+      if (read?.outcome) {
+        const facts = (read?.other_facts ?? []).filter((f) => typeof f === "string" && f.trim());
+        offerSeq.current += 1;
+        setOtherFacts(facts.length > 0 ? { key: offerSeq.current, facts } : null);
+      }
       const sameItem =
         Boolean(read?.follow_up) ||
         (result.current_gap_id != null && result.current_gap_id === itemIdRef.current);
@@ -398,6 +424,7 @@ export function ProfileReviewDrawer({
     setFollowUpUsed(false);
     setOutcomeOnly(false);
     setNotice(null);
+    setOtherFacts(null);
     setLoading(true);
     startReview(nextReviewId)
       .then((s) => {
@@ -479,6 +506,14 @@ export function ProfileReviewDrawer({
   // was typed before (MD-G22), so the field never locks (MD-G36 SZ-1).
   const numberDecides = conflict?.field === "team_size";
   const textLocked = conflict !== null && !numberDecides && (outcomeOnly || followUpUsed);
+  const otherFactsCard =
+    otherFacts && sessionId ? (
+      <OtherFactsCard
+        key={otherFacts.key}
+        facts={otherFacts.facts}
+        onAnswer={(accept) => answerOtherFacts(sessionId, accept)}
+      />
+    ) : null;
 
   return (
     <>
@@ -577,6 +612,7 @@ export function ProfileReviewDrawer({
             {notice && (
               <ReviewNotice notice={notice} onUndo={undo} undoLabel={t("undo")} />
             )}
+            {otherFactsCard}
             {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx */}
             <div className="text-3xl text-success" aria-hidden="true">✓</div>
             <p className="text-sm font-medium text-neutral-dark">{t("done")}</p>
@@ -596,6 +632,7 @@ export function ProfileReviewDrawer({
                 </p>
               )}
               {notice && <ReviewNotice notice={notice} onUndo={undo} undoLabel={t("undo")} />}
+              {otherFactsCard}
               {conflict && (
                 <ConflictCard
                   key={conflict.conflict_id}
@@ -617,7 +654,11 @@ export function ProfileReviewDrawer({
                       : "self-end bg-teal-container text-neutral-dark text-right",
                   )}
                 >
+                  {m.role === "assistant" && m.position && <PositionLine position={m.position} className="mb-1" />}
                   {m.content}
+                  {m.role === "user" && m.savedTo?.length ? (
+                    <SavedToLine positions={m.savedTo} className="mt-1 justify-end text-right" />
+                  ) : null}
                 </div>
               ))}
               {error && (

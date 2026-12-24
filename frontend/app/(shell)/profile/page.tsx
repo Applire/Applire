@@ -87,6 +87,7 @@ import { ProjectsEditor } from "@/components/profile/ProjectsEditor";
 import { PublicationsEditor } from "@/components/profile/PublicationsEditor";
 import { VolunteerEditor } from "@/components/profile/VolunteerEditor";
 import { SummaryEditor } from "@/components/profile/SummaryEditor";
+import { ImportInProgressBanner } from "@/components/dashboard/ImportInProgressBanner";
 import { PersonalInfoEditor } from "@/components/profile/PersonalInfoEditor";
 import type {
   Certification,
@@ -603,6 +604,8 @@ export default function ProfilePage() {
               <p className="text-sm text-critical">{error}</p>
             </div>
           )}
+          {/* TF-5 (ADR-063 amended 2026-12-23): no edit while an import runs. */}
+          <ImportInProgressBanner variant="profile" onAllDone={() => void loadProfile()} />
 
           {/* US164: Master Profile Health panel — health read + nudge + Resolve.
               US165: Resolve launches the standalone profile-review interview.

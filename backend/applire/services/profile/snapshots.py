@@ -224,6 +224,11 @@ async def undo_last_merge(
     profile = await _latest_profile(db, user_id)
     if profile is None:
         return UndoResult(restored=False, discarded_later_edits=False)
+    # ADR-063 amended 2026-12-23 (TF-5): an undo during an import would restore
+    # over the merge being installed.
+    from applire.services.profile.import_guard import refuse_if_importing
+
+    refuse_if_importing(profile.user_id)
 
     snapshot = (
         await db.execute(

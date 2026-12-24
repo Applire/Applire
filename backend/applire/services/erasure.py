@@ -403,6 +403,10 @@ async def erase(
                     counts.update(await _delete_identity(db, user_id))
             counts["job_analyses"] = await purge_unreferenced_postings(db, candidates)
             await db.commit()
+            # An import still reading this person's file must not store it now.
+            from applire.services.profile import import_guard
+
+            import_guard.note_erasure(user_id)
             break
         except IntegrityError as exc:
             # A link to a candidate posting was committed between our lock and

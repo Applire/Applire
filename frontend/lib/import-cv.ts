@@ -186,6 +186,8 @@ export function importErrorMessageKey(
   if (code === "file_too_large") return "uploadTooLarge";
   // R2-13 — the merge call failed after its retry; nothing was changed.
   if (code === "not_saved") return "uploadNotSaved";
+  // TF-5 — the profile changed twice while this file was merged; nothing was written.
+  if (code === "profile_changed") return "uploadNotSaved";
   if (code === "ocr_unavailable") return "uploadNoOcr";
   // ADR-096: no usable AI provider key for this person.
   if (code === "provider_key_required") return "uploadNeedsKey";

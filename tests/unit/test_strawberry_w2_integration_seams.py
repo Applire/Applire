@@ -199,7 +199,7 @@ async def test_apply_merge_reads_the_vault_owners_language():
          patch.object(session_svc, "get_ui_language", new=spy), ownership.owner_context(uuid.uuid4()):
         with pytest.raises(_Stop):
             await profile_svc._apply_merge(
-                MagicMock(), MasterProfileData(), source="cv_upload", emb_provider=MagicMock(),
+                MagicMock(refresh=AsyncMock()), MasterProfileData(), source="cv_upload", emb_provider=MagicMock(),
                 provider=MagicMock(), user_id=owner,
             )
     assert seen["user_id"] == owner

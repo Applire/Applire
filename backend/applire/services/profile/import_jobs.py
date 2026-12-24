@@ -51,6 +51,7 @@ from applire.models.import_job import CVImportJob, CVImportStatus
 from applire.ocr import get_ocr_extractor
 from applire.providers import get_provider
 from applire.schemas.profile import ConflictSummary, CVUploadResponse
+from applire.services.profile import import_guard
 from applire.storage import get_storage
 from applire.services.profile.owner import resolve_owner
 
@@ -95,6 +96,17 @@ def classify_import_error(exc: BaseException) -> str:
 
     if isinstance(exc, AdmissionRefused):
         return exc.code  # ADR-096 cl. 11
+    from applire.services.profile.commit import (
+        ProfileErasedDuringImportError,
+        ProfileMovedDuringImportError,
+    )
+
+    if isinstance(exc, ProfileErasedDuringImportError):
+        # TF-5 — the profile was deleted while the file merged; nothing written.
+        return exc.error_code
+    if isinstance(exc, ProfileMovedDuringImportError):
+        # TF-5 — the profile moved twice during the merge; nothing was written.
+        return exc.error_code
     if isinstance(exc, OCRUnavailableError):
         # #789 L12 — an image/scan on an instance whose OCR backend cannot run.
         return "ocr_unavailable"
@@ -368,19 +380,27 @@ async def run_import_job_background(
         adapter = None
 
     user_id = resolve_owner(user_id)
-    with ownership.owner_context(user_id):
-        async with _import_lock_for(user_id):
-            await _process_import_job(
-                import_id,
-                file_bytes,
-                filename,
-                content_type,
-                job_id,
-                user_id,
-                upload_cv=upload_cv,
-                linkedin_adapter=adapter,
-                session_factory=session_factory,
-            )
+    # ADR-063 amended 2026-12-23 (TF-5): while this job waits for its turn and
+    # runs, no other write reaches the person's profile (its own merge is
+    # exempt inside `_apply_merge`). Counted, so queued jobs keep it held.
+    import_guard.hold(user_id)
+    try:
+        with ownership.owner_context(user_id):
+            async with _import_lock_for(user_id):
+                with import_guard.erasure_watch(user_id, import_id):
+                    await _process_import_job(
+                        import_id,
+                        file_bytes,
+                        filename,
+                        content_type,
+                        job_id,
+                        user_id,
+                        upload_cv=upload_cv,
+                        linkedin_adapter=adapter,
+                        session_factory=session_factory,
+                    )
+    finally:
+        import_guard.release(user_id)
 
 
 async def _process_import_job(

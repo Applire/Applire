@@ -642,8 +642,13 @@ def size_bullet_choices(lang: str, new: Any) -> list[str]:
     return [f"Change to {new}", "Leave as is"]
 
 
-def size_bullet_question(cluster: dict[str, Any], lang: str = "en") -> dict[str, Any]:
-    """"Du hast die Teamgröße auf 12 korrigiert. Dein Punkt nennt noch 14: »…«"."""
+def size_bullet_question(
+    cluster: dict[str, Any], lang: str = "en", profile_json: Any = None,
+) -> dict[str, Any]:
+    """"Du hast die Teamgröße auf 12 korrigiert. Dein Punkt nennt noch 14: »…«".
+    TF-9: ``position`` = the role whose bullet it is (the line above it)."""
+    from applire.services.interview.question_position import position_of
+
     item = cluster.get("entry") or {}
     text = " ".join(str(item.get("text") or "").split())
     if _lang(lang) == "de":
@@ -652,8 +657,11 @@ def size_bullet_question(cluster: dict[str, Any], lang: str = "en") -> dict[str,
     else:
         question = (f"You corrected the team size to {item.get('new')}. "
                     f"Your bullet still says {item.get('old')}: “{text}”")
-    return _with_reask_line(
+    out = _with_reask_line(
         cluster, {"question": question, "choices": size_bullet_choices(lang, item.get("new"))}, lang)
+    out["position"] = position_of(profile_json, item.get("entry_id"),
+                                  company=item.get("company"), role=item.get("role"))
+    return out
 
 
 def _with_reask_line(cluster: Any, out: dict[str, Any], lang: str) -> dict[str, Any]:
@@ -773,12 +781,19 @@ BULLET_REPLACE_UNMATCHED_HINT: dict[str, str] = {
 OFFERED_REPLACE_PATHS = frozenset({"check", "reviewer"})
 
 
-def bullet_replace_question(cluster: dict[str, Any], lang: str = "en") -> dict[str, Any]:
+def bullet_replace_question(
+    cluster: dict[str, Any], lang: str = "en", profile_json: Any = None,
+) -> dict[str, Any]:
+    """TF-9: ``position`` = the role both bullets belong to (the line above it)."""
+    from applire.services.interview.question_position import position_of
+
     item = cluster.get("entry") or {}
     held, proposal = _one_line(item.get("held")), _one_line(item.get("proposal"))
     out = _bullet_replace_question(held, proposal, lang)
     if cluster.get("reask"):
         out["question"] = f"{BULLET_REPLACE_UNMATCHED_HINT[_lang(lang)]}\n\n{out['question']}"
+    out["position"] = position_of(profile_json, item.get("entry_id"),
+                                  company=item.get("company"), role=item.get("role"))
     return out
 
 
@@ -1081,40 +1096,52 @@ def leadership_kind_question(
     the number, which the person may change before sending. Q8-2: a role whose
     text says it leads people but holds no size is asked the number too; the
     chips end in "Anzahl Personen:" and the person types it."""
+    from applire.services.interview.question_position import position_of, role_at_company
+
     lang = _lang(lang)
     entry = kind_cluster_entry(cluster)
     said = " ".join(str(entry.get("said") or "").split())
-    where = str(entry.get("company") or entry.get("role") or "").strip() or "—"
+    # TF-9 — the position is named by code on every path: the structured
+    # ``position`` (the line above the question) and, for a client that shows
+    # only the text, role and company in the sentence itself.
+    position = position_of(profile_json, entry.get("entry_id"),
+                           company=entry.get("company"), role=entry.get("role"))
+    where = role_at_company(position, lang) or ("bei —" if lang == "de" else "at —")
     size = _current_size(entry, profile_json)
     sized = isinstance(size, int) and not isinstance(size, bool) and size > 0
     if lang == "de":
         kind = "War das disziplinarische Führung (Personalverantwortung) oder fachliche Anleitung?"
-        quote = f"Du schreibst: »{said}«" if said else ""
+        quote = f"Zu deiner Stelle {where} schreibst du: »{said}«" if said else ""
         stop = "" if said.endswith((".", "!", "?")) else "."
         if sized:
             confirm = f"Im Profil stehen {_people(size, lang)} – stimmt das?"
-            lead = f"{quote}{stop} {confirm}" if said else f"Bei {where} stehen im Profil {_people(size, lang)} – stimmt das?"
+            lead = (f"{quote}{stop} {confirm}" if said else
+                    f"Zu deiner Stelle {where} stehen im Profil {_people(size, lang)} – stimmt das?")
             question = f"{lead} {kind} Wenn die Zahl nicht stimmt, ändere sie in deiner Antwort."
         else:
             # RULING Q8-4 (founder wording correction).
             ask = ("Wie viele Personen waren das, und war es disziplinarische Führung "
                    "(Personalverantwortung) oder fachliche Anleitung?")
             question = (f"{quote}{stop} {ask}" if said else
-                        f"Bei {where}: Wie viele Personen hast du geführt oder angeleitet, und war das "
-                        "disziplinarische Führung (Personalverantwortung) oder fachliche Anleitung?")
+                        f"Zu deiner Stelle {where}: Wie viele Personen hast du geführt oder angeleitet, "
+                        "und war das disziplinarische Führung (Personalverantwortung) oder fachliche Anleitung?")
     else:
         kind = "Was that line management (disciplinary) or functional guidance?"
-        quote = f"You write: “{said}”" if said else ""
+        quote = f"For your position {where}, you write: “{said}”" if said else ""
         stop = "" if said.endswith((".", "!", "?")) else "."
         if sized:
             confirm = f"Your profile shows {_people(size, lang)} – is that right?"
-            lead = f"{quote}{stop} {confirm}" if said else f"At {where} your profile shows {_people(size, lang)} – is that right?"
+            lead = (f"{quote}{stop} {confirm}" if said else
+                    f"For your position {where}, your profile shows {_people(size, lang)} – is that right?")
             question = f"{lead} {kind} If the number is wrong, change it in your answer."
         else:
             ask = ("How many people was that, and was it line management (disciplinary) "
                    "or functional guidance?")
             question = (f"{quote}{stop} {ask}" if said else
-                        f"At {where}: how many people did you lead or guide, and was that line "
-                        "management (disciplinary) or functional guidance?")
-    return _with_reask_line(
+                        f"For your position {where}: how many people did you lead or guide, and was "
+                        "that line management (disciplinary) or functional guidance?")
+    out = _with_reask_line(
         cluster, {"question": question, "choices": kind_choices(lang, size if sized else None)}, lang)
+    out["position"] = position
+    return out
+

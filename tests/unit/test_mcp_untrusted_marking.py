@@ -85,6 +85,8 @@ EXPECTED_MARKED = {
 #: as the one above.
 EXPECTED_UNMARKED = {
     "get_guide",
+    # TF-6: the person's own reply statements, never posting text.
+    "answer_other_facts",
     # WP-C (C-1 B): records the human's answer on open review points. SG2-F: it returns
     # the points' text, marked with kind `generated_document` (never `job_posting`).
     "decide_open_points",

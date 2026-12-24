@@ -63,7 +63,6 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set([
   // Brand / product names
   "shell.appName",
   "shell.appLogoAlt",
-  "quickTailor.title",
   // Loanwords that are the ordinary German term
   "nav.dashboard",
   "shell.dashboard",
@@ -75,8 +74,6 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set([
   "applications.details",
   "ats.detailsButton",
   "truthfulness.detailsButton",
-  "profile.sources.interview",
-  "flow.stepInterview",
   "profile.fieldName",
   "profile.entryEditor.currentStatusLabel",
   "profile.educationEditor.fieldInstitution",
@@ -149,9 +146,6 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set([
   // #789: the match card's title is two placeholders and a middle dot;
   // "Interview" is the same word in both languages (step 4 and the intro eyebrow).
   "gaps.matchRoleAtCompany",
-  "home.step4Title",
-  "interview.introEyebrow",
-  "interview.introEyebrowRole",
   // E056 UX pass: the merged target/fate chip is nothing but its two
   // placeholders and a middle dot — both halves are themselves catalog values,
   // so there is no German word left to translate here.

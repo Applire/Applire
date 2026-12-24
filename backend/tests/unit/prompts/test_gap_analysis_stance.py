@@ -36,7 +36,7 @@ token-matching model reads "Azure" as a signal FOR the skill. These tests pin:
 import asyncio
 
 from applire.prompts.gap_analysis import SYSTEM_PROMPT, build_user_prompt
-from applire.services.gap_inference import pre_classify
+from applire.services.gap_inference import experience_facts
 
 _DENIAL = "My cloud experience is AWS, not Azure - I have no hands-on Azure experience."
 
@@ -87,7 +87,7 @@ def _profile_with_interview_denial() -> dict:
 
 
 def _build(profile: dict) -> str:
-    return build_user_prompt(_JOB, profile, pre_classify(_JOB, profile))
+    return build_user_prompt(_JOB, profile, experience_facts(_JOB, profile))
 
 
 # ── SYSTEM prompt stance rules ────────────────────────────────────────────────
@@ -161,8 +161,8 @@ def test_denial_appears_only_inside_labeled_statements_section():
     )
     i_profile = prompt.index("CANDIDATE PROFILE:")
     i_stmts = prompt.index("CANDIDATE INTERVIEW STATEMENTS")
-    i_pre = prompt.index("PRE-CLASSIFICATION:")
-    assert i_profile < i_stmts < i_pre, "statements section sits between profile and pre-classification"
+    i_pre = prompt.index("EXPERIENCE FACTS")
+    assert i_profile < i_stmts < i_pre, "statements section sits between profile and the experience facts"
 
     profile_block = prompt[i_profile:i_stmts]
     assert _DENIAL not in profile_block, (
@@ -189,7 +189,7 @@ def test_no_statements_section_without_interview_records():
     ]
     prompt = _build(profile)
     assert "CANDIDATE INTERVIEW STATEMENTS" not in prompt
-    assert "CANDIDATE PROFILE:" in prompt and "PRE-CLASSIFICATION:" in prompt
+    assert "CANDIDATE PROFILE:" in prompt and "EXPERIENCE FACTS" in prompt
 
 
 def test_prompt_tolerates_profile_without_metadata():

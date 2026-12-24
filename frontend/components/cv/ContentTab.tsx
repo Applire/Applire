@@ -23,7 +23,8 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { SectionEditor, entryKindOf, type SectionEditorHandle } from "./SectionEditor";
+import { SectionEditor, type SectionEditorHandle } from "./SectionEditor";
+import { sectionDisplayLabel } from "./section-label";
 import { KaileChat } from "./KaileChat";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
@@ -42,18 +43,15 @@ export interface SectionItem {
   content: string;
   has_override: boolean;
   gaps: GapHintItem[];
+  /**
+   * TF-9 (2026-12-23): the heading the rendered document prints above this
+   * section ("Profil" / "Profile", "Kenntnisse" / "Skills"). Set by the backend
+   * for the static sections; absent on older responses.
+   */
+  heading?: string | null;
 }
 
-/**
- * The backend names the two static sections in English ("Introduction",
- * "Skills") because the section id is the API contract, not display text.
- * Position sections carry user data ("Senior Engineer — SAP") and are shown
- * verbatim. #311 — the static labels used to leak English into the German UI.
- */
-const STATIC_SECTION_LABEL_KEYS: Record<string, string> = {
-  introduction: "sectionIntroduction",
-  skills: "sectionSkills",
-};
+
 
 interface FlowStateSummary {
   job_summary: string | null;
@@ -179,13 +177,7 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
   const tUnsaved = useTranslations("unsavedChanges");
   const router = useRouter();
 
-  const sectionLabel = (section: SectionItem): string => {
-    const key = STATIC_SECTION_LABEL_KEYS[section.section_id];
-    if (key) return t(key);
-    // L-3 (789:193): an entry section names its kind before the entry's name.
-    const entryKind = entryKindOf(section.section_id);
-    return entryKind ? t(`entrySectionLabel.${entryKind}`, { name: section.label }) : section.label;
-  };
+  const sectionLabel = (section: SectionItem): string => sectionDisplayLabel(section, t);
 
   const [mode, setMode] = useState<"browse" | "edit">("browse");
   const [activeSectionId, setActiveSectionId] = useState<string | null>(null);

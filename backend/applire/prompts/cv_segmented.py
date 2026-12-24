@@ -32,6 +32,8 @@ writer", "cv projects writer"). Do not rename without updating both.
 import json
 from typing import TYPE_CHECKING
 
+from applire.prompts.cv_tailoring import V2_SUMMARY_FIGURE_RULE
+
 if TYPE_CHECKING:
     from applire.services.cv_budget import BudgetResult
 
@@ -223,9 +225,15 @@ def build_work_section_prompt(
 # Summary
 # ---------------------------------------------------------------------------
 
+# TF-12 (2026-12-23): the figure rule is the v2 writer's sentence, and its place matters.
+# Replay of one invented profile with two founder roles: the other company's figures with no
+# employer named, Luna 20/20 -> 1/40, Sonnet 5.5 0/20 in both arms. At the end of the prompt
+# the same sentence gave 10/20 on Luna. "Never write the candidate's name" goes with it: with
+# the rule alone, 9/20 Luna summaries opened with the name.
 SUMMARY_SECTION_SYSTEM_PROMPT = f"""\
 You are a DACH cv summary writer. Write a concise professional summary (2–3 sentences, third
-person) tailored to the job, taking the angle from the shared directive.
+person) tailored to the job, taking the angle from the shared directive. Never write
+the candidate's name.
 
 When a KEYWORD LEDGER block is present below, LEAD the summary with the JD's top CLAIMABLE
 concepts (the terms the profile evidence backs) — the summary is the first thing a reviewer
@@ -233,6 +241,8 @@ reads and must truthfully aim at THIS job. Do not let an earlier, no-longer-cent
 dominate the summary when the ledger shows stronger, more current support elsewhere (#235 —
 a summary for a role the ledger backs must not read as still positioned for the candidate's
 previous career).
+
+{V2_SUMMARY_FIGURE_RULE}
 
 {_CORE_RULES}
 

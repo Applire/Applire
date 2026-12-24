@@ -141,18 +141,27 @@ def writer_ledger(keyword_ledger: list[dict[str, Any]] | None, profile_json: dic
     off = _contradicted_keys(profile_json)
     held = [text for _path, text in held_items(profile_json)]
     out: list[dict[str, Any]] = []
-    reopened = False
+    reopened: list[int] = []
     for row in ledger:
         if isinstance(row, dict) and row.get("status") == "denied":
             bound = str(row.get("denied_by") or row.get("concept") or "").strip().casefold()
             if bound in off or _row_held(str(row.get("concept") or "").strip(), held):
                 row = {k: v for k, v in copy.deepcopy(row).items() if k not in ("denied_by", "denial_level")}
                 row.update(status="gap", claimable=False, evidence="")
-                reopened = True
+                reopened.append(len(out))
         out.append(row)
     if not reopened:
         return ledger
     from applire.services.keyword_ledger import reevaluate_gap_ledger_against_vault
 
-    lifted, _changed = reevaluate_gap_ledger_against_vault(out, writer_profile(profile_json))
-    return lifted
+    # Issue 859 / SF-3 ("code may only lower a grade"): the vault check reads the REOPENED
+    # rows only. A row the classifier itself graded "gap" is its judgement and stays as
+    # it is — before, every open row of the ledger went through the substring lift here
+    # whenever one denial was reopened, so a model "gap" could come back "direct" on a
+    # word the vault happened to contain.
+    lifted, _changed = reevaluate_gap_ledger_against_vault(
+        [out[i] for i in reopened], writer_profile(profile_json)
+    )
+    for i, row in zip(reopened, lifted, strict=True):
+        out[i] = row
+    return out

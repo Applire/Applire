@@ -153,7 +153,7 @@ describe("CVPage — 789:254 the post-interview version", () => {
     await mount();
     const strip = (await screen.findAllByTestId("cv-profile-updated"))[0];
     expect(strip.textContent).toContain(
-      "Deine Antworten aus dem Interview stehen in deinem Profil, aber noch nicht in diesem Lebenslauf.",
+      "Deine Antworten auf die Rückfragen stehen in deinem Profil, aber noch nicht in diesem Lebenslauf.",
     );
     // The flow is finished on the CV on screen; no generation without a click.
     await waitFor(() => expect(advanceBodies(calls)).toContainEqual({ step: "complete", artifact_id: "cv-old" }));
@@ -173,7 +173,7 @@ describe("CVPage — 789:254 the post-interview version", () => {
     await waitFor(() => expect(generateCalls(calls)).toHaveLength(1));
     const body = JSON.parse(String(generateCalls(calls)[0].init?.body));
     expect(body.template).toBe("modern_swiss"); // the shown CV's template
-    expect(await screen.findByText("Neue Fassung mit deinen Antworten aus dem Interview")).toBeInTheDocument();
+    expect(await screen.findByText("Neue Fassung mit deinen Antworten auf die Rückfragen")).toBeInTheDocument();
   });
 
   it("B8-13: a CV with own section edits still gets the #737 question before the clicked version", async () => {
@@ -190,7 +190,7 @@ describe("CVPage — 789:254 the post-interview version", () => {
     const calls = mockFetch({ step: "complete", predates: true });
     await mount();
     const strip = (await screen.findAllByTestId("cv-profile-updated"))[0];
-    expect(strip.textContent).toContain("Deine Antworten aus dem Interview stehen in deinem Profil");
+    expect(strip.textContent).toContain("Deine Antworten auf die Rückfragen stehen in deinem Profil");
     expect(generateCalls(calls)).toHaveLength(0);
     fireEvent.click(screen.getAllByTestId("cv-profile-updated-action")[0]);
     // The one action is the existing new-version path (#737 dialog first).
@@ -205,7 +205,7 @@ describe("CVPage — 789:254 the post-interview version", () => {
     fireEvent.click(await screen.findByTestId("edit-new-version-confirm"));
     await waitFor(() => expect(generateCalls(calls)).toHaveLength(1));
     expect(await screen.findByText("Neue Fassung mit deinem aktuellen Profil")).toBeInTheDocument();
-    expect(screen.queryByText("Neue Fassung mit deinen Antworten aus dem Interview")).toBeNull();
+    expect(screen.queryByText("Neue Fassung mit deinen Antworten auf die Rückfragen")).toBeNull();
   });
 
   it("a current CV at cv_generation is not regenerated; the page finishes the flow instead", async () => {

@@ -16,7 +16,7 @@ from __future__ import annotations
 import pytest
 
 from applire.prompts.gap_analysis import build_user_prompt
-from applire.services.gap_inference import pre_classify
+from applire.services.gap_inference import experience_facts
 from applire.services.job import _coerce_scope_requirements
 from applire.services.scope_requirements import build_scope_prompt_block
 
@@ -90,7 +90,7 @@ def test_the_seam_the_gap_analysis_input_now_carries_the_bar():
     assert len(block) == 1 and block[0]["jd_value"] == 120.0
     assert [v["value"] for v in block[0]["candidate_values"]] == [38]
     job = {"required_skills": ["Fertigungsleitung"], "nice_to_have_skills": [], "keywords": []}
-    prompt = build_user_prompt(job, PROFILE, pre_classify(job, PROFILE), block)
+    prompt = build_user_prompt(job, PROFILE, experience_facts(job, PROFILE), block)
     assert "SCOPE REQUIREMENTS" in prompt and '"jd_value": 120.0' in prompt
 
 

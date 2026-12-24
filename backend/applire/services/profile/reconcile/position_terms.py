@@ -405,7 +405,12 @@ def _held_titles(text: str, *, first_person: bool) -> set[TitleKey]:
     return held
 
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?;])\s+|\n+")
+#: The dots of a degree end no sentence: "Ich habe promoviert (Dr. rer. pol.) und
+#: war Geschäftsführerin" is one sentence, spoken as "ich".
+_NOT_A_DEGREE = "".join(rf"(?<!\b{a}\.)" for a in (
+    "Dr", "Prof", "Dipl", "rer", "nat", "pol", "med", "phil", "jur", "iur", "oec",
+))
+_SENTENCE_SPLIT = re.compile(rf"(?<=[.!?;]){_NOT_A_DEGREE}\s+|\n+")
 _PROJECT_WORD = re.compile(r"projekt|project|programm|program", re.IGNORECASE)
 
 
@@ -558,14 +563,30 @@ def _role_change_unheld(value: str, entry: WorkEntry, answer: str) -> bool:
     return v not in _norm_role(answer)
 
 
+_SPEAKS_AS_I = re.compile(r"\b(?:ich|i)\b", re.IGNORECASE)
+
+
+def sentences_with(facts: list[str], reply: str) -> str:
+    """The sentences of ``reply`` that hold one of ``facts``, one per line."""
+    folded = [_norm_role(f).rstrip(".!?;") for f in facts]
+    return "\n".join(
+        s for s in _SENTENCE_SPLIT.split(reply) if any(f and f in _norm_role(s) for f in folded)
+    )
+
+
 def enforce_position_terms(
     ops: list[ReconcileOp],
     *,
     profile: MasterProfileData,
     new_info: Any,
     source: str,
+    spoken: str | None = None,
 ) -> list[ReconcileOp]:
     """Hold every position claim the person's words do not carry (#831, T-1).
+
+    ``spoken``: the sentences the answer was cut from, when it is a cut (a
+    confirmed further fact of a dispute reply, TF-6). A cut can lose the "ich"
+    of its sentence, and then its own title reads as somebody else's.
 
     Returns ``ops`` unchanged off the guarded doors. Held content leaves its op
     (copied, never mutated in place) and is carried in ONE appended
@@ -574,6 +595,11 @@ def enforce_position_terms(
     if answer is None:
         return ops
     answer_held = _held_titles(answer, first_person=True)
+    for sentence in _SENTENCE_SPLIT.split(spoken or ""):
+        # "ich / I" itself: "meine Kollegin war Geschäftsführerin" is no claim
+        # of the person's own.
+        if _SPEAKS_AS_I.search(sentence):
+            answer_held |= _held_titles(sentence, first_person=True)
     out: list[ReconcileOp] = []
     held_items: list[dict[str, Any]] = []
 

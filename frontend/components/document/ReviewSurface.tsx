@@ -92,6 +92,7 @@ import { countInText, type LocateTarget, type PreviewLocator } from "@/lib/locat
 import { normQuote } from "@/lib/norm-quote";
 import { changedPassages } from "@/lib/passage-diff";
 import { ReviewDegradationNote } from "./ReviewDegradationNote";
+import { openPointLine } from "./OpenPointsAtDownload";
 import { oracleDetailText, type OracleDetailTranslator } from "@/lib/oracle-detail";
 import type { DegradedReviewStep } from "@/lib/review-degradation";
 
@@ -1572,15 +1573,8 @@ export function ReviewSurface({
   /** DH-1: only advice is open — the same card's words, no count, no decision, not held. */
   const renderAdvice = (check: ATSCheck) => {
     const lines = (check.notes ?? []).filter((x) => x.kind === "finding" || x.kind === "code");
-    const line = (x: CheckNote): string => {
-      if (x.kind === "code") {
-        const key = `code.${(x.key ?? "").replace(/\./g, "-")}`;
-        const subjects = x.subjects ?? [];
-        if (x.key && tTR.has(key)) return tTR(key, { term: subjects[0] ?? "", terms: subjects.join(", ") });
-        return x.text?.trim() ? x.text : tTR("code.generic");
-      }
-      return x.plain?.trim() || x.text?.trim() || tTR("findingGeneric");
-    };
+    // TF-9: one line function for every surface (OpenPointsAtDownload).
+    const line = (x: CheckNote): string => openPointLine(tTR, x);
     return (
       <div key="advice" data-testid="review-advice" className={boxClass}>
         <p className="text-[13px] leading-snug text-on-surface">{tAts("checkDetails.terminal-review-advice")}</p>
@@ -1591,7 +1585,6 @@ export function ReviewSurface({
 
   /** The terminal review's open points after the last round: ONE decision card (cv + letter). */
   const renderOpenPoints = (op: OpenPointsRow) => {
-    const decisionKey = (k: string) => `code.${k.replace(/\./g, "-")}`;
     // DH item 2: the title's count = the points listed; a code fact of the delivered
     // draft is listed apart ("Im fertigen Lebenslauf außerdem offen:"), never a point.
     const lines = (op.check.notes ?? []).filter((x) => x.kind === "finding" || x.kind === "code");
@@ -1600,15 +1593,8 @@ export function ReviewSurface({
     // never a point; code facts keep their "also open" heading.
     const advice = lines.filter((x) => !isOpenPointNote(x) && isAdviceNote(x));
     const alsoOpen = lines.filter((x) => !isOpenPointNote(x) && !isAdviceNote(x));
-    const line = (x: (typeof points)[number]): string => {
-      if (x.kind === "code") {
-        const key = decisionKey(x.key ?? "");
-        const subjects = x.subjects ?? [];
-        if (x.key && tTR.has(key)) return tTR(key, { term: subjects[0] ?? "", terms: subjects.join(", ") });
-        return x.text?.trim() ? x.text : tTR("code.generic");
-      }
-      return x.plain?.trim() || x.text?.trim() || tTR("findingGeneric");
-    };
+    // TF-9: the catalog line in the UI language (quotes verbatim), never the EN `text`.
+    const line = (x: (typeof points)[number]): string => openPointLine(tTR, x);
     if (op.acknowledged) {
       return (
         <div key="open-points" data-testid="review-open-points" data-acknowledged="true" className={`${boxClass} border-dashed`}>

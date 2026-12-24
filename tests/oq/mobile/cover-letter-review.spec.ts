@@ -30,6 +30,8 @@ test.describe('D-4 — the letter review at 390x844', () => {
     // ADR-099 cl. 3 + RULING C-1 (3): two findings plus the letter's counted
     // signature card (this letter has no signature) — one number.
     await expect(page.getByTestId('command-ats-open-badge')).toHaveText('3');
+    // TF-9: no point to decide on this letter, so the badge names the rows to look at.
+    await expect(page.getByTestId('command-ats-open-badge')).toHaveAttribute('data-kind', 'look');
     await page.getByTestId('command-ats').click();
     const sheet = page.getByTestId('command-sheet');
     const card = sheet.getByTestId('review-card');

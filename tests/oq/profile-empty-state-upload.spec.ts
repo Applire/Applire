@@ -36,13 +36,13 @@ test.describe("#704 — the empty profile page offers the CV upload", () => {
     await expect(page.getByTestId("main-upload-button")).toBeVisible();
     await expect(page.getByRole("button", { name: /back to home/i })).toBeVisible();
 
-    // Exactly one bar: the profile page's own ("My Profile" — the same bar
+    // Exactly one bar: the profile page's own ("Applicant profile" — the same bar
     // the loaded profile renders). The dropzone's OWN AppTopbar (a "detail"
     // bar with a back link) must not stack under it — hideTopbar suppresses
     // it (#704).
     const pageBar = page.getByRole("heading", { level: 1 });
     await expect(pageBar).toHaveCount(1);
-    await expect(pageBar).toHaveText(/my profile/i);
+    await expect(pageBar).toHaveText(/applicant profile/i);
   });
 
   test.describe("under the de locale", () => {

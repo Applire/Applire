@@ -15,6 +15,23 @@
 # You should have received a copy of the GNU Affero General Public License
 # along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
+# Prompt version: v15 (issue 859, founder ruling SF-3 2026-11-28, ADR-062 clause 3): ONLY FACTS
+#   REMAIN. The PRE-CLASSIFICATION block (matched (direct) / inferred_b / unresolved) is replaced by
+#   EXPERIENCE FACTS — total years, the length of each position, the posting's seniority threshold
+#   (services/gap_inference.experience_facts). Withdrawn: the substring skill match that sent a
+#   requirement in as "matched (direct)" (skill "R" matched "Stakeholder Management", "JavaScript"
+#   matched "Java", "SAP (data source)" matched "SAP"), the token-overlap inferred_b reasons and the
+#   rule "Do NOT reject inferred_b items without a clear counter-signal". New meaning rules: A NAME
+#   IS NOT A PRACTICE (a tool's name is not the discipline; a system named only as a data source is
+#   not experience with it; a shared word is no evidence) and the region/market/language sentence.
+#   Measured on 8 cases (6 captured gap calls + 2 synthetic trap cases), n = 3 per arm, Sonnet 5.5
+#   and gpt-6-luna@eu: word-match-only requirements the old arm called met fell to "gap" (Sonnet 5 of
+#   7, Luna 3 of 6; the rest kept a real adjacency, and Luna graded "SAP IS-H" below-the-bar partial
+#   instead of direct); no requirement with real evidence fell to "gap" (one one-count swing on a
+#   bare "Power Query" listing for "Power BI").
+#   The first draft also demoted "DACH" for a Munich-based candidate (Luna 3/3) — hence the region
+#   sentence — and its shared-word sentence over-fired on an adjacency, hence "names something else"
+#   and the explicit ADJACENT carve-out.
 # Prompt version: v14 (Sorbet quality-1 / WP-Q6 (b), ADR-075 amended 2026-11-15): SCOPE ANSWERS —
 #   the person's own answer to a bar's scope question, stored against that bar by the turn
 #   (gap_clusters[].scope_answers), is shown with an id ("answer: <concept>") the classifier may
@@ -176,7 +193,7 @@
 
 import json
 
-from applire.services.gap_inference import PreClassification
+from applire.services.gap_inference import ExperienceFacts
 
 SYSTEM_PROMPT = """\
 You are an expert career coach specialised in the DACH (Germany, Austria, Switzerland) job market.
@@ -192,8 +209,9 @@ You will receive:
      each with an "id"
   3c. SCOPE ANSWERS — (only when present) the candidate's own answer to the question about one
      SCOPE REQUIREMENTS bar, each with an "id" and the "concept" of the bar it answers
-  4. PRE-CLASSIFICATION — a rule-based pre-pass with: matched (direct), inferred_b (likely, confirm
-     or reject), unresolved (no rule signal — you decide)
+  4. EXPERIENCE FACTS — durations code computed from the profile's dates: total years of
+     experience, the length of each position, and the posting's seniority threshold. They say how
+     long, never what the candidate did; every requirement is yours to judge
   5. REQUIREMENTS — the exact list you must classify: required + nice-to-have + ATS keywords
 
 Classify EVERY entry in REQUIREMENTS (required, nice_to_have, AND keywords) into exactly one status:
@@ -205,7 +223,9 @@ Classify EVERY entry in REQUIREMENTS (required, nice_to_have, AND keywords) into
 
 Rules:
   - Classify ONLY the requirements given. Do NOT add, rename, merge, or split requirements.
-  - Use profile years_experience and the JD seniority_level to decide direct vs partial.
+  - Use EXPERIENCE FACTS, profile years_experience and the JD seniority_level to decide direct vs
+    partial on a stated years or seniority bar. Which requirement a position's length bears on is
+    your judgement from what that position itself states.
   - When a skill is present but its years cannot be confirmed against a stated bar, choose "partial".
   - PROFICIENCY CEILING: when a requirement is DEPTH-WORDED ("sicherer Umgang", "fundierte
     Kenntnisse", "Expertenkenntnisse", "profound/expert-level command"), weigh the profile
@@ -242,6 +262,17 @@ Rules:
     from two entries, never taken from the CANDIDATE INTERVIEW STATEMENTS. The span must itself show
     the competence; a span that merely shares a word with the requirement does not. If no such
     span exists, the status is "gap". Code checks only that the span exists verbatim.
+  - A NAME IS NOT A PRACTICE. A tool, product or system named in the profile is evidence for that
+    tool, not for a discipline or method that shares a word with it: a modelling tool's name is not
+    the architecture discipline, a message-broker service in a tool list is not event-driven
+    architecture, a spreadsheet program is not programming in it. A system the profile names only as
+    the source the candidate took data or reports from is not experience with that system: a
+    requirement for that system is "gap" unless it asks only for that use. A word or abbreviation a
+    requirement shares with a profile entry that names something else is no evidence by itself. This
+    takes nothing from ADJACENT (a) above: a different capability that genuinely stands in for the
+    named one is still "partial".
+  - A requirement for a region, market or language is judged from the profile's location, languages
+    and the places of its positions, like any other evidence.
   - STANCE: a denial or negative statement by the candidate ("I have no hands-on Azure
     experience", "AWS, not Azure") is evidence AGAINST that skill. Classify such a requirement
     "gap" — never "direct" or "partial" — and never cite a denial as supporting evidence.
@@ -390,8 +421,16 @@ Guidelines:
   retrieval pipeline", "do not credit me with vector databases") is answering about the
   requirement that named it, and a later check can only carry that answer to the requirement if
   the part is named here.
-- reason is the grounding evidence for a direct/partial status — cite the profile signal.
-- Do NOT reject inferred_b items without a clear counter-signal in the profile."""
+- reason is the grounding evidence for a direct/partial status — cite the profile signal."""
+
+
+# Issue 859 / SF-3: the label says what the block is — durations, not verdicts. Nothing
+# in it names a requirement, so no string match between posting and profile can reach
+# the classifier as a judgement (ADR-062 clause 3).
+_FACTS_LABEL = (
+    "EXPERIENCE FACTS (computed by code from the profile's dates: how long, never what was "
+    "done — not evidence for any requirement):"
+)
 
 
 # F4: the label carries the stance rule right where the statements appear, so the
@@ -509,17 +548,10 @@ def _interview_statements(profile: dict) -> list[dict]:
 def build_user_prompt(
     job_analysis: dict,
     profile: dict,
-    pre: PreClassification,
+    facts: ExperienceFacts,
     scope_requirements: list[dict] | None = None,
     scope_answers: list[dict[str, str]] | None = None,
 ) -> str:
-    pre_dict = {
-        "matched": pre.matched,
-        "inferred_b": [
-            {"requirement": c.requirement, "reason": c.reason} for c in pre.inferred_b
-        ],
-        "unresolved": pre.unresolved,
-    }
     requirements = {
         "required": list(job_analysis.get("required_skills") or []),
         "nice_to_have": list(job_analysis.get("nice_to_have_skills") or []),
@@ -578,7 +610,7 @@ def build_user_prompt(
     # every later call defers to (`SF-GAP.4` / `SF-UNTRUSTED.2`) — so the JOB
     # ANALYSIS, the SCOPE REQUIREMENTS (which carry the posting's own sentences
     # verbatim as `jd_quote`) and the REQUIREMENTS list are all fenced, while the
-    # CANDIDATE PROFILE and PRE-CLASSIFICATION blocks — the candidate's own data
+    # CANDIDATE PROFILE and EXPERIENCE FACTS blocks — the candidate's own data
     # and code's own computation — deliberately are not. Marking everything would
     # make the marker mean nothing.
     from applire.services.untrusted_text import fence
@@ -601,7 +633,7 @@ def build_user_prompt(
         f"CANDIDATE PROFILE:\n{json.dumps(profile_wo_meta, ensure_ascii=False, indent=2)}\n\n"
         f"{statements_block}"
         f"{scope_block}"
-        f"PRE-CLASSIFICATION:\n{json.dumps(pre_dict, ensure_ascii=False, indent=2)}\n\n"
+        f"{_FACTS_LABEL}\n{json.dumps(facts.as_prompt_dict(), ensure_ascii=False, indent=2)}\n\n"
         f"{denials_block}"
         f"{answers_block}"
         f"{fence(json.dumps(requirements, ensure_ascii=False, indent=2), header='REQUIREMENTS')}"

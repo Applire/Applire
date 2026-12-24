@@ -41,6 +41,12 @@ function renderModal() {
   return render(withIntl(<GenerateCoverLetterModal {...BASE_PROPS} />, "de"));
 }
 
+/** The notice-period free text lives behind "Etwas anderes …" / "Something else …". */
+function typeAvailability(text: string) {
+  fireEvent.click(screen.getByTestId("cl-availability-picker-other"));
+  fireEvent.change(screen.getByTestId("cl-availability"), { target: { value: text } });
+}
+
 describe("GenerateCoverLetterModal", () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -273,7 +279,7 @@ describe("GenerateCoverLetterModal — notice period and reason (L-1)", () => {
   it("puts notice period and reason above the salary", () => {
     mockFetch(profileWith(null));
     renderModal();
-    const order = ["cl-availability", "cl-motivation", "cl-salary"].map((id) => screen.getByTestId(id));
+    const order = ["cl-availability-picker", "cl-motivation", "cl-salary"].map((id) => screen.getByTestId(id));
     for (let i = 0; i < order.length - 1; i++) {
       expect(order[i].compareDocumentPosition(order[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -282,7 +288,9 @@ describe("GenerateCoverLetterModal — notice period and reason (L-1)", () => {
   it("pre-fills the notice period from the profile and says so", async () => {
     mockFetch(profileWith({ text: "3 Monate zum Quartalsende" }));
     renderModal();
-    await waitFor(() => expect(screen.getByTestId("cl-availability")).toHaveValue("3 Monate zum Quartalsende"));
+    await waitFor(() =>
+      expect(screen.getByTestId("cl-availability-picker-months3Quarter")).toHaveAttribute("aria-checked", "true"),
+    );
     expect(screen.getByText("aus deinem Profil")).toBeTruthy();
   });
 
@@ -290,7 +298,7 @@ describe("GenerateCoverLetterModal — notice period and reason (L-1)", () => {
     mockFetch(profileWith({ text: "3 Monate zum Quartalsende" }));
     renderModal();
     await screen.findByText("aus deinem Profil");
-    fireEvent.change(screen.getByTestId("cl-availability"), { target: { value: "sofort" } });
+    typeAvailability("sofort");
     expect(screen.queryByText("aus deinem Profil")).toBeNull();
     expect(screen.getByTestId("cl-availability")).toHaveValue("sofort");
   });
@@ -314,7 +322,7 @@ describe("GenerateCoverLetterModal — notice period and reason (L-1)", () => {
     renderModal();
     await waitFor(() => expect(spy).toHaveBeenCalledWith(expect.stringContaining("/api/profile")));
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByTestId("cl-availability")).toHaveValue("");
+    expect(screen.queryByTestId("cl-availability")).toBeNull();
     expect(screen.queryByText("aus deinem Profil")).toBeNull();
     expect(screen.queryByText("Unbekannter Fehler")).toBeNull();
   });
@@ -323,7 +331,7 @@ describe("GenerateCoverLetterModal — notice period and reason (L-1)", () => {
     let resolve!: (v: Response) => void;
     mockFetch(new Promise<Response>((r) => { resolve = r; }));
     renderModal();
-    fireEvent.change(screen.getByTestId("cl-availability"), { target: { value: "sofort" } });
+    typeAvailability("sofort");
     resolve(profileWith({ text: "3 Monate" }));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByTestId("cl-availability")).toHaveValue("sofort");
@@ -387,7 +395,7 @@ describe("GenerateCoverLetterModal — save to profile (B3-11) and caps (MD3-4)"
     const box = screen.getByTestId("cl-save-availability") as HTMLInputElement;
     expect(box.checked).toBe(true);
     expect(screen.getByText("Auch im Profil speichern")).toBeTruthy();
-    const order = ["cl-availability", "cl-save-availability", "cl-motivation"].map((id) => screen.getByTestId(id));
+    const order = ["cl-availability-picker", "cl-save-availability", "cl-motivation"].map((id) => screen.getByTestId(id));
     for (let i = 0; i < order.length - 1; i++) {
       expect(order[i].compareDocumentPosition(order[i + 1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
@@ -397,10 +405,51 @@ describe("GenerateCoverLetterModal — save to profile (B3-11) and caps (MD3-4)"
     const spy = mockGenerate();
     const onGenerated = vi.fn();
     render(withIntl(<GenerateCoverLetterModal {...BASE_PROPS} onGenerated={onGenerated} />, "de"));
-    fireEvent.change(screen.getByTestId("cl-availability"), { target: { value: "3 Monate zum Quartalsende" } });
+    fireEvent.click(screen.getByTestId("cl-availability-picker-months3Quarter"));
     const body = await submittedBody(spy, onGenerated);
     expect(body.save_availability_to_profile).toBe(true);
     expect(body.availability).toBe("3 Monate zum Quartalsende");
+  });
+
+  it.each([
+    ["import_in_progress", 1],
+    [null, 0],
+  ])("availability_not_saved=%s raises the import notice %i time(s)", async (reason, times) => {
+    vi.spyOn(global, "fetch").mockImplementation((async (url: string) =>
+      ({
+        ok: true,
+        json: () =>
+          Promise.resolve(
+            String(url).includes("/generate") ? { cover_letter_id: "cl-1", availability_not_saved: reason } : {},
+          ),
+      }) as Response) as typeof fetch);
+    const notice = vi.fn();
+    window.addEventListener("applire:import-in-progress", notice);
+    const onGenerated = vi.fn();
+    render(withIntl(<GenerateCoverLetterModal {...BASE_PROPS} onGenerated={onGenerated} />, "de"));
+    fireEvent.click(screen.getByTestId("cl-availability-picker-months3Quarter"));
+    fireEvent.click(screen.getByTestId("cl-modal-generate"));
+    await waitFor(() => expect(onGenerated).toHaveBeenCalled());
+    window.removeEventListener("applire:import-in-progress", notice);
+    expect(notice).toHaveBeenCalledTimes(times);
+  });
+
+  it("a preset chip sends its label in the UI language", async () => {
+    const spy = mockGenerate();
+    const onGenerated = vi.fn();
+    render(withIntl(<GenerateCoverLetterModal {...BASE_PROPS} onGenerated={onGenerated} />, "en"));
+    fireEvent.click(screen.getByTestId("cl-availability-picker-months3Quarter"));
+    const body = await submittedBody(spy, onGenerated);
+    expect(body.availability).toBe("3 months, to quarter-end");
+  });
+
+  it("'Something else' sends the typed text", async () => {
+    const spy = mockGenerate();
+    const onGenerated = vi.fn();
+    render(withIntl(<GenerateCoverLetterModal {...BASE_PROPS} onGenerated={onGenerated} />, "de"));
+    typeAvailability("zum 1. April, vorher Urlaub");
+    const body = await submittedBody(spy, onGenerated);
+    expect(body.availability).toBe("zum 1. April, vorher Urlaub");
   });
 
   it("sends save_availability_to_profile: false when unticked", async () => {
@@ -408,7 +457,7 @@ describe("GenerateCoverLetterModal — save to profile (B3-11) and caps (MD3-4)"
     const onGenerated = vi.fn();
     render(withIntl(<GenerateCoverLetterModal {...BASE_PROPS} onGenerated={onGenerated} />, "en"));
     expect(screen.getByText("Also save to my profile")).toBeTruthy();
-    fireEvent.change(screen.getByTestId("cl-availability"), { target: { value: "available immediately" } });
+    typeAvailability("available immediately");
     fireEvent.click(screen.getByTestId("cl-save-availability"));
     const body = await submittedBody(spy, onGenerated);
     expect(body.save_availability_to_profile).toBe(false);
@@ -420,6 +469,7 @@ describe("GenerateCoverLetterModal — save to profile (B3-11) and caps (MD3-4)"
     expect(LETTER_MOTIVATION_MAX).toBe(2000);
     expect(LETTER_FIELD_MAX).toBe(300);
     expect(screen.getByTestId("cl-motivation").getAttribute("maxLength")).toBe("2000");
+    fireEvent.click(screen.getByTestId("cl-availability-picker-other"));
     for (const id of ["cl-recipient-name", "cl-recipient-company", "cl-availability", "cl-salary"]) {
       expect(screen.getByTestId(id).getAttribute("maxLength")).toBe("300");
     }
@@ -465,7 +515,9 @@ describe("GenerateCoverLetterModal — unsent form guard (MD3-1)", () => {
   it("what the form filled in itself is not a draft", async () => {
     mockQuiet("3 Monate zum Quartalsende");
     renderModal();
-    await waitFor(() => expect(screen.getByTestId("cl-availability")).toHaveValue("3 Monate zum Quartalsende"));
+    await waitFor(() =>
+      expect(screen.getByTestId("cl-availability-picker-months3Quarter")).toHaveAttribute("aria-checked", "true"),
+    );
     await waitFor(() => expect(screen.getByTestId("cl-recipient-company")).toHaveValue("NovaPay GmbH"));
     expect(unloadPrevented()).toBe(false);
     const push = vi.fn();
@@ -493,7 +545,7 @@ describe("GenerateCoverLetterModal — unsent form guard (MD3-1)", () => {
   it("the back button asks (popstate on the guard entry)", async () => {
     mockQuiet();
     renderModal();
-    fireEvent.change(screen.getByTestId("cl-availability"), { target: { value: "sofort" } });
+    typeAvailability("sofort");
     await waitFor(() => expect(unloadPrevented()).toBe(true));
     act(() => {
       window.dispatchEvent(new PopStateEvent("popstate"));

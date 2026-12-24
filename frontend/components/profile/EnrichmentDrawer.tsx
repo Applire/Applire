@@ -35,10 +35,14 @@ import {
   startEnrichSession,
 } from "@/lib/api/enrich";
 import { isNoFigureConfirmation } from "@/components/interview/NoFigureSwitch";
+import { PositionLine, SavedToLine, type QuestionPosition } from "@/components/interview/PositionLine";
 
 interface Message {
   role: "assistant" | "user";
   content: string;
+  // TF-9 — a question's position (assistant) / where the answer was saved (user).
+  position?: QuestionPosition | null;
+  savedTo?: QuestionPosition[] | null;
 }
 
 export interface EnrichmentDrawerProps {
@@ -85,7 +89,7 @@ export function EnrichmentDrawer({ open, scope, onClose }: EnrichmentDrawerProps
         }
         setSession(s);
         setGaps(s.gaps);
-        setMessages([{ role: "assistant", content: s.first_question }]);
+        setMessages([{ role: "assistant", content: s.first_question, position: s.position ?? null }]);
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "Error"))
       .finally(() => setLoading(false));
@@ -114,12 +118,15 @@ export function EnrichmentDrawer({ open, scope, onClose }: EnrichmentDrawerProps
       return;
     }
     if (userMessage) {
-      setMessages((prev) => [...prev, { role: "user", content: userMessage }]);
+      setMessages((prev) => [
+        ...prev,
+        { role: "user", content: userMessage, savedTo: result.saved_to ?? null },
+      ]);
     }
     if (result.next_question) {
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: result.next_question! },
+        { role: "assistant", content: result.next_question!, position: result.position ?? null },
       ]);
     }
   };
@@ -285,7 +292,12 @@ export function EnrichmentDrawer({ open, scope, onClose }: EnrichmentDrawerProps
                         : "self-end bg-teal-container text-neutral-dark text-right"
                     )}
                   >
+                    {/* TF-9 — the position the question is about, set by code, above it. */}
+                    {m.role === "assistant" && m.position && <PositionLine position={m.position} className="mb-1" />}
                     {m.content}
+                    {m.role === "user" && m.savedTo?.length ? (
+                      <SavedToLine positions={m.savedTo} className="mt-1 justify-end text-right" />
+                    ) : null}
                   </div>
                 ))}
                 <div ref={chatEndRef} />
