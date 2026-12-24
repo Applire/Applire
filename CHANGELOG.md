@@ -40,6 +40,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The browser tab shows Applire's icon.
 - The greeting and the initials skip academic titles ("Dr.", "Prof.").
 
+### Security
+- `pypdf` 7.2.0: a crafted PDF could make the backend use a large amount of memory while reading it.
+
 ### Upgrade notes
 - None: no new, removed or changed variable, no migration.
 - MCP: one new tool (`answer_other_facts`) and additive response fields. Agents that cache the guide should read it again.
