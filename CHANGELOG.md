@@ -6,29 +6,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.4-beta] – 2026-12-24 (Sorbet, interim release)
+
 ### A change you save during an import is no longer lost (Sorbet; ADR-063 amended 2026-12-23)
-- **While your CVs are being added to your profile, other changes to it wait.** Up to 0.47.3, anything saved in those minutes (a phone number, a notice period, a photo) could be overwritten by the finished import without a word. Applire now refuses the change, says why, and the profile page shows that an import is running.
+- **While your CVs are being added to your profile, other changes to it wait.** Up to 0.47.3, anything saved in those minutes (a phone number, a notice period, a photo) could be overwritten when the import finished, and nothing told you. Applire now refuses the change, says why, and the profile page shows that an import is running.
 - A cover letter you create during an import is written as usual. If its notice period was meant to go to your profile too, Applire tells you that it was not saved there. API and MCP: `availability_not_saved`.
 - Two imports for one person run one after the other. A change that was already on its way when the import began is kept: the import reads the profile again. A profile you delete during an import stays deleted, also when the import has only just started reading your file.
 - API: a refused change answers `409` with `error_code: import_in_progress`; agents get `invalid_input` with the reason.
 - An agent connected over stdio runs as its own process and does not see the running import. Its change is saved, and the import takes it in: it reads the profile again before it stores the result.
 
-### Everything you write in an answer counts (Sorbet; ADR-099 amended 2026-12-23)
+### More than one fact in an answer, and clearer questions (Sorbet; ADR-099 amended 2026-12-23)
 - **More facts in one answer are offered to you.** If you answer a contradiction in your profile in your own words and mention something else (another job, an exam date), Applire shows those statements word for word and asks whether to add them. Nothing is saved before you say yes. API: `interpreted.other_facts`, `POST /api/session/{id}/other-facts`; MCP: `answer_other_facts`.
-- **Every question about one position names that position.** Role, company and period stand above the question, and the receipt says where your answer was saved. A question about team size could be read as meaning another job, and the number went to the wrong one. API and MCP: `position`, `current_position`, `saved_to`.
+- **Every question about one position names that position.** Role, company and period stand above the question, and the receipt says where your answer was saved. Before, the number from a team-size question could be saved to the wrong position. API and MCP: `position`, `current_position`, `saved_to`.
 
 ### The match score no longer counts a shared word as experience (Sorbet; ADR-062 amended 2026-12-23; #859)
-- **A tool's name is not the discipline it belongs to, and a system you only exported data from is not experience with it.** The pre-check used to hand such word matches to the model as proof. It now passes on durations only, and the model judges. Scores of profiles that list skills without describing their use can drop a little.
+- **A matching word is no longer passed on as proof of experience.** The pre-check used to do that, for example with a tool's name for its whole discipline, or with a system you only exported data from. It now passes on durations only, and the model judges. Scores of profiles that list skills without describing their use can drop a little.
 - Known limit: when a document is generated or the follow-up questions start, a requirement can still be lifted by a word found in the profile.
 
 ### The CV's summary keeps results with the right company (Sorbet; ADR-101 amended 2026-12-23)
 - **A figure in the summary names the employer it was reached at.** With two companies in one profile, the summary could open with one and go on with the other's installations or partnerships, so they read as results of the first. The bullets under each position were not affected.
-- **No line in the CV talks about your profile.** When the final review noted that a percentage does not say what it measures, that note could end up in the bullet.
+- **Review notes stay out of the bullets.** When the final review noted that a percentage does not say what it measures, that note could end up in the CV.
 - Known limit: if your own agent writes the CV, Applire's check does not yet report these two cases. The agent guide now asks agents to avoid them.
 
 ### Clearer names and fewer clicks
 - **"Interview" is now "follow-up questions"** („Rückfragen“) in the application flow, and "My profile" is "Applicant profile" („Bewerberprofil“). Your login and settings are under "My account".
-- **The notice period is one click**, on the dashboard, in the profile and in the cover letter form. The dashboard card saves it directly.
+- **You set the notice period with one click** on the dashboard, in the profile and in the cover letter form. The dashboard card saves it directly.
 - You can add several CVs at once on the start page, and the page says so.
 - The invitation page links your operator's privacy notice, when one is set.
 - The review tab, the panel header and the box above the download show the same number of open points. The panel header is no longer cut off, sections carry the heading the document prints, and more notes appear in the language of the interface.
@@ -38,8 +40,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The browser tab shows Applire's icon.
 - The greeting and the initials skip academic titles ("Dr.", "Prof.").
 
+### Security
+- `pypdf` 7.2.0: a crafted PDF could make the backend use a large amount of memory while reading it.
+
 ### Upgrade notes
-- None: no new, removed or re-meant variable, no migration.
+- None: no new, removed or changed variable, no migration.
 - MCP: one new tool (`answer_other_facts`) and additive response fields. Agents that cache the guide should read it again.
 
 ## [0.47.3-beta] – 2026-12-20 (Sorbet, interim release)
