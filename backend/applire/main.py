@@ -449,6 +449,12 @@ async def lifespan(app: FastAPI):
 
     consent_stop = asyncio.Event()
     consent_task = asyncio.create_task(run_refresher(consent_stop))
+    # ADR-109: nothing survives the process that ran it; then whatever is due.
+    from applire.services.comparisons import recover_at_start, run_comparison_loop
+
+    await recover_at_start()
+    comparison_stop = asyncio.Event()
+    comparison_task = asyncio.create_task(run_comparison_loop(comparison_stop))
     # ADR-106: the remote agent door — decided, said, and (when on) served for the
     # life of the process. A refused door never stops the start (cl. 2).
     from applire.mcp.http import serving as mcp_door_serving
@@ -460,6 +466,8 @@ async def lifespan(app: FastAPI):
     from applire.services.render_slots import SHUTDOWN_WAIT_SECONDS, end_renders
 
     await end_renders(timeout=SHUTDOWN_WAIT_SECONDS)
+    comparison_stop.set()
+    await comparison_task
     consent_stop.set()
     await consent_task
     await stop_ops_refresh()
@@ -593,6 +601,7 @@ app.include_router(me_account.router)
 app.include_router(me_provider_key.router)  # ADR-096 cl. 2
 app.include_router(me_log_consent.router)  # ADR-091 amended 2026-11-18 (content-log consent)
 app.include_router(me_tokens.router)
+app.include_router(me_tokens.door_router)
 app.include_router(admin_users.router)
 app.include_router(admin_probe_tokens.router)
 app.include_router(admin_settings.router)

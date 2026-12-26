@@ -607,7 +607,7 @@ class TestRenderCvDocxRoleFacts:
         text = _all_text(render_cv_docx(_full_tailored_cv(), lang="de", accent_color=ACCENT))
         flat = text.replace("\u00a0", " ")
         # #786 NBSP (ADR-066): the DOCX sink binds a figure to its unit.
-        assert "42 Personen im Verantwortungsbereich · MARKER 4,2 Mio. EUR" in flat
+        assert "42 Personen im Verantwortungsbereich · Budget MARKER 4,2 Mio. EUR" in flat
         labels_de = cv_labels("de")
         for key in ("role_team_size", "role_budget", "role_industry"):
             assert f"{labels_de[key]}:" not in flat

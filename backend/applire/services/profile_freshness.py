@@ -70,7 +70,7 @@ imports its section list and limit test from here — one rule (ADR-066).
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import datetime, timezone
 from typing import Any
 
@@ -79,6 +79,7 @@ __all__ = [
     "INTERVIEW_SOURCES",
     "is_new_limit",
     "is_withdrawn_limit",
+    "limits_moved_since",
     "parse_trail_timestamp",
     "profile_updated_since",
 ]
@@ -152,9 +153,44 @@ def parse_trail_timestamp(value: object) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-def _is_content_change(change: dict, sections: Collection[str] | None) -> bool:
+def _limit_name(change: dict) -> str:
+    value = change.get("old_value") if is_withdrawn_limit(change) else change.get("new_value")
+    return " ".join(value.split()).casefold() if isinstance(value, str) else ""
+
+
+def limits_moved_since(trail: Collection[Any], created: datetime) -> Callable[[dict], bool]:
+    """RULING F-2 (2026-12-26) — which limit changes after ``created`` still make
+    a difference to a document of that moment. A no recorded and taken back since
+    (or taken back and given again) leaves the profile as the document knew it:
+    the first change after ``created`` says how the limit stood then, the last
+    how it stands now. Returns the test for one limit change."""
+    first: dict[str, bool] = {}
+    last: dict[str, bool] = {}
+    for record in trail:
+        if not isinstance(record, dict):
+            continue
+        ts = parse_trail_timestamp(record.get("timestamp"))
+        if ts is None or ts <= created:
+            continue
+        for change in record.get("changes") or []:
+            if isinstance(change, dict) and (is_new_limit(change) or is_withdrawn_limit(change)):
+                name, added = _limit_name(change), is_new_limit(change)
+                first.setdefault(name, added)
+                last[name] = added
+
+    def moved(change: dict) -> bool:
+        name = _limit_name(change)
+        # An unnamed change (records without a value) counts as before.
+        return not name or (first.get(name) == last.get(name) == is_new_limit(change))
+
+    return moved
+
+
+def _is_content_change(
+    change: dict, sections: Collection[str] | None, moved: Callable[[dict], bool]
+) -> bool:
     if is_new_limit(change) or is_withdrawn_limit(change):
-        return True
+        return moved(change)
     section = change.get("section")
     if sections is None:
         return isinstance(section, str) and section not in _BOOKKEEPING_SECTIONS
@@ -187,6 +223,7 @@ def profile_updated_since(
     metadata = profile_json.get("metadata")
     trail = (metadata.get("enrichment_history") or []) if isinstance(metadata, dict) else []
     own = str(document_id) if document_id is not None else None
+    moved = limits_moved_since(trail, created)
     for record in trail:
         if not isinstance(record, dict):
             continue
@@ -205,6 +242,6 @@ def profile_updated_since(
             if since is not None and created < since:
                 continue
         for change in record.get("changes") or []:
-            if isinstance(change, dict) and _is_content_change(change, sections):
+            if isinstance(change, dict) and _is_content_change(change, sections, moved):
                 return True
     return False

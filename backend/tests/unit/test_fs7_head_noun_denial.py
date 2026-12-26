@@ -89,8 +89,9 @@ def test_the_cv_no_longer_releases_a_head_noun_denial():
     )
 
 
-def _vault(bullet: str, denial: str) -> dict:
+def _vault(bullet: str, denial: str, skills: tuple[str, ...] = ()) -> dict:
     return {
+        "skills": [{"name": n, "category": "technical", "status": "confirmed"} for n in skills],
         "work_experience": [{"id": "w1", "company": "Acme", "role": "PM", "responsibilities": [bullet]}],
         "metadata": {
             "denied_concepts": [{"concept": denial, "statement": "s", "source": "interview",
@@ -110,15 +111,24 @@ def test_seam_the_vault_recheck_keeps_the_bare_term_floored_against_an_imported_
     row = {"concept": "agile methodologies", "status": "gap", "claimable": False,
            "surface_forms": ["agile methodologies"], "evidence": "", "fit_weight": 1.0,
            "sources": ["required"]}
-    vault = _vault("Teamarbeit nach agile methodologies im Projektalltag", "agile methodology experience")
+    # Since 2026-12-25 (issue 859) the re-check reads listed items, so the imported CV
+    # lists the bare term as a skill; a bullet alone would lift nothing.
+    vault = _vault("Teamarbeit nach agile methodologies im Projektalltag",
+                   "agile methodology experience", skills=("agile methodologies",))
     out, _changed = reevaluate_gap_ledger_against_vault([row], vault)
     assert out[0]["claimable"] is False
+    # positive control: the same listed skill and no denial lifts the row
+    control = _vault("Teamarbeit nach agile methodologies im Projektalltag",
+                     "unrelated denial", skills=("agile methodologies",))
+    out, _changed = reevaluate_gap_ledger_against_vault([dict(row)], control)
+    assert out[0]["claimable"] is True
 
 
 def test_seam_a_narrowing_qualifier_still_lets_the_imported_cv_release():
     row = {"concept": "SBAR", "status": "gap", "claimable": False,
            "surface_forms": ["SBAR"], "evidence": "", "fit_weight": 1.0, "sources": ["required"]}
-    vault = _vault("Structured SBAR handover on every shift change", "formal SBAR experience")
+    vault = _vault("Structured SBAR handover on every shift change", "formal SBAR experience",
+                   skills=("SBAR",))
     out, _changed = reevaluate_gap_ledger_against_vault([row], vault)
     assert out[0]["claimable"] is True
 

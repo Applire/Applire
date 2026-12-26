@@ -1,62 +1,40 @@
-"use client";
-
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//
-// This file is part of Applire.
-//
-// Applire is free software: you can redistribute it and/or modify
-// it under the terms of the GNU Affero General Public License as published
-// by the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
-//
-// Applire is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-// GNU Affero General Public License for more details.
-//
-// You should have received a copy of the GNU Affero General Public License
-// along with Applire. If not, see <https://www.gnu.org/licenses/>.
+"use client";
 
+import type { KeyboardEvent } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { DocumentLanguageBadge } from "@/components/document/DocumentLanguageBadge";
+
+/** The one element both document tabs control (`DocumentWorkspace`'s frame). */
+export const DOCUMENT_FRAME_ID = "document-frame";
 
 interface DocumentIdentityBarProps {
   flowId: string;
   activeDoc: "cv" | "cover-letter";
   /**
    * E054/US289 (FMEA JF-F-G2.2): the active document's PINNED language.
-   * null/undefined (legacy rows, still generating) renders no badge — the bar
+   * null/undefined (legacy rows, still generating) renders nothing — the bar
    * must not claim a language the generation run never stamped.
    */
   documentLanguage?: "de" | "en" | null;
-  /** Loop end: > 0 → the document is still a draft with that many undecided review points. */
-  draftOpenCount?: number | null;
 }
 
 /**
- * The document's identity: which document you are looking at, and in which
- * language it was written.
+ * CV and letter as the two tabs of one document frame, and the language the
+ * document was written in (ADR-081 cl. 1, amended 2026-12-25; #892).
  *
- * E058/US299, ADR-081 clause 1 — `DocumentTopBar` is dissolved and this is the
- * half that moves into the workspace panel's HEADER (the exports become its
- * pinned footer, see `DocumentExportFooter`). The markup and the test ids are
- * carried over unchanged so the OQ and PQ specs that drive the document switch
- * (`document-nav-cv`, `document-nav-cover-letter`) keep working — dissolving a
- * bar is a relocation, not a re-write of what it does.
+ * Each tab keeps its address (deep links, browser back, open in a new window),
+ * so a tab is a link with the tab semantics: ONE tab stop, arrow keys move
+ * between the tabs, Enter or Space opens one. Opening loads another document,
+ * so the arrows alone never do. A click goes through the page's draft guard
+ * (`useUnsavedDraftGuard`), because it is a link; so does the keyboard, which
+ * clicks it.
  *
- * Rendered on a dark (navy) ground inside the panel header, so the inactive
- * pill text is white-dimmed rather than `on-surface-variant`.
+ * On navy at `md` and up, on the light ground above the preview on the phone.
  */
-export function DocumentIdentityBar({
-  flowId,
-  activeDoc,
-  documentLanguage = null,
-  draftOpenCount = null,
-}: DocumentIdentityBarProps) {
+export function DocumentIdentityBar({ flowId, activeDoc, documentLanguage = null }: DocumentIdentityBarProps) {
   const t = useTranslations("document");
-
   const items = [
     { id: "cv", href: `/flow/${flowId}/cv`, label: t("navCv"), testid: "document-nav-cv" },
     {
@@ -67,19 +45,29 @@ export function DocumentIdentityBar({
     },
   ] as const;
 
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const tabs = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const at = tabs.indexOf(document.activeElement as HTMLElement);
+    if (at < 0) return;
+    if (e.key === " ") {
+      e.preventDefault();
+      tabs[at].click();
+      return;
+    }
+    const next =
+      e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? -1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    tabs.at(next % tabs.length)?.focus();
+  };
+
   return (
-    // TF-9 (2026-12-23): the row wraps. The switch, the language badge and
-    // the draft status do not fit the panel's 400 px side by side in German
-    // ("Entwurf · 2 offene P…" was cut off); the status moves to its own line
-    // instead of being clipped.
-    <div
-      className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0"
-      data-testid="document-identity-bar"
-    >
+    <div className="flex items-center justify-between gap-3 min-w-0" data-testid="document-identity-bar">
       <div
-        className="flex items-center gap-1 rounded-full bg-white/10 p-0.5"
+        className="flex flex-1 items-center rounded-full bg-surface-container-highest p-[3px] md:flex-none md:bg-white/15"
         role="tablist"
         aria-label={t("navAriaLabel")}
+        onKeyDown={onKeyDown}
       >
         {items.map((it) => {
           const active = it.id === activeDoc;
@@ -88,11 +76,15 @@ export function DocumentIdentityBar({
               key={it.id}
               href={it.href}
               role="tab"
-              aria-current={active ? "page" : undefined}
+              id={`document-tab-${it.id}`}
               aria-selected={active}
+              aria-controls={DOCUMENT_FRAME_ID}
+              tabIndex={active ? 0 : -1}
               data-testid={it.testid}
-              className={`px-3 py-1 rounded-full text-xs font-heading font-semibold transition-colors ${
-                active ? "bg-white text-primary shadow-sm" : "text-white/70 hover:text-white"
+              className={`flex min-h-10 flex-1 items-center justify-center whitespace-nowrap rounded-full px-4 text-[13px] font-semibold transition-colors md:min-h-9 md:flex-none ${
+                active
+                  ? "bg-primary text-white md:bg-white md:text-primary"
+                  : "text-primary md:text-white md:hover:bg-white/10"
               }`}
             >
               {it.label}
@@ -100,13 +92,13 @@ export function DocumentIdentityBar({
           );
         })}
       </div>
-      {documentLanguage && <DocumentLanguageBadge lang={documentLanguage} />}
-      {draftOpenCount !== null && draftOpenCount > 0 && (
+      {documentLanguage && (
         <span
-          data-testid="document-draft-badge"
-          className="max-w-full rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-semibold leading-snug text-white"
+          data-testid="document-language-badge"
+          title={t("languageBadgeTitle")}
+          className="shrink-0 text-[13px] font-semibold text-on-surface-variant md:text-white"
         >
-          {t("draftBadge", { count: draftOpenCount })}
+          {documentLanguage === "de" ? t("langNameDe") : t("langNameEn")}
         </span>
       )}
     </div>

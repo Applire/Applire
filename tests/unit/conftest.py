@@ -75,3 +75,14 @@ def _reset_provider_latches():
     reset_latches()
     yield
     reset_latches()
+
+
+@pytest.fixture(scope="session")
+def event_loop_policy():
+    """The same guard as in ``backend/tests/unit/conftest.py``: a usage writer left on a
+    test's loop is ended before the loop closes. Without it the shared in-memory engine
+    died in mid-call and a later test waited for ever (pytest-asyncio 0.25 only; seen in
+    ``test_cross_user_isolation.py``, once in six runs)."""
+    from tests.support.usage_writer_loop import UsageWriterEndingPolicy
+
+    return UsageWriterEndingPolicy()

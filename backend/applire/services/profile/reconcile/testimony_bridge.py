@@ -48,6 +48,7 @@ from applire.services.profile.commit import (
     commit_ops,
 )
 from applire.services.profile.reconcile.engine import reconcile
+from applire.services.profile.reconcile.op_receipt import OP_RECEIPT_REASONS, with_entry
 from applire.services.profile.reconcile.placement import stamp_turn, with_earlier_placements
 from applire.services.profile.reconcile.witness import compute_not_applied
 
@@ -250,6 +251,16 @@ async def submit_testimony(
     # Flush-not-commit (ADR-063 amended clause 6): this door owns its
     # transaction exactly as before — dropping this line is a silent no-write.
     await db.commit()
+    from applire.services.profile.language_hint import raise_after_write
+
+    await raise_after_write(db, provider, record.user_id)  # ADR-111
+
+    # RULING T-4 (b) — what the applier took from no op, on this door too.
+    not_applied += [
+        NotApplied(span=with_entry(i), kind="op", reason="not_written")
+        for i in committed.enrichment_record.not_applied
+        if i.reason in OP_RECEIPT_REASONS
+    ]
 
     return TestimonyResult(
         submission_id=submission_id,

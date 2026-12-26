@@ -57,6 +57,20 @@ describe("CurrentUserProvider / useCurrentUser", () => {
     expect(userScopedKey("applire.x")).toBe("applire.x.u.u-1");
   });
 
+  it("another person signed in: what this browser keeps for anybody else is gone", async () => {
+    localStorage.setItem("applire.gaps.regradedSeen.g.u.u-0", "1");
+    sessionStorage.setItem("applire.guidedStart.posting.u.u-0", "{}");
+    sessionStorage.setItem("applire.guidedStart.posting.u.anonymous", "{}");
+    sessionStorage.setItem("applire.guidedStart.posting.u.u-1", "{}");
+    sessionStorage.setItem("other.app.u.u-0", "1");
+    globalThis.fetch = mockFetch(200) as unknown as typeof fetch;
+    render(<CurrentUserProvider><Probe /></CurrentUserProvider>);
+    await waitFor(() => expect(screen.getByTestId("status").textContent).toBe("authenticated"));
+    expect(Object.keys(localStorage)).toEqual([]);
+    expect(Object.keys(sessionStorage).sort()).toEqual(["applire.guidedStart.posting.u.u-1", "other.app.u.u-0"]);
+    sessionStorage.clear();
+  });
+
   it("401 → unauthenticated", async () => {
     globalThis.fetch = mockFetch(401) as unknown as typeof fetch;
     render(<CurrentUserProvider><Probe /></CurrentUserProvider>);

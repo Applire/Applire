@@ -118,10 +118,12 @@ _SECOND_DIPLOM = dict(
 
 def test_adv_vault_1_control_without_the_alias_the_guard_asks():
     """Control (passes): the same second Diplom without the recorded alias is a
-    question to the candidate, never a silent merge."""
+    question to the candidate, never a silent merge. Since ADR-110 cl. 8 (#889) the
+    question is the degree dispute, whose answer "two different degrees" adds it."""
     applied = apply_ops(_leipzig_vault(with_alias=False), [UpsertEducation(**_SECOND_DIPLOM)], "linkedin_import")
     assert len(applied.profile.education) == 1
-    assert len(applied.pending_confirmations) == 1
+    (asked,) = applied.conflicts
+    assert (asked.field, asked.incoming_value, asked.incoming_entry["start_date"]) == ("degree", "Diplom", "2008-10")
 
 
 def test_adv_vault_1_education_alias_overrides_the_guards_question():
@@ -132,7 +134,7 @@ def test_adv_vault_1_education_alias_overrides_the_guards_question():
     different Diplom (another field, another decade) is folded into the first
     with no question."""
     applied = apply_ops(_leipzig_vault(), [UpsertEducation(**_SECOND_DIPLOM)], "linkedin_import")
-    folded_silently = len(applied.profile.education) == 1 and not applied.pending_confirmations
+    folded_silently = len(applied.profile.education) == 1 and not applied.conflicts
     assert not folded_silently, (
         "second Diplom (Mathematik 2008-2012) merged into the 2002 Diplom with no question; "
         f"matched={[(m.basis, m.incoming) for m in applied.matched]}"

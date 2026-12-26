@@ -60,6 +60,7 @@ vi.mock("@/lib/api/document-review", async (importOriginal) => {
 });
 
 import CoverLetterPage from "../page";
+import { forgetDocumentPanels } from "@/lib/hooks/use-document-panel";
 
 function mockFetch() {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -101,7 +102,10 @@ describe("CoverLetterPage — earlier-draft edit context (D1)", () => {
     mockFetch();
     window.sessionStorage.clear();
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    forgetDocumentPanels();
+  });
 
   it("the terminal-review key renders fromUnreviewedBody, never fromFindingBody", async () => {
     await mount();
@@ -109,13 +113,13 @@ describe("CoverLetterPage — earlier-draft edit context (D1)", () => {
     const strip = (await screen.findAllByTestId("edit-context-unreviewed"))[0];
     expect(strip.textContent).toContain("nach der letzten Prüfung geändert");
     expect(screen.queryByTestId("edit-context-finding")).toBeNull();
-    expect(strip.textContent).not.toContain("nicht durch Dein Profil gedeckt");
+    expect(strip.textContent).not.toContain("nicht durch dein Profil gedeckt");
   });
 
   it("an ordinary finding still renders fromFindingBody", async () => {
     await mount();
     fireEvent.click((await screen.findAllByTestId("stub-edit-finding"))[0]);
-    expect((await screen.findAllByTestId("edit-context-finding"))[0].textContent).toContain("nicht durch Dein Profil gedeckt");
+    expect((await screen.findAllByTestId("edit-context-finding"))[0].textContent).toContain("nicht durch dein Profil gedeckt");
   });
 
   it("a save from the earlier-draft context shows the plain receipt and never calls markEdited", async () => {

@@ -19,11 +19,9 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import {
-  ArrowLeft,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -47,7 +45,6 @@ import {
   isAdviceNote,
   isOpenPointNote,
   buildReviewGroups,
-  countedOpenRows,
   removeOnly,
   noChangeExit,
   noChangeFound,
@@ -57,7 +54,6 @@ import {
   type ReviewItem,
   type ReviewProducer,
   type UnknownRow,
-  type OpenPointsRow,
 } from "@/lib/review-groups";
 import {
   addEvidence,
@@ -94,7 +90,8 @@ import { changedPassages } from "@/lib/passage-diff";
 import { ReviewDegradationNote } from "./ReviewDegradationNote";
 import { openPointLine } from "./OpenPointsAtDownload";
 import { oracleDetailText, type OracleDetailTranslator } from "@/lib/oracle-detail";
-import type { DegradedReviewStep } from "@/lib/review-degradation";
+import { degradationLines, type DegradedReviewStep } from "@/lib/review-degradation";
+import { buildReviewSteps, type ReviewStep } from "@/lib/review-steps";
 
 /**
  * The document review surface (arc42 §5.3.29, ADR-081 / ADR-090 as amended by
@@ -105,17 +102,19 @@ import type { DegradedReviewStep } from "@/lib/review-degradation";
  * it, class U = "Nicht geprüft" with "Jetzt prüfen" / "Neue Fassung erstellen",
  * F and S silent, an unclassified row as today's fallback (never hidden).
  *
+ * ADR-081 as amended 2026-12-25 (#892): ONE point at a time (`lib/review-steps.ts`),
+ * the points to decide first, its place marked in the preview as soon as it shows.
+ *
  * Invariants, each gated by its own test:
  *
- * - **ADR-099 cl. 3** — the headline and the phone badge count the class A and
- *   U rows of the rendered view (`view.count` — the same number the page uses).
- *   GB-20 / ADR-107 (DL-3): its words split that count into the points to decide (the
- *   download notices' number, `openPointsAtDownload`) and what is only to look at (`headlineSplit`).
+ * - **One number** — "Punkt i von n", the tab badge and the box above the download all
+ *   say `openPointsAtDownload(...).count`; every other counted row is a step to look at.
  * - **cl. 5** — removals: ONE collapsed, uncounted line; a pinned removal opens it.
- * - **cl. 6** — group 1: one question per kind; "Stimmt" without a vault change
- *   never closes a row (the card then offers only "Entfernen").
+ * - **cl. 6** — group 1: one question per kind; "Ja, stimmt" without a vault change
+ *   never closes a row (the card then names what can clear it).
  * - **cl. 7/8** — no group 2, no cross-document section, no craft rows; group 4
  *   is one passed line. **cl. 12** — no server `details` prose.
+ * - An answer being typed survives the arrows, the tabs and the document switch.
  */
 
 /** 789:260 — the group-3 link names up to this many missing items, then "+N". */
@@ -165,10 +164,12 @@ export interface EditFindingRequest {
   /** 0-based place the user was looking at (0 when not located). */
   placeIndex: number;
   /**
-   * The section the page opens, when the request knows it (the "changed after the
-   * last check" delta names it). The page opens it before any text matching.
+   * The section the page opens, when the request knows it (the marked place sits in it,
+   * or the changed passage names it). The page opens it before any text matching.
    */
   sectionId?: string | null;
+  /** The open point in the card's own words, when it is no finding of its own. */
+  pointText?: string;
 }
 
 /**
@@ -203,10 +204,8 @@ export interface ReviewSurfaceProps {
   locator?: PreviewLocator | null;
   /** Bumps whenever the preview document (re)loads — marks do not survive a reload. */
   previewVersion?: number;
-  /** `sheet` = the phone's review sheet (ADR-050). */
-  layout?: "panel" | "sheet";
-  /** Phone only — the locate view opened (true) or closed (false). */
-  onLocateModeChange?: (active: boolean) => void;
+  /** A place was marked in the preview: bring it into view. */
+  onLocated?: () => void;
   /** ADR-090 cl. 5 — open the Edit tab on the section holding the place (after a take-out that left it listed). */
   onEditFinding?: (request: EditFindingRequest) => void;
   /** Display label for a section id in the action result. */
@@ -251,7 +250,11 @@ interface LocateState {
   index: number;
   total: number;
   texts: string[];
+  section: { sectionId: string; place: string } | null;
 }
+
+/** Answers being typed, per document and finding — they outlive the card (memory only). */
+const answerDrafts = new Map<string, string>();
 
 export function ReviewSurface({
   documentKind,
@@ -266,8 +269,7 @@ export function ReviewSurface({
   onRefresh,
   locator = null,
   previewVersion = 0,
-  layout = "panel",
-  onLocateModeChange,
+  onLocated,
   onEditFinding,
   sectionLabel,
   gapAnalysisHref = null,
@@ -305,8 +307,9 @@ export function ReviewSurface({
       }),
     [atsReport, truthReport, criticReport, gapClusters, hasClusterProducer, openRequirements, reviewState, degradation, extraCounted, isLetter],
   );
-  // GB-20 / ADR-107 (DL-3): the headline names the points to decide and the ones only to look at.
-  const split = useMemo(() => headlineSplit(view.count, openPointsAtDownload(atsReport, reviewState)), [view.count, atsReport, reviewState]);
+  // The points to decide are the ones the download names (ADR-107); the rest is to look at.
+  const points = useMemo(() => openPointsAtDownload(atsReport, reviewState), [atsReport, reviewState]);
+  const split = headlineSplit(view.count, points);
   const group3 = useMemo(
     () =>
       buildReviewGroups({ atsReport, truthReport, criticReport, gapClusters, hasClusterProducer, openRequirements }).find(
@@ -325,18 +328,29 @@ export function ReviewSurface({
 
   const rows = view.questions;
   const openRows = rows.filter((r) => r.status === "open");
+  const decidedRows = rows.filter((r) => r.status !== "open");
 
-  // The current card, by finding key — stable across report refreshes.
+  const degraded = degradationLines(degradation).length > 0;
+  const extraKeys = extraCards.filter((c) => c.counted).map((c) => c.key);
+  const extraSig = extraKeys.join("|");
+  const steps = useMemo(
+    () => buildReviewSteps(view, points, { extraKeys: extraSig ? extraSig.split("|") : [], letterPage: isLetter, degraded }),
+    [view, points, extraSig, isLetter, degraded],
+  );
+
+  // The current step, by key — stable across report refreshes. A question that was just
+  // answered stays on screen with its result until the person moves on.
   const [currentKey, setCurrentKey] = useState<string | null>(null);
-  const current: Group1Row | null =
-    rows.find((r) => r.findingKey === currentKey) ?? openRows[0] ?? rows[0] ?? null;
-  const currentIndex = current ? rows.indexOf(current) : -1;
-  // 789:259 — the card's "N VON M" is the headline's number: M = `view.count`
-  // (every counted card — questions, the "Lies diese Stellen" row, the page's
-  // signature / page-length / unasked cards), N = this card's place among the
-  // counted questions. A card the headline does not count (decided, an
-  // employer-sentence row) shows no position at all.
-  const countedKeys = useMemo(() => countedOpenRows(rows).map((r) => r.findingKey), [rows]);
+  const [lastIndex, setLastIndex] = useState(0);
+  const justDecided = decidedRows.find((r) => r.findingKey === currentKey) ?? null;
+  const step: ReviewStep | null = justDecided
+    ? null
+    : (steps.find((x) => x.key === currentKey) ?? steps[Math.min(lastIndex, steps.length - 1)] ?? null);
+  const stepIndex = step ? steps.indexOf(step) : -1;
+  const current: Group1Row | null = justDecided ?? (step?.kind === "question" ? step.row : null);
+  const currentStepKey = justDecided?.findingKey ?? step?.key ?? null;
+  const decideSteps = steps.filter((x) => x.decide);
+  const lookSteps = steps.filter((x) => !x.decide);
 
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<{ scope: string; text: string } | null>(null);
@@ -344,44 +358,37 @@ export function ReviewSurface({
   const [figureFlow, setFigureFlow] = useState<
     { key: string; kind: "proposal"; line: string; basis: string } | { key: string; kind: "failed" } | null
   >(null);
-  const [answerOpen, setAnswerOpen] = useState(false);
-  const [answerText, setAnswerText] = useState("");
+  const draftKey = `${documentKind}:${documentId}:${current?.findingKey ?? ""}`;
+  const [, setDraftVersion] = useState(0);
+  const answerOpen = current !== null && answerDrafts.has(draftKey);
+  const answerText = answerDrafts.get(draftKey) ?? "";
+  /** `null` closes the answer box. */
+  const setAnswer = (text: string | null) => {
+    if (text === null) answerDrafts.delete(draftKey);
+    else answerDrafts.set(draftKey, text);
+    setDraftVersion((n) => n + 1);
+  };
   const [edit, setEdit] = useState<EditResult | null>(null);
   const [testimony, setTestimony] = useState<{ key: string; outcome: TestimonyOutcome } | null>(null);
   const [removeOnlyKeys, setRemoveOnlyKeys] = useState<Set<string>>(new Set());
   const [stations, setStations] = useState<{ key: string; list: StationOption[] | null; failed: boolean; nonce: number } | null>(null);
   const [locate, setLocate] = useState<LocateState | null>(null);
-  const [phoneLocating, setPhoneLocating] = useState(false);
-  const [scan, setScan] = useState<{ findingKey: string; total: number; texts: string[] } | null>(null);
   const [rechecked, setRechecked] = useState(false);
   // ADV-4: a recheck re-audits against the profile as it is now — the station
   // answers are fetched again afterwards (a 409 meant the audit's evidence no
   // longer names an entry of the current profile).
   const [stationsNonce, setStationsNonce] = useState(0);
   const highlighted = useRef(false);
-  const cardRef = useRef<HTMLDivElement>(null);
 
-  const targets = current?.item?.targets ?? null;
+  const targets = step?.targets ?? null;
   const targetsSig = targets ? JSON.stringify(targets) : "";
   const currentFindingKey = current?.findingKey ?? null;
   const currentResolver = current?.status === "open" ? (current.item?.resolver ?? null) : null;
 
-  const clearLocate = useCallback(() => {
-    if (highlighted.current) {
-      locator?.clear();
-      highlighted.current = false;
-    }
-    setLocate(null);
-  }, [locator]);
-
-  // A different card: drop the marks, the answer box, the transient error.
+  // Another step: drop the transient error.
   useEffect(() => {
-    clearLocate();
-    setAnswerOpen(false);
-    setAnswerText("");
     setError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentFindingKey]);
+  }, [currentStepKey]);
 
   // "Wohin gehört das?" — its answers are the stations that own the evidence.
   useEffect(() => {
@@ -403,28 +410,33 @@ export function ReviewSurface({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentId, documentKind, currentFindingKey, currentResolver, stationsNonce]);
 
-  // A reloaded preview carries no marks.
-  useEffect(() => {
-    highlighted.current = false;
-    setLocate(null);
-  }, [previewVersion]);
+  const showPlace = useCallback(
+    (index: number) => {
+      if (!currentStepKey || !targets || !locator) return;
+      const r = locator.show(targets, index);
+      highlighted.current = (r?.total ?? 0) > 0;
+      setLocate(
+        r ? { findingKey: currentStepKey, index, total: r.total, texts: r.texts, section: r.section ?? null } : null,
+      );
+      if (r && r.total > 0) onLocated?.();
+    },
+    // `targets` is a new array on every report read; its content is the dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentStepKey, targetsSig, locator],
+  );
 
-  // How many places the preview holds for the current card (no marking).
+  // The step's place is marked as soon as it shows, and again after the preview reloaded
+  // (a reloaded document carries no marks).
   useEffect(() => {
-    if (!current || !targets || !locator) {
-      setScan(null);
+    if (loading) return;
+    if (targetsSig) {
+      showPlace(0);
       return;
     }
-    const r = locator.scan(targets);
-    setScan(r ? { findingKey: current.findingKey, total: r.total, texts: r.texts } : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentFindingKey, targetsSig, locator, previewVersion, atsReport]);
-
-  const endPhoneLocate = useCallback(() => {
-    if (!phoneLocating) return;
-    setPhoneLocating(false);
-    onLocateModeChange?.(false);
-  }, [phoneLocating, onLocateModeChange]);
+    if (highlighted.current) locator?.clear();
+    highlighted.current = false;
+    setLocate(null);
+  }, [showPlace, targetsSig, previewVersion, loading, locator]);
 
   // Leaving the surface removes the marks it placed.
   useEffect(
@@ -433,18 +445,6 @@ export function ReviewSurface({
     },
     [locator],
   );
-
-  const showPlace = (index: number) => {
-    if (!current || !targets || !locator) return;
-    const r = locator.show(targets, index);
-    if (!r) return;
-    highlighted.current = r.total > 0;
-    setLocate({ findingKey: current.findingKey, index, total: r.total, texts: r.texts });
-    if (layout === "sheet" && r.total > 0 && !phoneLocating) {
-      setPhoneLocating(true);
-      onLocateModeChange?.(true);
-    }
-  };
 
   const applyRefresh = (refresh: ReviewRefresh, documentChanged: boolean) => {
     onRefresh?.(refresh, { documentChanged });
@@ -491,8 +491,6 @@ export function ReviewSurface({
     onError?: (e: unknown) => Promise<boolean> | boolean,
   ) => {
     if (!documentId || busy) return;
-    endPhoneLocate();
-    clearLocate();
     setBusy(busyAs);
     setError(null);
     try {
@@ -574,8 +572,7 @@ export function ReviewSurface({
     try {
       const res = await addEvidence(documentKind, documentId, row.findingKey, answerText.trim());
       setTestimony({ key: row.findingKey, outcome: res.testimony });
-      setAnswerOpen(false);
-      setAnswerText("");
+      setAnswer(null);
       setCurrentKey(row.findingKey);
       if (res.remove_only) setRemoveOnlyKeys((s) => new Set(s).add(row.findingKey));
       applyRefresh(res, false);
@@ -595,7 +592,7 @@ export function ReviewSurface({
     try {
       const res = await confirmSupported(documentKind, documentId, row.findingKey);
       if (res === null) {
-        setAnswerOpen(true);
+        setAnswer("");
         return;
       }
       setCurrentKey(row.findingKey);
@@ -646,37 +643,42 @@ export function ReviewSurface({
     }
   };
 
-  /** "Selbst bearbeiten": the editor on the first changed passage (the page opens the body on the letter). */
-  const editUnreviewed = (u: UnknownRow) => {
-    endPhoneLocate();
-    const first = u.changes?.[0];
-    const form = first ? (changedPassages(first.before, first.after).find((h) => h.after.length > 0)?.after[0] ?? null) : null;
+  /** The section the marked place sits in, else what the caller knows. */
+  const markedSection = (key: string): string | null => (locate?.findingKey === key ? (locate.section?.sectionId ?? null) : null);
+
+  /** "Selbst bearbeiten" on a point that is no finding of its own, or on a changed passage. */
+  const editStep = (x: ReviewStep, extra: { sectionId?: string | null; pointText?: string }) =>
     onEditFinding?.({
       findingKey: TERMINAL_REVIEW_KEY,
-      label: producerName(u),
-      targets: form ? [{ form }] : null,
+      label: t("delivery.producerTerminal"),
+      targets: x.targets,
       placeIndex: 0,
-      sectionId: first?.section_id ?? null,
+      sectionId: extra.sectionId ?? markedSection(x.key),
+      pointText: extra.pointText,
     });
-  };
 
-  const editRow = (row: Group1Row) => {
-    endPhoneLocate();
+  const editRow = (row: Group1Row) =>
     onEditFinding?.({
       findingKey: row.findingKey,
       label: row.label,
       targets: row.item?.targets ?? null,
       placeIndex: locate?.findingKey === row.findingKey ? locate.index : 0,
+      sectionId: markedSection(row.findingKey),
     });
+
+  const goTo = (index: number) => {
+    const next = steps[index];
+    if (!next) return;
+    setLastIndex(index);
+    setEdit(null);
+    setTestimony(null);
+    setCurrentKey(next.key);
   };
 
   const nextFinding = () => {
-    setEdit(null);
-    setTestimony(null);
-    const after = rows.slice(currentIndex + 1).find((r) => r.status === "open");
-    const next = after ?? openRows.find((r) => r.findingKey !== current?.findingKey) ?? null;
-    if (next) setCurrentKey(next.findingKey);
-    else maybeWalked(reviewState, openRows.filter((r) => r.findingKey !== current?.findingKey).length);
+    // The answered row left the steps: the next one moved into its place.
+    if (steps.length > 0) goTo(Math.min(lastIndex, steps.length - 1));
+    else maybeWalked(reviewState, 0);
   };
 
   const testimonyMessage = (o: TestimonyOutcome): string => {
@@ -703,8 +705,7 @@ export function ReviewSurface({
     }
   };
 
-  const currentScan = scan && current && scan.findingKey === current.findingKey ? scan : null;
-  const currentLocate = locate && current && locate.findingKey === current.findingKey ? locate : null;
+  const currentLocate = locate && locate.findingKey === currentStepKey ? locate : null;
   const currentEdit = edit && current && edit.key === current.findingKey ? edit : null;
   const currentTestimony = testimony && current && testimony.key === current.findingKey ? testimony.outcome : null;
 
@@ -742,10 +743,7 @@ export function ReviewSurface({
         type="button"
         data-testid="review-answer-yes"
         disabled={busy !== null}
-        onClick={() => {
-          endPhoneLocate();
-          setAnswerOpen(true);
-        }}
+        onClick={() => setAnswer("")}
         className={answerBtn}
       >
         <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1022,10 +1020,7 @@ export function ReviewSurface({
               type="button"
               data-testid="review-action-add"
               disabled={busy !== null}
-              onClick={() => {
-                endPhoneLocate();
-                void runLegacyConfirm(row);
-              }}
+              onClick={() => void runLegacyConfirm(row)}
               className={answerBtn}
             >
               <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -1050,11 +1045,10 @@ export function ReviewSurface({
     };
   };
 
-  const stepper = (loc: LocateState, size: "card" | "sheet") => {
+  /** Several places of ONE point in the document. */
+  const stepper = (loc: LocateState) => {
     const btn =
-      size === "card"
-        ? "flex h-9 w-9 items-center justify-center rounded-full border border-outline-variant bg-surface-bright text-primary disabled:text-outline-variant"
-        : "flex h-11 w-11 items-center justify-center rounded-full border border-outline-variant bg-surface-bright text-primary disabled:text-outline-variant";
+      "flex h-9 w-9 items-center justify-center rounded-full border border-outline-variant bg-surface-bright text-primary disabled:text-outline-variant";
     return (
       <>
         <button
@@ -1142,35 +1136,63 @@ export function ReviewSurface({
     return out.slice(0, 3).join(t("cardMatchedJoin"));
   };
 
+  /** Where it stands: the section's own heading and name, as the document prints them. */
+  const placeLine = currentLocate?.section?.place ? (
+    <p data-testid="review-place" className="text-[13px] text-on-surface-variant">
+      {currentLocate.section.place}
+    </p>
+  ) : null;
+  const quote = (text: string) => (
+    <p
+      data-testid="review-card-claim"
+      className="break-words rounded-xl bg-warning-container/70 px-3.5 py-2.5 text-sm leading-normal text-on-surface"
+    >
+      {t("delivery.quoted", { text })}
+    </p>
+  );
+  const notFound = (
+    <p data-testid="review-locate-not-found" className="text-xs leading-snug text-on-surface-variant">
+      {t("locateNotFound")}
+    </p>
+  );
+  const editButton = (testId: string, onClick: () => void) =>
+    onEditFinding ? (
+      <button type="button" data-testid={testId} disabled={busy !== null} onClick={onClick} className={answerBtn}>
+        {t("delivery.openPointsEdit")}
+      </button>
+    ) : null;
+
+  /** "Passt so": ONE server decision over every open point of the document (ADR-107 cl. 2); it says how many. */
+  const keepLink = (basis: string | null) => (
+    <button
+      type="button"
+      data-testid="review-open-points-keep"
+      data-open-points={points.count}
+      disabled={busy !== null || !documentId}
+      onClick={() => void runKeepUnreviewed(true, basis)}
+      className="flex min-h-9 items-center gap-2 self-start text-[13px] font-semibold text-primary underline underline-offset-2 disabled:opacity-50"
+    >
+      {busy === "keep" && spin}
+      {points.count > 1 ? t("delivery.keepAllPoints", { n: points.count }) : t("delivery.openPointsKeep")}
+    </button>
+  );
+  const openPointsBasis = view.openPoints?.check.open_points_hash ?? null;
+
   const renderCard = (row: Group1Row) => {
     const decided = row.status !== "open";
-    const notMarkable = !decided && (!row.item?.targets || (currentScan !== null && currentScan.total === 0));
     const { q, why, answers } = decided ? { q: null, why: null, answers: null } : question(row);
-    const border = decided ? "border-success" : "border-primary";
     const prompt = row.item?.resolver === "ask_achieved" ? t("delivery.achievedPrompt") : row.item?.resolver ? t("delivery.truePrompt") : t("addPrompt");
     return (
       <div
-        ref={cardRef}
         data-testid="review-card"
         data-finding-key={row.findingKey}
         data-status={row.status}
         data-resolver={row.item?.resolver ?? "none"}
         aria-busy={busy !== null}
-        className={`flex flex-col gap-2.5 rounded-xl border-2 ${border} bg-surface-bright p-3.5 shadow-sm`}
+        className="flex flex-col gap-2.5"
       >
-        <span data-testid="review-card-position" className="text-[11px] font-bold tracking-wide text-on-surface-variant">
-          {countedKeys.includes(row.findingKey) && view.count > 0 && (
-            <>
-              {t("cardPosition", { index: countedKeys.indexOf(row.findingKey) + 1, total: Math.max(view.count, countedKeys.length) })}
-              {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx */}
-              {" · "}
-            </>
-          )}
-          <span className="uppercase">{t("delivery.cardKind")}</span>
-        </span>
-        <span data-testid="review-card-claim" className="rounded-lg bg-surface-container px-2.5 py-2 text-sm leading-snug text-on-surface">
-          {t("delivery.quoted", { text: row.label })}
-        </span>
+        {placeLine}
+        {quote(row.label)}
 
         {decided && !currentEdit && STATUS_KEY[row.status] && (
           <span data-testid="review-card-status" className="text-[13px] font-semibold text-success">
@@ -1179,19 +1201,19 @@ export function ReviewSurface({
         )}
 
         {q && (
-          <span data-testid="review-card-question" className="font-heading text-[16.5px] font-bold text-on-surface">
+          <h4 data-testid="review-card-question" className="font-heading text-[15px] font-bold text-on-surface">
             {q}
-          </span>
+          </h4>
         )}
         {!decided && why && (
-          <span data-testid="review-card-why" className="text-[13px] leading-snug text-on-surface-variant">
+          <p data-testid="review-card-why" className="-mt-1.5 text-[13px] leading-normal text-on-surface-variant">
             {why}
-          </span>
+          </p>
         )}
-        {!decided && !why && currentScan && currentScan.total > 0 && (
-          <span data-testid="review-card-matched" className="text-[13px] leading-snug text-on-surface-variant">
-            {t("cardMatched", { wording: wordingOf(currentScan.texts), count: currentScan.total })}
-          </span>
+        {!decided && !why && currentLocate && currentLocate.total > 0 && (
+          <p data-testid="review-card-matched" className="text-[13px] leading-normal text-on-surface-variant">
+            {t("cardMatched", { wording: wordingOf(currentLocate.texts), count: currentLocate.total })}
+          </p>
         )}
 
         {currentEdit && (
@@ -1231,7 +1253,7 @@ export function ReviewSurface({
               id={`review-add-${row.findingKey}`}
               data-testid="review-add-text"
               value={answerText}
-              onChange={(e) => setAnswerText(e.target.value)}
+              onChange={(e) => setAnswer(e.target.value)}
               disabled={busy !== null}
               rows={3}
               className="w-full rounded-lg border border-outline-variant bg-surface-bright px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
@@ -1242,7 +1264,7 @@ export function ReviewSurface({
                 data-testid="review-add-submit"
                 disabled={busy !== null || !answerText.trim()}
                 onClick={() => void runAnswer(row)}
-                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50"
+                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-teal px-4 text-sm font-semibold text-white disabled:opacity-50"
               >
                 {busy === "answer" && spin}
                 {t("addSubmit")}
@@ -1251,11 +1273,8 @@ export function ReviewSurface({
                 type="button"
                 data-testid="review-add-cancel"
                 disabled={busy !== null}
-                onClick={() => {
-                  setAnswerOpen(false);
-                  setAnswerText("");
-                }}
-                className="min-h-11 rounded-full border border-outline-variant bg-surface-bright px-4 text-sm font-semibold text-on-surface"
+                onClick={() => setAnswer(null)}
+                className="min-h-11 rounded-xl border border-outline-variant bg-surface-bright px-4 text-sm font-semibold text-on-surface"
               >
                 {t("addCancel")}
               </button>
@@ -1266,71 +1285,48 @@ export function ReviewSurface({
         {!decided && !answerOpen && !(currentEdit && !currentEdit.stillListed) && (
           <div className="flex flex-col gap-2" data-testid="review-answers">
             {answers}
+            {editButton("review-answer-edit", () => editRow(row))}
           </div>
         )}
+        {!decided && (!row.item?.targets || currentLocate?.total === 0) && notFound}
 
-        {/* Ruling C-1 (2): "Zeig mir, wo" stays on the card, as a link. */}
-        {!decided && !currentLocate && !notMarkable && !answerOpen && (
-          <button
-            type="button"
-            data-testid="review-action-locate"
-            disabled={busy !== null}
-            onClick={() => showPlace(0)}
-            className="self-start text-[13px] font-semibold text-primary underline underline-offset-2 disabled:opacity-50"
-          >
-            {t("actionShowWhere")}
-          </button>
-        )}
-        {notMarkable && (
-          <span data-testid="review-locate-not-found" className="text-xs leading-snug text-on-surface-variant">
-            {t("locateNotFound")}
-          </span>
-        )}
-
-        {!decided && currentLocate && currentLocate.total > 0 && layout === "panel" && (
+        {!decided && currentLocate && currentLocate.total > 1 && (
           <div data-testid="review-locate-stepper" className="flex items-center gap-2 rounded-lg bg-gold-container py-1.5 pl-3 pr-1.5">
             <span className="flex-1 text-[13px] font-semibold text-on-surface" aria-live="polite">
               {t("locateShowing", { index: currentLocate.index + 1, total: currentLocate.total })}
             </span>
-            {stepper(currentLocate, "card")}
+            {stepper(currentLocate)}
           </div>
         )}
 
-        {(decided || currentEdit) && (
+        {/* The figure card has "Ja, passt so" among its answers (RULING M-6). */}
+        {!decided && step?.decide && !answerOpen && row.item?.resolver !== "ask_figure_source" && keepLink(openPointsBasis)}
+
+        {(decided || (currentEdit && !currentEdit.stillListed)) && (
           <div className="flex flex-wrap gap-2">
-            {openRows.some((r) => r.findingKey !== row.findingKey) && (
+            {steps.some((x) => x.key !== row.findingKey) && (
               <button
                 type="button"
                 data-testid="review-action-next"
                 onClick={nextFinding}
-                className="min-h-11 flex-1 whitespace-nowrap rounded-full bg-primary px-4 text-sm font-semibold text-white"
+                className="min-h-11 flex-1 whitespace-nowrap rounded-xl bg-teal px-4 text-sm font-semibold text-white"
               >
                 {t("actionNextFinding")}
               </button>
             )}
-            {row.decision?.undo && (decided || currentEdit) && (
-              <button
-                type="button"
-                data-testid="review-action-undo"
-                disabled={busy !== null}
-                onClick={() => void runUndo(row.findingKey, row.findingKey)}
-                className="flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full border border-outline-variant bg-surface-bright px-4 text-sm font-semibold text-on-surface disabled:opacity-50"
-              >
-                {busy === "undo" && spin}
-                {t("actionUndo")}
-              </button>
-            )}
-            {currentEdit?.stillListed && currentEdit.action === "taken_out" && onEditFinding && (
-              <button
-                type="button"
-                data-testid="review-action-edit-after"
-                onClick={() => editRow(row)}
-                className="min-h-11 whitespace-nowrap rounded-full border border-outline-variant bg-surface-bright px-4 text-sm font-semibold text-on-surface"
-              >
-                {t("actionEdit")}
-              </button>
-            )}
           </div>
+        )}
+        {row.decision?.undo && (decided || currentEdit) && (
+          <button
+            type="button"
+            data-testid="review-action-undo"
+            disabled={busy !== null}
+            onClick={() => void runUndo(row.findingKey, row.findingKey)}
+            className="flex min-h-11 items-center justify-center gap-2 self-start whitespace-nowrap rounded-xl border border-outline-variant bg-surface-bright px-4 text-sm font-semibold text-on-surface disabled:opacity-50"
+          >
+            {busy === "undo" && spin}
+            {t("actionUndo")}
+          </button>
         )}
 
         {error && error.scope === row.findingKey && (
@@ -1342,46 +1338,66 @@ export function ReviewSurface({
     );
   };
 
-  /* ------------------------------------------------ phone locate view */
+  /** A line of the final check that asks no question of its own. */
+  const renderPoint = (x: Extract<ReviewStep, { kind: "point" }>) => {
+    const text = x.note.key === "unlisted" ? t("delivery.openPointsBody") : openPointLine(tTR, x.note);
+    const words = x.note.kind === "finding" ? currentLocate?.texts[currentLocate.index] : undefined;
+    return (
+      <div data-testid="review-point" data-kind={x.note.kind} className="flex flex-col gap-2.5">
+        {placeLine}
+        {words && quote(words)}
+        <p data-testid="review-point-text" className="text-sm leading-normal text-on-surface">
+          {text}
+        </p>
+        <div className="flex flex-col gap-2" data-testid="review-answers">
+          {editButton("review-open-points-edit", () => editStep(x, { pointText: text }))}
+          {onRegenerate && (
+            <button type="button" data-testid="review-open-points-regenerate" disabled={busy !== null} onClick={onRegenerate} className={answerBtn}>
+              {t("delivery.regenerate")}
+            </button>
+          )}
+        </div>
+        {x.targets && currentLocate?.total === 0 && notFound}
+        {keepLink(openPointsBasis)}
+      </div>
+    );
+  };
 
-  const phoneLocate =
-    layout === "sheet" && phoneLocating && current && currentLocate && typeof document !== "undefined"
-      ? createPortal(
-          <div className="md:hidden" data-testid="review-phone-locate">
-            <div className="fixed inset-x-0 top-0 z-[70] flex items-center gap-2 bg-primary px-3 py-2.5">
-              <button
-                type="button"
-                data-testid="review-locate-back"
-                onClick={() => {
-                  clearLocate();
-                  endPhoneLocate();
-                }}
-                className="flex min-h-11 items-center gap-1.5 px-2 text-sm font-semibold text-white"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                {t("locateBack")}
-              </button>
-            </div>
-            <div className="fixed inset-x-0 bottom-0 z-[70] flex flex-col gap-3 rounded-t-2xl bg-surface-bright px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3.5 shadow-[0_-4px_16px_rgba(0,0,0,0.12)]">
-              <div className="flex items-center gap-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate font-heading text-[15px] font-bold text-on-surface">{current.label}</span>
-                  <span data-testid="review-locate-place" aria-live="polite" className="text-xs text-on-surface-variant">
-                    {t("locatePlace", {
-                      wording: currentLocate.texts[currentLocate.index] ?? current.label,
-                      index: currentLocate.index + 1,
-                      total: currentLocate.total,
-                    })}
-                  </span>
-                </div>
-                {stepper(currentLocate, "sheet")}
-              </div>
-              {current.status === "open" && <div className="flex flex-col gap-2">{question(current).answers}</div>}
-            </div>
-          </div>,
-          document.body,
-        )
-      : null;
+  /** R-2 — a passage Applire changed after the last check, read by the person. */
+  const renderPassage = (x: Extract<ReviewStep, { kind: "passage" }>) => {
+    const notes = (x.row.check?.notes ?? []).filter((n) => n.kind === "finding" && n.plain && n.plain.trim());
+    return (
+      <div data-testid="review-unknown" data-resolver={x.row.resolver} data-state="earlierDraft" className="flex flex-col gap-2.5">
+        {placeLine}
+        <h4 className="font-heading text-[15px] font-bold text-on-surface">
+          {x.change ? t("delivery.unreviewedTitle", { count: 1 }) : t("delivery.unreviewedLegacyTitle")}
+        </h4>
+        <p data-testid="review-unknown-body" data-state="earlierDraft" className="-mt-1.5 text-[13px] leading-normal text-on-surface-variant">
+          {x.change ? t(isLetter ? "delivery.unreviewedBodyLetter" : "delivery.unreviewedBodyCv", { count: 1 }) : t("delivery.unreviewedLegacyBody")}
+        </p>
+        {x.change && <div data-testid="review-unknown-changes">{renderChanges([x.change])}</div>}
+        {x.change && notes.length > 0 && (
+          <div data-testid="review-unknown-notes" className="flex flex-col gap-1">
+            <span className="text-[13px] font-semibold text-on-surface">{t("delivery.unreviewedNotesLead")}</span>
+            <ul className="list-disc space-y-0.5 pl-4 text-[13px] leading-snug text-on-surface-variant">
+              {notes.map((n, i) => (
+                <li key={i}>{n.plain}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="flex flex-col gap-2" data-testid="review-answers">
+          {x.change && editButton("review-unknown-edit", () => editStep(x, { sectionId: x.change?.section_id ?? null }))}
+          {!x.change && onRegenerate && (
+            <button type="button" data-testid="review-unknown-regenerate" onClick={onRegenerate} className={answerBtn}>
+              {t("delivery.regenerate")}
+            </button>
+          )}
+        </div>
+        {keepLink(x.row.check?.unreviewed_changes_hash ?? null)}
+      </div>
+    );
+  };
 
   /* ------------------------------------------------------------ render */
 
@@ -1455,92 +1471,123 @@ export function ReviewSurface({
     return "";
   };
 
-  const boxClass = "flex flex-col gap-2 rounded-xl border border-outline-variant p-3";
+  const boxClass = "flex flex-col gap-2 rounded-xl border border-outline-variant bg-surface-bright p-3";
   const primaryBtn =
-    "flex min-h-11 items-center justify-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50";
+    "flex min-h-11 items-center justify-center gap-2 rounded-xl bg-teal px-4 text-sm font-semibold text-white disabled:opacity-50";
   const outlineBtn =
     "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-outline-variant bg-surface-bright px-3 text-sm font-semibold text-on-surface disabled:opacity-50";
   // A filled twin of outlineBtn. Never append colour classes to outlineBtn:
   // Tailwind resolves bg-*/text-* conflicts by stylesheet order, not class order
   // (the letter page card once rendered its "kürzen" button white on white).
   const filledBtn =
-    "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-primary bg-primary px-3 text-sm font-semibold text-white disabled:opacity-50";
+    "flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-teal bg-teal px-3 text-sm font-semibold text-white disabled:opacity-50";
 
-  /** R-2 — the terminal review ran on an earlier draft: what changed afterwards, read by the user. */
-  const renderUnreviewed = (u: UnknownRow) => {
-    const n = u.changes?.length ?? 0;
-    if (u.acknowledged) {
-      return (
-        <div key={u.key} data-testid="review-unknown" data-resolver={u.resolver} data-state="earlierDraft" className={`${boxClass} border-dashed`}>
-          <p data-testid="review-unknown-acknowledged" className="flex items-start gap-2 text-[13px] leading-snug text-on-surface">
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" strokeWidth={2.4} aria-hidden="true" />
-            <span className="flex-1">{n > 0 ? t("delivery.unreviewedAcknowledged", { count: n }) : t("delivery.unreviewedLegacyAcknowledged")}</span>
-            <button
-              type="button"
-              data-testid="review-unknown-ok-undo"
-              disabled={busy !== null}
-              onClick={() => void runKeepUnreviewed(false)}
-              className="text-[13px] font-semibold text-primary underline disabled:opacity-50"
-            >
-              {t("actionUndo")}
-            </button>
-          </p>
-        </div>
-      );
-    }
-    const notes = (u.check?.notes ?? []).filter((x) => x.kind === "finding" && x.plain && x.plain.trim());
-    const okBtn = (
-      <button type="button" data-testid="review-unknown-ok" disabled={busy !== null || !documentId} onClick={() => void runKeepUnreviewed(true, u.check?.unreviewed_changes_hash ?? null)} className={primaryBtn}>
-        {busy === "keep" && spin}
-        {t("delivery.unreviewedOk")}
-      </button>
-    );
+  const renderTranslate = (item: ReviewItem) => {
+    const p = item.check?.details_params ?? {};
+    const examples = String(p.examples ?? "")
+      .split("; ")
+      .filter(Boolean);
     return (
-      <div key={u.key} data-testid="review-unknown" data-resolver={u.resolver} data-state="earlierDraft" className={`${boxClass} border-dashed`}>
-        <h4 className="font-heading text-[14.5px] font-bold text-on-surface">
-          {u.changes ? t("delivery.unreviewedTitle", { count: n }) : t("delivery.unreviewedLegacyTitle")}
+      <div data-testid="review-translate" className="flex flex-col gap-2.5">
+        <h4 className="font-heading text-[15px] font-bold text-on-surface">
+          {t("delivery.translateTitle", { count: Number(p.count ?? examples.length), language: String(p.language ?? "") })}
         </h4>
-        <p data-testid="review-unknown-body" data-state="earlierDraft" className="text-[13px] leading-snug text-on-surface-variant">
-          {u.changes ? t(isLetter ? "delivery.unreviewedBodyLetter" : "delivery.unreviewedBodyCv", { count: n }) : t("delivery.unreviewedLegacyBody")}
-        </p>
-        {u.changes && notes.length > 0 && (
-          <div data-testid="review-unknown-notes" className="flex flex-col gap-1">
-            <span className="text-[13px] font-semibold text-on-surface">{t("delivery.unreviewedNotesLead")}</span>
-            <ul className="list-disc space-y-0.5 pl-4 text-[13px] leading-snug text-on-surface-variant">
-              {notes.map((x, i) => (
-                <li key={i}>{x.plain}</li>
-              ))}
-            </ul>
-          </div>
+        {examples.length > 0 && (
+          <p className="text-[13px] leading-snug text-on-surface-variant">
+            {examples.map((x) => t("delivery.quoted", { text: x })).join(" · ")}
+          </p>
         )}
-        {u.changes && (
-          <div data-testid="review-unknown-changes" className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-on-surface">{t("delivery.unreviewedChangesLead")}</span>
-            {renderChanges(u.changes)}
-          </div>
-        )}
-        {u.changes ? (
-          <div className="flex flex-wrap gap-2">
-            {okBtn}
-            {onEditFinding && (
-              <button type="button" data-testid="review-unknown-edit" disabled={busy !== null} onClick={() => editUnreviewed(u)} className={outlineBtn}>
-                {t("delivery.unreviewedEdit")}
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-wrap gap-2">
-            {okBtn}
-            {onRegenerate && (
-              <button type="button" data-testid="review-unknown-regenerate" onClick={onRegenerate} className={outlineBtn}>
-                {t("delivery.regenerate")}
-              </button>
-            )}
-          </div>
+        <button type="button" data-testid="review-translate-action" disabled={busy !== null} onClick={() => void runTranslate()} className={primaryBtn}>
+          {busy === "translate" && spin}
+          {t("delivery.translateAction")}
+        </button>
+        <p className="text-xs text-on-surface-variant">{t("delivery.translateNote")}</p>
+        {error?.scope === SEND_LANGUAGE_KEY && (
+          <p data-testid="review-action-error" role="alert" className="text-[13px] text-critical">
+            {error.text}
+          </p>
         )}
       </div>
     );
   };
+
+  /** ADR-099 cl. 7 — the letter's ONE page-length card (the CV's comes from the page). */
+  const renderLetterPage = (item: ReviewItem) => {
+    const pages = Number(item.check?.details_params?.pages ?? 2);
+    const target = Number(item.check?.details_params?.letterPages ?? 1);
+    return (
+      <div data-testid="review-letter-page" className="flex flex-col gap-2.5">
+        <h4 className="font-heading text-[15px] font-bold text-on-surface">{t("delivery.letterPageTitle", { pages, target })}</h4>
+        <p className="text-[13px] text-on-surface-variant">{t("delivery.letterPageBody", { target })}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" data-testid="review-letter-page-keep" disabled={busy !== null} onClick={() => void runLetterPage("keep")} className={outlineBtn}>
+            {tCv("pageOverflowKeep", { actual: pages })}
+          </button>
+          <button type="button" data-testid="review-letter-page-cut" disabled={busy !== null} onClick={() => void runLetterPage("cut")} className={filledBtn}>
+            {busy === "page" && spin}
+            {tCv("pageOverflowCut", { target })}
+          </button>
+        </div>
+        <p className="text-xs text-on-surface-variant">{tCv("pageOverflowNote")}</p>
+        {error?.scope === PAGE_LENGTH_KEY && (
+          <p data-testid="review-action-error" role="alert" className="text-[13px] text-critical">
+            {error.text}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  /** ADR-099 cl. 2/9 — class U: a check that did not run, or did not finish. */
+  const renderUnknown = (u: UnknownRow) => {
+    const state = unknownState(u) as Exclude<UnknownState, "earlierDraft">;
+    return (
+      <div key={u.key} data-testid="review-unknown" data-resolver={u.resolver} data-counted={u.counted === false ? "false" : "true"} className={u.counted === false ? boxClass : "flex flex-col gap-2.5"}>
+        <h4 className="font-heading text-[15px] font-bold text-on-surface">{t(UNKNOWN_TITLE_KEY[state], { producer: producerName(u) })}</h4>
+        <p data-testid="review-unknown-body" data-state={state} className="text-[13px] leading-snug text-on-surface-variant">
+          {state !== "notRun"
+            ? t(UNKNOWN_BODY_KEY[state])
+            : u.resolver === "regenerate"
+              ? u.check && baseId(u.check.id) === "terminal-review"
+                ? t("delivery.terminalNotRunBody")
+                : t("delivery.writingOnlyBody")
+              : rechecked
+                ? t("delivery.recheckStill")
+                : t("delivery.unknownBody")}
+        </p>
+        {u.resolver === "regenerate" ? (
+          onRegenerate && (
+            <button type="button" data-testid="review-unknown-regenerate" onClick={onRegenerate} className={primaryBtn}>
+              {t("delivery.regenerate")}
+            </button>
+          )
+        ) : (
+          <button type="button" data-testid="review-unknown-recheck" disabled={busy !== null || !documentId} onClick={() => void runRecheck()} className={primaryBtn}>
+            {busy === "recheck" && spin}
+            {t("delivery.recheck")}
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  /** A decided line: what the person kept, with its way back. */
+  const decidedLine = (key: string, testId: string, undoId: string, text: string) => (
+    <p key={key} data-testid={testId} className="flex items-start gap-2 text-[13px] leading-snug text-on-surface">
+      <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" strokeWidth={2.4} aria-hidden="true" />
+      <span className="flex-1">{text}</span>
+      <button
+        type="button"
+        data-testid={undoId}
+        disabled={busy !== null}
+        onClick={() => void runKeepUnreviewed(false)}
+        className="text-[13px] font-semibold text-primary underline disabled:opacity-50"
+      >
+        {t("actionUndo")}
+      </button>
+    </p>
+  );
+  const acknowledgedDrafts = view.unknown.filter((u) => unknownState(u) === "earlierDraft" && u.acknowledged);
 
   /** DH-1: advice lines (coverage / form) under their own heading — nothing to decide. */
   const renderAdviceLines = (
@@ -1583,99 +1630,43 @@ export function ReviewSurface({
     );
   };
 
-  /** The terminal review's open points after the last round: ONE decision card (cv + letter). */
-  const renderOpenPoints = (op: OpenPointsRow) => {
-    // DH item 2: the title's count = the points listed; a code fact of the delivered
-    // draft is listed apart ("Im fertigen Lebenslauf außerdem offen:"), never a point.
-    const lines = (op.check.notes ?? []).filter((x) => x.kind === "finding" || x.kind === "code");
-    const points = lines.filter(isOpenPointNote);
-    // DH-1: what the final reviewer tagged coverage / form is advice — its own section,
-    // never a point; code facts keep their "also open" heading.
-    const advice = lines.filter((x) => !isOpenPointNote(x) && isAdviceNote(x));
-    const alsoOpen = lines.filter((x) => !isOpenPointNote(x) && !isAdviceNote(x));
-    // TF-9: the catalog line in the UI language (quotes verbatim), never the EN `text`.
-    const line = (x: (typeof points)[number]): string => openPointLine(tTR, x);
-    if (op.acknowledged) {
-      return (
-        <div key="open-points" data-testid="review-open-points" data-acknowledged="true" className={`${boxClass} border-dashed`}>
-          <p data-testid="review-open-points-decided" className="flex items-start gap-2 text-[13px] leading-snug text-on-surface">
-            <Check className="mt-0.5 h-4 w-4 shrink-0 text-success" strokeWidth={2.4} aria-hidden="true" />
-            <span className="flex-1">{t("delivery.openPointsDecided", { count: op.count })}</span>
-            <button
-              type="button"
-              data-testid="review-open-points-undo"
-              disabled={busy !== null}
-              onClick={() => void runKeepUnreviewed(false)}
-              className="text-[13px] font-semibold text-primary underline disabled:opacity-50"
-            >
-              {t("actionUndo")}
-            </button>
-          </p>
-        </div>
-      );
-    }
-    return (
-      <div key="open-points" data-testid="review-open-points" data-acknowledged="false" className={`${boxClass} border-dashed`}>
-        <h4 className="font-heading text-[14.5px] font-bold text-on-surface">
-          {t(isLetter ? "delivery.openPointsTitleLetter" : "delivery.openPointsTitleCv", { count: op.count })}
-        </h4>
-        <p className="text-[13px] leading-snug text-on-surface-variant">{t("delivery.openPointsBody")}</p>
-        {points.length > 0 && (
-          <ul data-testid="review-open-points-list" className="list-disc space-y-0.5 pl-4 text-[13px] leading-snug text-on-surface-variant">
-            {points.map((x, i) =>
-              x.key === "more" ? (
-                <li key={i} data-kind="more">{tTR("more", { count: x.count ?? 0 })}</li>
-              ) : (
-                <li key={i}>{line(x)}</li>
-              ),
-            )}
+  /** What stands beside the open points on the final check's card: advice, and code facts that are no point. */
+  const beside = (view.openPoints?.check.notes ?? []).filter((x) => (x.kind === "finding" || x.kind === "code") && !isOpenPointNote(x));
+  const besideAdvice = beside.filter(isAdviceNote);
+  const besideFacts = beside.filter((x) => !isAdviceNote(x));
+
+  const renderStep = (x: ReviewStep): ReactNode => {
+    switch (x.kind) {
+      case "question":
+        return renderCard(x.row);
+      case "point":
+        return renderPoint(x);
+      case "passage":
+        return renderPassage(x);
+      case "translate":
+        return renderTranslate(x.item);
+      case "letterPage":
+        return renderLetterPage(x.item);
+      case "unknown":
+        return renderUnknown(x.row);
+      case "fallback":
+        return (
+          <ul data-testid="review-fallback">
+            <FallbackRow item={x.item} counted />
           </ul>
-        )}
-        {advice.length > 0 && renderAdviceLines(advice, line, "review-open-points-advice")}
-        {alsoOpen.length > 0 && (
-          <div data-testid="review-open-points-also" className="flex flex-col gap-0.5">
-            <span className="text-[13px] font-semibold text-on-surface">
-              {tTR(isLetter ? "codeHeadingLetter" : "codeHeadingCv")}
-            </span>
-            <ul className="list-disc space-y-0.5 pl-4 text-[13px] leading-snug text-on-surface-variant">
-              {alsoOpen.map((x, i) =>
-                x.key === "more" ? (
-                  <li key={i} data-kind="more">{tTR("more", { count: x.count ?? 0 })}</li>
-                ) : (
-                  <li key={i}>{line(x)}</li>
-                ),
-              )}
-            </ul>
-          </div>
-        )}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" data-testid="review-open-points-keep" disabled={busy !== null || !documentId} onClick={() => void runKeepUnreviewed(true, op.check.open_points_hash ?? null)} className={primaryBtn}>
-            {busy === "keep" && spin}
-            {t("delivery.openPointsKeep")}
-          </button>
-          {onEditFinding && (
-            <button
-              type="button"
-              data-testid="review-open-points-edit"
-              disabled={busy !== null}
-              onClick={() => {
-                endPhoneLocate();
-                onEditFinding({ findingKey: TERMINAL_REVIEW_KEY, label: t("delivery.producerTerminal"), targets: null, placeIndex: 0, sectionId: null });
-              }}
-              className={outlineBtn}
-            >
-              {t("delivery.openPointsEdit")}
-            </button>
-          )}
-          {onRegenerate && (
-            <button type="button" data-testid="review-open-points-regenerate" onClick={onRegenerate} className={outlineBtn}>
-              {t("delivery.regenerate")}
-            </button>
-          )}
-        </div>
-      </div>
-    );
+        );
+      case "degradation":
+        return <ReviewDegradationNote steps={degradation} onRegenerate={onRegenerate} />;
+      case "extra":
+        return null; // rendered below: the page's cards stay mounted, they report their own state
+    }
   };
+  const position = step
+    ? step.decide
+      ? t("delivery.pointPosition", { index: decideSteps.indexOf(step) + 1, total: Math.max(points.count, decideSteps.length) })
+      : t("delivery.lookPosition")
+    : null;
+  const arrow = "flex h-11 w-11 items-center justify-center rounded-full text-on-surface hover:bg-surface-container disabled:text-outline-variant";
 
   const translateEdit = edit && edit.key === SEND_LANGUAGE_KEY ? edit : null;
   const pageEdit = edit && edit.key === PAGE_LENGTH_KEY ? edit : null;
@@ -1683,127 +1674,70 @@ export function ReviewSurface({
   const pageUndo = reviewState?.decisions.some((d) => d.finding_key === PAGE_LENGTH_KEY && d.undo);
 
   return (
-    <section data-testid="review-surface" aria-label={t("title")} className="flex flex-col gap-3 p-3">
-      {/* #786 / T-2: a review step of the writing loop that did not run (class U, counted). */}
-      <ReviewDegradationNote steps={degradation} onRegenerate={onRegenerate} />
-
-      <div className="flex flex-col gap-1">
-        <p
-          data-testid="review-verdict"
-          data-count={view.count}
-          data-decide={split.decide}
-          data-look={split.look}
-          className="font-heading text-lg font-bold leading-snug text-on-surface"
-        >
-          {recheckRunning
-            ? tDocument("downloadChecking")
-            : split.decide > 0
-            ? t("delivery.headlineDecide", { count: split.decide })
-            : split.look > 0
-              ? t("delivery.headlineReady")
-              : t("delivery.clear")}
-        </p>
-        {split.look > 0 && (
-          <p data-testid="review-verdict-look" className="text-sm font-semibold leading-snug text-on-surface">
-            {split.decide > 0 ? t("delivery.headlineLookMore", { count: split.look }) : t("delivery.headlineLook", { count: split.look })}
+    <section data-testid="review-surface" aria-label={t("title")} className="flex flex-col gap-4 px-4 pb-5 pt-3">
+      {/* One point at a time (ADR-081 amended 2026-12-25). */}
+      <div data-testid="review-steps" className="flex flex-col gap-2">
+        <div className="flex min-h-11 items-center justify-between gap-2">
+          <h3
+            data-testid="review-verdict"
+            data-count={view.count}
+            data-decide={split.decide}
+            data-look={split.look}
+            aria-live="polite"
+            className="text-sm font-bold leading-snug text-on-surface"
+          >
+            {/* D-4: while the saved change is re-checked, no position and no all-clear. */}
+            {recheckRunning ? tDocument("downloadChecking") : (position ?? (justDecided ? t("delivery.doneTitle") : t("delivery.clear")))}
+          </h3>
+          {steps.length > 1 && step && (
+            <div className="flex shrink-0">
+              <button type="button" data-testid="review-step-prev" aria-label={t("delivery.pointPrev")} disabled={stepIndex <= 0} onClick={() => goTo(stepIndex - 1)} className={arrow}>
+                <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+              </button>
+              <button type="button" data-testid="review-step-next" aria-label={t("delivery.pointNext")} disabled={stepIndex >= steps.length - 1} onClick={() => goTo(stepIndex + 1)} className={arrow}>
+                <ChevronRight className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </div>
+        {step && (
+          <div key={step.key} data-testid="review-step" data-kind={step.kind} data-decide={step.decide ? "true" : "false"} hidden={step.kind === "extra"}>
+            {renderStep(step)}
+          </div>
+        )}
+        {justDecided && renderCard(justDecided)}
+        {extraCards.map((c) => (
+          <div
+            key={c.key}
+            data-testid={`review-extra-${c.key}`}
+            data-counted={c.counted ? "true" : "false"}
+            hidden={c.counted && !(step?.kind === "extra" && step.extraKey === c.key)}
+          >
+            {c.node}
+          </div>
+        ))}
+        {error?.scope === "keep-unreviewed" && (
+          <p data-testid="review-open-points-error" role="alert" className="text-[13px] text-critical">
+            {error.text}
           </p>
         )}
-        {split.decide + split.look > 0 && (
-          <p data-testid="review-verdict-sub" className="text-sm leading-snug text-on-surface-variant">
-            {t("delivery.headlineSub")}
+        {error?.scope === "recheck" && (
+          <p data-testid="review-action-error" role="alert" className="text-[13px] text-critical">
+            {error.text}
           </p>
+        )}
+        {step?.decide && lookSteps.length > 0 && (
+          <button
+            type="button"
+            data-testid="review-look-more"
+            onClick={() => goTo(decideSteps.length)}
+            className="min-h-9 self-start text-[13px] text-on-surface-variant underline underline-offset-2"
+          >
+            {t("delivery.lookMore")}
+          </button>
         )}
       </div>
 
-      {current && renderCard(current)}
-
-      {/* Ruling C-1 (1): one open card + the list. */}
-      {rows.length > 1 && (
-        <ul data-testid="review-group1-list" className="flex flex-col">
-          {rows.map((r) => {
-            const isCurrent = r.findingKey === current?.findingKey;
-            return (
-              <li key={r.findingKey}>
-                <button
-                  type="button"
-                  data-testid={`review-item-g1-${r.findingKey}`}
-                  data-status={r.status}
-                  aria-current={isCurrent ? "true" : undefined}
-                  onClick={() => {
-                    setCurrentKey(r.findingKey);
-                    if (!isCurrent) {
-                      setEdit(null);
-                      setTestimony(null);
-                    }
-                    cardRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-                  }}
-                  className={`flex min-h-10 w-full items-center gap-2.5 border-b border-surface-container px-1 text-left ${
-                    isCurrent ? "rounded-lg bg-surface-container" : ""
-                  }`}
-                >
-                  <span className="flex w-[18px] shrink-0 justify-center" aria-hidden="true">
-                    {r.status !== "open" ? (
-                      <Check className="h-[18px] w-[18px] text-success" strokeWidth={2.4} />
-                    ) : isCurrent ? (
-                      <span className="h-2 w-2 rounded-full bg-primary" />
-                    ) : (
-                      <span className="h-2 w-2 rounded-full border-[1.5px] border-critical" />
-                    )}
-                  </span>
-                  <span
-                    className={`min-w-0 flex-1 truncate text-sm ${
-                      isCurrent ? "font-semibold text-primary" : r.status !== "open" ? "text-on-surface-variant" : "text-on-surface"
-                    }`}
-                  >
-                    {r.label}
-                  </span>
-                  {r.status !== "open" && STATUS_KEY[r.status] && (
-                    <span
-                      data-testid={`review-row-status-${r.status}`}
-                      className="shrink-0 rounded-full bg-surface-container px-2 py-0.5 text-[11px] font-semibold text-on-surface-variant"
-                    >
-                      {t(STATUS_KEY[r.status])}
-                    </span>
-                  )}
-                  {r.status === "open" && !isCurrent && (
-                    <ChevronRight className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      {/* ADR-099 cl. 9 — "Diese Stellen übersetzen". */}
-      {view.translate.map((item) => {
-        const p = item.check?.details_params ?? {};
-        const examples = String(p.examples ?? "")
-          .split("; ")
-          .filter(Boolean);
-        return (
-          <div key={item.key} data-testid="review-translate" className={boxClass}>
-            <h4 className="font-heading text-[14.5px] font-bold text-on-surface">
-              {t("delivery.translateTitle", { count: Number(p.count ?? examples.length), language: String(p.language ?? "") })}
-            </h4>
-            {examples.length > 0 && (
-              <p className="text-[13px] leading-snug text-on-surface-variant">
-                {examples.map((x) => t("delivery.quoted", { text: x })).join(" · ")}
-              </p>
-            )}
-            <button type="button" data-testid="review-translate-action" disabled={busy !== null} onClick={() => void runTranslate()} className={primaryBtn}>
-              {busy === "translate" && spin}
-              {t("delivery.translateAction")}
-            </button>
-            <p className="text-xs text-on-surface-variant">{t("delivery.translateNote")}</p>
-            {error?.scope === SEND_LANGUAGE_KEY && (
-              <p data-testid="review-action-error" role="alert" className="text-[13px] text-critical">
-                {error.text}
-              </p>
-            )}
-          </div>
-        );
-      })}
       {translateEdit && (
         <div data-testid="review-translate-result" className={boxClass}>
           <span className={`text-[13px] font-semibold ${translateEdit.stillListed ? "text-critical" : "text-success"}`}>
@@ -1814,42 +1748,6 @@ export function ReviewSurface({
             <button type="button" data-testid="review-translate-undo" disabled={busy !== null} onClick={() => void runUndo(SEND_LANGUAGE_KEY, SEND_LANGUAGE_KEY)} className={outlineBtn}>
               {t("actionUndo")}
             </button>
-          )}
-        </div>
-      )}
-
-      {/* ADR-099 cl. 7 — the letter's ONE page-length card (the CV's comes from the page). */}
-      {isLetter && view.pageLength && (
-        <div data-testid="review-letter-page" className={boxClass}>
-          <h4 className="font-heading text-[14.5px] font-bold text-on-surface">
-            {t("delivery.letterPageTitle", {
-              pages: Number(view.pageLength.check?.details_params?.pages ?? 2),
-              target: Number(view.pageLength.check?.details_params?.letterPages ?? 1),
-            })}
-          </h4>
-          <p className="text-[13px] text-on-surface-variant">
-            {t("delivery.letterPageBody", { target: Number(view.pageLength.check?.details_params?.letterPages ?? 1) })}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" data-testid="review-letter-page-keep" disabled={busy !== null} onClick={() => void runLetterPage("keep")} className={outlineBtn}>
-              {tCv("pageOverflowKeep", { actual: Number(view.pageLength.check?.details_params?.pages ?? 2) })}
-            </button>
-            <button
-              type="button"
-              data-testid="review-letter-page-cut"
-              disabled={busy !== null}
-              onClick={() => void runLetterPage("cut")}
-              className={filledBtn}
-            >
-              {busy === "page" && spin}
-              {tCv("pageOverflowCut", { target: Number(view.pageLength.check?.details_params?.letterPages ?? 1) })}
-            </button>
-          </div>
-          <p className="text-xs text-on-surface-variant">{tCv("pageOverflowNote")}</p>
-          {error?.scope === PAGE_LENGTH_KEY && (
-            <p data-testid="review-action-error" role="alert" className="text-[13px] text-critical">
-              {error.text}
-            </p>
           )}
         </div>
       )}
@@ -1867,46 +1765,64 @@ export function ReviewSurface({
         </div>
       )}
 
-      {extraCards.map((c) => (
-        <div key={c.key} data-testid={`review-extra-${c.key}`} data-counted={c.counted ? "true" : "false"}>
-          {c.node}
+      {/* What the person already decided, with its way back. */}
+      {decidedRows.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="review-done">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-on-surface-variant">{t("delivery.doneTitle")}</h4>
+          <ul data-testid="review-group1-list" className="flex flex-col">
+            {decidedRows.map((r) => (
+              <li key={r.findingKey}>
+                <button
+                  type="button"
+                  data-testid={`review-item-g1-${r.findingKey}`}
+                  data-status={r.status}
+                  aria-current={r === justDecided ? "true" : undefined}
+                  onClick={() => setCurrentKey(r.findingKey)}
+                  className="flex min-h-10 w-full items-center gap-2.5 text-left"
+                >
+                  <Check className="h-4 w-4 shrink-0 text-success" strokeWidth={2.4} aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-on-surface-variant">{r.label}</span>
+                  {STATUS_KEY[r.status] && (
+                    <span data-testid={`review-row-status-${r.status}`} className="shrink-0 text-[11px] font-semibold text-on-surface-variant">
+                      {t(STATUS_KEY[r.status])}
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
-      ))}
-
-      {/* ADR-099 cl. 2/9 — class U: "Nicht geprüft" never collapses. */}
-      {view.unknown.map((u) =>
-        unknownState(u) === "earlierDraft" ? (
-          renderUnreviewed(u)
-        ) : (
-        <div key={u.key} data-testid="review-unknown" data-resolver={u.resolver} data-counted={u.counted === false ? "false" : "true"} className={`${boxClass} border-dashed`}>
-          <h4 className="font-heading text-[14.5px] font-bold text-on-surface">{t(UNKNOWN_TITLE_KEY[unknownState(u) as Exclude<UnknownState, "earlierDraft">], { producer: producerName(u) })}</h4>
-          <p data-testid="review-unknown-body" data-state={unknownState(u)} className="text-[13px] leading-snug text-on-surface-variant">
-            {unknownState(u) !== "notRun"
-              ? t(UNKNOWN_BODY_KEY[unknownState(u) as Exclude<UnknownState, "notRun" | "earlierDraft">])
-              : u.resolver === "regenerate"
-                ? u.check && baseId(u.check.id) === "terminal-review"
-                  ? t("delivery.terminalNotRunBody")
-                  : t("delivery.writingOnlyBody")
-                : rechecked
-                  ? t("delivery.recheckStill")
-                  : t("delivery.unknownBody")}
-          </p>
-          {u.resolver === "regenerate" ? (
-            onRegenerate && (
-              <button type="button" data-testid="review-unknown-regenerate" onClick={onRegenerate} className={primaryBtn}>
-                {t("delivery.regenerate")}
-              </button>
-            )
-          ) : (
-            <button type="button" data-testid="review-unknown-recheck" disabled={busy !== null || !documentId} onClick={() => void runRecheck()} className={primaryBtn}>
-              {busy === "recheck" && spin}
-              {t("delivery.recheck")}
-            </button>
-          )}
-        </div>
+      )}
+      {view.openPoints?.acknowledged &&
+        decidedLine("kept", "review-open-points-decided", "review-open-points-undo", t("delivery.openPointsDecided", { count: view.openPoints.count }))}
+      {acknowledgedDrafts.map((u) =>
+        decidedLine(
+          u.key,
+          "review-unknown-acknowledged",
+          "review-unknown-ok-undo",
+          (u.changes?.length ?? 0) > 0
+            ? t("delivery.unreviewedAcknowledged", { count: u.changes!.length })
+            : t("delivery.unreviewedLegacyAcknowledged"),
         ),
       )}
-      {view.openPoints && renderOpenPoints(view.openPoints)}
+
+      {/* Information, never counted. */}
+      {view.unknown.filter((u) => u.counted === false).map(renderUnknown)}
+      {besideAdvice.length > 0 && renderAdviceLines(besideAdvice, (x) => openPointLine(tTR, x), "review-open-points-advice")}
+      {besideFacts.length > 0 && (
+        <div data-testid="review-open-points-also" className="flex flex-col gap-0.5">
+          <span className="text-[13px] font-semibold text-on-surface">{tTR(isLetter ? "codeHeadingLetter" : "codeHeadingCv")}</span>
+          <ul className="list-disc space-y-0.5 pl-4 text-[13px] leading-snug text-on-surface-variant">
+            {besideFacts.map((x, i) =>
+              x.key === "more" ? (
+                <li key={i} data-kind="more">{tTR("more", { count: x.count ?? 0 })}</li>
+              ) : (
+                <li key={i}>{openPointLine(tTR, x)}</li>
+              ),
+            )}
+          </ul>
+        </div>
+      )}
       {!view.openPoints && view.advice && renderAdvice(view.advice)}
 
       {/* GB-26: the optional "still missing" note — any card state, never counted, never held. */}
@@ -1919,27 +1835,6 @@ export function ReviewSurface({
           {tTR(`note.${view.missingTerms.key.replace(/\./g, "-")}`, { terms: view.missingTerms.terms.join(", ") })}
         </p>
       )}
-      {error?.scope === "keep-unreviewed" && (
-        <p data-testid="review-open-points-error" role="alert" className="text-[13px] text-critical">
-          {error.text}
-        </p>
-      )}
-      {error?.scope === "recheck" && (
-        <p data-testid="review-action-error" role="alert" className="text-[13px] text-critical">
-          {error.text}
-        </p>
-      )}
-
-      {/* An unclassified (or unregistered) failed check: today's row — its label
-          and a KEYED detail only (cl. 12: never the server's prose). */}
-      {view.fallback.length > 0 && (
-        <ul data-testid="review-fallback" className="flex flex-col gap-1">
-          {view.fallback.map(({ item, counted }) => (
-            <FallbackRow key={item.key} item={item} counted={counted} />
-          ))}
-        </ul>
-      )}
-
       {/* Group 3 — the link out (uncounted, as approved). */}
       {gapAnalysisHref && !group3.unknown && group3.items.length > 0 && (
         <Link
@@ -1981,7 +1876,6 @@ export function ReviewSurface({
       />
 
       {children}
-      {phoneLocate}
     </section>
   );
 }

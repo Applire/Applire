@@ -372,7 +372,7 @@ def _reeval_ledger():
     ]
 
 
-def _reeval_profile(*, denied=False, extra_work_experience=None):
+def _reeval_profile(*, denied=False, extra_work_experience=None, skills=None):
     metadata = {"denied_concepts": [], "enrichment_history": []}
     if denied:
         metadata["denied_concepts"] = [
@@ -406,23 +406,28 @@ def _reeval_profile(*, denied=False, extra_work_experience=None):
     return {
         "metadata": metadata,
         "work_experience": extra_work_experience or [],
+        "skills": list(skills or []),
     }
 
 
 class TestReevaluateGapLedgerAgainstVault:
-    """The loop that heals must reuse the loop that grades (#122): presence
-    is decided by `ats_audit.surface_present`; the write is
-    `upgrade_ledger_for_concepts` (#188) — never a second matcher/write path.
+    """The write is `upgrade_ledger_for_concepts` (#188) — never a second write path.
+    Since 2026-12-25 (issue 859) a row is raised only when an item the profile LISTS
+    (a skill or its second name, a certificate, a technology) equals the requirement
+    after normalisation; a word in a sentence raises nothing (it was `surface_present`
+    over every sentence, #122).
     """
 
     def test_requirement_answered_via_a_different_door_is_upgraded(self):
-        """The run-6 shape: evidence entered the vault through testimony/CV
-        import (or an earlier session), never THIS turn — the ledger must
-        still catch up, with the actual vault text as evidence."""
+        """The run-6 shape: a skill entered the vault through testimony/CV import (or an
+        earlier session), never THIS turn — a listed skill of the requirement's name
+        raises the row, with the listed name as evidence. The sentence that uses the
+        same words, in another profile, raises nothing."""
         from applire.services.keyword_ledger import reevaluate_gap_ledger_against_vault
 
         ledger = _reeval_ledger()
         profile = _reeval_profile(
+            skills=[{"name": "Team management", "category": "soft"}],
             extra_work_experience=[
                 {
                     "company": "Northwind Labs",
@@ -433,7 +438,7 @@ class TestReevaluateGapLedgerAgainstVault:
                     ],
                     "achievements": [],
                 }
-            ]
+            ],
         )
 
         new_ledger, changed = reevaluate_gap_ledger_against_vault(ledger, profile)
@@ -442,12 +447,12 @@ class TestReevaluateGapLedgerAgainstVault:
         entry = next(e for e in new_ledger if e["concept"] == "Team management")
         assert entry["claimable"] is True
         assert entry["status"] == "direct"
-        # Evidence is REAL vault text — the exact bullet — never a
-        # synthesized marker.
-        assert entry["evidence"] == (
-            "Restructured the team and owned team management across two "
-            "firmware squads."
-        )
+        assert entry["evidence"] == "Team management"
+
+        sentence_only = _reeval_profile(extra_work_experience=profile["work_experience"])
+        kept, kept_changed = reevaluate_gap_ledger_against_vault(_reeval_ledger(), sentence_only)
+        assert kept_changed is False
+        assert next(e for e in kept if e["concept"] == "Team management")["status"] == "gap"
 
         # A concept the vault genuinely does not mention stays open.
         k8s = next(e for e in new_ledger if e["concept"] == "Kubernetes orchestration")
@@ -501,25 +506,20 @@ class TestReevaluateGapLedgerAgainstVault:
         from applire.services.keyword_ledger import reevaluate_gap_ledger_against_vault
 
         ledger = _reeval_ledger()
-        profile = _reeval_profile(
-            denied=True,
-            extra_work_experience=[
-                {
-                    "company": "Northwind Labs",
-                    "role": "Rotational Engineer",
-                    "responsibilities": [
-                        "Supported team management activities during a "
-                        "cross-functional rotation."
-                    ],
-                }
-            ],
-        )
+        listed = [{"name": "Team management", "category": "soft"}]
+        profile = _reeval_profile(denied=True, skills=listed)
 
         new_ledger, changed = reevaluate_gap_ledger_against_vault(ledger, profile)
 
         entry = next(e for e in new_ledger if e["concept"] == "Team management")
         assert entry["claimable"] is False
         assert entry["status"] == "gap"
+        # positive control: without the denial the same listed skill raises the row
+        control, control_changed = reevaluate_gap_ledger_against_vault(
+            _reeval_ledger(), _reeval_profile(skills=listed)
+        )
+        assert control_changed is True
+        assert next(e for e in control if e["concept"] == "Team management")["claimable"] is True
 
     def test_makes_no_llm_call(self):
         """Deterministic: no provider/LLM argument exists on the signature at

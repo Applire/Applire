@@ -91,6 +91,7 @@ def render_profile_record(profile: dict | None) -> str:
     for e in profile.get("education") or []:
         if isinstance(e, dict):
             lines.append(f"Degree: {_txt(e.get('degree'))} {_txt(e.get('field'))}, {_txt(e.get('institution'))}, {_txt(e.get('start_date'))} to {_txt(e.get('end_date'))}")
+            lines += [f"  - {_txt(x)}" for x in [e.get("thesis_title"), *(e.get("bullets") or [])] if _txt(x)]
     for c in profile.get("certifications") or []:
         if isinstance(c, dict):
             lines.append("Certification: " + ", ".join(x for x in (_txt(c.get("name")), _txt(c.get("issuing_organization")), _txt(c.get("date_obtained"))) if x))

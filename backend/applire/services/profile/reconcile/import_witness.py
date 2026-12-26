@@ -178,7 +178,12 @@ from typing import Any, Callable, NamedTuple, Sequence
 
 from applire.schemas.profile import ImportNotApplied, MasterProfileData
 from applire.services.ats_audit import skill_tokens
-from applire.services.profile.reconcile.apply import _ENTRY_NATURAL_KEYS, _norm
+from applire.services.profile import names as _names
+from applire.services.profile.reconcile.apply import (
+    _ENTRY_NATURAL_KEYS,
+    _norm,
+    recorded_education_entry,
+)
 from applire.services.profile.reconcile.attribution import _core_company_name
 from applire.services.profile.language_names import canonical_language
 from applire.services.profile.reconcile import aliases as _aliases
@@ -646,6 +651,10 @@ def _flat_section_not_applied(
                 org_getter=lambda c: getattr(c, "issuing_organization", None),
                 credential_id_getter=lambda c: getattr(c, "credential_id", None),
             )
+            if verdict.match is None:  # ADR-110 cl. 6, as the applier
+                verdict = DupeVerdict(
+                    match=_names.unique_recorded_entry(merged_entries, "name", getattr(entry, "name", None))
+                )
         elif section == "education":
             # #618 (education half) — same N1 shape as certifications above:
             # the REAL applier (`_apply_upsert_education`) decides identity
@@ -666,6 +675,8 @@ def _flat_section_not_applied(
                 start_date_getter=lambda e: getattr(e, "start_date", None),
                 end_date_getter=lambda e: getattr(e, "end_date", None),
             )
+            if verdict.match is None:  # ADR-110 cl. 6, as the applier
+                verdict = DupeVerdict(match=recorded_education_entry(list(merged_entries), entry))
         else:
             incoming_dict = {f: getattr(entry, f, None) for f in fields}
             verdict = classify_dupe(

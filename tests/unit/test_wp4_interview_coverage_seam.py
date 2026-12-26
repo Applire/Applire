@@ -1,8 +1,8 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Seam test (WP4, Interview #787): the coverage re-judge runs INSIDE
-``send_message`` between the #188 seam and the per-gap record, so the turn's
-``cluster_coverage.open_concepts`` reads the classifier's verified verdict.
+"""Seam test: the turn's judge (the new-evidence call since 2026-12-26, ruling R2-5) runs
+INSIDE ``send_message`` before the per-gap record, so ``cluster_coverage.open_concepts``
+follows the answer, also when it uses other words than the posting.
 
 Drives the real ``send_message`` with the ``test_gap_followups_session``
 harness (faithful vault-writing reconcile double); only the provider is scripted.
@@ -66,22 +66,23 @@ def _bullet_bridge(*, write=True, receipt=None):
     return AsyncMock(side_effect=_run)
 
 
-def _provider(verdicts):
-    """The classifier call (its prompt carries the REQUIREMENTS block) gets the
-    scripted verdicts; every other structured call the turn makes gets the
-    harness's neutral answer."""
+def _provider(done=()):
+    """The new-evidence call says "done" for *done*; every other structured call the turn
+    makes gets the harness's neutral answer. ``calls`` records the new-evidence prompts."""
+    from tests.support.ledger_859 import new_evidence_reply
+
     calls: list[str] = []
 
     async def _parse(prompt, **kwargs):
-        if "REQUIREMENTS" in prompt and "Produce the gap analysis JSON" in prompt:
+        reply = new_evidence_reply(prompt, kwargs.get("system"), done=done)
+        if reply is not None:
             calls.append(prompt)
-            return {"classifications": copy.deepcopy(verdicts)}
-        return {"approved": True}
+        return reply or {"approved": True}
 
     provider = MagicMock()
     provider.acomplete = AsyncMock(return_value="unused")
     provider.aparse_json = AsyncMock(side_effect=_parse)
-    provider.classifier_calls = calls
+    provider.calls = calls
     return provider
 
 
@@ -96,13 +97,8 @@ async def _answer(db, session_id, text, bridge, writer, provider):
         return await send_message(session_id, text, db, provider)
 
 
-def _verdict(req, quote):
-    return {"requirement": req, "status": "direct", "reason": f"operates {req}",
-            "surface_forms": [req], "evidence_quote": quote}
-
-
 @pytest.mark.asyncio
-async def test_seam_send_message_open_concepts_follow_a_verified_classifier_verdict(db):
+async def test_seam_send_message_open_concepts_follow_the_judged_answer(db):
     from applire.models.gap import GapAnalysis
 
     job, _profile, row = await _seed(db, clusters=[
@@ -111,11 +107,11 @@ async def test_seam_send_message_open_concepts_follow_a_verified_classifier_verd
     writer = _writer("Tell me about your infrastructure work?", "Anything else?")
     created = await _gap_click(db, job, _INFRA, writer)
     # the answer is German; the requirement names are English — no literal hit
-    provider = _provider([_verdict("Kubernetes", _BULLET), _verdict("Terraform", _BULLET)])
+    provider = _provider(("Kubernetes", "Terraform"))
     resp = await _answer(db, created.session_id, "Ich betreibe zwölf Dienste auf Clustern.",
                          _bullet_bridge(), writer, provider)
 
-    assert len(provider.classifier_calls) == 1
+    assert len(provider.calls) == 1
     assert resp.cluster_coverage.open_concepts == []
     await db.refresh(row)
     ledger = {r["concept"]: r for r in row.keyword_ledger}
@@ -124,17 +120,17 @@ async def test_seam_send_message_open_concepts_follow_a_verified_classifier_verd
 
 
 @pytest.mark.asyncio
-async def test_seam_a_turn_that_wrote_nothing_makes_no_classifier_call(db):
+async def test_seam_a_turn_that_wrote_nothing_makes_no_call(db):
     job, _profile, _row_ = await _seed(db, clusters=[
         _cluster(_INFRA, "Cloud infrastructure", ["Kubernetes", "Terraform"]),
     ], ledger=[_row("Kubernetes"), _row("Terraform")])
     writer = _writer("Tell me about your infrastructure work?", "Anything else?")
     created = await _gap_click(db, job, _INFRA, writer)
-    provider = _provider([_verdict("Kubernetes", _BULLET)])
+    provider = _provider(("Kubernetes",))
     resp = await _answer(db, created.session_id, "Weiß ich nicht.",
                          _bullet_bridge(write=False), writer, provider)
 
-    assert provider.classifier_calls == []
+    assert provider.calls == []
     assert "Kubernetes" in (resp.cluster_coverage.open_concepts if resp.cluster_coverage else ["Kubernetes"])
 
 
@@ -158,9 +154,9 @@ async def test_seam_an_already_known_answer_is_judged_against_the_vault_an_earli
     with authorized_profile_write():
         profile.profile_json = pj
     await db.commit()
-    provider = _provider([_verdict("Kubernetes", _BULLET), _verdict("Terraform", _BULLET)])
+    provider = _provider(("Kubernetes", "Terraform"))
     resp = await _answer(db, created.session_id, "Das habe ich oben schon beschrieben.",
                          _bullet_bridge(write=False, receipt="no_write_already_known"), writer, provider)
 
-    assert len(provider.classifier_calls) == 1
+    assert len(provider.calls) == 1
     assert resp.cluster_coverage.open_concepts == []

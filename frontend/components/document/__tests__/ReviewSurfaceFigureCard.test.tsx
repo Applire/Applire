@@ -76,7 +76,8 @@ function openCheck(texts: string[], hash = HASH): Check {
     details_params: { count: texts.length },
     delivery_class: "A",
     resolver: "decide_open",
-    notes: texts.map((t) => ({ kind: "code", key: "oracle.figure_placement", subjects: [t], text: t, point: true })),
+    // #892: a note with a finding_key shows that question's card as its step.
+    notes: texts.map((t) => ({ kind: "code", key: "oracle.figure_placement", subjects: [t], text: t, point: true, finding_key: `oracle:${t.toLowerCase()}` })),
     open_points_hash: hash,
   } as unknown as Check;
 }
@@ -155,10 +156,24 @@ describe("#856 M-6 — the figure card's question and three answers", () => {
     await waitFor(() => expect(api.rereadReview).toHaveBeenCalledWith("cv", "cv-1"));
   });
 
-  it("the open-points card names the figure point in the person's words", () => {
+  it("#892: the figure point is a step of its own, named in the person's words (the open-points card is gone)", () => {
     render(withIntl(<ReviewSurface {...props([MES])} />, "de"));
-    expect(screen.getByTestId("review-open-points").textContent).toContain(
-      "das Ergebnis und seine Zahl stammen aus einer anderen Aussage Deines Profils",
+    expect(screen.queryByTestId("review-open-points")).toBeNull();
+    const step = screen.getByTestId("review-step");
+    expect(step.dataset.kind).toBe("question");
+    expect(step.dataset.decide).toBe("true");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Punkt 1 von 1");
+    expect(step.textContent).toContain("Stellt 30% als Ergebnis von „the work“ dar.");
+    expect(step.textContent).not.toContain("oracle.figure_placement");
+  });
+
+  it("#892: a figure point without a question of its own is a point step, in the person's words", () => {
+    const check = openCheck([MES]);
+    (check as unknown as { notes: Array<Record<string, unknown>> }).notes.forEach((n) => delete n.finding_key);
+    render(withIntl(<ReviewSurface {...props([MES], { atsReport: ats([check]), truthReport: null })} />, "de"));
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("point");
+    expect(screen.getByTestId("review-point-text").textContent).toContain(
+      "das Ergebnis und seine Zahl stammen aus einer anderen Aussage deines Profils",
     );
   });
 });

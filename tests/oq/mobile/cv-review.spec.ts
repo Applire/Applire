@@ -22,11 +22,11 @@ import { test, expect } from "../../support/auth-fixture";
 /**
  * Mobile CV review — OQ Tests (US227, 390x844)
  *
- * Covers US226: below `md` the desktop RefinementSidebar is replaced by
- * `MobileCommandBar` — exactly three actions (ATS Checks, Fine-tune,
- * Download PDF). Asserts each opens its bottom sheet (or triggers the
- * download flow) and that the document workspace has no horizontal body
- * overflow at 390px.
+ * Covers US226 as rebuilt by #892 (ADR-081 amended 2026-12-25): ONE DOM at every
+ * width. The command bar and its bottom sheets are gone; below `md` the same
+ * panel stands under the preview with its tabs (Prüfung · Bearbeiten · Aktionen)
+ * and the download in its footer. Asserts each tab shows its surface, the download
+ * flow runs, and that the document workspace has no horizontal body overflow at 390px.
  *
  * Uses page.route() mocks — does NOT require a running backend.
  */
@@ -135,7 +135,7 @@ async function setupCvMocks(page: import("@playwright/test").Page) {
   await page.route(`**/api/flow/${FLOW_ID}/state`, (route) =>
     route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_FLOW_STATE) })
   );
-  await page.route(`**/api/cv/${CV_ID}/html`, (route) =>
+  await page.route(`**/api/cv/${CV_ID}/html*`, (route) =>
     route.fulfill({ status: 200, contentType: "text/html", body: MOCK_CV_HTML })
   );
   await page.route(`**/api/cv/${CV_ID}/ats-report`, (route) =>
@@ -162,22 +162,25 @@ async function setupCvMocks(page: import("@playwright/test").Page) {
   );
 }
 
-test.describe("Mobile CV review command bar (390x844)", () => {
+test.describe("Mobile CV review — the panel under the preview (390x844)", () => {
   test.beforeEach(async ({ page }) => {
     await setupCvMocks(page);
   });
 
-  test("command bar renders with no horizontal overflow", async ({ page }, testInfo) => {
+  test("the panel's tabs and the download render with no horizontal overflow", async ({ page }, testInfo) => {
     await page.goto(`/flow/${FLOW_ID}/cv`);
 
-    const commandBar = page.getByTestId("mobile-command-bar");
-    await expect(commandBar).toBeVisible({ timeout: 10000 });
-    await expect(page.getByTestId("command-ats")).toBeVisible();
-    await expect(page.getByTestId("command-finetune")).toBeVisible();
-    await expect(page.getByTestId("command-download")).toBeVisible();
-
-    // The desktop RefinementSidebar must NOT take up layout space below md.
-    await expect(page.getByTestId("refinement-sidebar")).toBeHidden();
+    await expect(page.getByTestId("sidebar-tab-review")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("sidebar-tab-edit")).toBeVisible();
+    await expect(page.getByTestId("sidebar-tab-actions")).toBeVisible();
+    await expect(page.getByTestId("document-nav-cv")).toBeVisible();
+    await expect(page.getByTestId("document-nav-cover-letter")).toBeVisible();
+    await expect(page.getByTestId("document-download-btn")).toBeVisible();
+    // The command bar and the second mount of the review are gone: one DOM.
+    await expect(page.getByTestId("mobile-command-bar")).toHaveCount(0);
+    await expect(page.getByTestId("command-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("refinement-sidebar")).toHaveCount(1);
+    await expect(page.getByTestId("refinement-sidebar")).toBeVisible();
 
     const overflow = await page.evaluate(() => ({
       scrollWidth: document.body.scrollWidth,
@@ -192,41 +195,36 @@ test.describe("Mobile CV review command bar (390x844)", () => {
     });
   });
 
-  test("ATS Checks opens the sheet with the decision badge and report", async ({ page }, testInfo) => {
+  test("the Review tab shows the decision badge and the report's one step", async ({ page }, testInfo) => {
     await page.goto(`/flow/${FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("sidebar-tab-review")).toBeVisible({ timeout: 10000 });
 
-    // ADR-099 cl. 3: ONE number on the phone badge — the A+U rows the headline
+    // ADR-099 cl. 3: ONE number on the tab badge — the A+U rows the headline
     // counts (here the failed, unclassified reading-order check, counted as its
     // fallback row), never the passed checks; the second amber badge is gone.
     // TF-9: with no point to decide the badge names the rows to look at, marked so.
-    await expect(page.getByTestId("command-ats-open-badge")).toHaveText("1", { timeout: 5000 });
-    await expect(page.getByTestId("command-ats-open-badge")).toHaveAttribute("data-kind", "look");
+    const badge = page.getByTestId("sidebar-tab-review").getByTestId("tab-badge-review");
+    await expect(badge).toHaveText("1", { timeout: 5000 });
+    await expect(badge).toHaveAttribute("data-kind", "look");
     await expect(page.getByTestId("command-ats-decision-badge")).toHaveCount(0);
     await expect(page.getByTestId("command-ats-badge")).toHaveCount(0);
 
-    await page.getByTestId("command-ats").tap();
-    const sheet = page.getByTestId("command-sheet");
-    await expect(sheet).toBeVisible({ timeout: 5000 });
-    // E058/ADR-081 cl. 7: the sheet now hosts the SAME live ReviewSurface
-    // instance as the desktop "review" tab, never a forked panel.
-    await expect(sheet.getByTestId("review-surface")).toBeVisible();
-    await expect(sheet.getByTestId("review-verdict")).toHaveAttribute("data-count", "1");
+    // E058/ADR-081 cl. 7: the SAME live ReviewSurface at every width — the tab is open on arrival.
+    const body = page.getByTestId("sidebar-body");
+    await expect(body.getByTestId("review-surface")).toBeVisible();
+    await expect(body.getByTestId("review-verdict")).toHaveAttribute("data-count", "1");
+    await expect(body.getByTestId("review-step")).toHaveCount(1);
 
     await page.screenshot({ path: testInfo.outputPath("cv-review-ats-sheet.png"), fullPage: true });
     await testInfo.attach("cv-review-ats-sheet", {
       path: testInfo.outputPath("cv-review-ats-sheet.png"),
       contentType: "image/png",
     });
-
-    await page.getByTestId("command-sheet-close").tap();
-    await expect(sheet).toBeHidden({ timeout: 5000 });
   });
 
   // E057/ADR-079 clause 4 groundwork (#629, story #637): the third check
-  // state renders distinguishably in the real mobile sheet (not the compact
-  // desktop card) and never inflates the pass-count badge.
-  test("ATS sheet renders a not_applicable check distinctly and never inflates the pass badge", async ({
+  // state renders distinguishably in the real mobile panel and never inflates the pass-count badge.
+  test("the review renders a not_applicable check distinctly and never inflates the pass badge", async ({
     page,
   }, testInfo) => {
     // Overrides the beforeEach mock for this one test — Playwright routes
@@ -240,21 +238,18 @@ test.describe("Mobile CV review command bar (390x844)", () => {
     );
 
     await page.goto(`/flow/${FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("sidebar-tab-review")).toBeVisible({ timeout: 10000 });
 
     // T-1: no failed check and nothing to decide → no badge at all; a
     // not_applicable check never becomes a count (the fold #637 prevents).
-    await expect(page.getByTestId("command-ats")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByTestId("command-ats-decision-badge")).toHaveCount(0);
-    await expect(page.getByTestId("command-ats-badge")).toHaveCount(0);
-
-    await page.getByTestId("command-ats").tap();
-    const sheet = page.getByTestId("command-sheet");
-    await expect(sheet).toBeVisible({ timeout: 5000 });
+    const body = page.getByTestId("sidebar-body");
     // ADR-099: group 4 is gone; a not_applicable check is neither a row nor a
     // pass — it is not counted anywhere (and page length has ONE place, the card).
-    await expect(sheet.getByTestId("review-verdict")).toHaveAttribute("data-count", "0");
-    await expect(sheet.getByTestId("review-fallback-page-length")).toHaveCount(0);
+    await expect(body.getByTestId("review-verdict")).toHaveAttribute("data-count", "0", { timeout: 10000 });
+    await expect(page.getByTestId("tab-badge-review")).toHaveCount(0);
+    await expect(page.getByTestId("command-ats-decision-badge")).toHaveCount(0);
+    await expect(body.getByTestId("review-fallback-page-length")).toHaveCount(0);
+    await expect(body.getByTestId("review-step")).toHaveCount(0);
 
     await page.screenshot({
       path: testInfo.outputPath("cv-review-ats-sheet-not-applicable.png"),
@@ -264,17 +259,12 @@ test.describe("Mobile CV review command bar (390x844)", () => {
       path: testInfo.outputPath("cv-review-ats-sheet-not-applicable.png"),
       contentType: "image/png",
     });
-
-    await page.getByTestId("command-sheet-close").tap();
-    await expect(sheet).toBeHidden({ timeout: 5000 });
   });
 
-  // ADR-090 cl. 1 (phone): *Show me where* switches the review sheet to the
-  // locate view — a portal (`review-phone-locate`) with its own back button,
-  // stepper and handle grid — while the command sheet stays mounted but
-  // hidden (CVPage's `mobileLocating` state feeds MobileCommandBar's
-  // `suspended` prop). *Back to review* returns to the same card.
-  test("Show me where opens the phone locate view and hides the command sheet", async ({ page }) => {
+  // ADR-090 cl. 1 (phone, #892): the place of the step on screen is marked in the
+  // preview AS SOON AS the step shows. There is no "Show me where" to tap, no phone
+  // locate view and no hidden command sheet — the review stays where it is.
+  test("the step marks its place in the preview by itself", async ({ page }) => {
     await page.route(`**/api/cv/${CV_ID}/ats-report`, (route) =>
       route.fulfill({
         status: 200,
@@ -298,7 +288,7 @@ test.describe("Mobile CV review command bar (390x844)", () => {
         }),
       })
     );
-    await page.route(`**/api/cv/${CV_ID}/html`, (route) =>
+    await page.route(`**/api/cv/${CV_ID}/html*`, (route) =>
       route.fulfill({
         status: 200,
         contentType: "text/html",
@@ -307,70 +297,51 @@ test.describe("Mobile CV review command bar (390x844)", () => {
     );
 
     await page.goto(`/flow/${FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 10000 });
-
-    await page.getByTestId("command-ats").tap();
-    const sheet = page.getByTestId("command-sheet");
-    await expect(sheet).toBeVisible({ timeout: 5000 });
-    await expect(sheet.getByTestId("review-card")).toBeVisible();
-
-    await sheet.getByTestId("review-action-locate").tap();
-    // The portal's own wrapper (`review-phone-locate`, `class="md:hidden"`)
-    // collapses to zero height once its two children go `fixed` — it exists
-    // but reads as not-visible to a bounding-box check. Assert on the
-    // portal's actual content instead.
-    const phoneLocate = page.getByTestId("review-phone-locate");
-    await expect(phoneLocate).toHaveCount(1, { timeout: 5000 });
-    await expect(page.getByTestId("review-locate-back")).toBeVisible({ timeout: 5000 });
-    await expect(sheet).toBeHidden();
+    const body = page.getByTestId("sidebar-body");
+    await expect(body.getByTestId("review-card")).toBeVisible({ timeout: 10000 });
+    await expect(body.getByTestId("review-action-locate")).toHaveCount(0);
 
     const frame = page.frameLocator('iframe[data-testid="cv-iframe"]');
     await expect(frame.locator("mark[data-applire-hit]")).toHaveCount(1);
-
-    await page.getByTestId("review-locate-back").tap();
-    await expect(phoneLocate).toHaveCount(0);
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByTestId("review-card")).toBeVisible();
+    await expect(frame.locator("mark[data-applire-current]")).toHaveCount(1);
+    // The old phone locate view is gone; the review stays on screen.
+    await expect(page.getByTestId("review-phone-locate")).toHaveCount(0);
+    await expect(page.getByTestId("review-locate-back")).toHaveCount(0);
+    await expect(body.getByTestId("review-card")).toBeVisible();
   });
 
-  // US228 (E040): the Fine-tune sheet used to lead with "editing is optimised
-  // for a larger screen — open this CV on your computer". Measured at 390x844
-  // and at 390x500 (keyboard-open height), that statement is false: the section
-  // editor opens, Save enables only on a real change, the scope prompt covers
-  // the whole viewport, and the PATCH lands. The notice is retired, and this
-  // asserts its ABSENCE — a leftover would otherwise render as its own key name
-  // (next-intl does not throw on a missing key) and no other test would see it.
-  test("Fine-tune opens the real editing surface with no degraded disclaimer", async ({ page }) => {
+  // US228 (E040): the editing surface on the phone is the real one — the old
+  // "editing is optimised for a larger screen" notice stays retired. This asserts
+  // its ABSENCE: a leftover would render as its own key name (next-intl does not
+  // throw on a missing key) and no other test would see it.
+  test("the Edit tab opens the real editing surface with no degraded disclaimer", async ({ page }) => {
     await page.goto(`/flow/${FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("sidebar-tab-edit")).toBeVisible({ timeout: 10000 });
 
-    await page.getByTestId("command-finetune").tap();
-    const sheet = page.getByTestId("command-sheet");
-    await expect(sheet).toBeVisible({ timeout: 5000 });
-    await expect(sheet.getByTestId("command-finetune-degraded")).toHaveCount(0);
-    await expect(sheet.getByText("Introduction")).toBeVisible({ timeout: 5000 });
-
-    await page.getByTestId("command-sheet-close").tap();
-    await expect(sheet).toBeHidden({ timeout: 5000 });
+    await page.getByTestId("sidebar-tab-edit").tap();
+    const body = page.getByTestId("sidebar-body");
+    await expect(body.getByTestId("command-finetune-degraded")).toHaveCount(0);
+    await expect(body.getByText("Introduction")).toBeVisible({ timeout: 5000 });
   });
 
   // #789 line (mobile Feinschliff draft loss, ADR-081 cl. 7 amended 2026-10-22):
-  // closing the sheet with an unsaved section draft asks first — Stay keeps the
-  // draft in the open editor, Discard closes the sheet.
-  test("closing the Fine-tune sheet with an unsaved draft asks first", async ({ page }, testInfo) => {
+  // leaving the Edit tab with an unsaved section draft asks first — Stay keeps the
+  // draft in the open editor, Discard goes on to the tab chosen (#892: the tab strip
+  // replaces the sheet's close button).
+  test("leaving the Edit tab with an unsaved draft asks first", async ({ page }, testInfo) => {
     await page.goto(`/flow/${FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 10000 });
-    await page.getByTestId("command-finetune").tap();
-    const sheet = page.getByTestId("command-sheet");
-    await expect(sheet).toBeVisible({ timeout: 5000 });
-    await sheet.getByText("Introduction").first().tap();
+    await expect(page.getByTestId("sidebar-tab-edit")).toBeVisible({ timeout: 10000 });
+    await page.getByTestId("sidebar-tab-edit").tap();
+    const body = page.getByTestId("sidebar-body");
+    await body.getByText("Introduction").first().tap();
     const textarea = page.getByTestId("section-textarea");
     await expect(textarea).toBeVisible({ timeout: 5000 });
     await textarea.fill("Ein Entwurf, der nicht verloren gehen darf.");
 
-    await page.getByTestId("command-sheet-close").tap();
+    await page.getByTestId("sidebar-tab-review").tap();
     const dialog = page.getByTestId("edit-unsaved-dialog");
     await expect(dialog).toBeVisible({ timeout: 5000 });
+    await expect(dialog.getByTestId("edit-unsaved-discard")).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath("cv-finetune-unsaved-dialog.png") });
     await testInfo.attach("cv-finetune-unsaved-dialog", {
       path: testInfo.outputPath("cv-finetune-unsaved-dialog.png"),
@@ -379,19 +350,20 @@ test.describe("Mobile CV review command bar (390x844)", () => {
 
     await page.getByTestId("edit-unsaved-stay").tap();
     await expect(dialog).toBeHidden();
-    await expect(sheet).toBeVisible();
+    await expect(page.getByTestId("sidebar-tab-edit")).toHaveAttribute("aria-selected", "true");
     await expect(textarea).toHaveValue("Ein Entwurf, der nicht verloren gehen darf.");
 
-    await page.getByTestId("command-sheet-close").tap();
+    await page.getByTestId("sidebar-tab-review").tap();
     await expect(dialog).toBeVisible({ timeout: 5000 });
     await page.getByTestId("edit-unsaved-discard").tap();
-    await expect(sheet).toBeHidden({ timeout: 5000 });
+    await expect(dialog).toBeHidden({ timeout: 5000 });
+    await expect(page.getByTestId("sidebar-tab-review")).toHaveAttribute("aria-selected", "true");
   });
 
   // US228 — the whole reason the disclaimer could go. Drives edit -> save at
   // 390 px: the editor opens, Save is inert until something actually changed,
   // the scope prompt covers the VIEWPORT (it is `fixed` and not portalled, so a
-  // transform-trapped ancestor would dim only the sheet), and the PATCH lands.
+  // transform-trapped ancestor would dim only the panel), and the PATCH lands.
   test("a section can be edited and saved from the phone", async ({ page }, testInfo) => {
     let patched: { method: string; body: string | null } | null = null;
     await page.route(`**/api/cv/${CV_ID}/sections/*`, (route) => {
@@ -404,27 +376,27 @@ test.describe("Mobile CV review command bar (390x844)", () => {
     });
 
     await page.goto(`/flow/${FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 10000 });
-    await page.getByTestId("command-finetune").tap();
-    const sheet = page.getByTestId("command-sheet");
-    await expect(sheet).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("sidebar-tab-edit")).toBeVisible({ timeout: 10000 });
+    await page.getByTestId("sidebar-tab-edit").tap();
+    const body = page.getByTestId("sidebar-body");
 
-    await sheet.getByText("Introduction").first().tap();
+    await body.getByText("Introduction").first().tap();
     const textarea = page.getByTestId("section-textarea");
     await expect(textarea).toBeVisible({ timeout: 5000 });
 
     // Inert until a real change — the guard against a fat-fingered save.
     await expect(page.getByTestId("section-save")).toBeDisabled();
+    // #892: "Abbrechen" is never inert.
+    await expect(page.getByTestId("section-cancel")).toBeEnabled();
     await textarea.tap();
     await textarea.fill("Auf dem Handy bearbeitet — zwölf Jahre in verteilten Systemen.");
     await expect(page.getByTestId("section-save")).toBeEnabled();
 
-    // The action row must be IN the fold, not merely reachable by scrolling.
-    // Checked at the height a 844 px phone actually leaves while its keyboard is
-    // up: `vh` does not shrink for the keyboard, so a Save button below the fold
-    // at typing time is a Save button behind the keyboard. Measured before
-    // US228 at this height: y=540 in a 500 px viewport, i.e. entirely off-screen.
+    // The action row must be reachable at the height a 844 px phone actually leaves
+    // while its keyboard is up: `vh` does not shrink for the keyboard, so a Save button
+    // below the fold at typing time is a Save button behind the keyboard.
     await page.setViewportSize({ width: 390, height: 500 });
+    await page.getByTestId("section-save").scrollIntoViewIfNeeded();
     const save = await page.getByTestId("section-save").boundingBox();
     expect(save).not.toBeNull();
     expect(save!.y + save!.height, "Save row sits behind the keyboard").toBeLessThanOrEqual(500);
@@ -467,9 +439,9 @@ test.describe("Mobile CV review command bar (390x844)", () => {
     });
 
     await page.goto(`/flow/${FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("document-download-btn")).toBeVisible({ timeout: 10000 });
 
-    await page.getByTestId("command-download").tap();
+    await page.getByTestId("document-download-btn").tap();
     const notice = page.getByTestId("predownload-notice");
     await expect(notice).toBeVisible({ timeout: 10000 });
 

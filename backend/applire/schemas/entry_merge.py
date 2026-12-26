@@ -60,6 +60,14 @@ class DateConflict(BaseModel):
     source: DateSpan
 
 
+class FieldDifference(BaseModel):
+    """A field both entries fill differently; after the merge the person is asked."""
+
+    field: str
+    target_value: str
+    source_value: str
+
+
 class DuplicatePairOut(BaseModel):
     pair_id: str
     target_text: str
@@ -71,6 +79,7 @@ class EntryMergePreview(BaseModel):
     merged_entry: dict[str, Any]
     aliases: list[AliasRow] = Field(default_factory=list)
     date_conflict: DateConflict | None = None
+    differences: list[FieldDifference] = Field(default_factory=list)
     duplicate_pairs: list[DuplicatePairOut] = Field(default_factory=list)
     unique_bullets: list[str] = Field(default_factory=list)
 

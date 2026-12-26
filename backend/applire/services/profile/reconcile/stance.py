@@ -570,6 +570,7 @@ def record_denials(
     when: datetime | None = None,
     denial_level: Literal["direct", "partial"] = "direct",
     level_only: bool = False,
+    named_only: bool = False,
 ) -> list[FieldChange]:
     """Persist explicit denials (#231) into ``metadata.denied_concepts`` and
     return the receipt ``FieldChange``s for a denial-only turn.
@@ -659,7 +660,7 @@ def record_denials(
             metadata.denied_concepts.append(
                 DeniedConcept(
                     concept=text, statement=statement, source=source, date=date_str,
-                    denial_level=denial_level,
+                    denial_level=denial_level, named_only=named_only,
                 )
             )
             changes.append(
@@ -681,6 +682,9 @@ def record_denials(
                 )
             )
             continue
+
+        if not named_only and not level_only:
+            existing.named_only = False  # F-3: now also said in their own words
 
         # No-downgrade invariant (ADR-064): only ever move direct -> partial.
         level_upgraded = denial_level == "partial" and existing.denial_level == "direct"

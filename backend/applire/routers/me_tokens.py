@@ -23,8 +23,10 @@ from applire.auth.tokens import (
     revoke_token,
 )
 from applire.db.session import get_db
+from applire.mcp import http as mcp_door
 from applire.models.user import User
 from applire.schemas.me import (
+    AgentDoorResponse,
     TokenCreatedResponse,
     TokenCreateRequest,
     TokenItem,
@@ -32,6 +34,9 @@ from applire.schemas.me import (
 )
 
 router = APIRouter(prefix="/api/me/tokens", tags=["me"])
+
+#: Its own prefix: ``/api/me/tokens/<word>`` would read as a token id.
+door_router = APIRouter(prefix="/api/me/agent-door", tags=["me"])
 
 #: A person manages these scopes; ``probe`` is the admin's (``/api/admin/probe-tokens``).
 PERSONAL_SCOPES = ("agent", "api")
@@ -100,3 +105,14 @@ async def revoke_my_token(
     )
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@door_router.get("", response_model=AgentDoorResponse)
+async def get_agent_door(
+    current_user: User = Depends(require_session_user),
+) -> AgentDoorResponse:
+    """What the "connect an agent" dialog may offer here (ADR-106 cl. 16, 17).
+
+    Takes no ``Request`` on purpose: the address never comes from a header."""
+    url = mcp_door.public_address()
+    return AgentDoorResponse(remote=url is not None, url=url)

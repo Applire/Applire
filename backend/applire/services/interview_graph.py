@@ -89,6 +89,7 @@ from applire.services.interview.scope_question import (
 from applire.services.interview.question_position import position_of, record_question_position
 from applire.services.interview_quant import detect_unquantified_concepts
 from applire.services.reviewer import review_and_refine
+from applire.services.profile.decisions import LIST_FIELDS, conflict_shape
 from applire.utils.display import format_display_value
 
 # Sections included in a MODE B guided build, in default priority order.
@@ -240,7 +241,7 @@ def filter_answered_concepts(
     (``services/gap.py::cluster_gaps()``) taken once and never recomputed
     when the ledger is later upgraded — through this session's own #188
     write path, ``submit_claims`` (agent_bridge.py), or
-    ``reevaluate_gap_ledger_against_vault`` run at session start — so a
+    the new-evidence judgement run at session start — so a
     cluster can go on naming a concept the ledger has since moved to
     "direct". Run-6 ground truth: ``cluster-technical-leadership``'s five
     concepts were ALL already ``status: "direct"`` in the SAME
@@ -1047,6 +1048,11 @@ _CONFLICT_COPY = {
         ),
         "keep": "Keep current: {existing}",
         "use": "Use the new value: {incoming}",
+        "same_two_languages": "The same thing in two languages",
+        "keep_both": "Keep both",
+        "keep_both_entries": "Keep both: two different entries",
+        "keep_both_degrees": "Two different degrees",
+        "merge": "Combine",
     },
     "de": {
         "question": (
@@ -1055,6 +1061,11 @@ _CONFLICT_COPY = {
         ),
         "keep": "Aktuellen behalten: {existing}",
         "use": "Neuen Wert übernehmen: {incoming}",
+        "same_two_languages": "Dasselbe, nur in zwei Sprachen",
+        "keep_both": "Beide behalten",
+        "keep_both_entries": "Beide behalten: zwei verschiedene Einträge",
+        "keep_both_degrees": "Zwei verschiedene Abschlüsse",
+        "merge": "Zusammenführen",
     },
 }
 
@@ -1144,8 +1155,12 @@ def conflict_question(
     lang: str = "en",
     source: str | None = None,
     entity_label: str | None = None,
+    entity_id: str | None = None,
 ) -> dict:
-    """Deterministic (no-LLM) correction prompt + the two value choices.
+    """Deterministic (no-LLM) correction prompt + one choice per outcome.
+
+    RULING K-1 (#889): ``choices`` holds the same answers as the dispute's
+    ``outcomes`` (``decisions.conflict_shape``), in the same order.
 
     #685: the subject is named in words, the incoming value's REAL source is
     named, and both values are excerpted — `source` defaults to None so every
@@ -1160,8 +1175,24 @@ def conflict_question(
     )
     return {
         "question": copy["question"].format(**fmt),
-        "choices": [copy["keep"].format(**fmt), copy["use"].format(**fmt)],
+        "choices": [_choice_text(copy, o, section, field, fmt) for o in conflict_shape(section, field, entity_id)[1]],
     }
+
+
+def _choice_text(copy: dict, outcome: str, section: str, field: str, fmt: dict) -> str:
+    if outcome in ("keep_current", "take_new"):
+        return copy["keep" if outcome == "keep_current" else "use"].format(**fmt)
+    if outcome == "keep_both" and field not in LIST_FIELDS:
+        return copy["keep_both_degrees" if (section, field) == ("education", "degree") else "keep_both_entries"]
+    return copy[outcome]
+
+
+def outcome_of_choice(answer: str, choices: list[str] | None, outcomes: list[str]) -> str | None:
+    """The outcome whose offered text the answer IS, exactly. A question stored before
+    K-1 holds two texts, keep and take, whatever its outcomes."""
+    offered = outcomes if len(choices or ()) == len(outcomes) else ["keep_current", "take_new"]
+    hits = [o for o, c in zip(offered, choices or ()) if str(c).strip() == (answer or "").strip() != ""]
+    return hits[0] if len(hits) == 1 else None
 
 
 def build_conflict_clusters(
@@ -1184,6 +1215,7 @@ def build_conflict_clusters(
             c["existing_value"], c["incoming_value"], lang,
             source=c.get("source"),
             entity_label=c.get("entity_label"),  # MD-SG8: `label_for`, set by `_open_conflicts`
+            entity_id=c.get("entity_id"),
         )
         cluster_ids.append(cid)
         categories[cid] = CONFLICT_CATEGORY
@@ -1204,6 +1236,7 @@ def build_conflict_clusters(
             "existing_value_display": c.get("existing_value_display"),
             "incoming_value_display": c.get("incoming_value_display"),
             "source": c.get("source"),
+            "languages": c.get("languages"),
         }
     return cluster_ids, categories, by_id
 

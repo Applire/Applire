@@ -267,7 +267,7 @@ def test_llm_system_reasons_pay_as_system(monkeypatch, reason):
 
 
 @pytest.mark.no_owner_context
-@pytest.mark.parametrize("reason", ["retention", "admin-metadata", "startup-backfill", "migration"])
+@pytest.mark.parametrize("reason", ["retention", "admin-metadata", "startup-backfill", "migration", "comparison-queue"])
 def test_other_unscoped_reasons_cannot_start_model_work(monkeypatch, reason):
     from applire.providers.llm import get_provider
 

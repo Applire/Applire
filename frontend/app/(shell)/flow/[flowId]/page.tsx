@@ -18,22 +18,29 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 
-import { use, useEffect, useRef } from "react";
+import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { ReadingScreen } from "@/components/onboarding/ReadingScreen";
+import { ImportOutcomes } from "@/components/import-status/Outcomes";
 import { STEP_ROUTE } from "@/lib/flow-routing";
-import { analyzeGapsAsync } from "@/lib/gap-analysis";
+import { resultHref, useImportStatus } from "@/lib/import-status";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
+const POLL_MS = 2500;
+
+interface FlowState {
+  current_step: string;
+  job_id?: string | null;
+  available_actions?: { next?: string };
+}
 
 /**
- * Entry-point page for /flow/[flowId].
+ * Entry-point page for /flow/[flowId], shown at the jd_analysis step (the
+ * layout sends every other step to its own route).
  *
- * The layout handles redirect for mid-flow steps (gap_analysis → /gaps, etc.).
- * This page handles the jd_analysis step: JD has already been analysed by the
- * time the user lands here, so we immediately advance to the next step and
- * redirect.  If the layout already redirected (non-jd_analysis step), this
- * page never mounts.
+ * The comparison is the server's work (ADR-109): this page orders it, shows
+ * what it waits for, and goes on when the flow has moved.
  */
 export default function FlowIndexPage({
   params,
@@ -43,96 +50,93 @@ export default function FlowIndexPage({
   const { flowId } = use(params);
   const router = useRouter();
   const t = useTranslations("flow");
-  // Run the advance-and-analyze pipeline exactly once across StrictMode's dev
-  // double-mount (same pattern as ProcessingOverlay). Without this, two
-  // simultaneous gap-jobs kickoffs raced past the backend dedup and ran the
-  // full LLM analysis twice (Spaghettieis UAT 2026-07-13).
+  const { status, refresh } = useImportStatus({ pollMs: POLL_MS });
+  const [ordered, setOrdered] = useState(false);
+  // Once across StrictMode's dev double-mount (Spaghettieis UAT 2026-07-13).
   const started = useRef(false);
 
+  const readFlow = useCallback(async (): Promise<FlowState | null> => {
+    const res = await fetch(`${API_BASE}/api/flow/${flowId}/state`);
+    return res.ok ? ((await res.json()) as FlowState) : null;
+  }, [flowId]);
+
+  const goOn = useCallback(
+    (state: FlowState): boolean => {
+      const segment = STEP_ROUTE[state.current_step];
+      if (!segment) return false;
+      router.replace(`/flow/${flowId}/${segment}`);
+      return true;
+    },
+    [flowId, router],
+  );
+
   useEffect(() => {
-    async function advanceAndRedirect() {
+    async function start() {
       try {
-        const stateRes = await fetch(`${API_BASE}/api/flow/${flowId}/state`);
-        if (!stateRes.ok) {
-          router.replace("/");
+        const state = await readFlow();
+        if (state && goOn(state)) return;
+        const next = state?.available_actions?.next;
+        // #789 L23: a flow with no job has nothing to compare.
+        let waits = false;
+        if (state?.job_id) {
+          const res = await fetch(`${API_BASE}/api/job/${state.job_id}/gap-jobs`, { method: "POST" });
+          // Refused without a profile (no key yet, say): the import step says why.
+          if (!res.ok && next !== "cv_import") throw new Error(`HTTP ${res.status}`);
+          waits = res.ok && ((await res.json()) as { waits_for_files?: boolean }).waits_for_files === true;
+        }
+        if (next === "cv_import" && !waits) {
+          // No profile, and nobody's file is being read: the import step.
+          const advanced = await fetch(`${API_BASE}/api/flow/${flowId}/advance`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ step: "cv_import" }),
+          });
+          if (advanced.ok && goOn((await advanced.json()) as FlowState)) return;
+        } else if (state?.job_id) {
+          await refresh();
+          setOrdered(true);
           return;
-        }
-        const state = await stateRes.json();
-
-        const nextStep: string | undefined = state.available_actions?.next;
-        if (!nextStep) {
-          router.replace("/");
-          return;
-        }
-
-        // #789 L23: a flow with no job has nothing to analyse — gap analyses are
-        // per job, so there is no artifact_id to record, and the backend answers
-        // an artifact-less advance into gap_analysis 422 (it requires one). The
-        // CV-only upload lands here with `next: "gap_analysis"` once the profile
-        // is complete enough to be "returning"; skip the doomed call and go
-        // where its failure used to send the user anyway (the dashboard).
-        if (nextStep === "gap_analysis" && !state.job_id) {
-          router.replace("/");
-          return;
-        }
-
-        // gap_analysis requires an artifact_id (the gap analysis result).
-        // Run the analysis here — before advancing — so the flow stores the
-        // gap_analysis_id.  This ensures the gaps page always reads a cached
-        // result instead of re-running the LLM on every load. Async job + poll
-        // (E037 N2): resilient to a 504 mid-analysis that used to wedge this redirect.
-        let artifactId: string | undefined;
-        if (nextStep === "gap_analysis" && state.job_id) {
-          try {
-            const gapData = await analyzeGapsAsync(state.job_id, { apiBase: API_BASE });
-            artifactId = gapData.id;
-          } catch {
-            router.replace("/");
-            return;
-          }
-        }
-
-        const advRes = await fetch(`${API_BASE}/api/flow/${flowId}/advance`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            step: nextStep,
-            ...(artifactId ? { artifact_id: artifactId } : {}),
-          }),
-        });
-
-        if (advRes.ok) {
-          const newState = await advRes.json();
-          const segment = STEP_ROUTE[newState.current_step];
-          if (segment) {
-            router.replace(`/flow/${flowId}/${segment}`);
-            return;
-          }
         }
       } catch {
-        // network error — fall through to dashboard
+        // refused or unreachable: fall through to the dashboard
       }
       router.replace("/");
     }
-
     if (!started.current) {
       started.current = true;
-      void advanceAndRedirect();
+      void start();
     }
-  }, [flowId, router]);
+  }, [flowId, goOn, readFlow, refresh, router]);
 
+  const mine = status?.comparisons.find((c) => c.flow_id === flowId);
+  const failed = mine?.state === "failed";
+  useEffect(() => {
+    if (!ordered || failed) return;
+    const id = setInterval(() => {
+      void readFlow()
+        .then((state) => {
+          if (state && STEP_ROUTE[state.current_step] === "gaps" && status && mine)
+            router.replace(resultHref(status, mine));
+          else if (state) goOn(state);
+        })
+        .catch(() => undefined);
+    }, POLL_MS);
+    return () => clearInterval(id);
+  }, [ordered, failed, readFlow, goOn, status, mine, router]);
+
+  if (!ordered || !status)
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center text-sm text-gray-600">{t("starting")}</div>
+    );
+
+  const own = { ...status, comparisons: mine ? [mine] : [] };
+  if (status.active || status.needs_answer)
+    return <ReadingScreen status={own} onChanged={refresh} onDashboard={() => router.push("/dashboard")} />;
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        minHeight: "40vh",
-        color: "#6b7280",
-        fontSize: 14,
-      }}
-    >
-      {t("starting")}
-    </div>
+    <main className="mx-auto w-full max-w-[680px] px-4 py-14">
+      <div role="status" className="rounded-[14px] border border-outline-variant bg-white px-6 py-5">
+        {mine ? <ImportOutcomes status={{ ...own, conflicts: 0 }} onChanged={refresh} /> : t("starting")}
+      </div>
+    </main>
   );
 }

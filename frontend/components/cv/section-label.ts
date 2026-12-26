@@ -9,7 +9,7 @@ import { entryKindOf } from "./SectionEditor";
  * The backend names the two static sections in English ("Introduction",
  * "Skills") because the section id is the API contract, not display text.
  * Position sections carry user data ("Senior Engineer — SAP") and are shown
- * verbatim. #311 — the static labels used to leak English into the German UI.
+ * as "Senior Engineer, SAP". #311 — the static labels used to leak English into the German UI.
  */
 const STATIC_SECTION_LABEL_KEYS: Record<string, string> = {
   introduction: "sectionIntroduction",
@@ -31,5 +31,8 @@ export function sectionDisplayLabel(
   if (key) return section.heading?.trim() || t(key);
   // L-3 (789:193): an entry section names its kind before the entry's name.
   const entryKind = entryKindOf(section.section_id);
-  return entryKind ? t(`entrySectionLabel.${entryKind}`, { name: section.label }) : section.label;
+  if (entryKind) return t(`entrySectionLabel.${entryKind}`, { name: section.label });
+  // The API joins a position as "title — company"; the UI names it "title, company".
+  const cut = section.label.lastIndexOf(" — ");
+  return cut > 0 ? `${section.label.slice(0, cut)}, ${section.label.slice(cut + 3)}` : section.label;
 }

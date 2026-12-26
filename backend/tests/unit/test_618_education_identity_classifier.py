@@ -236,10 +236,12 @@ def test_two_source_batch_produces_one_entry_and_asks_instead_of_duplicating():
     assert len(result.profile.education) == 1
     assert result.profile.education[0].institution == _LONG_INSTITUTION
     assert result.profile.education[0].grade == "1,7"
-    assert len(result.pending_confirmations) == 1
-    pc = result.pending_confirmations[0]
-    assert pc.context["section"] == "education"
-    assert _DE_DEGREE in pc.context["existing"][0]
+    # ADR-110 cl. 8 (#889): one stored candidate — the question is the degree dispute,
+    # whose answers ("the same, in two languages", "two degrees", …) all write.
+    assert result.pending_confirmations == []
+    (asked,) = result.conflicts
+    assert (asked.section, asked.field, asked.entity_id) == ("education", "degree", existing_id)
+    assert (asked.existing_value, asked.incoming_value) == (_DE_DEGREE, _EN_DEGREE)
 
 
 def test_two_source_batch_with_matching_degree_wording_merges_silently_no_duplicate():

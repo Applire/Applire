@@ -33,17 +33,21 @@ import {
   makeEmptyCertification,
   nonEmptyText,
   type Certification,
+  type NamesByLanguage,
   type ProfileSectionsResponse,
 } from "@/lib/profile-entries";
 import { formatDisplayDate, type DisplayLocale } from "@/lib/profileDisplay";
 import { saveProfileSection } from "@/lib/sectionSave";
 import { PartialDateField } from "./PartialDateField";
+import { EntryNames } from "@/components/profile/SecondNames";
 import { StatusBadge } from "./StatusBadge";
 
 interface DialogState {
   /** null = adding a new entry; otherwise the index being edited. */
   index: number | null;
   draft: Certification;
+  /** The person kept (or typed again) the English name after changing the name. */
+  englishKept?: boolean;
 }
 
 interface PendingRemove {
@@ -61,6 +65,38 @@ interface CertificationsEditorProps {
   /** `updated_at` from the last GET this edit is based on (H1.6). */
   profileUpdatedAt: string;
   onProfileUpdated: (profile: ProfileSectionsResponse) => void;
+}
+
+function englishName(entry: Certification): string {
+  return entry.names_by_language?.name?.en ?? "";
+}
+
+/** ADR-110 — the certificate's English wording beside whatever else is recorded. */
+function withEnglishName(
+  names: NamesByLanguage | undefined,
+  english: string,
+): NamesByLanguage | undefined {
+  const rest: NamesByLanguage = { ...names };
+  delete rest.name;
+  const en = english.trim();
+  if (en) rest.name = { ...names?.name, en };
+  return Object.keys(rest).length > 0 ? rest : undefined;
+}
+
+/** Only case, spaces or hyphens differ: the same name (names.py::same_spelling). */
+function sameSpelling(a: string, b: string): boolean {
+  const flat = (v: string) => v.normalize("NFC").toLowerCase().replace(/[\s\-\u2010-\u2015]+/g, "");
+  return flat(a) === flat(b);
+}
+
+/** The name was changed and its recorded English name was not: it belongs to the old one. */
+function englishIsOutdated(before: Certification | undefined, draft: Certification): boolean {
+  const old = before ? englishName(before) : "";
+  const name = draft.name ?? "";
+  return (
+    !!before && !!old && englishName(draft).trim() === old && !!name.trim() &&
+    !sameSpelling(before.name ?? "", name) && !sameSpelling(old, name)
+  );
 }
 
 export function CertificationsEditor({
@@ -140,6 +176,10 @@ export function CertificationsEditor({
     setDialog((prev) => (prev ? { ...prev, draft: { ...prev.draft, ...patch } } : prev));
   }
 
+  function setEnglishKept(englishKept: boolean) {
+    setDialog((prev) => (prev ? { ...prev, englishKept } : prev));
+  }
+
   async function handleSubmit() {
     if (!dialog) return;
     if (inFlight.current) return;
@@ -149,7 +189,7 @@ export function CertificationsEditor({
       setValidationError(t("entryEditor.validationRequired"));
       return;
     }
-    const draft = {
+    const draft: Certification = {
       ...dialog.draft,
       name,
       issuing_organization: nonEmptyText(dialog.draft.issuing_organization)
@@ -158,6 +198,21 @@ export function CertificationsEditor({
       credential_id: nonEmptyText(dialog.draft.credential_id) ? dialog.draft.credential_id!.trim() : null,
       credential_url: nonEmptyText(dialog.draft.credential_url) ? dialog.draft.credential_url!.trim() : null,
     };
+
+    const before = index === null ? undefined : entries[index];
+    const outdated = englishIsOutdated(before, dialog.draft);
+    const keep = outdated && !!dialog.englishKept;
+    const held = { ...dialog.draft.names_by_language };
+    if (before && !sameSpelling(before.name ?? "", name) && held.name?.de === before.names_by_language?.name?.de) {
+      // The German wording of the old name: a kept entry's follows the new name.
+      const { de, ...rest } = held.name ?? {};
+      if (de) held.name = keep ? { ...rest, de: name } : rest;
+    }
+    const names = withEnglishName(held, outdated && !keep ? "" : englishName(dialog.draft));
+    if (keep) draft.keep_names = ["name"];
+    // `{}` (not a missing key) tells the backend the wording was taken away.
+    if (names) draft.names_by_language = names;
+    else if (dialog.draft.names_by_language) draft.names_by_language = {};
 
     let nextEntries: Certification[];
     let savedEntryId: string | undefined;
@@ -279,6 +334,7 @@ export function CertificationsEditor({
                     </span>
                   )}
                   <StatusBadge status={c.status} />
+                  <EntryNames section="certifications" entry={c} onChanged={onProfileUpdated} />
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -362,6 +418,52 @@ export function CertificationsEditor({
                     onChange={(e) => updateDraft({ name: e.target.value })}
                     className="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm text-on-surface"
                   />
+                </div>
+                <div>
+                  <label
+                    htmlFor="certification-name-en"
+                    className="mb-1 block text-xs font-medium text-on-surface-variant"
+                  >
+                    {t("certificationsEditor.fieldEnglishName")}
+                  </label>
+                  <input
+                    id="certification-name-en"
+                    lang="en"
+                    data-testid="certification-field-name-en"
+                    value={englishName(dialog.draft)}
+                    aria-describedby="certification-name-en-note"
+                    onChange={(e) => {
+                      updateDraft({
+                        names_by_language: {
+                          ...dialog.draft.names_by_language,
+                          name: { ...dialog.draft.names_by_language?.name, en: e.target.value },
+                        },
+                      });
+                      setEnglishKept(true); // typed again = meant for the new name
+                    }}
+                    className="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm text-on-surface"
+                  />
+                  <div id="certification-name-en-note" aria-live="polite">
+                    {dialog.index !== null && englishIsOutdated(entries[dialog.index], dialog.draft) && (
+                      <p data-testid="certification-name-en-outdated" className="mt-1 text-xs text-on-surface-variant">
+                        {dialog.englishKept ? (
+                          t("certificationsEditor.englishNameKept")
+                        ) : (
+                          <>
+                            {t("certificationsEditor.englishNameOutdated", { name: entries[dialog.index].name })}{" "}
+                            <button
+                              type="button"
+                              data-testid="certification-name-en-keep"
+                              onClick={() => setEnglishKept(true)}
+                              className="font-medium text-primary hover:underline"
+                            >
+                              {t("certificationsEditor.englishNameKeep")}
+                            </button>
+                          </>
+                        )}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label

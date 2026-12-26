@@ -59,6 +59,7 @@ from applire.schemas.profile import (
     ReceiptSummary,
     ProfileHealthResponse,
     SeparateMatchRequest,
+    SwapNameLanguagesRequest,
     ResolveConfirmationRequest,
     WithdrawDenialRequest,
     WithdrawNoFigureRequest,
@@ -79,7 +80,21 @@ from applire.services.profile.entry_merge import (
     keep_entries_separate,
 )
 from applire.models.import_job import CVImportStatus
+from applire.schemas.import_status import (
+    GuidedStartChoiceRequest,
+    HeldFileAnswerRequest,
+    ImportStatusResponse,
+)
+from applire.services import guided_start
+from applire.services.comparisons import run_due_comparisons
+from applire.services.profile.import_status import get_import_status
 from applire.services.profile.import_jobs import (
+    ImportFileNotFound,
+    ImportFileNotOpen,
+    answer_held_file,
+    close_batch,
+    run_held_merge_background,
+    settle_failed_file,
     create_import_job,
     get_import_job,
     list_import_jobs,
@@ -98,7 +113,6 @@ from applire.services.profile import (
     propose_conflict_merge,
     resolve_conflict,
     ConflictChanged,
-    resolve_confirmation,
     MatchNotSeparable,
     resolve_staged_extraction,
     separate_match,
@@ -257,6 +271,10 @@ async def start_cv_import_endpoint(
             "a LinkedIn export (#789 L31)."
         ),
     ),
+    replaces: uuid.UUID | None = Query(
+        default=None,
+        description="The import_id of a failed file this one stands in for; that file is settled.",
+    ),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
     # ADR-096 cl. 4: the import job is a door — refused up front (409), not as a
@@ -282,7 +300,11 @@ async def start_cv_import_endpoint(
     content_type = file.content_type or "application/octet-stream"
     file_bytes = await _read_capped(file)
 
-    job = await create_import_job(db, filename=filename, user_id=user.id)
+    try:
+        job = await create_import_job(db, filename=filename, user_id=user.id, replaces=replaces)
+    except (ImportFileNotFound, ImportFileNotOpen) as exc:
+        raise _import_file_error(exc)
+    await guided_start.on_upload(db, user.id)
     background_tasks.add_task(
         run_import_job_background,
         job.id,
@@ -294,6 +316,88 @@ async def start_cv_import_endpoint(
         source=source,
     )
     return CVImportJobResponse(import_id=job.id, status=CVImportStatus(job.status))
+
+
+def _import_file_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, ImportFileNotOpen):
+        return HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"error_code": exc.code})
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Import not found")
+
+
+@router.get("/import-status", response_model=ImportStatusResponse)
+async def get_import_status_endpoint(
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)
+) -> ImportStatusResponse:
+    """The files of the current import, the comparisons that wait for them, the
+    contradictions they raised and the step of the guided start (ADR-109 cl. 8)."""
+    return await get_import_status(db, user_id=current_user.id)
+
+
+@router.post("/import-status/close", status_code=status.HTTP_204_NO_CONTENT)
+async def close_import_status_endpoint(
+    db: AsyncSession = Depends(get_db), current_user: User = Depends(require_user)
+) -> None:
+    """Close the finished card. 409 ``files_open`` while a file is open or failed."""
+    try:
+        await close_batch(db, user_id=current_user.id)
+    except ImportFileNotOpen as exc:
+        raise _import_file_error(exc)
+
+
+@router.post("/import-jobs/{import_id}/settle", status_code=status.HTTP_204_NO_CONTENT)
+async def settle_import_file_endpoint(
+    import_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+) -> None:
+    """Go on without a failed file. 409 ``not_failed`` in any other state."""
+    try:
+        await settle_failed_file(db, import_id, user_id=current_user.id)
+    except (ImportFileNotFound, ImportFileNotOpen) as exc:
+        raise _import_file_error(exc)
+
+
+@router.post("/import-jobs/{import_id}/answer", status_code=status.HTTP_202_ACCEPTED)
+async def answer_held_file_endpoint(
+    import_id: uuid.UUID,
+    body: HeldFileAnswerRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+    door: ModelWorkDoor = Depends(try_admit_model_work),
+) -> ImportStatusResponse:
+    """Answer a held file from the file list (founder ruling R2-4): ``merge`` takes
+    it over in the background (model work, needs admission), ``discard`` leaves it
+    out. 409 ``no_open_question`` when it was answered already."""
+    if body.action == "merge":
+        door.require()
+    try:
+        staged_id = await answer_held_file(
+            db, import_id, action=body.action, user_id=current_user.id
+        )
+    except (ImportFileNotFound, ImportFileNotOpen, StagedExtractionNotFound,
+            StagedExtractionAlreadyResolved) as exc:
+        if isinstance(exc, (StagedExtractionNotFound, StagedExtractionAlreadyResolved)):
+            exc = ImportFileNotOpen("no_open_question")
+        raise _import_file_error(exc)
+    if staged_id is not None:
+        background_tasks.add_task(
+            run_held_merge_background, import_id, staged_id, current_user.id
+        )
+    else:
+        background_tasks.add_task(run_due_comparisons, current_user.id)
+    return await get_import_status(db, user_id=current_user.id)
+
+
+@router.post("/guided-start", response_model=ImportStatusResponse)
+async def choose_guided_start_endpoint(
+    body: GuidedStartChoiceRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+) -> ImportStatusResponse:
+    """Turn-offs of the guided start: only the profile, no CV at hand, a CV after all."""
+    await guided_start.choose(db, current_user.id, body.choice)
+    return await get_import_status(db, user_id=current_user.id)
 
 
 class ImportCapabilitiesResponse(BaseModel):
@@ -389,6 +493,7 @@ async def resolve_staged_extraction_endpoint(
     staged_id: uuid.UUID,
     body: StagedResolveRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
     door: ModelWorkDoor = Depends(try_admit_model_work),
@@ -409,9 +514,11 @@ async def resolve_staged_extraction_endpoint(
         door.require()
         provider = get_provider()
     try:
-        return await resolve_staged_extraction(
+        resolved = await resolve_staged_extraction(
             db, staged_id, action=body.action, user_id=user.id, provider=provider
         )
+        background_tasks.add_task(run_due_comparisons, user.id)  # ADR-109 cl. 4
+        return resolved
     except StagedExtractionNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except StagedExtractionAlreadyResolved as exc:
@@ -511,6 +618,48 @@ async def confirm_match_endpoint(
         raise HTTPException(status_code=404, detail="No profile found")
     except MatchNotSeparable as exc:
         raise HTTPException(status_code=409, detail=exc.code)
+
+
+@router.post(
+    "/names/swap",
+    response_model=MasterProfileResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def swap_name_languages_endpoint(
+    body: SwapNameLanguagesRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+) -> MasterProfileResponse:
+    """ADR-110 (#889) — swap which wording of a name belongs to which document
+    language. 404 for an entry or a field without two recorded wordings."""
+    from applire.services.profile.names import swap_name_languages
+
+    try:
+        return await swap_name_languages(
+            db, section=body.section, entry_id=body.entry_id, field=body.field,
+            user_id=_uid(current_user),
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="names_not_recorded")
+
+
+@router.post("/names/remove", response_model=MasterProfileResponse, status_code=status.HTTP_200_OK)
+async def remove_name_languages_endpoint(
+    body: SwapNameLanguagesRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_user),
+) -> MasterProfileResponse:
+    """RULING R2-12 (#889) — take the other language's wording of a name away. The
+    next import does not add it again. 404 as for ``/names/swap``."""
+    from applire.services.profile.names import swap_name_languages
+
+    try:
+        return await swap_name_languages(
+            db, section=body.section, entry_id=body.entry_id, field=body.field,
+            user_id=_uid(current_user), remove=True,
+        )
+    except LookupError:
+        raise HTTPException(status_code=404, detail="names_not_recorded")
 
 
 @router.post("/entries/merge", status_code=status.HTTP_200_OK, response_model=None)
@@ -644,11 +793,17 @@ async def resolve_confirmation_endpoint(
     """G-5 / ruling V-5 (c) — the candidate answers a parked confirmation in
     the Health hub (the ``denial_scope`` family: "Nein, der Lebenslauf stimmt:
     Angabe zurücknehmen" IS the withdrawal). 409 ``confirmation_not_found`` =
-    no open ask by that id (already answered, or no profile); nothing written."""
+    no open ask by that id (already answered, or no profile); nothing written.
+    409 ``answer_not_saved`` = the answer is none of the options or could not be
+    written; the question stays open."""
+    from applire.services.session import ConfirmationAnswerUnmatched, answer_parked_confirmation
+
     try:
-        return await resolve_confirmation(
+        return await answer_parked_confirmation(
             body.confirmation_id, body.chosen_option, db, user_id=_uid(current_user)
         )
+    except ConfirmationAnswerUnmatched:
+        raise HTTPException(status_code=409, detail="answer_not_saved")
     except LookupError:
         raise HTTPException(status_code=409, detail="confirmation_not_found")
 

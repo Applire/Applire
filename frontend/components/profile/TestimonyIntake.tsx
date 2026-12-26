@@ -53,7 +53,7 @@ interface NotAppliedItem {
   // paraphrase/translation/id-merge judgement, a judgement wearing a fact's
   // label — see backend `witness.py`'s module docstring).
   kind: "figure" | "op";
-  reason: "figure_not_in_any_op" | "op_rejected";
+  reason: "figure_not_in_any_op" | "op_rejected" | "not_written";
 }
 
 interface TestimonyResult {
@@ -180,7 +180,9 @@ export function TestimonyIntake({ onSubmitted }: Props) {
         <ul data-testid="testimony-not-applied" className="text-sm mt-1 list-disc pl-5 text-gray-700">
           {result.not_applied.map((item, i) => (
             <li key={`${item.kind}-${i}`} data-kind={item.kind}>
-              {item.kind === "op"
+              {item.reason === "not_written"
+                ? t("testimony.notAppliedNotWritten", { span: item.span })
+                : item.kind === "op"
                 ? t("testimony.notAppliedOp", { op: item.span })
                 : t("testimony.notAppliedFigure", { span: item.span })}
             </li>

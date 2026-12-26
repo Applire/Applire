@@ -19,6 +19,7 @@ import { ReviewSurface, type ReviewSurfaceProps } from "../ReviewSurface";
 import { ReviewActionError, refreshedReport } from "@/lib/api/document-review";
 import type { ATSReport, DeliveryState } from "@/lib/ats-report";
 import { normQuote } from "@/lib/norm-quote";
+import { goToStepWhere, pointTextsInOrder } from "./review-steps-helpers";
 import type { TruthfulnessReport } from "@/lib/truthfulness-display";
 import producedU from "@/lib/__tests__/fixtures/adr099-u-states.json";
 
@@ -113,11 +114,16 @@ describe("ADR-099 cl. 6 — one question per resolver, with only its answers", (
     expect(card.dataset.resolver).toBe("ask_true");
     expect(within(card).getByTestId("review-card-question").textContent).toBe("Stimmt das?");
     expect(within(card).getByTestId("review-card-claim").textContent).toBe(`„${SENTENCE}“`);
-    expect(within(card).getByTestId("review-answer-yes").textContent).toContain("Ja, und zwar bei …");
+    // #892: „Ja, und zwar bei …“ is now „Ja, stimmt“; the sub line says what comes next.
+    expect(within(card).getByTestId("review-answer-yes").textContent).toContain("Ja, stimmt");
+    expect(within(card).getByTestId("review-answer-yes").textContent).toContain(
+      "Im nächsten Schritt sagst du, wo das war. Dann nimmt Applire es in dein Profil auf.",
+    );
     expect(within(card).getByTestId("review-answer-remove").textContent).toContain("Nein, entfernen");
     expect(within(card).queryByTestId("review-action-add")).toBeNull();
     expect(within(card).queryByTestId("review-action-takeout")).toBeNull();
-    expect(within(card).queryByTestId("review-action-edit")).toBeNull();
+    // #892 replaces the old ruling "no editor handle": without an editor wired in there is none, with one the card offers it (below).
+    expect(within(card).queryByTestId("review-answer-edit")).toBeNull();
     expect(count()).toBe("1");
   });
 
@@ -253,7 +259,7 @@ describe("ADR-099 cl. 2 / 4 — classes", () => {
     render(withIntl(<ReviewSurface {...props({ truthReport: truth({ delivery_class: "S", resolver: null } as Partial<Verdict>) })} />, "de"));
     expect(screen.queryByTestId("review-card")).toBeNull();
     expect(count()).toBe("0");
-    expect(screen.getByTestId("review-verdict").textContent).toBe("Nichts braucht Dich mehr – das Dokument ist versandbereit.");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Nichts braucht dich mehr – das Dokument ist versandbereit.");
   });
 
   it("a U check is one counted „Nicht geprüft“ row with „Jetzt prüfen“", async () => {
@@ -288,8 +294,17 @@ describe("ADR-099 cl. 3 — the page's own cards count in the same number", () =
     expect(count()).toBe("2");
     expect(screen.getByTestId("review-extra-signature").dataset.counted).toBe("true");
     expect(screen.getByTestId("review-extra-note").dataset.counted).toBe("false");
-    expect(screen.getByTestId("review-verdict").textContent).toBe("Download bereit");
-    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("2 Punkte zum Ansehen");
+    // #892: the headline and the look line are gone; the counted card is a step to look at, the uncounted one is always shown.
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Zum Ansehen");
+    expect(screen.queryByTestId("review-verdict-look")).toBeNull();
+    expect(screen.getByTestId("review-verdict").dataset.look).toBe("2");
+    expect(screen.getByTestId("review-verdict").dataset.decide).toBe("0");
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("question");
+    // the counted card is mounted but hidden until its step; the uncounted one is always shown
+    expect(screen.getByTestId("review-extra-signature").hidden).toBe(true);
+    expect(screen.getByTestId("review-extra-note").hidden).toBe(false);
+    goToStepWhere((s) => s.dataset.kind === "extra");
+    expect(screen.getByTestId("review-extra-signature").hidden).toBe(false);
   });
 });
 
@@ -393,13 +408,14 @@ describe("ADR-099 cl. 7 — page length has ONE place, counted once", () => {
   it("the letter's card: title, both answers labelled, the filled one without a light background, counted once", () => {
     render(withIntl(<ReviewSurface {...props({ documentKind: "cover-letter", documentId: "cl-1", truthReport: clean, atsReport: ats(undefined, [pageCheck]) })} />, "de"));
     const card = screen.getByTestId("review-letter-page");
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("letterPage");
     expect(card.textContent).toContain("Dein Anschreiben braucht 2 Seiten statt 1 Seite");
     expect(within(card).getByTestId("review-letter-page-keep").textContent).toBe("2 Seiten behalten");
     const cut = within(card).getByTestId("review-letter-page-cut");
     expect(cut.textContent).toBe("Auf 1 Seite kürzen");
     // Tailwind resolves bg-*/text-* conflicts by stylesheet order: a filled
     // button that also carries the outline's light background renders white on white.
-    expect(cut.className).toContain("bg-primary");
+    expect(cut.className).toContain("bg-teal");
     expect(cut.className).not.toMatch(/bg-surface|text-on-surface/);
     expect(count()).toBe("1");
   });
@@ -452,7 +468,8 @@ describe("ADV-10 / ADV-11 — the „Nicht geprüft“ words match the producer'
       const legacy = key.startsWith("terminal-review-unverified");
       expect(within(box).getAllByRole("button")).toHaveLength(legacy ? 2 : 1);
       expect(within(box).getByTestId("review-unknown-regenerate")).toBeTruthy();
-      if (legacy) expect(within(box).getByTestId("review-unknown-ok")).toBeTruthy();
+      // #892: "Passt so" on an unreviewed change is the shared keep button.
+      if (legacy) expect(within(box).getByTestId("review-open-points-keep")).toBeTruthy();
       expect(count()).toBe("1");
     },
   );
@@ -495,18 +512,26 @@ describe("R-2 — the „changed after the last check“ card", () => {
 
   it("with changes: notes, before/after hunks and two actions, no regenerate; counted once", () => {
     render(withIntl(<ReviewSurface {...withCheck(unverified(), { onEditFinding: vi.fn() })} />, "de"));
+    // #892: one step per changed passage — two changes, two points to decide, the title in the singular.
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Punkt 1 von 2");
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("passage");
     const box = screen.getByTestId("review-unknown");
-    expect(box.querySelector("h4")!.textContent).toBe("Lies diese 2 Stellen bitte selbst gegen");
-    expect(within(box).getByTestId("review-unknown-body").textContent).toContain("Deinen Lebenslauf zum Schluss geprüft");
+    expect(box.dataset.state).toBe("earlierDraft");
+    expect(box.querySelector("h4")!.textContent).toBe("Lies diese Stelle bitte selbst gegen");
+    expect(within(box).getByTestId("review-unknown-body").textContent).toContain("deinen Lebenslauf zum Schluss geprüft");
     expect(box.textContent).toContain("Die Prüfung hatte angemerkt:");
     expect(box.textContent).toContain("Eine Zahl wirkt aufgebläht.");
-    expect(box.textContent).toContain("Danach geändert:");
     const changes = within(box).getByTestId("review-unknown-changes");
-    expect(within(changes).getAllByTestId("review-takeout-hunk")).toHaveLength(2);
-    expect(within(box).getByTestId("review-unknown-ok").textContent).toContain("Passt so");
+    expect(within(changes).getAllByTestId("review-takeout-hunk")).toHaveLength(1);
+    expect(within(changes).getByTestId("review-takeout-before").textContent).toContain("Alt eins.");
+    expect(within(box).getByTestId("review-open-points-keep").textContent).toContain("Alle 2 offenen Punkte so lassen");
     expect(within(box).getByTestId("review-unknown-edit").textContent).toContain("Selbst bearbeiten");
     expect(within(box).queryByTestId("review-unknown-regenerate")).toBeNull();
     expect(count()).toBe("1");
+    // the second changed passage is the next step
+    fireEvent.click(screen.getByTestId("review-step-next"));
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Punkt 2 von 2");
+    expect(within(screen.getByTestId("review-unknown-changes")).getByTestId("review-takeout-before").textContent).toContain("Alte Aufgabe.");
   });
 
   it("786:290 — a passage removed with nothing in its place says so; a rewrite does not", () => {
@@ -514,25 +539,29 @@ describe("R-2 — the „changed after the last check“ card", () => {
       { section_id: "work_history[0]", before: "Schnittstelle zu Einkauf. Führt zwei Bereiche.", after: "Führt zwei Bereiche." },
     ];
     render(withIntl(<ReviewSurface {...withCheck(unverified({ unreviewed_changes: [...removal, CHANGES[1]] }))} />, "de"));
-    const hunks = within(screen.getByTestId("review-unknown-changes")).getAllByTestId("review-takeout-hunk");
-    expect(hunks).toHaveLength(2);
-    expect(within(hunks[0]).getByTestId("review-takeout-before").textContent).toContain("Schnittstelle zu Einkauf.");
-    expect(within(hunks[0]).getByTestId("review-takeout-removed").textContent).toBe("Diese Stelle wurde gestrichen.");
-    expect(within(hunks[1]).queryByTestId("review-takeout-removed")).toBeNull();
+    // #892: each changed passage is its own step.
+    const first = within(screen.getByTestId("review-unknown-changes")).getAllByTestId("review-takeout-hunk");
+    expect(first).toHaveLength(1);
+    expect(within(first[0]).getByTestId("review-takeout-before").textContent).toContain("Schnittstelle zu Einkauf.");
+    expect(within(first[0]).getByTestId("review-takeout-removed").textContent).toBe("Diese Stelle wurde gestrichen.");
+    fireEvent.click(screen.getByTestId("review-step-next"));
+    const second = within(screen.getByTestId("review-unknown-changes")).getAllByTestId("review-takeout-hunk");
+    expect(second).toHaveLength(1);
+    expect(within(second[0]).queryByTestId("review-takeout-removed")).toBeNull();
   });
 
   it("no plain note → no „Die Prüfung hatte angemerkt“ block; the letter says „Anschreiben“", () => {
     render(withIntl(<ReviewSurface {...withCheck(unverified({ notes: [{ kind: "finding" }] }), { documentKind: "cover-letter" })} />, "de"));
     const box = screen.getByTestId("review-unknown");
     expect(box.textContent).not.toContain("Die Prüfung hatte angemerkt");
-    expect(within(box).getByTestId("review-unknown-body").textContent).toContain("Dein Anschreiben");
+    expect(within(box).getByTestId("review-unknown-body").textContent).toContain("dein Anschreiben");
   });
 
   it("Passt so calls keepUnreviewed and applies the returned state", async () => {
     const onRefresh = vi.fn();
     api.keepUnreviewed.mockResolvedValue({ review_state: keptState(HASH) });
     render(withIntl(<ReviewSurface {...withCheck(unverified(), { onRefresh })} />, "de"));
-    fireEvent.click(screen.getByTestId("review-unknown-ok"));
+    fireEvent.click(screen.getByTestId("review-open-points-keep"));
     await waitFor(() => expect(api.keepUnreviewed).toHaveBeenCalledWith("cv", "cv-1", true, HASH));
     await waitFor(() => expect(onRefresh).toHaveBeenCalledWith({ review_state: keptState(HASH) }, { documentChanged: false }));
   });
@@ -542,9 +571,10 @@ describe("R-2 — the „changed after the last check“ card", () => {
     api.keepUnreviewed.mockResolvedValue({ review_state: { walked_at: null, decisions: [] } });
     render(withIntl(<ReviewSurface {...withCheck(unverified(), { reviewState: keptState(HASH), onRefresh })} />, "de"));
     const line = screen.getByTestId("review-unknown-acknowledged");
-    expect(line.textContent).toContain("Von Dir gegengelesen: 2 Stellen, die Applire nach der letzten Prüfung geändert hat.");
-    expect(screen.queryByTestId("review-unknown-ok")).toBeNull();
+    expect(line.textContent).toContain("Von dir gegengelesen: 2 Stellen, die Applire nach der letzten Prüfung geändert hat.");
+    expect(screen.queryByTestId("review-open-points-keep")).toBeNull();
     expect(screen.queryByTestId("review-unknown-edit")).toBeNull();
+    expect(screen.queryByTestId("review-step")).toBeNull();
     expect(count()).toBe("0");
     fireEvent.click(screen.getByTestId("review-unknown-ok-undo"));
     await waitFor(() => expect(api.keepUnreviewed).toHaveBeenCalledWith("cv", "cv-1", false, null));
@@ -554,7 +584,7 @@ describe("R-2 — the „changed after the last check“ card", () => {
   it("a decision on another delta (basis differs) does not acknowledge: the card is back and counted", () => {
     render(withIntl(<ReviewSurface {...withCheck(unverified(), { reviewState: keptState("aaaaaaaaaaaaaaaa") })} />, "de"));
     expect(screen.queryByTestId("review-unknown-acknowledged")).toBeNull();
-    expect(screen.getByTestId("review-unknown-ok")).toBeTruthy();
+    expect(screen.getByTestId("review-open-points-keep")).toBeTruthy();
     expect(count()).toBe("1");
   });
 
@@ -566,7 +596,7 @@ describe("R-2 — the „changed after the last check“ card", () => {
     const box = screen.getByTestId("review-unknown");
     expect(box.querySelector("h4")!.textContent).toBe("Nach der letzten Prüfung noch überarbeitet");
     expect(within(box).queryByTestId("review-unknown-changes")).toBeNull();
-    expect(within(box).getByTestId("review-unknown-ok")).toBeTruthy();
+    expect(within(box).getByTestId("review-open-points-keep")).toBeTruthy();
     fireEvent.click(within(box).getByTestId("review-unknown-regenerate"));
     expect(onRegenerate).toHaveBeenCalled();
     expect(count()).toBe("1");
@@ -580,7 +610,7 @@ describe("R-2 — the „changed after the last check“ card", () => {
       ),
     );
     const line = screen.getByTestId("review-unknown-acknowledged");
-    expect(line.textContent).toContain("Von Dir gegengelesen.");
+    expect(line.textContent).toContain("Von dir gegengelesen.");
     expect(line.textContent).not.toContain("0 Stellen");
     expect(count()).toBe("0");
   });
@@ -622,8 +652,8 @@ describe("R-2 — the „changed after the last check“ card", () => {
   it("English copy", () => {
     render(withIntl(<ReviewSurface {...withCheck(unverified())} />, "en"));
     const box = screen.getByTestId("review-unknown");
-    expect(box.querySelector("h4")!.textContent).toBe("Please re-read these 2 passages yourself");
-    expect(within(box).getByTestId("review-unknown-ok").textContent).toContain("Looks right");
+    expect(box.querySelector("h4")!.textContent).toBe("Please re-read this passage yourself");
+    expect(within(box).getByTestId("review-open-points-keep").textContent).toContain("Keep all 2 open points as they are");
     expect(box.textContent).toContain("The check had noted:");
   });
 });
@@ -657,24 +687,26 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
 
   it("(a) an open check renders the card, lists the points keyed; ONE count everywhere (DH item 2)", () => {
     render(withIntl(<ReviewSurface {...withOpen({ onEditFinding: vi.fn() })} />, "de"));
-    const card = screen.getByTestId("review-open-points");
-    expect(card.dataset.acknowledged).toBe("false");
-    expect(card.querySelector("h4")!.textContent).toBe("Bevor Du ihn verschickst: 2 Punkte, die Applire nicht lösen konnte");
-    // the title's 2 = the 2 listed points; the code fact is listed apart, not as a point
-    const items = within(screen.getByTestId("review-open-points-list")).getAllByRole("listitem").map((li) => li.textContent);
-    expect(items).toEqual(["Eine Zahl wirkt aufgebläht.", "Ein Satz steht zweimal da."]);
+    // #892: the card with its list is gone — each open point is a step of its own, the title's n is the position line.
+    expect(screen.queryByTestId("review-open-points")).toBeNull();
+    expect(screen.queryByTestId("review-open-points-list")).toBeNull();
+    const card = screen.getByTestId("review-surface");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Punkt 1 von 2");
+    // the 2 steps = the 2 points; the code fact is listed apart, not as a point
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("point");
+    expect(pointTextsInOrder()).toEqual(["Eine Zahl wirkt aufgebläht.", "Ein Satz steht zweimal da."]);
     const also = screen.getByTestId("review-open-points-also");
     expect(also.textContent).toContain("Im fertigen Lebenslauf außerdem offen:");
     expect(also.textContent).toContain("Bei Nordwind GmbH stehen mehr Stichpunkte als vorgesehen.");
     expect(card.textContent).not.toContain("raw EN prose");
     expect(card.textContent).not.toContain("cv.role_budget");
-    expect(within(card).getByTestId("review-open-points-keep").textContent).toContain("Passt so – so lassen");
+    expect(within(card).getByTestId("review-open-points-keep").textContent).toContain("Alle 2 offenen Punkte so lassen");
     expect(within(card).getByTestId("review-open-points-edit")).toBeTruthy();
     expect(within(card).getByTestId("review-open-points-regenerate")).toBeTruthy();
     // the headline (and the tab / phone badge, same view.count) says what the card says
     expect(count()).toBe("2");
-    // GB-20: the card's two points hold the download
-    expect(screen.getByTestId("review-verdict").textContent).toBe("2 Punkte zum Entscheiden");
+    // GB-20: the two points hold the download
+    expect(screen.getByTestId("review-verdict").dataset.decide).toBe("2");
     expect(screen.queryByTestId("review-verdict-look")).toBeNull();
   });
 
@@ -688,12 +720,13 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
       ],
     });
     render(withIntl(<ReviewSurface {...withOpen({}, check)} />, "de"));
-    const card = screen.getByTestId("review-open-points");
-    expect(card.querySelector("h4")!.textContent).toBe("Bevor Du ihn verschickst: 1 Punkt, den Applire nicht lösen konnte");
-    const items = within(screen.getByTestId("review-open-points-list")).getAllByRole("listitem").map((li) => li.textContent);
-    expect(items).toEqual(["Eine Zahl wirkt aufgebläht."]);
+    const card = screen.getByTestId("review-surface");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Punkt 1 von 1");
+    expect(pointTextsInOrder()).toEqual(["Eine Zahl wirkt aufgebläht."]);
+    // one point: the keep names that one point
+    expect(within(card).getByTestId("review-open-points-keep").textContent).toContain("Passt so – so lassen");
     const advice = within(card).getByTestId("review-open-points-advice");
-    expect(advice.textContent).toContain("Optional – kannst Du so lassen:");
+    expect(advice.textContent).toContain("Optional – kannst du so lassen:");
     expect(within(advice).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "Mehrschichtbetrieb fehlt im Lebenslauf.",
       "Die Skill-Liste ist zu lang.",
@@ -738,14 +771,14 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
       ],
     });
     const { unmount } = render(withIntl(<ReviewSurface {...withOpen({}, check)} />, "de"));
-    const advice = within(screen.getByTestId("review-open-points")).getByTestId("review-open-points-advice");
+    const advice = screen.getByTestId("review-open-points-advice");
     const lines = within(advice).getAllByTestId("review-anchor-not-found");
     expect(lines.map((x) => x.textContent)).toEqual([
-      "Bezieht sich auf Text, der so nicht in Deinem Dokument steht.",
+      "Bezieht sich auf Text, der so nicht in deinem Dokument steht.",
     ]);
     expect(lines[0].closest("li")!.textContent).toContain("Der Brief nennt ein Team von 30 Personen.");
     // a point that holds, and advice whose words were found, carry no such line
-    expect(within(screen.getByTestId("review-open-points-list")).queryByTestId("review-anchor-not-found")).toBeNull();
+    expect(within(screen.getByTestId("review-step")).queryByTestId("review-anchor-not-found")).toBeNull();
     expect(count()).toBe("1");
     unmount();
     const onlyAdvice = {
@@ -759,17 +792,18 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     expect(count()).toBe("0");
   });
 
-  it("the letter says „es“", () => {
+  it("the letter says „Anschreiben“ beside its points (the card title with „es“ is gone, #892)", () => {
     render(withIntl(<ReviewSurface {...withOpen({ documentKind: "cover-letter" })} />, "de"));
-    expect(screen.getByTestId("review-open-points").querySelector("h4")!.textContent).toContain("Bevor Du es verschickst");
+    expect(screen.queryByTestId("review-open-points")).toBeNull();
+    expect(screen.getByTestId("review-open-points-also").textContent).toContain("Im fertigen Anschreiben außerdem offen:");
   });
 
   it("(b) a kept decision with the same basis: decided line, no buttons, count 0, never hidden", async () => {
     const onRefresh = vi.fn();
     api.keepUnreviewed.mockResolvedValue({ review_state: { walked_at: null, decisions: [] } });
     render(withIntl(<ReviewSurface {...withOpen({ reviewState: keptState(HASH), onRefresh })} />, "de"));
-    expect(screen.getByTestId("review-open-points").dataset.acknowledged).toBe("true");
-    expect(screen.getByTestId("review-open-points-decided").textContent).toContain("2 Punkte von Dir so gelassen");
+    expect(screen.queryByTestId("review-step")).toBeNull();
+    expect(screen.getByTestId("review-open-points-decided").textContent).toContain("2 Punkte von dir so gelassen");
     expect(screen.queryByTestId("review-open-points-keep")).toBeNull();
     expect(count()).toBe("0");
     fireEvent.click(screen.getByTestId("review-open-points-undo"));
@@ -778,7 +812,7 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
 
   it("(c) a kept decision on a different basis is void: the card is back and counted", () => {
     render(withIntl(<ReviewSurface {...withOpen({ reviewState: keptState("aaaaaaaaaaaaaaaa") })} />, "de"));
-    expect(screen.getByTestId("review-open-points").dataset.acknowledged).toBe("false");
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("point");
     expect(screen.queryByTestId("review-open-points-decided")).toBeNull();
     expect(count()).toBe("2");
   });
@@ -826,8 +860,10 @@ describe("WP-C — the open points of a reviewed final draft: one decision card"
     fireEvent.click(screen.getByTestId("review-open-points-keep"));
     await waitFor(() => expect(api.rereadReview).toHaveBeenCalledWith("cv", "cv-1"));
     await waitFor(() => expect(count()).toBe("3"));
-    expect(screen.getByTestId("review-open-points").textContent).toContain("Ein Titel weicht vom Profil ab.");
-    expect(screen.getByText(/Die Karte zeigt jetzt die aktuellen/)).toBeTruthy();
+    // read the refusal's message before walking: another step drops a transient error
+    expect(screen.getByText(/Du siehst jetzt den aktuellen Stand/)).toBeTruthy();
+    expect(pointTextsInOrder()).toContain("Ein Titel weicht vom Profil ab.");
+    expect(screen.getByTestId("review-open-points-keep").textContent).toContain("Alle 3 offenen Punkte so lassen");
     fireEvent.click(screen.getByTestId("review-open-points-keep"));
     await waitFor(() => expect(api.keepUnreviewed).toHaveBeenLastCalledWith("cv", "cv-1", true, NEW));
   });
@@ -870,13 +906,13 @@ describe("WP-L (RULING L-1) — a held letter's statements on the same card", ()
 
   it("lists each statement in the person's words (DE), counted once, with Passt so", () => {
     render(withIntl(<ReviewSurface {...letterProps()} />, "de"));
-    const card = screen.getByTestId("review-open-points");
-    expect(card.querySelector("h4")!.textContent).toBe("Bevor Du es verschickst: 3 Punkte, die Applire nicht lösen konnte");
-    const items = within(screen.getByTestId("review-open-points-list")).getAllByRole("listitem").map((li) => li.textContent);
+    const card = screen.getByTestId("review-surface");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Punkt 1 von 3");
+    const items = pointTextsInOrder();
     expect(items).toEqual([
-      `„${MISPLACED}“ – Dein Profil belegt das bei einer anderen Station als im Satz.`,
-      "„Ich führte 120 Mitarbeitende.“ – diese Aussage belegt Dein Profil nicht.",
-      "„payments platform“ ist ein Wort aus der Stellenanzeige, das Dein Profil nicht belegt.",
+      `„${MISPLACED}“ – dein Profil belegt das bei einer anderen Station als im Satz.`,
+      "„Ich führte 120 Mitarbeitende.“ – diese Aussage belegt dein Profil nicht.",
+      "„payments platform“ ist ein Wort aus der Stellenanzeige, das dein Profil nicht belegt.",
     ]);
     expect(card.textContent).not.toContain("oracle.");
     expect(within(card).getByTestId("review-open-points-keep")).toBeTruthy();
@@ -885,7 +921,7 @@ describe("WP-L (RULING L-1) — a held letter's statements on the same card", ()
 
   it("says the same in English", () => {
     render(withIntl(<ReviewSurface {...letterProps()} />, "en"));
-    const items = within(screen.getByTestId("review-open-points-list")).getAllByRole("listitem").map((li) => li.textContent);
+    const items = pointTextsInOrder();
     expect(items[0]).toBe(`“${MISPLACED}” — your profile backs this under a different role than the sentence names.`);
     expect(items[1]).toBe("“Ich führte 120 Mitarbeitende.” — your profile does not back this statement.");
   });

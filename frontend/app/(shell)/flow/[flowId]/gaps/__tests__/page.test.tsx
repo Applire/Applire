@@ -27,6 +27,7 @@
  *            exist (gap-driven, ADR-016 amended 2026-07-13).
  */
 
+import { markRegradedNoteSeen } from "@/lib/gap-regraded-seen";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import GapsPage from "../page";
@@ -1308,5 +1309,34 @@ describe("#856 (M-5a) — the no-figure switch under a gap question", () => {
     await answer("k8s", "Noch etwas.");
     await waitFor(() => expect(msgBodies(fm)).toHaveLength(2));
     expect(msgBodies(fm)[1]).toEqual({ message: "Noch etwas." });
+  });
+});
+
+describe("R2-8 — a requirement rated lower than before is named", () => {
+  it("names the requirements, and closing the note hides it for this analysis only", async () => {
+    window.localStorage.clear();
+    serve({ row: analysis([cl("k8s")], { regraded_requirements: ["Kubernetes", "SAP IS-H"] }) });
+    const view = await renderPage();
+    const note = await waitFor(() => screen.getByTestId("gaps-regraded-note"));
+    expect(note).toHaveTextContent("gaps.regradedNote");
+    fireEvent.click(screen.getByTestId("gaps-regraded-close"));
+    expect(screen.queryByTestId("gaps-regraded-note")).not.toBeInTheDocument();
+    expect(Object.keys(window.localStorage).some((k) => k.includes("regradedSeen"))).toBe(true);
+    void view;
+  });
+
+  it("stays closed on the next visit", async () => {
+    markRegradedNoteSeen("SEEN");
+    serve({ row: analysis([cl("k8s")], { id: "SEEN", regraded_requirements: ["Kubernetes"] }) });
+    await renderPage();
+    await waitFor(() => card("k8s"));
+    expect(screen.queryByTestId("gaps-regraded-note")).not.toBeInTheDocument();
+  });
+
+  it("a comparison that lowered nothing says nothing", async () => {
+    serve({ row: analysis([cl("k8s")], { regraded_requirements: [] }) });
+    await renderPage();
+    await waitFor(() => card("k8s"));
+    expect(screen.queryByTestId("gaps-regraded-note")).not.toBeInTheDocument();
   });
 });

@@ -29,7 +29,7 @@ there is one way to get an environment and it is always correctly configured.
 import re
 import unicodedata
 
-from jinja2 import Environment, FileSystemLoader
+from jinja2 import Environment, FileSystemLoader, pass_context
 from markupsafe import Markup
 
 from applire.utils.budget_unit import budget_needs_unit
@@ -204,8 +204,8 @@ def role_facts(entry: object, lang: str = "de") -> str:
       so it says what it counts; ruling Q-2 (Sorbet) makes it name the KIND the
       person answered to the kind question (``leadership_kind``, MD-Q5), or only the count:
       ``Fachliche Anleitung von 3 Personen`` / ``Disziplinarische Führung von 38
-      Mitarbeitenden`` / ``12 Personen im Verantwortungsbereich · ca. 2 Mio.
-      EUR``; the budget part is unchanged;
+      Mitarbeitenden`` / ``12 Personen im Verantwortungsbereich · Budget ca. 2
+      Mio. EUR``; the word "Budget" names the figure (ruling R2-14);
     * no number → no line (``""``), so the caller's ``{% if %}`` drops the whole
       element.
 
@@ -215,7 +215,7 @@ def role_facts(entry: object, lang: str = "de") -> str:
     unit-less figure (#382) stays omitted.
 
     >>> role_facts({"team_size": 12, "budget_managed": "ca. 2 Mio. EUR", "industry_context": "Logistik"}, "de")
-    '12 Personen im Verantwortungsbereich · ca. 2 Mio. EUR'
+    '12 Personen im Verantwortungsbereich · Budget ca. 2 Mio. EUR'
     >>> role_facts({"industry_context": "Logistik"}, "de")
     ''
     >>> role_facts({"team_size": 1}, "en")
@@ -237,7 +237,9 @@ def role_facts(entry: object, lang: str = "de") -> str:
         parts.append((one if n == 1 else many).format(n=n))
     budget = budget_display(_attr(entry, "budget_managed"), lang).strip()
     if budget:
-        parts.append(budget)
+        # Ruling R2-14 (2026-12-26): "ca. 6 Mio. €" alone does not say what it is (a blind
+        # panel read it as revenue). One word, the same in both languages, no colon (P-1).
+        parts.append(budget if "budget" in budget.casefold() else f"Budget {budget}")
     return " · ".join(parts)
 
 
@@ -385,6 +387,23 @@ def bind_units(value: object) -> object:
     return Markup(out) if isinstance(value, Markup) else out
 
 
+@pass_context
+def edit_attr(ctx, kind: str, index: int = 0) -> Markup:
+    """The attributes that mark one editable section for the document page (ADR-081
+    amended 2026-12-25, #892) — the ONE writer of them.
+
+    Prints nothing unless the render context carries ``edit_targets`` (``{kind:
+    [(section_id, place), …]}``), which only the two ``GET …/html`` routes set, on
+    ``?edit_targets=true``. Every other render (PDF, page count, signed link, thumbnail)
+    is byte-identical to a template without the call."""
+    targets = (ctx.get("edit_targets") or {}).get(kind) or []
+    if not 0 <= index < len(targets) or targets[index] is None:
+        return Markup("")
+    section_id, place = targets[index]
+    out = Markup(' data-applire-section="{}"').format(section_id)
+    return out + Markup(' data-applire-place="{}"').format(place) if place else out
+
+
 def register_filters(env) -> None:
     """Install every shared template filter on a Jinja environment.
 
@@ -396,6 +415,7 @@ def register_filters(env) -> None:
     env.filters["role_facts"] = role_facts
     env.filters["period"] = period
     env.filters["education_title"] = education_title
+    env.globals["edit_attr"] = edit_attr
 
 
 def _finalize(value):

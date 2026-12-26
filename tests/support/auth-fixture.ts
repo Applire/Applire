@@ -19,6 +19,7 @@
 // function for specs that do not use the extended `test`.
 
 import { test as base, expect, type Page } from "@playwright/test";
+import { importStatus } from "./guided-start";
 
 export interface StubUser {
   id: string;
@@ -77,6 +78,11 @@ export interface StubAuthOptions {
 export async function stubAuth(page: Page, opts: StubAuthOptions = {}): Promise<void> {
   const user = opts.user === undefined ? ADMIN_USER : opts.user;
   const state = { ...DEFAULT_AUTH_STATE, ...(opts.state ?? {}) };
+  // Not in the guided start (#887): without this a spec that opens the dashboard
+  // on an empty database is sent to its first screen. A spec overrides it.
+  await page.route("**/api/profile/import-status", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(importStatus()) }),
+  );
   await page.route("**/api/auth/me", (route) =>
     user
       ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(user) })

@@ -18,9 +18,9 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { paginatePreview } from "@/components/document/previewPages";
+import { DocumentPreviewFrame } from "@/components/document/DocumentPreviewFrame";
 
 interface CoverLetterDocumentProps {
   coverLetterId: string;
@@ -38,10 +38,14 @@ interface CoverLetterDocumentProps {
   motivationDerived?: boolean | null;
   /** 789:253: opens the letter form; the hint's action button renders only when given. */
   onCompleteForm?: () => void;
+  /** #892: the edit button of the letter's body on the page. */
+  onEditSection?: (sectionId: string) => void;
+  activeSectionId?: string | null;
+  revealNonce?: number;
+  overview?: boolean;
 }
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
-const CV_WIDTH = 794; // A4 at 96 dpi
 
 export function CoverLetterDocument({
   coverLetterId,
@@ -50,25 +54,14 @@ export function CoverLetterDocument({
   profileUpdatedSince,
   motivationDerived,
   onCompleteForm,
+  onEditSection,
+  activeSectionId,
+  revealNonce,
+  overview,
 }: CoverLetterDocumentProps) {
   const t = useTranslations("coverLetter");
-  const tDelivery = useTranslations("documentReview.delivery");
-  const containerRef = useRef<HTMLDivElement>(null);
   const [srcDoc, setSrcDoc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
-  const [containerHeight, setContainerHeight] = useState(0);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(([entry]) => {
-      setContainerWidth(entry.contentRect.width);
-      setContainerHeight(entry.contentRect.height);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!coverLetterId) return;
@@ -76,7 +69,7 @@ export function CoverLetterDocument({
 
     async function load() {
       try {
-        const res = await fetch(`${API_BASE}/api/cover-letter/${coverLetterId}/html`);
+        const res = await fetch(`${API_BASE}/api/cover-letter/${coverLetterId}/html?edit_targets=true`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const html = await res.text();
         if (!cancelled) setSrcDoc(html);
@@ -92,30 +85,6 @@ export function CoverLetterDocument({
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coverLetterId]);
-
-  const scale = containerWidth > 0 ? Math.min(1, containerWidth / CV_WIDTH) : 1;
-  // U-6: the iframe fills the preview box and scrolls inside (as the CV's
-  // does) — a fixed one-A4 height clipped a two-page letter right at its page
-  // band, so page 2 was out of reach on the phone. One A4 until measured.
-  const iframeHeight = containerHeight > 0 ? containerHeight / scale : CV_WIDTH * Math.sqrt(2);
-
-  // U-6 (UAT-2): a letter over one page shows where the PDF breaks.
-  const handleLoad = (e: React.SyntheticEvent<HTMLIFrameElement>) => {
-    const doc = e.currentTarget.contentDocument;
-    const done = () => onPreviewLoad?.();
-    if (!doc) return done();
-    const run = () => {
-      try {
-        paginatePreview(doc, (page, total) => tDelivery("pageBand", { page, total }));
-      } catch {
-        // A preview aid only — never block the preview on it.
-      }
-      done();
-    };
-    const fonts = (doc as Document & { fonts?: FontFaceSet }).fonts;
-    if (fonts?.ready) void fonts.ready.then(run, run);
-    else run();
-  };
 
   // L-1: the writer never invents a notice period or a reason for the change,
   // so a letter generated without them simply lacks both. One neutral line says so.
@@ -169,7 +138,6 @@ export function CoverLetterDocument({
         </div>
       )}
     <div
-      ref={containerRef}
       className="relative w-full flex-1 min-h-0 overflow-hidden"
     >
       {error ? (
@@ -181,20 +149,15 @@ export function CoverLetterDocument({
           {t("previewLoading")}
         </div>
       ) : (
-        <iframe
-          srcDoc={srcDoc}
+        <DocumentPreviewFrame
+          html={srcDoc}
           title={t("previewTitle")}
-          data-testid="cover-letter-iframe"
-          onLoad={handleLoad}
-          sandbox="allow-same-origin"
-          style={{
-            width: CV_WIDTH,
-            height: iframeHeight,
-            transform: `scale(${scale})`,
-            transformOrigin: "top left",
-            border: "none",
-            display: "block",
-          }}
+          iframeTestId="cover-letter-iframe"
+          onReady={onPreviewLoad}
+          onEdit={onEditSection}
+          activeSectionId={activeSectionId}
+          revealNonce={revealNonce}
+          overview={overview}
         />
       )}
     </div>

@@ -111,14 +111,21 @@ export const EDITED_LETTER_BODY = [
   LETTER_DATA.body.paragraphs[2],
 ].join('\n\n');
 
+// #892: the preview is requested with `?edit_targets=true`; the backend then marks every
+// editable section (`data-applire-section`, its place in `data-applire-place`) and the page
+// draws one edit button per mark. The stub marks the same four sections `SECTIONS` lists.
 const CV_HTML = `<html><body style="font-family:serif;padding:32px">
-<h1>Marcus Beispiel</h1><p>${SECTIONS[0].content}</p>
-<h2>Berufserfahrung</h2><h3>Produktionsleiter — Weberit Kunststofftechnik GmbH</h3>
+<h1>Marcus Beispiel</h1><p data-applire-section="introduction" data-applire-place="Profil">${SECTIONS[0].content}</p>
+<h2>Berufserfahrung</h2>
+<div data-applire-section="position_w1" data-applire-place="Berufserfahrung · Weberit Kunststofftechnik GmbH"><h3>Produktionsleiter — Weberit Kunststofftechnik GmbH</h3>
 <ul><li>Führte 38 Mitarbeitende über drei Schichtleiter im Dreischichtbetrieb</li>
-<li>Steigerte die Termintreue von 87 % auf 96 %</li><li>Leitete die MES-Einführung an 14 Spritzgussmaschinen</li></ul>
-<h3>Schichtleiter — Rasselstein Umformtechnik GmbH</h3><ul><li>Führte eine Schicht mit 14 Mitarbeitenden</li>
-<li>Einführung von 5S und SMED an zwei Linien</li></ul>
-<h2>Kenntnisse</h2><p>${SECTIONS[3].content}</p></body></html>`;
+<li>Steigerte die Termintreue von 87 % auf 96 %</li><li>Leitete die MES-Einführung an 14 Spritzgussmaschinen</li></ul></div>
+<div data-applire-section="position_w2" data-applire-place="Berufserfahrung · Rasselstein Umformtechnik GmbH"><h3>Schichtleiter — Rasselstein Umformtechnik GmbH</h3><ul><li>Führte eine Schicht mit 14 Mitarbeitenden</li>
+<li>Einführung von 5S und SMED an zwei Linien</li></ul></div>
+<h2>Kenntnisse</h2><p data-applire-section="skills" data-applire-place="Kenntnisse">${SECTIONS[3].content}</p></body></html>`;
+
+/** The letter's preview: its body is the one editable section. */
+export const LETTER_HTML = `<html><body style="font-family:serif;padding:32px"><div data-applire-section="body">${LETTER_DATA.body.paragraphs.map((p) => `<p>${p}</p>`).join('')}</div></body></html>`;
 
 export interface EditServer {
   patches: Array<{ url: string; body: unknown }>;
@@ -157,7 +164,7 @@ export async function stubDocuments(
   await page.route(`**/api/applications/${APP_ID}/pins**`, (r) => json(r, { pins: [] }));
   await page.route('**/api/color-profiles**', (r) => json(r, []));
   // CV
-  await page.route(`**/api/cv/${CV_ID}/html`, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: CV_HTML }));
+  await page.route(`**/api/cv/${CV_ID}/html*`, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: CV_HTML }));
   await page.route(`**/api/cv/${CV_ID}/status`, (r) =>
     json(r, { document_language: 'de', template: 'classic_german', signature_available: false, signature_effective: false }),
   );
@@ -220,11 +227,11 @@ export async function stubDocuments(
       signature_available: false,
     }),
   );
-  await page.route(`**/api/cover-letter/${CL_ID}/html`, (r) =>
+  await page.route(`**/api/cover-letter/${CL_ID}/html*`, (r) =>
     r.fulfill({
       status: 200,
       contentType: 'text/html',
-      body: `<html><body style="font-family:serif;padding:32px">${LETTER_DATA.body.paragraphs.map((p) => `<p>${p}</p>`).join('')}</body></html>`,
+      body: LETTER_HTML,
     }),
   );
   await page.route(`**/api/cover-letter/${CL_ID}/ats-report`, (r) =>

@@ -22,6 +22,7 @@ import { countInText, type LocateTarget } from "@/lib/locate-in-preview";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
+import { focusEditor, returnFocusToEditButton } from "@/lib/editor-focus";
 import { useTranslations } from "next-intl";
 import { SectionEditor, type SectionEditorHandle } from "./SectionEditor";
 import { sectionDisplayLabel } from "./section-label";
@@ -112,6 +113,8 @@ interface ContentTabProps {
     sectionId?: string | null;
   } | null;
   onPendingFindingConsumed?: () => void;
+  /** #892: the section open in the editor (`null` = the list) — the preview draws its frame. */
+  onActiveSectionChange?: (sectionId: string | null) => void;
 }
 
 /**
@@ -159,6 +162,8 @@ export function sectionHoldingPlace(
 export interface ContentTabHandle {
   saveOpenSection: () => Promise<boolean>;
   discardOpenSection: () => void;
+  /** F-13 — the open section's edit button was pressed again. */
+  focusEditor: () => void;
 }
 
 export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function ContentTab({
@@ -171,6 +176,7 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
   onPendingGapConsumed,
   pendingFinding = null,
   onPendingFindingConsumed,
+  onActiveSectionChange,
 }: ContentTabProps, ref) {
   const t = useTranslations("cv");
   const tEdit = useTranslations("editTab");
@@ -248,12 +254,13 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
         return;
       }
     }
+    if (activeSectionId) returnFocusToEditButton(activeSectionId);
     setMode("browse");
     setActiveSectionId(null);
     setPreSelectedGapIds([]);
     setHasUnsaved(false);
     onUnsavedChange(false, null);
-  }, [hasUnsaved, onUnsavedChange]);
+  }, [hasUnsaved, onUnsavedChange, activeSectionId]);
 
   // #117: an honest gap can only close via profile enrichment — route to the
   // profile hub instead of the CV editor (never invite a written claim).
@@ -317,7 +324,19 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
     [handleBrowseToEdit],
   );
 
+  // F-13 — the focus follows into the editor and, on closing, back to the page.
+  const editorRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
   const activeSection = sections.find((s) => s.section_id === activeSectionId) ?? null;
+  const editingId = mode === "edit" ? (activeSection?.section_id ?? null) : null;
+  useEffect(() => {
+    onActiveSectionChange?.(editingId);
+    return () => onActiveSectionChange?.(null);
+  }, [editingId, onActiveSectionChange]);
+  useEffect(() => {
+    if (editingId) focusEditor(editorRef.current, headingRef.current);
+  }, [editingId]);
 
   useImperativeHandle(
     ref,
@@ -335,6 +354,7 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
         setHasUnsaved(false);
         onUnsavedChange(false, null);
       },
+      focusEditor: () => focusEditor(editorRef.current, headingRef.current),
     }),
     [onUnsavedChange],
   );
@@ -351,11 +371,18 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
           {t("backToOverview")}
         </button>
 
-        <h3 className="text-sm font-medium text-neutral-dark">
+        <h3
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-heading text-[15px] font-bold text-on-surface outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          data-testid="edit-section-title"
+        >
           {sectionLabel(activeSection)}
         </h3>
 
+        <div ref={editorRef}>
         <SectionEditor
+          key={activeSection.section_id}
           ref={sectionEditorRef}
           cvId={cvId}
           section={activeSection}
@@ -379,7 +406,9 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
             onUnsavedChange(unsaved, sectionLabel(activeSection));
           }}
           onDiscarded={() => {
-            setDiscardedLabel(sectionLabel(activeSection));
+            // "Abbrechen" on an untouched section leaves; nothing was discarded.
+            returnFocusToEditButton(activeSection.section_id);
+            setDiscardedLabel(hasUnsaved ? sectionLabel(activeSection) : null);
             setMode("browse");
             setActiveSectionId(null);
             setPreSelectedGapIds([]);
@@ -393,6 +422,7 @@ export const ContentTab = forwardRef<ContentTabHandle, ContentTabProps>(function
           // the editor does not repeat them.
           showGapHints={variant === "full"}
         />
+        </div>
 
         <KaileChat
           key={kaileResetKey}

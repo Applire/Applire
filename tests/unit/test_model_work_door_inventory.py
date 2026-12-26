@@ -77,12 +77,15 @@ MODEL_WORK = frozenset({
 
 #: The write runs for everyone; its model step only when admitted.
 LAYERED = frozenset({
+    "POST /api/profile/import-jobs/{import_id}/answer",  # R2-4: the merge is model work, the discard is not
     "PATCH /api/cover-letter/{cl_id}/section",
     "POST /api/cover-letter/{doc_id}/review/edited",
     "POST /api/cover-letter/{doc_id}/review/figure-out-apply",  # #856 M-13 [Übernehmen]: write + re-audit
     "POST /api/cover-letter/{doc_id}/review/keep-length",
     "POST /api/cover-letter/{doc_id}/review/supported",
     "POST /api/cover-letter/{doc_id}/review/undo",
+    "POST /api/cv/{cv_id}/certificates/{certificate_id}",  # ADR-112 (#894): write + re-audit
+    "PUT /api/cv/{cv_id}/certificates/{certificate_id}/name",
     "POST /api/cv/{cv_id}/page-overflow",
     "PATCH /api/cv/{cv_id}/sections/{section_id:path}",
     "POST /api/cv/{doc_id}/review/edited",
@@ -98,6 +101,11 @@ LAYERED = frozenset({
 
 #: No model work.
 NO_MODEL_WORK = frozenset({
+    # ADR-109. A comparison these doors store admits itself when it runs.
+    "GET /api/profile/import-status",
+    "POST /api/profile/import-status/close",
+    "POST /api/profile/import-jobs/{import_id}/settle",
+    "POST /api/profile/guided-start",
     "GET /api/admin/audit",
     "GET /api/admin/color-schemes",
     "POST /api/admin/color-schemes",
@@ -159,6 +167,7 @@ NO_MODEL_WORK = frozenset({
     "GET /api/cv",
     "GET /api/cv/{cv_id}/ats-report",
     "PATCH /api/cv/{cv_id}/color",
+    "GET /api/cv/{cv_id}/certificates",
     "GET /api/cv/{cv_id}/critic-report",
     "GET /api/cv/{cv_id}/docx",
     "GET /api/cv/{cv_id}/html",
@@ -198,6 +207,7 @@ NO_MODEL_WORK = frozenset({
     "GET /api/me/provider-key",
     "PUT /api/me/provider-key",
     "POST /api/me/reauth/start",
+    "GET /api/me/agent-door",
     "GET /api/me/tokens",
     "POST /api/me/tokens",
     "DELETE /api/me/tokens/{token_id}",
@@ -216,6 +226,8 @@ NO_MODEL_WORK = frozenset({
     "POST /api/profile/no-figure/withdraw",  # #856 M-5c
     "GET /api/profile/enrichment-history",
     "POST /api/profile/entries/keep-separate",
+    "POST /api/profile/names/swap",  # ADR-110 (#889): exchanges two stored wordings
+    "POST /api/profile/names/remove",  # R2-12 (#889): takes a stored wording away
     "GET /api/profile/exists",
     "GET /api/profile/export",
     "GET /api/profile/health",
@@ -244,6 +256,7 @@ NO_MODEL_WORK = frozenset({
     "POST /api/profile/upload",
     "GET /api/profile/uploads",
     "GET /api/session/{session_id}",
+    "POST /api/session/{session_id}/take-back-no",  # #890: restores what the click found
     "GET /api/settings",
     "PATCH /api/settings",
     "POST /api/settings/upgrade-notice/dismiss",
@@ -263,13 +276,14 @@ MODEL_WORK_TOOLS = frozenset({
 })
 #: MCP tools that layer a model step (see LAYERED); no admits, the tool
 #: body asks allowance itself or the factory decides.
-LAYERED_TOOLS = frozenset({"update_profile", "resolve_held_merge", "render_document", "apply_figure_out"})
+LAYERED_TOOLS = frozenset({"update_profile", "resolve_held_merge", "render_document", "apply_figure_out",
+                           "change_cv_certificate"})
 NO_MODEL_WORK_TOOLS = frozenset({
     "add_role", "advance_flow", "confirm_posting_terms", "create_application", "decide_open_points",
     "get_application",
     "get_cover_letter_ats_report", "get_cover_letter_status", "get_cv_ats_report", "get_cv_status",
-    "get_flow_state", "get_guide", "get_profile", "get_profile_health", "list_applications",
-    "start_flow", "undo_last_merge", "update_application",
+    "get_flow_state", "get_guide", "get_import_status", "get_profile", "get_profile_health", "list_applications",
+    "settle_import_file", "start_flow", "swap_name_languages", "undo_last_merge", "update_application",
 })
 
 

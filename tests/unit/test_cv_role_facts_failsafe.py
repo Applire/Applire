@@ -154,3 +154,13 @@ def test_malformed_profile_still_fails_safe(bad_profile):
     got = _apply_role_facts(tailored, bad_profile).work_history[0]
 
     assert got.budget_managed is None
+
+
+def test_the_line_names_the_budget_once_r2_14():
+    """Ruling R2-14: the figure says what it is; a wording that says it already is kept."""
+    from applire.templates.filters import role_facts
+
+    assert role_facts({"budget_managed": "ca. 6 Mio. €"}, "de") == "Budget ca. 6 Mio. €"
+    assert role_facts({"budget_managed": "ca. 6 Mio. €"}, "en") == "Budget ca. 6 Mio. €"
+    assert role_facts({"budget_managed": "Jahresbudget 6 Mio. €"}, "de") == "Jahresbudget 6 Mio. €"
+    assert role_facts({"budget_managed": "6000000"}, "de") == ""

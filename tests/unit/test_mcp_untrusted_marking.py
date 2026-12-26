@@ -65,6 +65,7 @@ EXPECTED_MARKED = {
     "start_flow",
     "advance_flow",
     "get_flow_state",
+    "get_import_status",
     "run_interview",
     "send_message",
     "resolve_gap",
@@ -118,6 +119,11 @@ EXPECTED_UNMARKED = {
     "get_profile_health",
     "undo_last_merge",
     "resolve_held_merge",
+    "settle_import_file",
+    # ADR-110 (#889) — returns two wordings from the caller's own vault.
+    "swap_name_languages",
+    # ADR-112 (#894) — the CV's certificates and its open points, marked as the document's own text.
+    "change_cv_certificate",
 }
 
 
@@ -273,6 +279,7 @@ def test_generated_document_marking_is_its_own_kind():
 
     assert set(_GENERATED_DOCUMENT_FIELDS) == {
         "get_cv_status", "get_cover_letter_status", "take_out_point", "decide_open_points", "apply_figure_out",
+        "change_cv_certificate",
         "generate_cover_letter",
     }
     out = _marked_document({"tailored_data": {"summary": "x"}}, "get_cv_status")

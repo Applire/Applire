@@ -260,7 +260,7 @@ async def capture_letter(db, *, language: str, pre_gen: dict) -> list[dict[str, 
         n = sum(1 for c in rec.calls if c["site"] == "letter_condense:writer")
         return ("text", 1 if n >= 1 else 2)
 
-    async def _fake_refresh(gap, profile_json, db_, seam=None):
+    async def _fake_refresh(gap, profile_json, db_, seam=None, **_kw):
         return copy.deepcopy(LETTER_LEDGER)
 
     async def _truth(*_a, **_kw):
@@ -525,7 +525,7 @@ async def capture_cv(db, *, language: str, segmented: bool = False,
     rec = Recorder()
     provider = _cv_provider(rec, language, language_rounds=language_rounds)
 
-    async def _fake_refresh(gap, profile_json, db_, seam=None):
+    async def _fake_refresh(gap, profile_json, db_, seam=None, **_kw):
         return copy.deepcopy(CV_LEDGER)
 
     with ExitStack() as stack:

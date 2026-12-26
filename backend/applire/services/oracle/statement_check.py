@@ -105,6 +105,7 @@ def _asked(verdict: ClaimVerdict) -> bool:
 # ── where a statement stands ────────────────────────────────────────────────
 
 _WH = re.compile(r"^work_history\[(\d+)\](?:\.projects\[(\d+)\])?")
+_EDU_BULLET = re.compile(r"^education\[(\d+)\]\.bullets")
 _PARA = re.compile(r"^body\.paragraphs\[(\d+)\]")
 
 
@@ -147,6 +148,15 @@ def statement_place(
         if "bullets" not in loc:
             head = f"Entry of the role {head}"
         return head, None
+    m = _EDU_BULLET.match(loc)
+    if m:
+        rows = t.get("education") or []
+        i = int(m.group(1))
+        e = rows[i] if i < len(rows) and isinstance(rows[i], Mapping) else {}
+        return (
+            f"Education section, under the degree {e.get('degree') or ''} {e.get('field') or ''}".rstrip()
+            + f", {e.get('institution') or ''}"
+        ), None
     for prefix, where in (
         ("summary", "Profile summary at the top of the CV"),
         ("skills", "Skills list of the CV"),

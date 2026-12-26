@@ -16,12 +16,13 @@
 //    text, case-insensitive differ, empty writes nothing), so the next form
 //    pre-fills what was saved.
 //  * A-11 — a profile-less user on /profile/upload (the sidebar's "Lebenslauf
-//    oder Stelle hinzufügen") sees the first-run screen, never "Was hat sich
+//    oder Stelle hinzufügen") is sent to the guided start, never "Was hat sich
 //    geändert?".
 import type { Page } from '@playwright/test';
 import { ADMIN_USER, expect, test } from '../support/auth-fixture';
 import { ANSWER, FLOW_ID as INTERVIEW_FLOW, stubInterview, nextTurn } from './interview-receipt-fixtures';
 import { FLOW_ID as DOC_FLOW, CL_ID, json, stubDocuments } from './edit-tab-stub';
+import { importStatus } from '../support/guided-start';
 
 test.use({ authUser: { ...ADMIN_USER, ui_language: 'de' } });
 
@@ -51,7 +52,7 @@ async function openInterview(page: Page) {
 test.describe('MD3-1 — an unsent interview answer is held', () => {
   test('the shell nav asks; stay keeps the answer, discard follows the link', async ({ page }) => {
     await openInterview(page);
-    await page.getByTestId('interview-intro-start').click();
+    await expect(page.getByTestId('interview-question')).toBeVisible();
     await page.getByTestId('answer-textarea').fill(ANSWER);
     await page.getByTestId('sidebar-nav-dashboard').click();
     const dialog = page.getByTestId('edit-unsaved-dialog');
@@ -69,7 +70,7 @@ test.describe('MD3-1 — an unsent interview answer is held', () => {
     await page.route('**/api/profile/exists', (r) => json(r, { exists: true }));
     await page.goto('/settings');
     await openInterview(page);
-    await page.getByTestId('interview-intro-start').click();
+    await expect(page.getByTestId('interview-question')).toBeVisible();
     await page.getByTestId('answer-textarea').fill(ANSWER);
     await unloadGuardArmed(page);
     await page.goBack();
@@ -84,7 +85,7 @@ test.describe('MD3-1 — an unsent interview answer is held', () => {
 
   test('a reload / tab close with an answer raises the browser prompt', async ({ page }) => {
     await openInterview(page);
-    await page.getByTestId('interview-intro-start').click();
+    await expect(page.getByTestId('interview-question')).toBeVisible();
     await page.getByTestId('answer-textarea').fill(ANSWER);
     await unloadGuardArmed(page);
     const dialog = page.waitForEvent('dialog');
@@ -96,7 +97,7 @@ test.describe('MD3-1 — an unsent interview answer is held', () => {
 
   test('no answer, no question: the shell nav and a reload pass', async ({ page }) => {
     await openInterview(page);
-    await page.getByTestId('interview-intro-start').click();
+    await expect(page.getByTestId('interview-question')).toBeVisible();
     await unloadGuardArmed(page, false);
     await page.getByTestId('sidebar-nav-dashboard').click();
     await expect(page).toHaveURL(/\/dashboard$/);
@@ -107,7 +108,7 @@ test.describe('MD3-1 — an unsent interview answer is held', () => {
     await page.route('**/api/profile/exists', (r) => json(r, { exists: true }));
     await page.goto('/settings');
     await openInterview(page);
-    await page.getByTestId('interview-intro-start').click();
+    await expect(page.getByTestId('interview-question')).toBeVisible();
     await page.evaluate(() => {
       const w = window as unknown as { __guardPops: number };
       w.__guardPops = 0;
@@ -124,14 +125,30 @@ test.describe('MD3-1 — an unsent interview answer is held', () => {
   });
 });
 
-test.describe('F13 — a reload mid-interview resumes at the question', () => {
-  test('Start, reload: the current question, not "Bevor es losgeht"', async ({ page }) => {
+test.describe('#890 — the first question at once', () => {
+  test('one line above the question, the rest behind the link; a reload changes nothing', async ({ page }, testInfo) => {
     await openInterview(page);
-    await expect(page.getByTestId('interview-intro')).toContainText('Bevor es losgeht');
-    await page.getByTestId('interview-intro-start').click();
+    await expect(page.getByTestId('interview-question')).toHaveText(/workflow orchestration/);
+    const notice = page.getByTestId('start-notice');
+    await expect(notice).toContainText(
+      'Meist 10 bis 20 Minuten. Du kannst jederzeit aufhören, deine Antworten bleiben gespeichert.',
+    );
+    await expect(notice).not.toContainText('Was mit deinen Antworten passiert');
+    await testInfo.attach('start', { body: await page.screenshot(), contentType: 'image/png' });
+    await page.getByTestId('start-notice-toggle').click();
+    await expect(notice).toContainText('Nur, was die Stelle verlangt und dein Lebenslauf noch nicht zeigt.');
+    await expect(notice).toContainText('Applire speichert sie in deinem Bewerberprofil.');
+    await expect(notice).toContainText('Applire hält das Nein fest und schreibt es nicht in deinen Lebenslauf.');
+    await testInfo.attach('more', { body: await page.screenshot(), contentType: 'image/png' });
     await page.reload();
     await expect(page.getByTestId('interview-question')).toHaveText(/workflow orchestration/);
-    await expect(page.getByTestId('interview-intro')).toHaveCount(0);
+    await page.getByTestId('answer-textarea').fill(ANSWER);
+    await page.getByTestId('send-button').click();
+    await expect(page.getByTestId('interview-question')).toHaveText(/streaming pipeline/);
+    // Reachable at every question, without the line.
+    await expect(notice).not.toContainText('Meist 10 bis 20 Minuten');
+    await page.getByTestId('start-notice-toggle').click();
+    await expect(notice).toContainText('Applire speichert sie in deinem Bewerberprofil.');
   });
 });
 
@@ -251,23 +268,18 @@ test.describe('A-11 — first contact through "Profil erweitern"', () => {
     await page.route('**/api/settings', (r) => json(r, { ui_language: 'de', ui_language_explicit: true }));
   });
 
-  test('a profile-less user sees the first-run screen, not the returning-user chooser', async ({ page }) => {
-    await page.route('**/api/profile/exists', (r) => json(r, { exists: false }));
-    await page.route('**/api/profile/import-jobs**', (r) => json(r, []));
-    await page.goto('/dashboard');
-    await page.getByTestId('sidebar-nav-import').click();
-    await expect(page).toHaveURL(/\/profile\/upload$/);
-    await expect(page.getByTestId('profile-update-first-run')).toBeVisible();
-    await expect(page.getByTestId('first-run-steps')).toBeVisible();
+  test('a person without a profile gets the guided start, not the chooser', async ({ page }) => {
+    await page.route('**/api/profile/import-status', (r) => json(r, importStatus([], { guided_step: 'files' })));
+    await page.goto('/profile/upload');
+    await expect(page.getByTestId('start-files')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('Was hat sich geändert?')).toHaveCount(0);
     await expect(page.getByText('Berufserfahrung hinzufügen')).toHaveCount(0);
   });
 
   test('a user with a profile keeps the chooser', async ({ page }) => {
-    await page.route('**/api/profile/exists', (r) => json(r, { exists: true }));
+    await page.route('**/api/profile/import-status', (r) => json(r, importStatus()));
     await page.goto('/profile/upload');
     await expect(page.getByTestId('profile-update-chooser')).toBeVisible();
     await expect(page.getByText('Berufserfahrung hinzufügen')).toBeVisible();
-    await expect(page.getByTestId('profile-update-first-run')).toHaveCount(0);
   });
 });

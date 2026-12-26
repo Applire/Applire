@@ -615,6 +615,23 @@ async def test_a_reconfirmed_escalated_or_removed_limit_is_not_a_new_one(db, act
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("grew", [False, True])
+async def test_a_limit_taken_back_since_is_no_hint(db, grew):
+    """RULING F-2: recorded and withdrawn after the CV, the limit is no news."""
+    withdrawn = {**_denial("removed"), "new_value": None, "old_value": "Kubernetes"}
+    db.add(_make_profile([
+        _enrichment_record(_iso(_NOW - timedelta(days=3)), [_denial(), *([_change("skills")] if grew else [])]),
+        _enrichment_record(_iso(_NOW - timedelta(days=1)), [withdrawn]),
+    ]))
+    app = await _make_application(db)
+    db.add(_make_cv(app.job_analysis_id, created_at=_NOW - timedelta(days=5)))
+    await db.commit()
+
+    hint = (await get_application(app.id, _STUB_USER_ID, db)).stale_cv
+    assert hint.reason == "profile_grew" if grew else hint is None
+
+
+@pytest.mark.asyncio
 async def test_a_limit_after_a_dismissal_rearms_the_hint(db):
     from applire.models.profile import MasterProfile
     from sqlalchemy import select

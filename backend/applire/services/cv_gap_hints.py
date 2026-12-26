@@ -396,7 +396,7 @@ def structured_section_texts(document: dict[str, Any] | None) -> list[str]:
                     if canon:
                         out.append(canon)
             elif isinstance(item, dict):
-                values = [v for v in item.values() if isinstance(v, str)]
+                values = [v for k, v in item.items() if k != "id" and isinstance(v, str)]
                 out.extend(values)
                 if section == "languages":
                     for v in values:

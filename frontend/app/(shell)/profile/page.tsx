@@ -18,7 +18,7 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 
-import { useCallback, useEffect, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Bot } from "lucide-react";
@@ -87,7 +87,8 @@ import { ProjectsEditor } from "@/components/profile/ProjectsEditor";
 import { PublicationsEditor } from "@/components/profile/PublicationsEditor";
 import { VolunteerEditor } from "@/components/profile/VolunteerEditor";
 import { SummaryEditor } from "@/components/profile/SummaryEditor";
-import { ImportInProgressBanner } from "@/components/dashboard/ImportInProgressBanner";
+import { ImportLine } from "@/components/import-status/ImportCard";
+import { useImportStatus } from "@/lib/import-status";
 import { PersonalInfoEditor } from "@/components/profile/PersonalInfoEditor";
 import type {
   Certification,
@@ -370,6 +371,8 @@ export default function ProfilePage() {
     }
   };
 
+  const { status: importStatus, refresh: refreshImport } = useImportStatus();
+  const readFiles = importStatus?.read ?? null;
   const loadProfile = useCallback(async () => {
     try {
       const [profileRes, enrichmentRes, healthRes] = await Promise.all([
@@ -416,8 +419,16 @@ export default function ProfilePage() {
   }, [t]);
 
   useEffect(() => {
-    loadProfile();
+    void loadProfile();
   }, [loadProfile]);
+
+  // Again whenever one more file was read: what the page shows is old then.
+  const seenRead = useRef<number | null>(null);
+  useEffect(() => {
+    if (readFiles === null) return;
+    if (seenRead.current !== null && seenRead.current !== readFiles) void loadProfile();
+    seenRead.current = readFiles;
+  }, [readFiles, loadProfile]);
 
   // #764 — recompute a laundered skill span from the role dates. 409 = the item
   // was already recomputed/edited elsewhere: say so and refresh.
@@ -567,7 +578,13 @@ export default function ProfilePage() {
               {t("noProfileHeading")}
             </h2>
           </div>
-          <ProfileImportView hideTopbar onImported={loadProfile} />
+          {importStatus?.active || importStatus?.needs_answer ? (
+            <div className="mx-auto max-w-3xl">
+              <ImportLine status={importStatus} onChanged={refreshImport} />
+            </div>
+          ) : (
+            <ProfileImportView hideTopbar onImported={loadProfile} />
+          )}
           <div className="max-w-3xl mx-auto text-center mt-4">
             <Button variant="ghost" onClick={() => router.push("/dashboard")}>
               {t("backToHome")}
@@ -605,7 +622,7 @@ export default function ProfilePage() {
             </div>
           )}
           {/* TF-5 (ADR-063 amended 2026-12-23): no edit while an import runs. */}
-          <ImportInProgressBanner variant="profile" onAllDone={() => void loadProfile()} />
+          <ImportLine status={importStatus} onChanged={refreshImport} />
 
           {/* US164: Master Profile Health panel — health read + nudge + Resolve.
               US165: Resolve launches the standalone profile-review interview.

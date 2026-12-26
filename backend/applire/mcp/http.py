@@ -188,6 +188,31 @@ def state() -> DoorState:
     return _state
 
 
+#: What a base URL must look like before a person is told to paste it into a
+#: terminal beside their token (cl. 17): scheme, ASCII host, optional port and
+#: plain path. No user name, query, quote, space or shell character.
+_PRINTABLE_BASE_RE = re.compile(
+    r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~-]+)*"
+)
+
+
+def public_address() -> str | None:
+    """The address an agent connects to, or ``None`` when none may be offered
+    (cl. 16, 17): this process does not serve the door, or ``APPLIRE_BASE_URL``
+    has no printable form.
+
+    The configured value only, never a request header: the person sends their
+    token to whatever this returns."""
+    from applire.config import configured_base_url
+
+    if _state.state != "on":
+        return None
+    base = configured_base_url()
+    if base is None or not _PRINTABLE_BASE_RE.fullmatch(base):
+        return None
+    return base + DOOR_PATH
+
+
 @asynccontextmanager
 async def serving() -> AsyncIterator[DoorState]:
     """Decide, say, and — when on — run the SDK's session manager for the life

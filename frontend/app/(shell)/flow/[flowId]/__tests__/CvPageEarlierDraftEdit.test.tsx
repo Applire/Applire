@@ -35,7 +35,6 @@ vi.mock("@/components/cv/ContentTab", () => ({
 vi.mock("@/components/cv/DesignTab", () => ({ DesignTab: () => <div /> }));
 vi.mock("@/components/cv/CVActionsTab", () => ({ CVActionsTab: () => <div /> }));
 vi.mock("@/components/cv/WhatNext", () => ({ WhatNext: () => <div /> }));
-vi.mock("@/components/cv/MobileCommandBar", () => ({ MobileCommandBar: () => <div /> }));
 vi.mock("@/components/cover-letter/GenerateCoverLetterModal", () => ({ GenerateCoverLetterModal: () => <div /> }));
 vi.mock("@/components/document/ReviewSurface", () => ({
   ReviewSurface: ({ onEditFinding }: { onEditFinding?: (r: unknown) => void }) => (
@@ -61,6 +60,7 @@ vi.mock("@/lib/api/document-review", async (importOriginal) => {
 });
 
 import CVPage from "../cv/page";
+import { forgetDocumentPanels } from "@/lib/hooks/use-document-panel";
 
 function mockFetch() {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -102,7 +102,10 @@ describe("CVPage — earlier-draft edit context (D1)", () => {
     mockFetch();
     window.sessionStorage.clear();
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    forgetDocumentPanels();
+  });
 
   it("the terminal-review key renders fromUnreviewedBody, never fromFindingBody", async () => {
     await mount();
@@ -115,7 +118,7 @@ describe("CVPage — earlier-draft edit context (D1)", () => {
   it("an ordinary finding still renders fromFindingBody", async () => {
     await mount();
     fireEvent.click((await screen.findAllByTestId("stub-edit-finding"))[0]);
-    expect((await screen.findAllByTestId("edit-context-finding"))[0].textContent).toContain("nicht durch Dein Profil gedeckt");
+    expect((await screen.findAllByTestId("edit-context-finding"))[0].textContent).toContain("nicht durch dein Profil gedeckt");
   });
 
   it("a save from the earlier-draft context shows the plain receipt and never calls markEdited", async () => {

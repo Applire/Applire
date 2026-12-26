@@ -213,6 +213,20 @@ class ApplicationResponse(BaseModel):
     # the user's.
     cover_letter_ready: bool = False
     workflow_running: bool = False
+    #: ADR-109: where the comparison with the posting stands, while nothing later
+    #: exists. ``waiting``: files are read first, or one waits for an answer.
+    #: ``no_profile``: there is no profile and no file that could become one, so
+    #: nothing waits and nothing failed; a CV or the questions come first.
+    comparison: Literal["waiting", "running", "ready", "failed", "no_profile"] | None = None
+    #: Why it failed (``failed`` only): the code of the refusal or of the error.
+    comparison_error: str | None = None
+    #: ADR-035 amended 2026-12-26 (#891): the stored score of the current comparison,
+    #: 0 to 1, the number the gap view shows. ``None``: there is no comparison, one
+    #: waits or runs, or the posting has no requirement that counts.
+    match_score: float | None = None
+    #: The profile or the posting changed after that comparison (the gap view's
+    #: ``inputs_changed``).
+    match_inputs_changed: bool = False
     created_at: datetime
     updated_at: datetime
     expires_at: datetime

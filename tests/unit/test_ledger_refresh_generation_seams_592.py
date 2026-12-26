@@ -10,6 +10,11 @@ entrypoint (``_render_cv_background`` / ``_render_cover_letter_background``) and
 asserts on the artefact the writer actually received — not on the helper.
 
 Revert either generation site independently and exactly its own test goes red.
+
+Since 2026-12-25 (issue 859) the refresh no longer raises a gap row because a profile
+sentence uses its word. What the writer is handed is checked on the direction the refresh
+still has: a claim the profile does not back is lowered. The raise from new profile text
+is a model call, pinned per call site in ``test_859_ledger_new_evidence.py``.
 """
 from __future__ import annotations
 
@@ -51,7 +56,8 @@ _PROFILE = {
 }
 
 # The ledger as it was PERSISTED — built when those work entries had no bullets.
-# `REST APIs` was a correct honest gap THEN and is a contradiction NOW.
+# `REST APIs` stays a gap: its word in a sentence raises nothing. `Terraform` is a claim
+# the profile never backed and is lowered.
 _STALE_LEDGER = [
     {
         "concept": "REST APIs",
@@ -70,6 +76,15 @@ _STALE_LEDGER = [
         "status": "gap",
         "evidence": "",
         "claimable": False,
+    },
+    {
+        "concept": "Terraform",
+        "surface_forms": ["Terraform"],
+        "sources": ["nice_to_have"],
+        "fit_weight": 0.5,
+        "status": "direct",
+        "evidence": "Provisioned the stack with Terraform.",
+        "claimable": True,
     },
 ]
 
@@ -171,10 +186,11 @@ async def test_cv_generation_seam_hands_the_writer_a_ledger_the_vault_agrees_wit
     ledger = {e["concept"]: e for e in captured.get("keyword_ledger") or []}
 
     assert ledger, "_tailor_cv_with_fallback was not given a keyword_ledger"
-    assert ledger["REST APIs"]["claimable"] is True, (
-        "the CV writer was forbidden a term its own profile block carries"
+    assert ledger["Terraform"]["claimable"] is False, (
+        "the CV writer was handed a claim its own profile block does not back"
     )
-    assert _VAULT_SENTENCE in ledger["REST APIs"]["evidence"]
+    assert ledger["Terraform"]["status"] == "gap"
+    assert ledger["REST APIs"]["claimable"] is False, "a word in a sentence raises nothing"
     assert ledger["GraphQL"]["claimable"] is False, "a genuine gap must stay forbidden"
 
 
@@ -248,15 +264,15 @@ async def _run_letter(ledger: list[dict]) -> list[dict]:
     seen: list[list[dict]] = []
     real_refresh = None
 
-    def spy(ledger_arg, profile_arg, *, seam=""):
-        out, changed = real_refresh(ledger_arg, profile_arg, seam=seam)
-        if seam == "letter generation":
+    async def spy(gap_arg, profile_arg, db_arg, **kw):
+        out = await real_refresh(gap_arg, profile_arg, db_arg, **kw)
+        if kw.get("seam") == "letter generation":
             seen.append(out)
-        return out, changed
+        return out
 
     from applire.services import keyword_ledger as kl
 
-    real_refresh = kl.refresh_ledger_against_vault
+    real_refresh = kl.refresh_persist_and_rescore
 
     mock_provider = AsyncMock()
     mock_provider.aparse_json.return_value = json.loads(json.dumps(_SAMPLE_LETTER))
@@ -279,7 +295,7 @@ async def _run_letter(ledger: list[dict]) -> list[dict]:
         "applire.services.cover_letter_pdf.render_pdf",
         new=AsyncMock(return_value=b"%PDF-fake"),
     ), patch.object(
-        kl, "refresh_ledger_against_vault", spy
+        kl, "refresh_persist_and_rescore", spy
     ):
         msl.return_value.__aenter__.return_value = mock_db
         from applire.services.cover_letter import _render_cover_letter_background
@@ -297,8 +313,9 @@ async def test_letter_generation_seam_refreshes_the_ledger_it_hands_the_writer()
         "(seam 'letter generation' was not reached)"
     )
     rows = {e["concept"]: e for e in seen[0]}
-    assert rows["REST APIs"]["claimable"] is True
-    assert _VAULT_SENTENCE in rows["REST APIs"]["evidence"]
+    assert rows["Terraform"]["claimable"] is False
+    assert rows["Terraform"]["status"] == "gap"
+    assert rows["REST APIs"]["claimable"] is False, "a word in a sentence raises nothing"
     assert rows["GraphQL"]["claimable"] is False
 
 

@@ -27,13 +27,16 @@ import { TemplateSelector } from "@/components/cv/TemplateSelector";
 import { TargetPagesSelect } from "@/components/cv/TargetPagesSelect";
 import { GenerationProgress } from "@/components/cv/GenerationProgress";
 import { CvLanguageChoice } from "@/components/cv/CvLanguageChoice";
-import { MobileDocumentSwitch } from "@/components/document/MobileDocumentSwitch";
 import { CVDocument, type CVDocumentHandle } from "@/components/cv/CVDocument";
 import { PageOverflowCard } from "@/components/cv/PageOverflowCard";
+import { CertificatesLine, CertificatesPanel } from "@/components/cv/CertificatesPanel";
+import { fetchCvCertificates, type CvCertificates } from "@/lib/api/cv-certificates";
 import { DocumentWorkspace } from "@/components/document/DocumentWorkspace";
 import { DocumentLanguageSwitch } from "@/components/document/DocumentLanguageSwitch";
 import { DocumentIdentityBar } from "@/components/document/DocumentIdentityBar";
 import { DocumentExportFooter } from "@/components/document/DocumentExportFooter";
+import { DocumentInfoBlock } from "@/components/document/DocumentInfoBlock";
+import { useDocumentPanel } from "@/lib/hooks/use-document-panel";
 import { ReviewSurface, type EditFindingRequest } from "@/components/document/ReviewSurface";
 import { RefinementSidebar, type SidebarTab } from "@/components/document/RefinementSidebar";
 import { ContentTab, type ContentTabHandle, type GapHintItem, type SectionItem } from "@/components/cv/ContentTab";
@@ -41,12 +44,11 @@ import { sectionDisplayLabel } from "@/components/cv/section-label";
 import { EditContextStrip, type EditContext, type SaveReceipt } from "@/components/document/EditContextStrip";
 import { UnsavedEditDialog } from "@/components/document/UnsavedEditDialog";
 import { NewVersionDialog } from "@/components/document/NewVersionDialog";
-import { useUnsavedDraftGuard, type GuardedNav } from "@/components/document/useUnsavedDraftGuard";
+import { useUnsavedDraftGuard, type DownloadNav, type GuardedNav } from "@/components/document/useUnsavedDraftGuard";
 
 /** Where a held-back navigation goes once the draft question is answered. */
-// #789 (mobile Feinschliff): leaving the phone's Fine-tune sheet is a navigation
-// the draft question guards too; `proceed` closes/switches the sheet.
-type PageNav = { kind: "tab"; id: string } | { kind: "sheet"; proceed: () => void } | GuardedNav;
+// #892: the edit button of another section on the page is a way off the open one.
+type PageNav = { kind: "tab"; id: string } | { kind: "section"; id: string } | DownloadNav | GuardedNav;
 import { crossDocumentHandle, letterOnlyFacts } from "@/components/review/CrossDocumentSection";
 import { DesignTab } from "@/components/cv/DesignTab";
 import { CVActionsTab } from "@/components/cv/CVActionsTab";
@@ -83,7 +85,6 @@ import ATSChecksPanel, { type ATSReport } from "@/components/cv/ATSChecksPanel";
 import { PinnedFactsPanel } from "@/components/pins/PinnedFactsPanel";
 import { type TruthfulnessReport } from "@/components/cv/TruthfulnessPanel";
 import { type OutcomeCriticReport } from "@/components/cv/CriticAdvisoryPanel";
-import { MobileCommandBar } from "@/components/cv/MobileCommandBar";
 import { PostingTermsGate, PostingTermsReceipt } from "@/components/interview/PostingTermsCard";
 import { fetchPostingTerms, termsBeforeGeneration, type PostingTermsState } from "@/lib/posting-terms";
 import { decodeGained, formatGained, type StaleCVGained } from "@/lib/stale-cv";
@@ -143,6 +144,7 @@ export default function CVPage({
   const tDoc = useTranslations("document");
   const tProfile = useTranslations("profile");
   const tEdit = useTranslations("editTab");
+  const tCertificates = useTranslations("cvCertificates");
 
   const [phase, setPhase] = useState<Phase | null>(null); // null = initializing
   const [cvId, setCvId] = useState<string | null>(null);
@@ -187,12 +189,14 @@ export default function CVPage({
   // page (first generate, regenerate, template switch), and its receipt.
   const [termsGate, setTermsGate] = useState<{ state: PostingTermsState; run: () => void } | null>(null);
   const [termsReceipt, setTermsReceipt] = useState<string[]>([]);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const { panelOpen, setPanelOpen, activeTab: activeSidebarTab, setActiveTab: setActiveSidebarTab } = useDocumentPanel(flowId);
+  // Bumped when the review marked a place: the preview brings it into view.
+  const [revealNonce, setRevealNonce] = useState(0);
+  const onLocated = useCallback(() => setRevealNonce((n) => n + 1), []);
   // #667 (ADR-081 cl. 3 amended 2026-09-11): the review surface's fourth handle
   // moves the user to *Bearbeiten*, so the active tab stops being the panel's
   // private state. The gap request carries a nonce so the SAME gap can be
   // opened twice — a bare id would be an unchanged value and would not fire.
-  const [activeSidebarTab, setActiveSidebarTab] = useState("review");
   const [editorGapRequest, setEditorGapRequest] = useState<
     { gapId: string; nonce: number } | null
   >(null);
@@ -221,14 +225,10 @@ export default function CVPage({
   // ADR-107 (DL-1): the open points the download notices name — a download is never
   // refused; the person is informed (shape a above the buttons, shape b at the click).
   const downloadPoints = openPointsAtDownload(atsReport, reviewState);
-  // ADR-107: "Punkte ansehen" on the phone opens the review sheet.
-  const [reviewSheetNonce, setReviewSheetNonce] = useState<number | undefined>(undefined);
   // ADR-090 cl. 2: bumps on every preview (re)load — marks do not survive one.
   const [previewVersion, setPreviewVersion] = useState(0);
   // ADR-099 cl. 3/7: the page-length card is ONE counted row of the review list while undecided.
   const [pageCardOpen, setPageCardOpen] = useState(false);
-  // ADR-090 cl. 1 (phone): the review sheet is suspended while the locate view shows.
-  const [mobileLocating, setMobileLocating] = useState(false);
   // ADR-090 cl. 3: bumps when a review action rewrote the document, so the
   // section editor re-reads the sections instead of saving stale text over the rewrite.
   const [docVersion, setDocVersion] = useState(0);
@@ -238,11 +238,9 @@ export default function CVPage({
   >(null);
   // The finding the editor was opened from; a save then reports `review/edited`.
   const editFindingKey = useRef<string | null>(null);
-  // Monotonic: each ContentTab instance (desktop tab, phone sheet) consumes a
-  // request once by its nonce, so the request itself is never cleared by a consumer.
+  // Monotonic: ContentTab consumes a request once by its nonce, so the request itself
+  // is never cleared by a consumer.
   const findingNonce = useRef(0);
-  // The phone's Fine-tune sheet opens on either fourth-handle request.
-  const [fineTuneNonce, setFineTuneNonce] = useState<number | undefined>(undefined);
   // E058/US300 (ADR-081 cl. 2, group 3): the gap-analysis clusters.
   // `null` means NOT LOADED, and the surface renders that as *unknown* rather
   // than as zero (clause 9) — an empty array is the different statement
@@ -264,8 +262,22 @@ export default function CVPage({
       setAtsRefresh((n) => n + 1);
     },
   );
-  // While the re-check runs the notices say "still checking"; the buttons stay on (ADR-107).
-  const draftOpenCount: number | null = recheck.pending ? 0 : downloadPoints.open ? downloadPoints.count : null;
+  // ADR-112 (#894): the CV's certificates, and whether their list is what the review
+  // tab shows. Read again with every report read; an act answers with the new list.
+  const [certificates, setCertificates] = useState<CvCertificates | null>(null);
+  const [certificatesOpen, setCertificatesOpen] = useState(false);
+  useEffect(() => {
+    if (!cvId || phase !== "preview") return;
+    let cancelled = false;
+    fetchCvCertificates(cvId)
+      .then((c) => !cancelled && setCertificates(c))
+      .catch(() => {
+        // Non-fatal: no line, the review tab stays as it is.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cvId, phase, atsRefresh]);
   // R2-10 (F1-2, lead G hunk): the job's open requirements — review group 3
   // shows the gaps page's number. `undefined` until read / no gap row.
   const [openRequirements, setOpenRequirements] = useState<string[] | null | undefined>(undefined);
@@ -306,7 +318,11 @@ export default function CVPage({
     setPendingNav(nav);
   });
   const contentTabRef = useRef<ContentTabHandle>(null);
-  const contentTabMobileRef = useRef<ContentTabHandle>(null);
+  // F-4 — the download the dialog released. It starts on the next render, so it sees the
+  // re-check a save has just started (ADR-107: the notice names it).
+  const [releasedDownload, setReleasedDownload] = useState<DownloadNav | null>(null);
+  // #892: the section open in the editor — the preview draws its frame.
+  const [editingSection, setEditingSection] = useState<string | null>(null);
   // #737 — the one confirmation in front of every new-version path.
   const [newVersionAction, setNewVersionAction] = useState<(() => void) | null>(null);
 
@@ -333,7 +349,7 @@ export default function CVPage({
   // nothing pre-filled.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("tab") === "edit") setActiveSidebarTab("edit");
-  }, []);
+  }, [setActiveSidebarTab]);
 
   // #737: arrived from the letter's cross-document card with its item key —
   // keep the letter-only facts in view on the Edit tab. Read from the letter's
@@ -897,6 +913,12 @@ export default function CVPage({
     }
     setDownloadNotice({ canSuppress: true, format, points: atClick.points, unknown: atClick.unknown });
   }
+  useEffect(() => {
+    if (!releasedDownload) return;
+    setReleasedDownload(null);
+    void requestDownload(releasedDownload.format);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [releasedDownload]);
 
   // --- Preview phase: 70/30 split ---
   if (phase === "preview" && cvId) {
@@ -973,10 +995,25 @@ export default function CVPage({
       return sectionId;
     };
 
+    // #892 — the edit button of a section on the page.
+    const openSection = (sectionId: string) => {
+      editFindingKey.current = null;
+      setEditContext(null);
+      setSaveReceipt(null);
+      setPanelOpen(true);
+      setActiveSidebarTab("edit");
+      findingNonce.current += 1;
+      setFindingEditRequest({ targets: null, placeIndex: 0, nonce: findingNonce.current, sectionId });
+    };
+
     // #737 — leave *Bearbeiten* only past the unsaved-draft question.
     const proceedNav = (nav: PageNav) => {
-      if (nav.kind === "sheet") {
-        nav.proceed();
+      if (nav.kind === "download") {
+        setReleasedDownload(nav);
+        return;
+      }
+      if (nav.kind === "section") {
+        openSection(nav.id);
         return;
       }
       if (nav.kind === "href") {
@@ -991,6 +1028,7 @@ export default function CVPage({
         return;
       }
       setActiveSidebarTab(nav.id);
+      setCertificatesOpen(false);
       if (nav.id !== "edit") {
         // The strip belongs to one visit of the Edit tab.
         setEditContext(null);
@@ -998,6 +1036,12 @@ export default function CVPage({
       }
     };
     const guardedNav = (nav: PageNav) => {
+      // The button of the section that is already open: nothing to leave.
+      if (nav.kind === "section" && nav.id === editingSection) {
+        setPanelOpen(true);
+        contentTabRef.current?.focusEditor();
+        return;
+      }
       const leavingEdit = activeSidebarTab === "edit" && !(nav.kind === "tab" && nav.id === "edit");
       if (leavingEdit && editDraft.dirty) {
         setPendingNavFailed(false);
@@ -1006,15 +1050,11 @@ export default function CVPage({
       }
       proceedNav(nav);
     };
-    // ADR-107 (DL-3): „Punkte ansehen" — the review tab (desktop) or sheet (phone), on the card.
+    // ADR-107 (DL-3): „Punkte ansehen" at the click — the review tab, on the point.
     const showOpenPoints = () => {
       setDownloadNotice(null);
-      if (window.matchMedia("(min-width: 768px)").matches) {
-        setPanelOpen(true);
-        guardedNav({ kind: "tab", id: "review" });
-      } else {
-        setReviewSheetNonce((n) => (n ?? 0) + 1);
-      }
+      setPanelOpen(true);
+      guardedNav({ kind: "tab", id: "review" });
       scrollToOpenPoints();
     };
     const handleDraftChange = (dirty: boolean, label?: string | null) =>
@@ -1050,7 +1090,9 @@ export default function CVPage({
       editFindingLabel.current = req.label;
       setEditContext(
         unreviewed
-          ? { kind: "unreviewed", label: req.label }
+          ? req.pointText
+            ? { kind: "point", label: req.label, text: req.pointText }
+            : { kind: "unreviewed", label: req.label }
           : { kind: "finding", label: req.label, form: req.targets?.[0]?.form ?? req.label },
       );
       setSaveReceipt(null);
@@ -1062,7 +1104,6 @@ export default function CVPage({
         nonce: findingNonce.current,
         sectionId: req.sectionId ?? null,
       });
-      setFineTuneNonce((n) => (n ?? 0) + 1);
     };
 
     const flowSummary = {
@@ -1074,15 +1115,16 @@ export default function CVPage({
       cv_summary: { sections: cvSections },
     };
 
-    // ADR-081 cl. 2 (E058/US300): the findings, grouped by the user's question.
-    // Built once and reused by the desktop panel and the mobile sheet — ADR-050's
-    // "mount the live component, never a forked panel" rule (cl. 7).
+    // ADR-081 cl. 2 (E058/US300): the findings, ordered by the user's question.
     // R2-8 (8): see `reviewLoadedFor`.
     // Sorbet F-8: while the saved edit is re-checked the review shows its loading
     // state; a failed read meanwhile shows "not checked" (no report), never the old one.
     const recheckUnread = recheck.pending && recheck.readFailed;
     const reviewLoading = reviewLoadedFor !== cvId || (recheck.pending && !recheck.readFailed);
-    const renderReviewSurface = (layout: "panel" | "sheet") => (
+    const shownCertificates = certificates?.cv_id === cvId ? certificates : null;
+    const certificatesView = certificatesOpen && activeSidebarTab === "review" ? shownCertificates : null;
+    const openPoints = openPointsAtDownload(recheckUnread ? null : atsReport, reviewState);
+    const reviewSurface = (
       <ReviewSurface
         documentKind="cv"
         documentId={cvId}
@@ -1099,8 +1141,7 @@ export default function CVPage({
         onRefresh={applyReviewRefresh}
         locator={CV_LOCATOR}
         previewVersion={previewVersion}
-        layout={layout}
-        onLocateModeChange={layout === "sheet" ? setMobileLocating : undefined}
+        onLocated={onLocated}
         onEditFinding={handleEditFinding}
         sectionLabel={sectionLabel}
         gapAnalysisHref={`/flow/${flowId}/gaps`}
@@ -1150,9 +1191,10 @@ export default function CVPage({
           setEditContext(gapLabel ? { kind: "gap", label: gapLabel } : null);
           setSaveReceipt(null);
           setEditorGapRequest((prev) => ({ gapId, nonce: (prev?.nonce ?? 0) + 1 }));
-          setFineTuneNonce((n) => (n ?? 0) + 1);
         }}
-      />
+      >
+        <CertificatesLine certificates={shownCertificates} onOpen={() => setCertificatesOpen(true)} />
+      </ReviewSurface>
     );
 
     // ADR-081 cl. 6, carried onto the tab strip and the collapsed rail: group
@@ -1173,7 +1215,22 @@ export default function CVPage({
     // TF-9 (2026-12-23): ONE number. The tab and the phone badge show the points
     // to decide — what the header's draft badge, the yellow box and the headline's first
     // line name — and only when none is open the rows to look at, labelled apart.
-    const tabBadge = reviewBadge(group1Count, openPointsAtDownload(recheckUnread ? null : atsReport, reviewState));
+    const tabBadge = reviewBadge(group1Count, openPoints);
+
+    // #892: what the header and the footer used to carry beside the document.
+    const infoBlock = (
+      <DocumentInfoBlock
+        matchScore={flowState?.gap_summary?.match_score != null ? flowState.gap_summary.match_score * 100 : null}
+        validity={validity}
+        signature={{
+          available: signatureAvailable,
+          kindDefaultOn: signatureKindDefaultOn,
+          override: signatureOverride,
+          onChange: (value) => void handleSignatureOverrideChange(value),
+          saving: signatureSaving,
+        }}
+      />
+    );
 
     const sidebarTabs: SidebarTab[] = [
       {
@@ -1181,7 +1238,23 @@ export default function CVPage({
         label: tDoc("tabReview"),
         icon: <ClipboardCheck className="w-4 h-4" aria-hidden="true" />,
         badge: !reviewLoading && tabBadge ? <ReviewTabBadge badge={tabBadge} /> : undefined,
-        body: renderReviewSurface("panel"),
+        body: certificatesView ? (
+          <CertificatesPanel
+            cvId={certificatesView.cv_id}
+            certificates={certificatesView}
+            openPoints={openPoints.count}
+            onBack={() => setCertificatesOpen(false)}
+            onChanged={(next) => {
+              setCertificates(next);
+              // The server measured the CV and re-checks it now, as after a section save.
+              cvDocRef.current?.refresh();
+              recheck.start();
+              setAtsRefresh((n) => n + 1);
+            }}
+          />
+        ) : (
+          reviewSurface
+        ),
       },
       {
         id: "edit",
@@ -1205,6 +1278,7 @@ export default function CVPage({
               pendingGap={editorGapRequest}
               onPendingGapConsumed={() => setEditorGapRequest(null)}
               pendingFinding={findingEditRequest}
+              onActiveSectionChange={setEditingSection}
             />
             {/* #737 (RULING E-1 = A): Bearbeiten changes THIS document — the
                 sections and the accent colour. Pins, template and every
@@ -1232,6 +1306,8 @@ export default function CVPage({
         label: t("actionsTab"),
         icon: <Zap className="w-4 h-4" aria-hidden="true" />,
         body: (
+          <>
+          {infoBlock}
           <CVActionsTab
             flowId={flowId}
             applicationId={flowState?.application_id ?? null}
@@ -1276,6 +1352,7 @@ export default function CVPage({
               ) : undefined
             }
           />
+          </>
         ),
       },
     ];
@@ -1316,10 +1393,12 @@ export default function CVPage({
           </div>
         )}
         <DocumentWorkspace
+          activeDoc="cv"
+          folded={!panelOpen}
+          panelFocus={certificatesView !== null && panelOpen}
+          identityBar={<DocumentIdentityBar flowId={flowId} activeDoc="cv" documentLanguage={docLanguage} />}
           preview={
             <>
-              {/* 789:252 — the phone's way to the letter (the panel is hidden below md). */}
-              <MobileDocumentSwitch flowId={flowId} activeDoc="cv" documentLanguage={docLanguage} />
               {/* 789:254 + F-2 (2) — the profile changed after the CV on screen
                   (any door: interview, import, manual edit, agent). Not
                   dismissible: it goes once a newer CV is recorded. B8-13: it
@@ -1383,107 +1462,45 @@ export default function CVPage({
                 ref={cvDocRef}
                 className="flex-1"
                 onPreviewLoad={() => setPreviewVersion((v) => v + 1)}
+                onEditSection={(id) => guardedNav({ kind: "section", id })}
+                activeSectionId={editingSection}
+                revealNonce={revealNonce}
+                overview={!panelOpen}
               />
             </>
           }
-          sidebar={
+          panel={
             <RefinementSidebar
-              matchScore={
-                flowState?.gap_summary?.match_score != null
-                  ? flowState.gap_summary.match_score * 100
-                  : null
-              }
-              validity={validity}
               tabs={sidebarTabs}
               collapsed={!panelOpen}
-              onToggleCollapse={() => setPanelOpen((o) => !o)}
-              initialTabId="review"
+              onToggleCollapse={() => setPanelOpen(!panelOpen)}
               activeTabId={activeSidebarTab}
               onTabChange={(id) => guardedNav({ kind: "tab", id })}
-              identityBar={
-                <DocumentIdentityBar
-                  flowId={flowId}
-                  activeDoc="cv"
-                  documentLanguage={docLanguage}
-                  draftOpenCount={draftOpenCount}
-                />
+              panelFocus={certificatesView !== null && panelOpen}
+              focusFooter={
+                <button
+                  type="button"
+                  onClick={() => setCertificatesOpen(false)}
+                  className="min-h-12 w-full rounded-xl bg-teal text-sm font-semibold text-white"
+                  data-testid="certificates-done"
+                >
+                  {tCertificates("done")}
+                </button>
               }
               pinnedFooter={
                 <DocumentExportFooter
-                  onDownloadPdf={() => void requestDownload("pdf")}
-                  onDownloadDocx={() => void requestDownload("docx")}
-                  pointsNotice={
-                    <OpenPointsInlineNotice
-                      info={downloadPoints}
-                      checking={recheck.pending}
-                      onShowPoints={showOpenPoints}
-                    />
-                  }
-                  signature={{
-                    available: signatureAvailable,
-                    kindDefaultOn: signatureKindDefaultOn,
-                    override: signatureOverride,
-                    onChange: (value) => void handleSignatureOverrideChange(value),
-                    saving: signatureSaving,
-                  }}
+                  onDownloadPdf={() => guardedNav({ kind: "download", format: "pdf" })}
+                  onDownloadDocx={() => guardedNav({ kind: "download", format: "docx" })}
+                  pointsNotice={<OpenPointsInlineNotice info={downloadPoints} checking={recheck.pending} />}
                 />
               }
-            />
-          }
-          commandBar={
-            /* ADR-081 cl. 7 / ADR-050: mobile keeps its bottom command bar and
-               its sheets; only the sheet's CONTENT follows the new grouping —
-               the SAME live ReviewSurface instance, never a forked panel. */
-            <MobileCommandBar
-              atsPanel={renderReviewSurface("sheet")}
-              fineTuneSurface={
-                <>
-                {editContextStrip}
-                <ContentTab
-                  ref={contentTabMobileRef}
-                  key={`content-m-${docVersion}`}
-                  cvId={cvId}
-                  flowSummary={flowSummary}
-                  onSectionSave={refreshPreviewAndAts}
-                  onUnsavedChange={handleDraftChange}
-                  variant="sections"
-                  pendingGap={editorGapRequest}
-                  onPendingGapConsumed={() => setEditorGapRequest(null)}
-                  pendingFinding={findingEditRequest}
-                />
-                </>
-              }
-              onDownloadPdf={() => void requestDownload("pdf")}
-              downloadNotice={
-                recheck.pending || downloadPoints.open ? (
-                  <OpenPointsInlineNotice
-                    info={downloadPoints}
-                    checking={recheck.pending}
-                    onShowPoints={showOpenPoints}
-                    testid="mobile-download-points"
-                  />
-                ) : null
-              }
-              openReviewNonce={reviewSheetNonce}
-              openFineTuneNonce={fineTuneNonce}
-              suspended={mobileLocating}
-              openCount={!reviewLoading && tabBadge ? tabBadge.count : null}
-              openKind={tabBadge?.kind ?? "decide"}
-              decisionCount={null}
-              onLeaveFineTune={(proceed) => {
-                if (!editDraft.dirty) {
-                  proceed();
-                  return;
-                }
-                setPendingNavFailed(false);
-                setPendingNav({ kind: "sheet", proceed });
-              }}
             />
           }
         />
         <UnsavedEditDialog
           open={pendingNav !== null}
           sectionLabel={editDraft.label}
+          forDownload={pendingNav?.kind === "download"}
           busy={pendingNavBusy}
           failed={pendingNavFailed}
           onStay={() => {
@@ -1491,8 +1508,13 @@ export default function CVPage({
             setPendingNav(null);
           }}
           onDiscard={() => {
+            if (pendingNav?.kind === "download") {
+              // The saved version goes out; the draft stays open in the editor.
+              setPendingNav(null);
+              proceedNav(pendingNav);
+              return;
+            }
             contentTabRef.current?.discardOpenSection();
-            contentTabMobileRef.current?.discardOpenSection();
             setEditDraft({ dirty: false, label: null });
             const nav = pendingNav;
             setPendingNav(null);
@@ -1502,15 +1524,7 @@ export default function CVPage({
             const nav = pendingNav;
             setPendingNavBusy(true);
             setPendingNavFailed(false);
-            // Both editor instances (desktop tab, phone sheet) may be mounted;
-            // each saves only its own draft and answers `true` when it has none.
-            const saveAll = async () => {
-              for (const handle of [contentTabRef.current, contentTabMobileRef.current]) {
-                if (handle && !(await handle.saveOpenSection())) return false;
-              }
-              return true;
-            };
-            void saveAll()
+            void Promise.resolve(contentTabRef.current?.saveOpenSection() ?? true)
               .then((ok) => {
                 if (!ok) {
                   setPendingNavFailed(true);

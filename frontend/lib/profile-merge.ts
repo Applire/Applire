@@ -51,6 +51,8 @@ export interface MergePreview {
   merged_entry: Record<string, unknown>;
   aliases: Array<Record<string, string | null | undefined>>;
   date_conflict: { target: DatePair; source: DatePair } | null;
+  /** Fields both entries fill differently; after the merge Applire asks about each. */
+  differences?: Array<{ field: string; target_value: string; source_value: string }>;
   duplicate_pairs: DuplicatePair[];
   unique_bullets: string[];
 }

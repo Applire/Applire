@@ -842,14 +842,15 @@ class TestCreateSession:
         assert "Tell me about FastAPI" in result.question
 
     @pytest.mark.asyncio
-    async def test_gap_answered_via_a_different_door_before_session_start_is_never_asked(
+    async def test_a_word_in_the_vault_does_not_answer_a_gap_at_session_start(
         self, sqlite_session
     ):
-        """#274/#284: the ledger itself is still status=='gap' (no #188 turn
-        ever upgraded it), but the vault, as it stands right NOW, already
-        answers the requirement — evidence arrived through testimony/CV
-        import, not an interview turn. The session-start reevaluation must
-        catch this BEFORE the question plan is built."""
+        """#274/#284, withdrawn 2026-12-25 (issue 859): the ledger is still
+        status=='gap' and the vault's bullet uses the words "team management".
+        That used to answer the requirement before the question plan was built.
+        A word in a sentence raises nothing now; a new profile entry is judged
+        by a model call (pinned in test_859_ledger_new_evidence.py). Without a
+        judgement the row stays a gap and the candidate is asked about it."""
         from applire.models.gap import GapAnalysis
         from applire.schemas.session import SessionCreateRequest
         from applire.services.session import create_session
@@ -937,15 +938,14 @@ class TestCreateSession:
         ):
             result = await create_session(req, sqlite_session, _mock_provider())
 
-        assert result.gaps_total == 1
-        assert result.current_gap_id == "cluster-fastapi-experience"
+        assert result.gaps_total == 2
+        assert result.current_gap_id in {"cluster-team-management", "cluster-fastapi-experience"}
 
-        # The ledger itself was upgraded in place, real vault text as evidence.
+        # The ledger was not raised: the word in the bullet is no evidence.
         await sqlite_session.refresh(gap)
         tm = next(e for e in gap.keyword_ledger if e["concept"] == "Team management")
-        assert tm["claimable"] is True
-        assert tm["status"] == "direct"
-        assert "team management" in tm["evidence"].lower()
+        assert tm["claimable"] is False
+        assert tm["status"] == "gap"
 
     @pytest.mark.asyncio
     async def test_real_remaining_gap_still_asked_after_reevaluation(self, sqlite_session):
@@ -2278,8 +2278,8 @@ class TestSendMessage:
     ):
         """Guardrail: force-advancing on an unproductive retry must NEVER read
         as 'the candidate provided this evidence'. The ledger upgrade
-        (#188) — which flips a keyword_ledger entry from gap to confirmed
-        strength — must fire only for a genuinely addressed turn, never for
+        (the turn's judge) — which flips a keyword_ledger entry from gap to
+        confirmed strength — must fire only for a genuinely addressed turn, never for
         the one-retry-exhausted termination path. Advancing the conversation
         and claiming the evidence exists are different things."""
         from applire.services.session import send_message
@@ -2304,8 +2304,8 @@ class TestSendMessage:
                   new=AsyncMock(return_value=turn)),
             patch("applire.services.session.question_generator_with_profile",
                   new=AsyncMock(return_value={"question": "Tell me about FastAPI.", "choices": None})),
-            patch("applire.services.session._upgrade_ledger_for_addressed_gap",
-                  new=AsyncMock()) as mock_upgrade,
+            patch("applire.services.session._judge_turn",
+                  new=AsyncMock(return_value={})) as mock_upgrade,
         ):
             result = await send_message(
                 session_record.id,
@@ -4280,26 +4280,16 @@ async def _count_gap_rows(db):
     return result.scalar_one()
 
 
-class TestAddressedGapUpgradesLedger:
+class TestAnAnswerThatNamesTheRequirementDoesNotMeetIt:
     @pytest.mark.asyncio
-    async def test_addressed_turn_upgrades_honest_gap_in_place(self, sqlite_session):
-        """#188: a strength CONFIRMED in the interview must flip its honest-gap
-        ledger entry to claimable (with evidence) on the SAME persisted row — no new
-        GapAnalysis row — so the CV and cover letter stop hedging it as a growth area."""
+    async def test_a_named_requirement_stays_open_without_a_judgement(self, sqlite_session):
+        """R2-5 (issue 859), replaces #188's raise: the answer names CI/CD, the turn changed the
+        profile and the profile holds the word. Without a verdict of the new-evidence call the
+        requirement stays open. The judged raise: tests/unit/test_859_ledger_new_evidence.py."""
         from applire.services.session import send_message
 
         job = _make_job()
         profile = _make_profile()
-        # #318 / ADR-061 — the turn's testimony has to actually LAND in the
-        # vault. The real `reconcile_interview_turn` (mocked below) applies its
-        # ops and persists the profile; without the vault write the fixture
-        # reproduces the charter run-#7 divergence the affirmative invariant now
-        # heals — a `claimable` CI/CD row against a vault holding nothing that
-        # backs it. Confirming the turn and confirming the vault write are one
-        # decision now: either both seams accept the turn or neither does.
-        # Seeded BEFORE `_make_gap_with_ledger` so the row's `input_fingerprint`
-        # is computed over this same profile and the completion-time recompute
-        # still reuses the row instead of inserting a second one.
         set_profile_json(profile, {
             **profile.profile_json,
             "skills": [
@@ -4332,72 +4322,12 @@ class TestAddressedGapUpgradesLedger:
 
         ledger = await _reload_ledger(sqlite_session, gap_id)
         cicd = next(e for e in ledger if e["concept"] == "CI/CD")
-        assert cicd["claimable"] is True
-        assert cicd["status"] in ("direct", "partial")
-        assert cicd["evidence"]  # non-empty — grounds the surfacing
-        assert cicd["evidence"] == _CICD_ANSWER
+        assert cicd["claimable"] is False and cicd["status"] == "gap" and cicd["evidence"] == ""
         # The already-claimable Python entry is untouched.
         python = next(e for e in ledger if e["concept"] == "Python")
         assert python["claimable"] is True and python["evidence"] == "5y"
-        # NO new GapAnalysis row was inserted — the upgrade is in place.
+        # NO new GapAnalysis row was inserted .
         assert await _count_gap_rows(sqlite_session) == rows_before == 1
-
-    @pytest.mark.asyncio
-    async def test_an_addressed_turn_the_vault_never_recorded_does_not_upgrade(
-        self, sqlite_session, caplog, content_records
-    ):
-        """#318 / ADR-061 — the charter run-#7 case-2 divergence, at its seam.
-
-        The turn is `addressed` and its answer literally names `CI/CD`, so the
-        #188 seam upgrades the row exactly as it always has. But the turn's
-        skill ops never reached the vault (charter run #7: the ADR-046 stance
-        guard dropped every one of them), so nothing backs the row. The
-        affirmative invariant heals it back to an honest gap before the write
-        lands: the two instruments either both accept the turn or neither does.
-
-        Without the heal a CV writer acting on this row produces a claim the
-        Oracle must then mark `unbacked` — the pipeline generating its own
-        truthfulness violation.
-        """
-        import logging
-
-        from applire.services.session import send_message
-
-        job = _make_job()
-        profile = _make_profile()  # skills: Python only — no CI/CD, ever
-        sqlite_session.add(job)
-        sqlite_session.add(profile)
-        await sqlite_session.flush()
-
-        gap = _make_gap_with_ledger(job, profile)
-        sqlite_session.add(gap)
-        await sqlite_session.flush()
-        session_record = _cicd_session(job.id, profile.id, gap.id)
-        sqlite_session.add(session_record)
-        await sqlite_session.commit()
-        gap_id = gap.id
-
-        turn = _addressed_turn(profile.profile_json)
-        with (
-            caplog.at_level(logging.WARNING, logger="applire.services.keyword_ledger"),
-            patch("applire.services.session.reconcile_interview_turn",
-                  new=AsyncMock(return_value=turn)),
-            patch("applire.services.session.question_generator_with_profile",
-                  new=AsyncMock(return_value={"question": "next?", "choices": None})),
-        ):
-            await send_message(session_record.id, _CICD_ANSWER, sqlite_session, _mock_provider())
-
-        ledger = await _reload_ledger(sqlite_session, gap_id)
-        cicd = next(e for e in ledger if e["concept"] == "CI/CD")
-        assert cicd["claimable"] is False
-        assert cicd["status"] == "gap"
-        assert cicd["evidence"] == ""
-        # Never silent — the heal names the concept and the reason.
-        blob = " ".join(r.getMessage() for r in content_records)
-        assert "CI/CD" in blob and "no_vault_evidence_unit" in blob
-        # The vault-backed sibling is untouched.
-        python = next(e for e in ledger if e["concept"] == "Python")
-        assert python["claimable"] is True and python["evidence"] == "5y"
 
     @pytest.mark.asyncio
     async def test_no_gap_analysis_id_is_a_noop(self, sqlite_session):
@@ -4506,7 +4436,7 @@ class TestAddressedGapUpgradesLedger:
 class TestARetractionReversesTheLedgerUpgrade:
     """#352 — the interview door's half of the same defect.
 
-    `_upgrade_ledger_for_addressed_gap` is called only `if addressed:`, and
+    `_record_denials_on_ledger` is called only `if addressed:`, and
     `addressed` is exactly `bool(applied.changes)` (interview_bridge, the #188
     gate). A denial-only turn produces no ops, so the seam never runs for it —
     the ADR-059 floor inside `upgrade_ledger_for_concepts` could stop an
@@ -4719,7 +4649,7 @@ class TestInterviewDoorGroundsTheContainmentFloor:
         return job, profile, gap, cluster_id
 
     async def _run(self, db, denied, concept, vault_skills, answer):
-        from applire.services.session import _upgrade_ledger_for_addressed_gap
+        from applire.services.session import _record_denials_on_ledger
 
         job, profile, gap, cluster_id = self._seed(denied, concept, vault_skills)
         db.add(job)
@@ -4734,7 +4664,7 @@ class TestInterviewDoorGroundsTheContainmentFloor:
             "gap_analysis_id": str(gap.id),
             "gap_clusters_by_id": {cluster_id: {"id": cluster_id, "gaps": [concept]}},
         }
-        await _upgrade_ledger_for_addressed_gap(state, cluster_id, answer, db)
+        await _record_denials_on_ledger(state, cluster_id, answer, db)
         await db.commit()
         return (await _reload_ledger(db, gap.id))[0]
 

@@ -170,6 +170,32 @@
         ]
       }
     },
+    "change_cv_certificate": {
+      "action": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      },
+      "certificate_id": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      },
+      "cv_id": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      },
+      "name": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      }
+    },
     "confirm_posting_terms": {
       "confirmed": {
         "required": false,
@@ -397,6 +423,7 @@
       }
     },
     "get_guide": {},
+    "get_import_status": {},
     "get_profile": {},
     "get_profile_health": {},
     "import_cv": {
@@ -623,6 +650,13 @@
           "string"
         ]
       },
+      "content{cv}.certifications[].id": {
+        "required": false,
+        "types": [
+          "null",
+          "string"
+        ]
+      },
       "content{cv}.certifications[].issuing_organization": {
         "required": false,
         "types": [
@@ -632,6 +666,13 @@
       "content{cv}.certifications[].name": {
         "required": false,
         "types": [
+          "string"
+        ]
+      },
+      "content{cv}.certifications[].profile_name": {
+        "required": false,
+        "types": [
+          "null",
           "string"
         ]
       },
@@ -691,6 +732,18 @@
         "required": false,
         "types": [
           "object"
+        ]
+      },
+      "content{cv}.education[].bullets": {
+        "required": false,
+        "types": [
+          "array"
+        ]
+      },
+      "content{cv}.education[].bullets[]": {
+        "required": false,
+        "types": [
+          "string"
         ]
       },
       "content{cv}.education[].degree": {
@@ -1005,8 +1058,14 @@
       }
     },
     "send_message": {
+      "closed_answer": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      },
       "message": {
-        "required": true,
+        "required": false,
         "types": [
           "string"
         ]
@@ -1017,7 +1076,28 @@
           "boolean"
         ]
       },
+      "outcome": {
+        "required": false,
+        "types": [
+          "null",
+          "string"
+        ]
+      },
       "session_id": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      },
+      "take_back": {
+        "required": false,
+        "types": [
+          "string"
+        ]
+      }
+    },
+    "settle_import_file": {
+      "import_id": {
         "required": true,
         "types": [
           "string"
@@ -1094,6 +1174,26 @@
     },
     "submit_testimony": {
       "text": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      }
+    },
+    "swap_name_languages": {
+      "entry_id": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      },
+      "field": {
+        "required": true,
+        "types": [
+          "string"
+        ]
+      },
+      "section": {
         "required": true,
         "types": [
           "string"
@@ -1349,6 +1449,13 @@
           "string"
         ]
       },
+      "data{certifications}[].names_by_language": {
+        "open": true,
+        "required": false,
+        "types": [
+          "object"
+        ]
+      },
       "data{certifications}[].status": {
         "enum": [
           "\"confirmed\"",
@@ -1369,6 +1476,18 @@
         "required": false,
         "types": [
           "object"
+        ]
+      },
+      "data{education}[].bullets": {
+        "required": false,
+        "types": [
+          "array"
+        ]
+      },
+      "data{education}[].bullets[]": {
+        "required": false,
+        "types": [
+          "string"
         ]
       },
       "data{education}[].degree": {
@@ -1431,6 +1550,13 @@
         "required": false,
         "types": [
           "string"
+        ]
+      },
+      "data{education}[].names_by_language": {
+        "open": true,
+        "required": false,
+        "types": [
+          "object"
         ]
       },
       "data{education}[].relevant_coursework": {
@@ -1736,6 +1862,13 @@
         "required": false,
         "types": [
           "string"
+        ]
+      },
+      "data{projects}[].names_by_language": {
+        "open": true,
+        "required": false,
+        "types": [
+          "object"
         ]
       },
       "data{projects}[].not_yet_reached": {
@@ -2193,6 +2326,13 @@
           "string"
         ]
       },
+      "data{volunteer_activities}[].names_by_language": {
+        "open": true,
+        "required": false,
+        "types": [
+          "object"
+        ]
+      },
       "data{volunteer_activities}[].organization": {
         "required": false,
         "types": [
@@ -2452,6 +2592,13 @@
         "types": [
           "null",
           "string"
+        ]
+      },
+      "data{work_experience}[].names_by_language": {
+        "open": true,
+        "required": false,
+        "types": [
+          "object"
         ]
       },
       "data{work_experience}[].not_yet_reached": {
@@ -2863,6 +3010,9 @@
     "0093",
     "0094",
     "0095",
-    "0096"
+    "0096",
+    "0097",
+    "0099",
+    "0100"
   ]
 }

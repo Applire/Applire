@@ -129,7 +129,7 @@ async function open(page: import('@playwright/test').Page, html: string) {
       body: JSON.stringify({ job_id: JOB_ID, job_summary: { role_title: 'Schichtleitung' }, cv_summary: { cv_id: CV_ID } }),
     }),
   );
-  await page.route(`**/api/cv/${CV_ID}/html`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
+  await page.route(`**/api/cv/${CV_ID}/html*`, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: html }));
   await page.goto(`/flow/${FLOW_ID}/cv`);
   const frame = page.frameLocator('iframe[data-testid="cv-iframe"]');
   await expect(frame.locator('[data-applire-page-break="band"]').first()).toBeAttached({ timeout: 30_000 });

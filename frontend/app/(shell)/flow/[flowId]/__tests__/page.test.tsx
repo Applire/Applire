@@ -17,7 +17,9 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { StrictMode } from "react";
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import { comparison, importFile, importStatus } from "@/lib/test-utils/import-status";
+import type { ImportStatus } from "@/lib/import-status";
 import FlowIndexPage from "../page";
 
 const mockPush = vi.fn();
@@ -45,60 +47,66 @@ describe("FlowIndexPage", () => {
     mockReplace.mockReset();
   });
 
-  it("kicks off exactly ONE gap analysis under StrictMode double-mount", async () => {
-    // The Spaghettieis UAT incident: the dev double-mount fired
-    // advanceAndRedirect twice → two simultaneous gap-jobs POSTs → two full
-    // LLM analyses and a duplicate gap_analyses row the gaps page then read
-    // mid-clustering. The effect must run once per flow, like
-    // ProcessingOverlay's `started` guard.
-    let gapJobPosts = 0;
-
+  /** A flow at jd_analysis with a job; `later` is the state the poll finds. */
+  function mockFlow(opts: { status: ImportStatus; waits?: boolean; next?: string; later?: string }) {
+    const posts: string[] = [];
+    let stateReads = 0;
     global.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      const method = init?.method ?? "GET";
+      if (init?.method === "POST") posts.push(url.replace(/^.*\/api/, "/api"));
+      const json = (body: unknown) => ({ ok: true, json: async () => body }) as Response;
       if (url.includes("/api/flow/f1/state")) {
-        return {
-          ok: true,
-          json: async () => ({
-            flow_id: "f1",
-            job_id: "j1",
-            user_type: "returning",
-            current_step: "jd_analysis",
-            available_actions: { next: "gap_analysis" },
-          }),
-        } as Response;
+        stateReads += 1;
+        return json({
+          job_id: "j1",
+          current_step: stateReads > 1 && opts.later ? opts.later : "jd_analysis",
+          available_actions: { next: opts.next ?? "gap_analysis" },
+        });
       }
-      if (url.includes("/api/job/j1/gap-jobs") && method === "POST") {
-        gapJobPosts += 1;
-        return { ok: true, json: async () => ({ gap_job_id: "g1" }) } as Response;
-      }
-      if (url.includes("/api/job/j1/gap-jobs/g1")) {
-        return {
-          ok: true,
-          json: async () => ({
-            status: "ready",
-            error_code: null,
-            result: { id: "ga1", match_score: 0.5 },
-          }),
-        } as Response;
-      }
-      if (url.includes("/api/flow/f1/advance") && method === "POST") {
-        return {
-          ok: true,
-          json: async () => ({ current_step: "gap_analysis" }),
-        } as Response;
-      }
+      if (url.includes("/api/job/j1/gap-jobs")) return json({ gap_job_id: "g1", waits_for_files: opts.waits ?? false });
+      if (url.includes("/api/profile/import-status")) return json(opts.status);
+      if (url.includes("/api/flow/f1/advance")) return json({ current_step: "cv_import" });
       return { ok: false, status: 404, json: async () => ({}) } as Response;
     }) as unknown as typeof fetch;
+    return posts;
+  }
 
+  it("orders exactly ONE comparison under StrictMode double-mount, and goes on when the server has moved the flow", async () => {
+    const posts = mockFlow({ status: importStatus([], { comparisons: [comparison("running")] }), later: "gap_analysis" });
     render(
       <StrictMode>
         <FlowIndexPage params={fulfilledParams("f1")} />
       </StrictMode>,
     );
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/flow/f1/gaps"), { timeout: 8000 });
+    // The step is the server's to advance (ADR-109 cl. 7).
+    expect(posts).toEqual(["/api/job/j1/gap-jobs"]);
+  }, 10000);
 
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/flow/f1/gaps"));
-    expect(gapJobPosts).toBe(1);
+  it("shows the files while they are read, never the empty import form", async () => {
+    const posts = mockFlow({
+      status: importStatus([importFile("reading")], { comparisons: [comparison("waiting")] }),
+      waits: true,
+      next: "cv_import",
+    });
+    render(<FlowIndexPage params={fulfilledParams("f1")} />);
+    expect(await screen.findByTestId("start-reading")).toBeInTheDocument();
+    expect(screen.getByTestId("import-file")).toHaveTextContent("reading.pdf");
+    expect(posts).toEqual(["/api/job/j1/gap-jobs"]);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("without a profile and without files it leads to the import step", async () => {
+    mockFlow({ status: importStatus(), next: "cv_import" });
+    render(<FlowIndexPage params={fulfilledParams("f1")} />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/flow/f1/import"));
+  });
+
+  it("a failed comparison is said, with a way to repeat it", async () => {
+    mockFlow({ status: importStatus([], { comparisons: [comparison("failed")] }) });
+    render(<FlowIndexPage params={fulfilledParams("f1")} />);
+    expect(await screen.findByTestId("comparison-failed")).toBeInTheDocument();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it("never advances a job-less flow into gap_analysis — that step needs an artifact only a job can produce (#789 L23)", async () => {

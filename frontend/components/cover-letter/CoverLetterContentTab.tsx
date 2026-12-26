@@ -20,6 +20,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import { focusEditor, returnFocusToEditButton } from "@/lib/editor-focus";
 
 interface LetterData {
   header?: { name?: string; address?: string; phone?: string; email?: string };
@@ -79,11 +80,15 @@ export const CoverLetterContentTab = forwardRef<CoverLetterContentTabHandle, Cov
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // F-13 — the focus follows into the editor and, on closing, back to the page.
+  const editorRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLParagraphElement>(null);
   const seenBodyNonce = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (openBodyNonce === undefined || seenBodyNonce.current === openBodyNonce) return;
     seenBodyNonce.current = openBodyNonce;
     setBodyEditing(true);
+    focusEditor(editorRef.current, headingRef.current);
   }, [openBodyNonce]);
 
   const dirty = bodyText !== savedBody;
@@ -142,11 +147,17 @@ export const CoverLetterContentTab = forwardRef<CoverLetterContentTabHandle, Cov
       </p>
 
       <div
+        ref={editorRef}
         className={`rounded-xl border p-3 transition-colors ${
           bodyEditing ? "border-primary bg-primary-container" : "border-outline-variant bg-white"
         }`}
       >
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-on-surface-variant">
+        <p
+          ref={headingRef}
+          tabIndex={-1}
+          className="mb-2 text-xs font-semibold uppercase tracking-wide text-on-surface-variant outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          data-testid="cl-body-title"
+        >
           {tEdit("letterBodyTitle")}
         </p>
         <textarea
@@ -163,7 +174,7 @@ export const CoverLetterContentTab = forwardRef<CoverLetterContentTabHandle, Cov
           <div className="mt-2 flex gap-2">
             <button
               type="button"
-              onClick={() => void handleSaveBody()}
+              onClick={() => void handleSaveBody().then((ok) => ok && returnFocusToEditButton("body"))}
               disabled={saving}
               className="flex-1 rounded-lg bg-primary py-2 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
               data-testid="cl-save-body-btn"
@@ -176,6 +187,7 @@ export const CoverLetterContentTab = forwardRef<CoverLetterContentTabHandle, Cov
                 setBodyText(savedBody);
                 setBodyEditing(false);
                 setSaveError(null);
+                returnFocusToEditButton("body");
               }}
               disabled={saving}
               data-testid="cl-cancel-body-btn"

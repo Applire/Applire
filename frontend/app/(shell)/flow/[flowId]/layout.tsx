@@ -93,7 +93,9 @@ export default function FlowLayout({
     void loadAndGuard();
   }, [flowId, pathname, router]);
 
-  const currentSegment = pathname.split("/").pop() ?? "";
+  const lastSegment = pathname.split("/").pop() ?? "";
+  // The index shows the files being read: step 1.
+  const currentSegment = lastSegment === flowId ? "import" : lastSegment;
   const documentRoute = currentSegment === "cv" || currentSegment === "cover-letter";
 
   // Ruling UX-3 (M7): a passed step is "done" by position, except the

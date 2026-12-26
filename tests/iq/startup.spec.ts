@@ -1,4 +1,5 @@
 import { test, expect, request } from "@playwright/test";
+import { importStatus } from "../support/guided-start";
 
 /**
  * IQ (Installation Qualification) Tests
@@ -25,8 +26,8 @@ test.describe("IQ — System startup", () => {
   });
 
   test("upload file input is present on home page", async ({ page }) => {
-    await page.route("**/api/profile/exists", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ exists: false }) })
+    await page.route("**/api/profile/import-status", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(importStatus([], { guided_step: "files" })) })
     );
     await page.goto("/");
     await expect(page.getByTestId("file-input")).toBeAttached({ timeout: 10000 });

@@ -228,7 +228,7 @@ def test_agent_interview_records_are_interview_receipts():
     """US256: a claim an agent submitted over MCP is testimony — it belongs to
     the interview receipt (moved here from DecisionTrailReview's filter)."""
     now = datetime.now(timezone.utc)
-    profile = MasterProfileData(metadata=ProfileMetadata(enrichment_history=[
+    profile = MasterProfileData(skills=[{"name": "Terraform"}], metadata=ProfileMetadata(enrichment_history=[
         EnrichmentRecord(timestamp=now, source="agent_interview", source_session_id="a1", changes=[
             FieldChange(section="skills", field="name", action="added", new_value="Terraform")]),
         EnrichmentRecord(timestamp=now, source="cv_upload", changes=[

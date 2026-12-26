@@ -127,6 +127,10 @@ class GeneratedCV(Base):
     # them, and the person's choice ("keep" | "cut" | null). Remembered per CV; a
     # regeneration is a new row and asks again only if needed. NULL = no overflow.
     page_overflow: Mapped[dict | None] = mapped_column(_JSON, nullable=True)
+    # ADR-112 (#894, migration 0100): which certificates were chosen for the posting and
+    # why, and what the person added on this CV (services/certificate_choice.py). NULL =
+    # a CV made before it, or by an agent: every certificate it holds is printed.
+    certificate_choice: Mapped[dict | None] = mapped_column(_JSON, nullable=True)
     # E044/US250 (ADR-054): 'pipeline' = built-in LLM writer, 'agent' = content
     # authored by the caller via render_document — never presented as Applire-authored.
     origin: Mapped[str] = mapped_column(

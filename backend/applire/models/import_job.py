@@ -80,6 +80,10 @@ class CVImportJob(Base):
     retried: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_false())
     # The serialised CVUploadResponse, populated when status == ready.
     result: Mapped[dict | None] = mapped_column(_JSON, nullable=True)
+    # ADR-109 cl. 8/9: the person is done with this file (left out, replaced by
+    # another file, or the finished card was closed). NULL = part of the batch
+    # the import status shows.
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

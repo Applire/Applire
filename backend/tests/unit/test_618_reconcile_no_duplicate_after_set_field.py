@@ -273,11 +273,11 @@ def test_a_batch_with_this_pair_now_asks_instead_of_duplicating():
     assert result.profile.education[0].grade == "1,9"
     assert result.profile.education[0].institution == _EXISTING_INSTITUTION
     # The alternate-wording upsert parked as a question instead of a silent
-    # duplicate or a silent merge.
-    assert len(result.pending_confirmations) == 1
-    pc = result.pending_confirmations[0]
-    assert pc.context["section"] == "education"
-    assert _EXISTING_DEGREE in pc.context["existing"][0]
+    # duplicate or a silent merge: since ADR-110 cl. 8 (#889) the degree dispute.
+    assert result.pending_confirmations == []
+    (asked,) = result.conflicts
+    assert (asked.section, asked.field, asked.entity_id) == ("education", "degree", existing_id)
+    assert (asked.existing_value, asked.incoming_value) == (_EXISTING_DEGREE, _ALTERNATE_DEGREE)
 
 
 # ── 4. The desired outcome once a batch follows the new rule ───────────────────

@@ -34,7 +34,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 from applire.schemas.profile import (
     OBJECT_SECTIONS,
@@ -48,6 +48,25 @@ from applire.schemas.profile import (
     render_localized_confirmation,
     ExtractionReview,
 )
+
+
+#: The list-of-text fields a reconciler op may write (names, ids and bookkeeping
+#: lists of an entry are not among them).
+TEXT_LIST_FIELDS = frozenset(
+    {"responsibilities", "achievements", "technologies", "bullets", "relevant_coursework", "co_authors"}
+)
+
+
+def text_list(value: Any) -> Any:
+    """RULING T-4 (a) — a single string for a list of text is one item, ``null`` is none."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value.strip()] if value.strip() else []
+    return value
+
+
+TextList = Annotated[list[str], BeforeValidator(text_list)]
 
 
 # ── Entity ops ────────────────────────────────────────────────────────────────
@@ -135,9 +154,9 @@ class AddBullets(BaseModel):
     op: Literal["add_bullets"] = "add_bullets"
     # An existing id OR a local ref of a work/project/volunteer entity.
     target: str
-    responsibilities: list[str] = Field(default_factory=list)
-    achievements: list[str] = Field(default_factory=list)
-    technologies: list[str] = Field(default_factory=list)
+    responsibilities: TextList = Field(default_factory=list)
+    achievements: TextList = Field(default_factory=list)
+    technologies: TextList = Field(default_factory=list)
 
 
 class UpsertSkill(BaseModel):
@@ -284,6 +303,10 @@ class UpsertEducation(BaseModel):
     start_date: str | None = None
     end_date: str | None = None
     grade: str | None = None
+    #: ADR-111 (#895) — fill-only, and append-only for the two lists.
+    thesis_title: str | None = None
+    relevant_coursework: TextList = Field(default_factory=list)
+    bullets: TextList = Field(default_factory=list)
 
 
 class UpsertPublication(BaseModel):
@@ -295,7 +318,7 @@ class UpsertPublication(BaseModel):
     doi: str | None = None
     url: str | None = None
     patent_number: str | None = None
-    co_authors: list[str] = Field(default_factory=list)
+    co_authors: TextList = Field(default_factory=list)
 
 
 class UpsertStory(BaseModel):
@@ -393,7 +416,7 @@ ADAPTER_ONLY_CONFIRMATION_FIELDS = (
 #: both raw paths, with the adapter-only fields above. ``placement_turn``
 #: (MD-SG15) is the turn a "which employer?" ask came from: the card answer
 #: re-reads it as the person's own words, so only code may set it.
-CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title", "no_figure")
+CODE_ONLY_CONTEXT_KINDS = ("denial_scope", "project_parent", "position_title", "no_figure", "language_level")
 CODE_ONLY_CONTEXT_KEYS = ("items", "placement_turn")
 
 
@@ -698,7 +721,13 @@ class ResolveField(BaseModel):
     #:   the contested pair (no code check of the sentence, ADR-099 am. 2026-11-02,
     #:   M-1e — the candidate confirmed it); the receipt names
     #:   both originals and the door takes a MERGE snapshot (one undo).
-    resolution: Literal["existing", "incoming", "manual", "both", "merge"]
+    #: * ``"same"`` (ADR-110, #889) — "Dasselbe, nur in zwei Sprachen": a name
+    #:   field only (``names.NAME_FIELDS``); both wordings are recorded, each for
+    #:   its language, the stored value stays; MERGE snapshot (one undo).
+    resolution: Literal["existing", "incoming", "manual", "both", "merge", "same"]
+    #: ADR-110 — read for ``"same"`` only, and only where the dispute itself carries
+    #: no language tags: the tags the person was shown (``Conflict.languages``).
+    languages: dict[str, str | None] | None = None
 
 
 class ResolveConfirmation(BaseModel):
@@ -1462,6 +1491,78 @@ class RestoreDenialCheck(BaseModel):
 
 
 _ADAPTER_ONLY = _ADAPTER_ONLY + (RestoreDenialCheck,)
+
+
+class SwapNameLanguages(BaseModel):
+    """ADR-110 (#889) — "Zuordnung vertauschen": the two recorded wordings of one
+    name change places — ADAPTER-ONLY. Its own inverse, so it takes no snapshot."""
+
+    op: Literal["swap_name_languages"] = "swap_name_languages"
+    section: str
+    entry_id: str
+    field: str
+
+
+class RemoveNameLanguages(BaseModel):
+    """RULING R2-12 (#889) — "Entfernen": the recorded wordings of one name go, the
+    name stays — ADAPTER-ONLY."""
+
+    op: Literal["remove_name_languages"] = "remove_name_languages"
+    section: str
+    entry_id: str
+    field: str
+
+
+class SetNameWordings(BaseModel):
+    """RULING N-3b (ADR-110 am. 2026-12-26) — the person's own wording of a name for each
+    language, corrected in a CV's editor or put back by undoing that — ADAPTER-ONLY.
+    One German and one English wording of a name field, or it is no such op; without
+    ``pair`` it only gives an entry back the ``aliases`` that went with its name."""
+
+    op: Literal["set_name_wordings"] = "set_name_wordings"
+    section: str
+    entry_id: str
+    field: str
+    pair: dict[str, str] = Field(default_factory=dict)
+    #: Undo only: the aliases the entry had for this name.
+    aliases: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _two_wordings_of_a_name(self) -> "SetNameWordings":
+        from applire.services.profile import names
+
+        if not names.is_name_field(self.section, self.field):
+            raise ValueError(f"{self.section}.{self.field} holds no name")
+        if self.aliases and not self.pair:
+            return self
+        if set(self.pair) != set(names.LANGS) or not all(v.strip() for v in self.pair.values()):
+            raise ValueError("one German and one English wording are needed")
+        self.pair = {k: " ".join(v.split()) for k, v in self.pair.items()}
+        if names.same_spelling(self.pair["de"], self.pair["en"]):
+            raise ValueError("the two wordings are the same")
+        return self
+
+
+class LanguageHint(BaseModel):
+    """One foreign language an education text names (``quote`` = the text's words)."""
+
+    entry_id: str
+    language: str
+    kind: Literal["thesis", "study", "other"]
+    quote: str
+
+
+class RecordLanguageHints(BaseModel):
+    """ADR-111 (#895) — the education texts one hint call read and the questions it
+    leads to — ADAPTER-ONLY. Parks a ``language_level`` confirmation per hint whose
+    language has no level in the profile; never writes a level."""
+
+    op: Literal["record_language_hints"] = "record_language_hints"
+    read: list[str] = Field(default_factory=list)
+    hints: list[LanguageHint] = Field(default_factory=list)
+
+
+_ADAPTER_ONLY = _ADAPTER_ONLY + (SwapNameLanguages, RemoveNameLanguages, SetNameWordings, RecordLanguageHints)
 
 #: MD-Q5 — the work-entry fields only ``RecordLeadershipKind`` writes. Read by
 #: the engine's raw-op refusal and the committer's class guard

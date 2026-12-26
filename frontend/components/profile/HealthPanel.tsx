@@ -22,8 +22,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { LanguageLevelQuestion } from "@/components/profile/LanguageLevelQuestion";
 import { conflictSourceLabel, describeConflict } from "@/lib/conflict-display";
 import type { DeliveryClass } from "@/lib/ats-report";
+import { notAppliedLabel } from "@/lib/import-cv";
 import {
   ASPIRATION_OUTCOME_MAX,
   BUDGET_UNITS,
@@ -141,6 +143,8 @@ export interface NotAppliedItem {
   section: string | null;
   label: string;
   reason: string;
+  /** The stored entry the item was aimed at; `label` is what the document said. */
+  entry_label?: string | null;
   /** UAT-3d — the stable key "Übernehmen" sends; absent on older records. */
   item_key?: string | null;
   /** Only `true` offers "Übernehmen"; otherwise the row offers "go to section". */
@@ -317,7 +321,7 @@ export function groupNotAppliedItems(
     group.labels.push(
       item.section === "professional_summary"
         ? t(item.label === "de" ? "fieldLabel.summaryDe" : "fieldLabel.summaryEn")
-        : item.label,
+        : notAppliedLabel(item),
     );
     group.reasons.add(item.reason);
   }
@@ -376,6 +380,9 @@ export function describeConflictIssue(
 }
 
 export type AnswerBinding = (issue: HealthIssue, same: boolean) => Promise<boolean>;
+/** ADR-111 — the backend's closed option order (`language_hint.OPTION_KEYS`). */
+const LANGUAGE_LEVEL_KEYS = ["A1", "A2", "B1", "B2", "C1", "C2", "native", "none"];
+
 /** V-5 (c) — answer a parked confirmation with one of its plain options;
  *  resolves to false when the act failed. */
 export type AnswerConfirmation = (issue: HealthIssue, option: string) => Promise<boolean>;
@@ -436,7 +443,7 @@ function NotAppliedItemRows({
         const label =
           item.section === "professional_summary"
             ? t(item.label === "de" ? "fieldLabel.summaryDe" : "fieldLabel.summaryEn")
-            : item.label;
+            : notAppliedLabel(item);
         const reason = t.has(`notAppliedReason.${item.reason}`)
           ? t(`notAppliedReason.${item.reason}`)
           : item.reason;
@@ -693,6 +700,11 @@ function IssueCard({
   const confirmationOptions =
     issue.thread === "confirmation" && issue.options && issue.options.length > 0 ? issue.options : null;
   const canAnswerConfirmation = !!confirmationOptions && !!onAnswerConfirmation;
+  // ADR-111 — asked in the same form as in the profile review.
+  const isLanguageLevel =
+    canAnswerConfirmation &&
+    issue.confirmation_kind === "language_level" &&
+    confirmationOptions!.length === LANGUAGE_LEVEL_KEYS.length;
   const optionLabel = (i: number) =>
     issue.options_i18n?.[i]?.[locale] ?? confirmationOptions?.[i] ?? "";
   const handleConfirmation = async (option: string) => {
@@ -839,7 +851,7 @@ function IssueCard({
             </p>
           )}
         </div>
-      ) : (
+      ) : isLanguageLevel ? null : (
         <p className="text-sm text-neutral-dark" data-testid="health-issue-summary">
           {issue.thread === "unit"
             ? t("unitBudgetIssue", { entry: issue.source_record_ref ?? "" })
@@ -852,12 +864,25 @@ function IssueCard({
                 : issue.summary}
         </p>
       )}
+      {isLanguageLevel && (
+        <LanguageLevelQuestion
+          question={issue.question_i18n?.[locale] ?? issue.summary}
+          options={confirmationOptions!.map((option, i) => ({
+            key: LANGUAGE_LEVEL_KEYS[i] ?? option,
+            label: optionLabel(i),
+          }))}
+          busy={answering}
+          onPick={(picked) =>
+            void handleConfirmation(confirmationOptions!.find((_, i) => optionLabel(i) === picked.label)!)
+          }
+        />
+      )}
       {canAnswerConfirmation && answerFailed && (
         <p className="text-xs text-critical mt-1" role="alert">
           {t("suspectBindingFailed")}
         </p>
       )}
-      {!keyedItems && !unitInPlace && !aspiration && (
+      {!keyedItems && !unitInPlace && !aspiration && !isLanguageLevel && (
       <div className="mt-2 flex flex-wrap justify-end gap-2">
         {canAnswerDuplicate ? (
           <>

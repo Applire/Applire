@@ -15,7 +15,7 @@
  * report shapes (`lib/__tests__/fixtures/served-row-kinds.json`).
  */
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import en from "@/messages/en.json";
 import de from "@/messages/de.json";
@@ -23,7 +23,6 @@ import de from "@/messages/de.json";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/" }));
 
 import { RefinementSidebar } from "../RefinementSidebar";
-import { DocumentIdentityBar } from "../DocumentIdentityBar";
 import { OpenPointsInlineNotice } from "../OpenPointsAtDownload";
 import { ReviewTabBadge } from "../ReviewTabBadge";
 import { ReviewSurface } from "../ReviewSurface";
@@ -44,7 +43,6 @@ function renderPanel(kind: string, extraCounted: number, locale: "de" | "en" = "
   const truthReport = s.truth as TruthfulnessReport;
   const reviewState = (s.ats.review_state ?? null) as ReviewState | null;
   const downloadPoints = openPointsAtDownload(atsReport, reviewState);
-  const draftOpenCount = downloadPoints.open ? downloadPoints.count : null;
   const group1Count = buildDeliveryView({
     atsReport, truthReport, criticReport: CRITIC, gapClusters: [], reviewState, extraCounted,
   }).count;
@@ -53,10 +51,8 @@ function renderPanel(kind: string, extraCounted: number, locale: "de" | "en" = "
   return render(
     <NextIntlClientProvider locale={locale} messages={locale === "de" ? de : en}>
       <RefinementSidebar
-        matchScore={80}
         collapsed={false}
         onToggleCollapse={vi.fn()}
-        identityBar={<DocumentIdentityBar flowId="f" activeDoc="cv" documentLanguage="en" draftOpenCount={draftOpenCount} />}
         tabs={[
           {
             id: "review",
@@ -82,8 +78,8 @@ function renderPanel(kind: string, extraCounted: number, locale: "de" | "en" = "
   );
 }
 
-describe("TF-9 — one count of open points across tab, header and yellow box", () => {
-  it("two of each kind (2 to decide, 2 to look at): tab, header, box and headline all say 2", () => {
+describe("TF-9 — one count of open points across tab, review and download box", () => {
+  it("two of each kind (2 to decide, 2 to look at): tab, box and position line all say 2", () => {
     renderPanel("truth-points-agent+language", 1);
     const verdict = screen.getByTestId("review-verdict");
     // the surface's own count stays ADR-099's: 2 to decide + 2 to look at
@@ -94,27 +90,24 @@ describe("TF-9 — one count of open points across tab, header and yellow box", 
     expect(tab.textContent).toBe("2");
     expect(tab.dataset.kind).toBe("decide");
     expect(tab.getAttribute("aria-label")).toBe("2 Punkte zum Entscheiden");
-    expect(screen.getByTestId("document-draft-badge").textContent).toBe("Entwurf · 2 offene Punkte");
     expect(screen.getByTestId("document-download-points").dataset.count).toBe("2");
-    expect(verdict.textContent).toBe("2 Punkte zum Entscheiden");
+    expect(verdict.textContent).toBe("Punkt 1 von 2");
   });
 
-  it("nothing to decide: no draft badge, no box, and the tab shows the rows to look at, labelled apart", () => {
+  it("nothing to decide: no box, and the tab shows the rows to look at, labelled apart", () => {
     renderPanel("language", 0);
-    expect(screen.queryByTestId("document-draft-badge")).toBeNull();
     expect(screen.queryByTestId("document-download-points")).toBeNull();
     const tab = screen.getByTestId("tab-badge-review");
     expect(tab.textContent).toBe("1");
     expect(tab.dataset.kind).toBe("look");
     expect(tab.getAttribute("aria-label")).toBe("1 Punkt zum Ansehen");
     expect(tab.className).not.toContain("bg-critical-container");
-    expect(screen.getByTestId("review-verdict-look").textContent).toBe("1 Punkt zum Ansehen");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Zum Ansehen");
   });
 
   it("nothing open at all: no badge anywhere", () => {
     renderPanel("clean", 0);
     expect(screen.queryByTestId("tab-badge-review")).toBeNull();
-    expect(screen.queryByTestId("document-draft-badge")).toBeNull();
     expect(screen.queryByTestId("document-download-points")).toBeNull();
   });
 
@@ -126,13 +119,26 @@ describe("TF-9 — one count of open points across tab, header and yellow box", 
     expect(reviewBadge(1, { open: true, count: 3 })).toEqual({ kind: "decide", count: 3 });
   });
 
-  it("TF-9 header: the identity row wraps, so the draft status is never clipped", () => {
-    render(
-      <NextIntlClientProvider locale="de" messages={de}>
-        <DocumentIdentityBar flowId="f" activeDoc="cv" documentLanguage="de" draftOpenCount={2} />
-      </NextIntlClientProvider>,
-    );
-    expect(screen.getByTestId("document-identity-bar").className).toContain("flex-wrap");
-    expect(screen.getByTestId("document-draft-badge").className).not.toContain("shrink-0");
+  // #892: the open points stand in ONE place. Nothing beside "Punkt i von n" reads as another count.
+  it.each(Object.keys(SERVED))("%s: walking the review shows every open point under one n, and no other number of points", (kind) => {
+    renderPanel(kind, 1);
+    const box = screen.queryByTestId("document-download-points");
+    const n = box ? Number(box.dataset.count) : 0;
+    const seen: string[] = [];
+    for (let guard = 0; guard < 40; guard += 1) {
+      const line = screen.getByTestId("review-verdict").textContent ?? "";
+      const decide = screen.queryByTestId("review-step")?.dataset.decide === "true";
+      if (decide) {
+        expect(line).toBe(`Punkt ${seen.length + 1} von ${n}`);
+        seen.push(line);
+      } else {
+        expect(line).not.toMatch(/\d/);
+      }
+      expect(screen.queryByTestId("review-look-more")?.textContent ?? "").not.toMatch(/\d/);
+      const next = screen.queryByTestId("review-step-next") as HTMLButtonElement | null;
+      if (!next || next.disabled) break;
+      fireEvent.click(next);
+    }
+    expect(seen).toHaveLength(n);
   });
 });

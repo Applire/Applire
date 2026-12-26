@@ -68,6 +68,9 @@ type AppTopbarProps = SectionMode | DetailMode | FlowMode;
 
 /** The top bar's slot for a page's persistent notice entry point (desktop). */
 export const TOPBAR_NOTICE_SLOT_ID = "topbar-notice-slot";
+/** The top bar's slot for a page's one quiet action, on every width (#890:
+ * "Ich bin fertig" on the question screen). */
+export const TOPBAR_ACTION_SLOT_ID = "topbar-action-slot";
 
 export function AppTopbar(props: AppTopbarProps) {
   const t = useTranslations();
@@ -92,9 +95,18 @@ export function AppTopbar(props: AppTopbarProps) {
   useEffect(() => {
     // jsdom (unit tests) doesn't implement scrollIntoView — guard defensively
     // rather than assume every render environment has it.
-    if (activeStepKey && typeof activeStepRef.current?.scrollIntoView === "function") {
-      activeStepRef.current.scrollIntoView({ inline: "center", block: "nearest" });
-    }
+    const show = () => {
+      if (activeStepKey && typeof activeStepRef.current?.scrollIntoView === "function") {
+        activeStepRef.current.scrollIntoView({ inline: "center", block: "nearest" });
+      }
+    };
+    show();
+    // #890: a page's action fills its slot after this ran and narrows the strip.
+    const strip = activeStepRef.current?.parentElement;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(show);
+    observer.observe(strip);
+    return () => observer.disconnect();
   }, [activeStepKey]);
 
   return (
@@ -226,6 +238,11 @@ export function AppTopbar(props: AppTopbarProps) {
           id={TOPBAR_NOTICE_SLOT_ID}
           data-testid="topbar-notice-slot"
           className="hidden md:flex md:empty:hidden items-center flex-shrink-0"
+        />
+        <div
+          id={TOPBAR_ACTION_SLOT_ID}
+          data-testid="topbar-action-slot"
+          className="flex empty:hidden items-center flex-shrink-0"
         />
         <div className="flex items-center gap-2 flex-shrink-0">
           <UserMenu triggerClassName="w-[30px] h-[30px] rounded-full bg-gradient-to-br from-primary-container to-surface-container-highest flex items-center justify-center text-[12px] font-bold text-primary cursor-pointer">

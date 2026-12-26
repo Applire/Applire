@@ -76,12 +76,17 @@ def entry_line(kind: str, entry: object, *, user_id: uuid.UUID | None = None) ->
     vals = [str(get(f) or "").strip() for f in ENTRY_FIELDS[kind]]
     while vals and not vals[-1]:
         vals.pop()
-    return ENTRY_SEP.join(vals)
+    line = ENTRY_SEP.join(vals)
+    # ADR-111 — a degree's bullets follow its line, one per line. None = the one line
+    # it always was.
+    bullets = [str(b).strip() for b in get("bullets") or [] if str(b or "").strip()] if kind == "education" else []
+    return "\n".join([line, *bullets])
 
 
 def parse_entry_line(kind: str, line: str, *, user_id: uuid.UUID | None = None) -> dict | None:
     """The fields of one entry line; ``None`` for an empty line (= take it out)."""
-    text = (line or "").strip()
+    text, newline, rest = (line or "").partition("\n")
+    text = text.strip()
     if not text:
         return None
     parts = [p.strip() for p in text.split(ENTRY_SEP.strip())]
@@ -89,7 +94,12 @@ def parse_entry_line(kind: str, line: str, *, user_id: uuid.UUID | None = None) 
     if len(parts) > len(fields):  # a separator typed inside the last field
         parts = parts[: len(fields) - 1] + [" · ".join(parts[len(fields) - 1:])]
     parts += [""] * (len(fields) - len(parts))
-    return dict(zip(fields, parts))
+    out: dict = dict(zip(fields, parts))
+    if kind == "education" and newline:
+        # A line break says the bullets are meant too (none below it = none printed);
+        # a single line edits the fields and leaves them alone.
+        out["bullets"] = [b.strip() for b in rest.split("\n") if b.strip()]
+    return out
 
 
 def entry_section_kind(section_id: str, *, user_id: uuid.UUID | None = None) -> tuple[str, int] | None:
@@ -218,6 +228,51 @@ def apply_overrides_to_tailored(
         data[key] = [e for i, e in enumerate(data.get(key) or []) if i not in idxs]
 
     return TailoredCVData.model_validate(data)
+
+
+def edit_targets(
+    rendered: TailoredCVData,
+    content_snapshot: dict | None,
+    section_overrides: dict | None,
+    tailored_data: dict | None,
+    labels: dict[str, str],
+    *,
+    user_id: uuid.UUID | None = None,
+) -> dict[str, list[tuple[str, str] | None]]:
+    """Per template loop, the ``(section_id, place)`` of each rendered entry — what
+    ``edit_attr`` prints into the document page's preview (ADR-081 amended 2026-12-25).
+
+    ``rendered`` is the CV with the overrides applied. An entry the person took off this
+    CV is not in it, while the section ids keep counting it (``education::1`` stays
+    ``education::1``): the ids are read from the same overrides that removed it. A CV
+    without a snapshot has no editable sections, so no targets."""
+    if content_snapshot is None:
+        return {}
+    overrides = section_overrides or {}
+    by_index = {p.get("index"): p.get("id") for p in content_snapshot.get("positions", [])}
+    out: dict[str, list[tuple[str, str] | None]] = {
+        "introduction": [("introduction", labels["summary"])],
+        "skills": [("skills", labels["skills"])],
+        "position": [
+            (f"position::{by_index[i]}", f"{labels['experience']} · {job.company}") if by_index.get(i) else None
+            for i, job in enumerate(rendered.work_history)
+        ],
+    }
+    lines = snapshot_entry_lines(content_snapshot, tailored_data)
+    for kind, heading, name in (
+        ("education", labels["education"], "institution"),
+        ("certification", labels["certifications"], "name"),
+    ):
+        kept = [
+            i for i in range(len(lines[kind]))
+            if f"{kind}::{i}" not in overrides or parse_entry_line(kind, overrides[f"{kind}::{i}"]) is not None
+        ]
+        entries = getattr(rendered, _ENTRY_KEYS[kind])
+        out[kind] = [
+            (f"{kind}::{i}", " · ".join(x for x in (heading, getattr(e, name, None)) if x))
+            for i, e in zip(kept, entries)
+        ] if len(kept) == len(entries) else []
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -413,8 +468,18 @@ async def patch_cv_section(
     await db.refresh(record)
 
     # Optional profile save
+    profile_save: str | None = None
+    profile_removed: list[str] = []
+    profile_kept: list[str] = []
     if save_to_profile:
-        await _save_section_to_profile(cv_id, section_id, content, record, db, owner)
+        from applire.services.profile.import_guard import ImportInProgressError
+
+        try:
+            profile_save, profile_removed, profile_kept = await _save_section_to_profile(cv_id, section_id, content, record, db, owner)
+        except ImportInProgressError:
+            profile_save = "import_running"  # the CV holds the edit; the person is told the rest
+            await db.rollback()
+        await db.refresh(record)
 
     # Which hints did this edit just cover? Purely informational (#117): the UI
     # drops the chips; the gap analysis itself is NEVER mutated — the evidence
@@ -470,6 +535,9 @@ async def patch_cv_section(
         html=html,
         overrides_applied=list(overrides.keys()),
         resolved_gaps=resolved_gaps,
+        profile_save=profile_save,
+        profile_removed=profile_removed,
+        profile_kept=profile_kept,
     )
 
 
@@ -567,43 +635,84 @@ def build_section_field_edit(
 
     ek = entry_section_kind(section_id)
     if ek is not None:
-        # L-3 = A: an edited certification / education entry writes its fields
-        # onto the vault entry it was rendered from — matched by its generation-
-        # time line (certifications are a verbatim passthrough), else by its
-        # normalised name. Taking an entry off the CV (empty) never deletes it
-        # from the vault: the document is not the profile.
-        kind, idx = ek
-        fields = parse_entry_line(kind, content)
-        if fields is None:
+        # L-3 = A: an edited certification / education entry writes its fields onto the
+        # vault entry it was rendered from (``_plan_entry_save``, RULING N-3).
+        done = _plan_entry_save(
+            ek, content, profile_data=profile_data, content_snapshot=content_snapshot,
+            tailored_data=tailored_data, lang=lang,
+        )
+        if done is None or done.status != "saved":
             return None
-        lines = snapshot_entry_lines(content_snapshot, tailored_data)[kind]
-        if idx >= len(lines):
-            return None
-        original = lines[idx]
-        key = _ENTRY_KEYS[kind]
-        vault = list(getattr(profile_data, key, None) or [])
-        name_field = ENTRY_FIELDS[kind][0]
-
-        def _n(x: object) -> str:
-            return " ".join(str(x or "").casefold().split())
-
-        target = next((e for e in vault if entry_line(kind, e) == original), None)
-        if target is None:
-            orig_name = _n(original.split(ENTRY_SEP)[0])
-            target = next((e for e in vault if _n(getattr(e, name_field, "")) == orig_name), None)
-        if target is None:
-            return None
-        out = []
-        for e in vault:
-            dumped = e.model_dump(mode="json")
-            if e is target:
-                for f, v in fields.items():
-                    if f in dumped:
-                        dumped[f] = v or None if f in ("end_date", "start_date", "expiry_date", "date_obtained") else v
-            out.append(dumped)
-        return key, out
+        replaced = next((op.value for op in done.ops if op.op == "replace_section"), done.rows)
+        return done.section, replaced
 
     return None
+
+
+def _plan_entry_save(
+    ek: tuple[str, int],
+    content: str,
+    *,
+    profile_data: "MasterProfileData",
+    content_snapshot: dict | None,
+    tailored_data: dict | None,
+    lang: str,
+    cv_id: uuid.UUID | None = None,
+):
+    """:func:`cv_entry_save.plan` for one entry section; ``None`` for an empty line (it
+    takes the entry off the CV and never out of the profile)."""
+    from applire.services import cv_entry_save as save
+    from applire.services.profile.names import is_recorded_name
+
+    kind, idx = ek
+    fields = parse_entry_line(kind, content)
+    lines = snapshot_entry_lines(content_snapshot, tailored_data)[kind]
+    if fields is None:
+        return None
+    if idx >= len(lines):
+        return save.EntrySave("no_entry")
+    key = _ENTRY_KEYS[kind]
+    vault = list(getattr(profile_data, key, None) or [])
+    name_field = ENTRY_FIELDS[kind][0]
+    printed = (tailored_data or {}).get(key) or []
+    entry_id = printed[idx].get("id") if idx < len(printed) and isinstance(printed[idx], dict) else None
+
+    def _n(x: object) -> str:
+        return " ".join(str(x or "").casefold().split())
+
+    # A certificate carries its id (ADR-112). Else the entry's generation-time line or
+    # name; the CV holds a SELECTION of a degree's bullets (ADR-111) and one of two
+    # recorded wordings (ADR-110), so never by its bullets.
+    head = lines[idx].split("\n")[0]
+    orig_name = head.split(ENTRY_SEP)[0]
+    target = None if entry_id else (
+        next((e for e in vault if entry_line(kind, e).split("\n")[0] == head), None)
+        or next((e for e in vault if _n(getattr(e, name_field, "")) == _n(orig_name)), None)
+        or next((e for e in vault if is_recorded_name(e, name_field, orig_name)), None)
+    )
+    return save.plan(
+        kind, fields, parse_entry_line(kind, lines[idx]) or {},
+        rows=[e.model_dump(mode="json") for e in vault],
+        target_id=entry_id or (target.id if target is not None else None),
+        lang=lang,
+        history=profile_data.metadata.enrichment_history if profile_data.metadata else (),
+        key=save.save_key(cv_id, kind, idx, entry_id) if cv_id else "",
+    )
+
+
+def _left_out_but_kept(section_id: str, content: str, content_snapshot: dict | None, tailored_data: dict | None) -> bool:
+    """The edit took a skill or a degree's bullet out: the profile only ever gains those,
+    so it still holds them, and the person is told."""
+    if section_id == "skills":
+        was = [str(s) for s in (content_snapshot or {}).get("skills") or []]
+        now = content.split("\n")
+    elif (ek := entry_section_kind(section_id)) is not None and ek[0] == "education" and "\n" in content:
+        lines = snapshot_entry_lines(content_snapshot, tailored_data)["education"]
+        was, now = (lines[ek[1]].split("\n")[1:] if ek[1] < len(lines) else []), content.split("\n")[1:]
+    else:
+        return False
+    held = {n.strip().casefold() for n in now}
+    return any(w.strip().casefold() not in held for w in was if w.strip())
 
 
 async def _save_section_to_profile(
@@ -613,7 +722,7 @@ async def _save_section_to_profile(
     record: GeneratedCV,
     db: AsyncSession,
     owner: uuid.UUID,
-) -> None:
+) -> tuple[str | None, list[str], list[str]]:
     """Save the edited section into the Master Profile through the shared
     ``FieldEdit`` intake (ADR-063 clauses 2–3, ADR-066).
 
@@ -639,6 +748,9 @@ async def _save_section_to_profile(
     ``_ensure_loadable`` round-trip; and the clause-6 write token. That closes
     FMEA SF-VAULT.4's laundering shape — the write half here, the read half
     (the denial-release corpus) in PR 4.
+
+    Returns what the person is told (RULING N-3 (d), ``SectionPatchResponse.
+    profile_save``): never a silent part.
 
     Two things remain absent, both deliberately and neither specific to this
     door:
@@ -670,37 +782,64 @@ async def _save_section_to_profile(
     # ``MasterProfile(...)`` constructors sit on a "first import" branch.
     profile = await db.get(MasterProfile, record.profile_id)
     if profile is None:
-        return
+        return "no_entry", [], []
 
     profile_data = MasterProfileData.model_validate(profile.profile_json)
 
-    # D2-2 = A: the introduction (the only language-slotted section) is
-    # document-only, so no document-language resolution is needed here.
-    lang = "de"
+    if section_id == "introduction":
+        return None, [], []  # document only (D2-2 = A): nothing was to be saved there
+    left_out = _left_out_but_kept(section_id, content, record.content_snapshot, record.tailored_data)
+    then: list = []
+    removed: list[str] = []
+    newer: list[str] = []
+    session_id = str(cv_id)
+    ek = entry_section_kind(section_id)
+    if ek is not None:
+        from applire.services.cv_entry_save import save_key
 
-    field_edit = build_section_field_edit(
-        section_id,
-        content,
-        profile_data=profile_data,
-        content_snapshot=record.content_snapshot,
-        lang=lang,
-        tailored_data=record.tailored_data,
-    )
-    if field_edit is None:
-        return
-
-    section, value = field_edit
+        done = _plan_entry_save(
+            ek, content, profile_data=profile_data, content_snapshot=record.content_snapshot,
+            tailored_data=record.tailored_data, lang=await _render_language(record, db, owner), cv_id=cv_id,
+        )
+        if done is None:
+            return "saved_kept", [], []  # emptied: off this CV, still in the profile
+        if done.status != "saved":
+            if done.newer:
+                return "kept_newer", [], done.newer
+            return ("saved_kept" if done.status == "unchanged" and left_out else done.status), [], []
+        left_out = left_out and not done.replaced  # it went with the old entry
+        removed, newer = done.removed, done.newer
+        section, value, then = done.section, done.rows, done.ops
+        printed = (record.tailored_data or {}).get(section) or []
+        session_id = save_key(cv_id, *ek, printed[ek[1]].get("id") if ek[1] < len(printed) else None)
+    else:
+        field_edit = build_section_field_edit(
+            section_id,
+            content,
+            profile_data=profile_data,
+            content_snapshot=record.content_snapshot,
+            # D2-2 = A: the introduction (the only language-slotted section) is
+            # document-only, so no document-language resolution is needed here.
+            lang="de",
+            tailored_data=record.tailored_data,
+        )
+        if field_edit is None:
+            return "no_entry", [], []
+        section, value = field_edit
     await patch_profile_section(
         section,
         value,
         db,
         source="manual_edit",
-        source_session_id=str(cv_id),
+        source_session_id=session_id,
+        then=then,
         user_id=owner,
         # A-5 (MD7-10): the edit is already in this CV — its cue stays quiet.
         document_kind="cv",
         document_id=str(cv_id),
     )
+    told = "replaced" if removed else "kept_newer" if newer else "saved_kept" if left_out else "saved"
+    return told, removed, newer
 
 
 def _section_contents(

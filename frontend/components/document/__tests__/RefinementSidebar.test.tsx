@@ -21,14 +21,12 @@ import { withIntl } from "@/lib/test-utils/with-intl";
 import { RefinementSidebar } from "../RefinementSidebar";
 
 const TABS = [
-  { id: "content", label: "Inhalt", body: <div data-testid="body-content">C</div>, footer: <div data-testid="footer-content">FC</div> },
-  { id: "design", label: "Design", body: <div data-testid="body-design">D</div>, footer: <div data-testid="footer-design">FD</div> },
+  { id: "content", label: "Inhalt", body: <div data-testid="body-content">C</div> },
+  { id: "design", label: "Design", body: <div data-testid="body-design">D</div> },
   { id: "actions", label: "Aktionen", body: <div data-testid="body-actions">A</div> },
 ];
 
 const BASE = {
-  matchScore: 39,
-  validity: { label: "gültig bis 29.9.2026", level: "warning" as const },
   tabs: TABS,
   collapsed: false,
   onToggleCollapse: vi.fn(),
@@ -37,27 +35,24 @@ const BASE = {
 describe("RefinementSidebar", () => {
   afterEach(() => vi.clearAllMocks());
 
-  it("renders a navy status header with the match score and validity", () => {
+  it("the collapse control is a labelled panel button beside the tabs, not a tab (#789)", () => {
     render(withIntl(<RefinementSidebar {...BASE} />));
-    expect(screen.getByTestId("sidebar-status-header")).toBeTruthy();
-    expect(screen.getByText("39%")).toBeTruthy();
-    expect(screen.getByText("gültig bis 29.9.2026")).toBeTruthy();
-  });
-
-  it("#789: the retention date explains itself and the collapse control is a labelled panel button, not a tab chevron", () => {
-    render(withIntl(<RefinementSidebar {...BASE} validity={{ label: "Kept until 18/01/2027", level: "warning" }} />));
-    const badge = screen.getByTestId("sidebar-validity");
-    expect(badge.getAttribute("title")).toBe("After that this document is deleted automatically — your profile stays.");
-    expect(badge.className).not.toContain("uppercase");
     const collapse = screen.getByTestId("sidebar-collapse-btn");
     expect(collapse).toHaveAccessibleName("Collapse panel");
     expect(collapse.getAttribute("role")).toBeNull();
+    expect(collapse.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("tablist").contains(collapse)).toBe(false);
   });
 
-  it("rounds a fractional match score to a whole percent", () => {
-    render(withIntl(<RefinementSidebar {...BASE} matchScore={57.14285714285713} />));
-    expect(screen.getByText("57%")).toBeTruthy();
-    expect(screen.queryByText(/57\.14/)).toBeNull();
+  it("the arrows move between the panel tabs (one tab stop)", () => {
+    render(withIntl(<RefinementSidebar {...BASE} />));
+    const [a, b, c] = ["content", "design", "actions"].map((x) => screen.getByTestId(`sidebar-tab-${x}`));
+    expect([a.tabIndex, b.tabIndex, c.tabIndex]).toEqual([0, -1, -1]);
+    a.focus();
+    fireEvent.keyDown(a, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(c);
+    fireEvent.keyDown(c, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(a);
   });
 
   it("does NOT show any premium / pro-tier framing (E038 decision)", () => {
@@ -74,56 +69,38 @@ describe("RefinementSidebar", () => {
     expect(screen.queryByTestId("body-design")).toBeNull();
   });
 
-  it("switches the active body and footer when a tab is clicked", () => {
+  it("switches the active body when a tab is clicked", () => {
     render(withIntl(<RefinementSidebar {...BASE} />));
-    expect(screen.getByTestId("footer-content")).toBeTruthy();
     fireEvent.click(screen.getByTestId("sidebar-tab-design"));
     expect(screen.getByTestId("body-design")).toBeTruthy();
     expect(screen.queryByTestId("body-content")).toBeNull();
-    expect(screen.getByTestId("footer-design")).toBeTruthy();
-    expect(screen.queryByTestId("footer-content")).toBeNull();
   });
 
-  it("renders no footer region for a tab without a footer", () => {
-    render(withIntl(<RefinementSidebar {...BASE} />));
-    fireEvent.click(screen.getByTestId("sidebar-tab-actions"));
-    expect(screen.queryByTestId("sidebar-footer")).toBeNull();
+  it("folded: an expand control, the body out of sight but still mounted (an unsaved text survives)", () => {
+    const tabs = [{ ...TABS[0], body: <input data-testid="body-content" defaultValue="" /> }, ...TABS.slice(1)];
+    const { rerender } = render(withIntl(<RefinementSidebar {...BASE} tabs={tabs} />));
+    const input = screen.getByTestId("body-content") as HTMLInputElement;
+    input.value = "mein Satz";
+    rerender(withIntl(<RefinementSidebar {...BASE} tabs={tabs} collapsed />));
+    expect(screen.getByTestId("sidebar-expand-btn")).toHaveAccessibleName("Expand panel");
+    expect(screen.getByTestId("sidebar-body").className.split(" ")).toContain("hidden");
+    rerender(withIntl(<RefinementSidebar {...BASE} tabs={tabs} />));
+    expect((screen.getByTestId("body-content") as HTMLInputElement).value).toBe("mein Satz");
   });
 
-  it("collapses to a rail with an expand control and hides tab bodies", () => {
+  it("folded: a tab opens the panel on that tab", () => {
     render(withIntl(<RefinementSidebar {...BASE} collapsed />));
-    expect(screen.getByTestId("sidebar-expand-btn")).toBeTruthy();
-    expect(screen.queryByTestId("body-content")).toBeNull();
+    fireEvent.click(screen.getByTestId("sidebar-tab-actions"));
+    expect(BASE.onToggleCollapse).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("body-actions")).toBeTruthy();
   });
 
   // E058/US299 (ADR-081 cl. 1): the dissolved DocumentTopBar's two halves.
   describe("the panel is the ONE document-scope chrome region", () => {
-    it("renders the identity bar inside the status header", () => {
-      render(
-        withIntl(
-          <RefinementSidebar
-            {...BASE}
-            identityBar={<div data-testid="slot-identity">identity</div>}
-          />,
-        ),
-      );
-      const header = screen.getByTestId("sidebar-status-header");
-      expect(header.contains(screen.getByTestId("slot-identity"))).toBe(true);
-    });
-
-    it("pins the export footer below the active tab's own footer, in EVERY tab", () => {
-      render(
-        withIntl(
-          <RefinementSidebar
-            {...BASE}
-            pinnedFooter={<div data-testid="slot-exports">exports</div>}
-          />,
-        ),
-      );
+    it("pins the export footer in EVERY tab", () => {
+      render(withIntl(<RefinementSidebar {...BASE} pinnedFooter={<div data-testid="slot-exports">exports</div>} />));
       expect(screen.getByTestId("sidebar-pinned-footer")).toBeTruthy();
-      // The "actions" tab has no contextual footer of its own — the exports stay.
       fireEvent.click(screen.getByTestId("sidebar-tab-actions"));
-      expect(screen.queryByTestId("sidebar-footer")).toBeNull();
       expect(screen.getByTestId("slot-exports")).toBeTruthy();
     });
 
@@ -144,7 +121,6 @@ describe("RefinementSidebar", () => {
       unmount();
 
       render(withIntl(<RefinementSidebar {...BASE} tabs={tabs} collapsed />));
-      expect(screen.getByTestId("sidebar-rail-badge-content")).toBeTruthy();
       expect(screen.getByTestId("badge-count")).toBeTruthy();
     });
   });

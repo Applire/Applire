@@ -424,6 +424,9 @@ async def submit_agent_claims(
     # still owns the transaction (ADR-063 amended clause 6 — dropping this line
     # is a silent no-write, which is what the door-level test detects).
     await db.commit()
+    from applire.services.profile.language_hint import raise_after_write
+
+    await raise_after_write(db, provider, user_id)  # ADR-111
 
     return SubmissionResult(
         submission_id=submission_id,

@@ -76,8 +76,8 @@ describe("ADR-099 cl. 8 — signals and the cross-read are not on the surface", 
     render(withIntl(<ReviewSurface {...props({ atsReport: clean })} />, "de"));
     const verdict = screen.getByTestId("review-verdict");
     expect(verdict.getAttribute("data-count")).toBe("0");
-    expect(verdict).toHaveTextContent("Nichts braucht Dich mehr – das Dokument ist versandbereit.");
-    expect(verdict).not.toHaveTextContent("Neben Deinem Lebenslauf");
+    expect(verdict).toHaveTextContent("Nichts braucht dich mehr – das Dokument ist versandbereit.");
+    expect(verdict).not.toHaveTextContent("Neben deinem Lebenslauf");
   });
 });
 
@@ -110,7 +110,7 @@ describe("ADR-099 T-U — a critic that did not answer is unknown, never an all-
   it("a critic that ran and found nothing keeps the plain all-clear", () => {
     render(withIntl(<ReviewSurface {...props({ atsReport: clean(), criticReport: { ...errored, reason: null } })} />, "de"));
     expect(screen.queryByTestId("review-unknown")).toBeNull();
-    expect(screen.getByTestId("review-verdict")).toHaveTextContent(/^Nichts braucht Dich mehr – das Dokument ist versandbereit\.$/);
+    expect(screen.getByTestId("review-verdict")).toHaveTextContent(/^Nichts braucht dich mehr – das Dokument ist versandbereit\.$/);
   });
 
   it("EN: the unknown row names the producer", () => {

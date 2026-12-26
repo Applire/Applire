@@ -345,7 +345,12 @@ def assemble_tailored_cv(prose: dict, profile_json: dict, *, user_id: uuid.UUID 
         "skills": [s for s in (prose.get("skills") or []) if isinstance(s, str)],
         # Transcription, copied wholesale (ADR-067 clause 3 — no authored content,
         # no join key needed; the education section LLM call is retired).
-        "education": [e for e in (profile_json.get("education") or []) if isinstance(e, dict)],
+        # Its bullets are the exception (ADR-111): the v2 writer selects them and
+        # ``compose_v2`` joins its choice; the vault's list is never printed as is.
+        "education": [
+            {k: v for k, v in e.items() if k != "bullets"}
+            for e in (profile_json.get("education") or []) if isinstance(e, dict)
+        ],
         "languages": _dedup_languages(
             [l for l in (profile_json.get("languages") or []) if isinstance(l, dict)]
         ),
@@ -2056,7 +2061,9 @@ def _apply_certifications(tailored: TailoredCVData, profile_json: dict) -> Tailo
     ``tailored.certifications`` (PQ F7 / ADR-040 truthfulness).
 
     Certifications are FACTUAL data, like contact info — never routed through an
-    LLM JSON schema. This is a pure passthrough (no selection, no LLM, no I/O),
+    LLM JSON schema. A pure copy (no LLM, no I/O). Which entries it copies was
+    settled before the writer ran (ADR-112: ``certificate_choice.MARKER`` on the
+    generation profile; without the marker, all of them). It is
     called after the LLM tailoring step(s) in both the single-call and segmented
     generation paths, mirroring ``_nest_projects``. Returns a new TailoredCVData;
     the input is left unmutated.
@@ -2069,10 +2076,12 @@ def _apply_certifications(tailored: TailoredCVData, profile_json: dict) -> Tailo
     """
     from applire.services.profile.reconcile.stance import entry_is_claimable
 
-    source_certs = [
+    from applire.services.certificate_choice import printed_entries
+
+    source_certs = printed_entries(profile_json, [
         c for c in (profile_json.get("certifications") or [])
         if entry_is_claimable(c) and not _certification_is_an_education_entry(c, tailored.education)
-    ]
+    ])
     if not source_certs:
         return tailored
     return tailored.model_copy(
@@ -4466,8 +4475,14 @@ def localize_languages(
 # ---------------------------------------------------------------------------
 
 
-async def get_cv_html(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID | None = None) -> str:
+async def get_cv_html(
+    cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID | None = None, edit_targets: bool = False
+) -> str:
+    """The CV's rendered HTML. ``edit_targets`` marks the editable sections with
+    attributes for the document page's preview (ADR-081 amended 2026-12-25); every
+    other caller (PDF, page count, signed link) renders without them."""
     from applire.services.cv_section_editor import apply_overrides_to_tailored
+    from applire.services.cv_section_editor import edit_targets as cv_edit_targets
     from applire.storage import get_storage
 
     owner = resolve_owner(user_id, site="cv.get_cv_html")
@@ -4529,6 +4544,13 @@ async def get_cv_html(cv_id: uuid.UUID, db: AsyncSession, *, user_id: uuid.UUID 
         signature_place_date=(
             format_place_date_for_cv(tailored.contact.location, lang)
             if signature_image
+            else None
+        ),
+        edit_targets=(
+            cv_edit_targets(
+                tailored, record.content_snapshot, record.section_overrides, record.tailored_data, cv_labels(lang)
+            )
+            if edit_targets
             else None
         ),
     )
@@ -4832,7 +4854,7 @@ async def _render_cv_background(
                 keyword_ledger = (
                     await refresh_persist_and_rescore(
                         gap, profile.profile_json if profile else None, db,
-                        seam="cv generation",
+                        seam="cv generation", provider=get_provider(), job=job,
                     )
                     if gap is not None
                     else []
@@ -4891,6 +4913,12 @@ async def _render_cv_background(
 
                 keyword_ledger = writer_ledger(keyword_ledger, profile_json)
                 profile_json = writer_profile(profile_json)
+                # ADR-110: from here on a name with a wording for this document's
+                # language IS that wording — writer, compose and passes read one form.
+                # The checks read ``profile.profile_json``, which holds every wording.
+                from applire.services.profile.names import for_document
+
+                profile_json = for_document(profile_json, document_language)
 
                 # E042/US237 (ADR-051 §3): compute the deterministic per-role bullet budget
                 # BEFORE generation, from the profile + Keyword Ledger + this row's resolved
@@ -4953,6 +4981,7 @@ async def _render_cv_background(
                 # (clause 4) and feed the writer block. Fail-safe: a pin-load
                 # failure degrades to "no pins", never breaks generation.
                 cv_pins: list = []
+                pins_known = True
                 pinned_facts_block: str | None = None
                 # #580: the corrector's reference variant, folded into the review
                 # loop's `source` (never the writer's REQUIRED/word-for-word header —
@@ -5018,6 +5047,7 @@ async def _render_cv_background(
                     cv_pins = []
                     pinned_facts_block = None
                     pinned_facts_loop_block = None
+                    pins_known = False
 
                 # Ruling Q10-8 (Sorbet WP-Q10, founder 2026-11-17): a term the person
                 # ticked for THIS posting stands in for the skill its card showed as
@@ -5100,6 +5130,28 @@ async def _render_cv_background(
                     vault_evidence_items = []
 
                 provider: LLMProvider = get_provider()
+
+                # ADR-112 (#894): which certificates this CV prints. Judged once, on the
+                # full profile, before the writer; the marker rides on ``profile_json``
+                # through every compose. With the pins unknown nothing is judged, so a
+                # pinned certificate cannot be left out.
+                from applire.services.certificate_choice import (
+                    Choice,
+                    choose,
+                    ladder_rank,
+                    pinned_certificate_ids,
+                    with_choice,
+                )
+
+                cert_choice = (
+                    await choose(
+                        profile.profile_json, job, provider, ledger=keyword_ledger,
+                        pinned_ids=pinned_certificate_ids(cv_pins), cv_id=cv_id,
+                    )
+                    if pins_known else Choice()
+                )
+                record.certificate_choice = cert_choice.as_json()
+                profile_json = with_choice(profile_json, profile.profile_json, cert_choice)
 
                 # ADR-078 (#593): what the MODEL sees is the vault's CONTENT, not its
                 # bookkeeping. `profile_json` below is the full generation copy every
@@ -5522,6 +5574,7 @@ async def _render_cv_background(
                     budgets=budget, target=resolved_target_pages, pins=tuple(cv_pins),
                     condense=v2_terminal is None,
                     skill_tier=skill_jd_tier_fn(job_dict, keyword_ledger),
+                    cert_rank=ladder_rank(cert_choice) if cert_choice.judged else None,
                 )
                 try:
                     measured = await _measure_and_condense(record, db, condense_ctx)
@@ -6032,6 +6085,9 @@ class CondenseContext:
     # rank for THIS job (skill_jd_tier_fn); None skips the skills rung.
     page_ladder: bool = True
     skill_tier: Any = None
+    # ADR-112 cl. 5: how firmly each printed certificate is held
+    # (``certificate_choice.ladder_rank``). ``None`` = nothing was judged: the word rule.
+    cert_rank: Any = None
 
 
 def _log_render_budget_iteration(
@@ -6209,7 +6265,11 @@ async def _apply_page_ladder(
         skill_floor=AUTO_SKILL_FLOOR,
         # P-1: nor the certifications — the newest stay, and one the posting names.
         cert_keep=AUTO_CERT_KEEP,
-        cert_protected=(lambda name: tier(name) < 3) if tier is not None else None,
+        cert_protected=(
+            (lambda name: tier(name) < 3)
+            if tier is not None and condense_ctx.cert_rank is None else None
+        ),
+        cert_rank=condense_ctx.cert_rank,
     ):
         if count <= limit:
             break
@@ -6285,6 +6345,7 @@ async def _propose_page_cut(
             # the automatic target+1 ladder above never does.
             old_roles_before=_old_roles_before(),
             pinned_bullets=_ladder_bullet_pins(condense_ctx.pins),
+            cert_rank=condense_ctx.cert_rank,
         ):
             record.tailored_data = step.data
             tried.append(step.cut)

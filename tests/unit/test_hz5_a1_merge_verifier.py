@@ -19,9 +19,10 @@ B = "Merged 12 reporting tools into one central lakehouse, streamlining vendor s
 def test_conflict_shape_per_field():
     assert decisions.conflict_shape("work_experience", "achievements", "w1") == (
         "list", ["keep_current", "take_new", "keep_both", "merge"])
-    # RULING A1-i1 — an entry identity field may be two entries
+    # RULING A1-i1 — an entry identity field may be two entries; ADR-110 — a name may
+    # be one thing in two languages
     assert decisions.conflict_shape("work_experience", "role", "w1") == (
-        "scalar", ["keep_current", "take_new", "keep_both"])
+        "scalar", ["same_two_languages", "keep_current", "take_new", "keep_both"])
     assert decisions.conflict_shape("work_experience", "team_size", "w1") == (
         "scalar", ["keep_current", "take_new"])
     assert decisions.conflict_shape("personal_info", "email", None) == (

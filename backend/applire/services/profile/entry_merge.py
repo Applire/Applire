@@ -29,12 +29,14 @@ from applire.schemas.entry_merge import (
     DuplicatePairOut,
     EntryMergePreview,
     EntryMergeRequest,
+    FieldDifference,
 )
 from applire.schemas.profile import MasterProfileData, MasterProfileResponse
 from applire.services.profile.commit import CommitProvenance, SnapshotClass, commit_ops
 from applire.services.profile.decisions import find_duplicate_pairs
 from applire.services.profile.reconcile.apply import (
     carry_answered_size,
+    differing_scalars,
     fill_empty_scalars,
     merged_leadership,
     union_source_lists,
@@ -194,6 +196,10 @@ async def preview_merge(
         merged_entry=merged.model_dump(mode="json"),
         aliases=aliases,
         date_conflict=conflict,
+        differences=[
+            FieldDifference(field=name, target_value=str(kept), source_value=str(other))
+            for name, kept, other in differing_scalars(target, source)
+        ],
         duplicate_pairs=pairs,
         unique_bullets=unique,
     )

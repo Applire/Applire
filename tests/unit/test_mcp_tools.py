@@ -696,9 +696,15 @@ async def test_get_cv_status_happy_path():
     with (
         patch("applire.mcp.server.get_db", return_value=cm),
         patch("applire.mcp.server.cv_svc.get_cv_status", AsyncMock(return_value=mock_result)),
+        # ADR-112 (#894): the certificate list has its own tests on a real database.
+        patch(
+            "applire.mcp.server.certificate_panel.certificates_of",
+            AsyncMock(return_value=_mock_result(cv_id=cid, shown=0, total=0)),
+        ),
     ):
         result = await get_cv_status(cv_id=cid)
     assert result["status"] == "ready"
+    assert result["certificates"]["total"] == 0
 
 
 @pytest.mark.asyncio

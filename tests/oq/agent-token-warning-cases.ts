@@ -20,6 +20,9 @@ async function stub(page: Page, lang: "de" | "en", posts: unknown[]) {
   await page.route("**/api/settings", (route) =>
     json(route, { ui_language: lang, default_accent_hex: "#2b5fa8", target_cv_pages: null }),
   );
+  await page.route("**/api/me/agent-door", (route) =>
+    json(route, { remote: true, url: "https://bewerbung.example.org/mcp" }),
+  );
   await page.route("**/api/me/tokens", (route) => {
     if (route.request().method() === "GET") return json(route, { tokens: [] });
     const req = route.request().postDataJSON() as { name: string; scope: string };
@@ -77,7 +80,7 @@ export function defineAgentTokenWarningCases(lane: "desktop" | "mobile") {
         await page.getByTestId("tokens-create-dialog-name").fill("Claude Desktop");
         await expect(submit).toBeDisabled();
         await page.getByTestId("tokens-create-dialog-name").press("Enter");
-        await expect(page.getByTestId("tokens-shown-once")).toHaveCount(0);
+        await expect(page.getByTestId("tokens-connect-agent")).toHaveCount(0);
         expect(posts).toHaveLength(0);
         await shoot(page, testInfo, `agent-token-warning-${lang}-${lane}-unticked`);
 
@@ -91,7 +94,7 @@ export function defineAgentTokenWarningCases(lane: "desktop" | "mobile") {
         await shoot(page, testInfo, `agent-token-warning-${lang}-${lane}-ticked`);
 
         await submit.click();
-        await expect(page.getByTestId("tokens-shown-once")).toBeVisible();
+        await expect(page.getByTestId("tokens-connect-agent")).toBeVisible();
         expect(posts).toEqual([{ name: "Claude Desktop", scope: "agent" }]);
       });
     }

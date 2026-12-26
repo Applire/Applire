@@ -3,6 +3,12 @@
 
 """#670 — ADR-048 amended: the ledger refresh PERSISTS and RE-SCORES at the read seams.
 
+Since 2026-12-25 (issue 859) the refresh never raises a row: a word in a profile sentence
+does not answer a requirement. The seams below therefore pin the direction the refresh
+still has: a claimable row the profile no longer backs is lowered AND stored. The raise
+from new profile text is judged by a model call; it is pinned in
+`test_859_ledger_new_evidence.py`, once per call site.
+
 Founder ruling 9 (Stracciatella RC walk-through, 2026-09-05). #592 made
 `refresh_ledger_against_vault` run at the four document-facing reads and deliberately
 left them read-only, which left the divergence its own report recorded: the generated
@@ -42,7 +48,8 @@ from tests.support.profile_factory import make_master_profile  # noqa: E402
 
 _WORK_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
-#: A ledger row the vault has since ANSWERED — #592's lift direction.
+#: A gap row whose word a profile sentence uses. Since issue 859 that word raises nothing:
+#: the row stays a gap at every read seam (before, #592 raised it).
 _STALE_GAP = {
     "concept": "Kubernetes",
     "surface_forms": ["Kubernetes"],
@@ -53,7 +60,7 @@ _STALE_GAP = {
     "claimable": False,
 }
 #: A ledger row the vault no longer backs — ADR-061's demotion direction, the half
-#: #592 explicitly did not run at a read.
+#: #592 explicitly did not run at a read. It is the row that proves a seam persists.
 _UNBACKED_CLAIM = {
     "concept": "Rust",
     "surface_forms": ["Rust"],
@@ -111,7 +118,7 @@ async def db():
     await engine.dispose()
 
 
-async def _seed(db, ledger):
+async def _seed(db, ledger, match_score=0.5):
     from applire.models.cv import GeneratedCV
     from applire.models.gap import GapAnalysis
     from applire.models.job import JobAnalysis
@@ -129,7 +136,7 @@ async def _seed(db, ledger):
                             created_at=now, updated_at=now),
         GapAnalysis(
             id=gap_id, job_analysis_id=job_id, profile_id=profile_id,
-            match_score=0.5, critical_gaps=[], minor_gaps=[], strengths=[],
+            match_score=match_score, critical_gaps=[], minor_gaps=[], strengths=[],
             keyword_gaps=[], category_a=[], category_b=[], category_c=[],
             keyword_ledger=ledger, gap_clusters=[], requirement_breakdown=[],
             created_at=now,
@@ -164,23 +171,39 @@ def _status(ledger, concept):
 @pytest.mark.asyncio
 async def test_seam_cv_ledger_read_persists_the_refreshed_row(db):
     """The ATS-audit / DOCX-report read. Before #670 this returned a corrected ledger
-    and left the row stale, so the report and the Gaps screen disagreed."""
+    and left the row stale, so the report and the Gaps screen disagreed. The correction
+    is a lowering: a claimable row the profile does not back."""
+    from applire.services.cv import _latest_keyword_ledger
+
+    job_id, _pid, _cid, gap_id = await _seed(db, [dict(_UNBACKED_CLAIM)])
+    returned = await _latest_keyword_ledger(db, job_id, profile_json=_profile())
+    assert _status(returned, "Rust") == "gap", "the read still corrects"
+    row = await _row(db, gap_id)
+    assert _status(row.keyword_ledger, "Rust") == "gap", (
+        "and now the persisted row agrees with what the document was built from"
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_word_in_a_profile_sentence_raises_no_gap_row_at_a_read_seam(db):
+    """Issue 859: the profile says "auf Kubernetes verantwortet", and the row stays a gap
+    — in what the read returns and in what is stored. Without a model judgement nothing
+    raises an open row."""
     from applire.services.cv import _latest_keyword_ledger
 
     job_id, _pid, _cid, gap_id = await _seed(db, [dict(_STALE_GAP)])
     returned = await _latest_keyword_ledger(db, job_id, profile_json=_profile())
-    assert _status(returned, "Kubernetes") == "direct", "the read still corrects"
+    assert _status(returned, "Kubernetes") == "gap"
     row = await _row(db, gap_id)
-    assert _status(row.keyword_ledger, "Kubernetes") == "direct", (
-        "and now the persisted row agrees with what the document was built from"
-    )
+    assert _status(row.keyword_ledger, "Kubernetes") == "gap"
+    assert not any(e.get("claimable") for e in row.keyword_ledger)
 
 
 @pytest.mark.asyncio
 async def test_seam_cv_ledger_read_rescopes_the_match_score(db):
     """ADR-048 §5: the score is re-sourced from the ledger. A persisted ledger with a
     stale score is the same divergence one field along."""
-    job_id, _pid, _cid, gap_id = await _seed(db, [dict(_STALE_GAP)])
+    job_id, _pid, _cid, gap_id = await _seed(db, [dict(_UNBACKED_CLAIM)])
     from applire.services.cv import _latest_keyword_ledger
 
     before = (await _row(db, gap_id)).match_score
@@ -210,7 +233,7 @@ async def test_seam_cv_generation_persists_the_refreshed_row(db):
     which test fails)."""
     from applire.services.cv import _render_cv_background
 
-    job_id, profile_id, cv_id, gap_id = await _seed(db, [dict(_STALE_GAP)])
+    job_id, profile_id, cv_id, gap_id = await _seed(db, [dict(_UNBACKED_CLAIM)])
     provider = AsyncMock()
     provider.aparse_json.return_value = {
         "summary": "Erfahrene Entwicklerin.",
@@ -233,12 +256,12 @@ async def test_seam_cv_generation_persists_the_refreshed_row(db):
                                       new=extract))
             stack.enter_context(patch(
                 "applire.services.cv._latest_keyword_ledger",
-                new=AsyncMock(side_effect=lambda db_, jid, **kw: [dict(_STALE_GAP)]),
+                new=AsyncMock(side_effect=lambda db_, jid, **kw: [dict(_UNBACKED_CLAIM)]),
             ))
             await _render_cv_background(cv_id, job_id, profile_id, "classic_german")
 
     row = await _row(db, gap_id)
-    assert _status(row.keyword_ledger, "Kubernetes") == "direct"
+    assert _status(row.keyword_ledger, "Rust") == "gap"
 
 
 # ---------------------------------------------------------------------------
@@ -253,11 +276,11 @@ async def test_seam_letter_ledger_read_persists_the_refreshed_row(db):
     same defect this issue closes, wearing the other document's name."""
     from applire.services.cover_letter import _latest_keyword_ledger
 
-    job_id, _pid, _cid, gap_id = await _seed(db, [dict(_STALE_GAP)])
+    job_id, _pid, _cid, gap_id = await _seed(db, [dict(_UNBACKED_CLAIM)])
     returned = await _latest_keyword_ledger(db, job_id, profile_json=_profile())
-    assert _status(returned, "Kubernetes") == "direct"
+    assert _status(returned, "Rust") == "gap"
     row = await _row(db, gap_id)
-    assert _status(row.keyword_ledger, "Kubernetes") == "direct"
+    assert _status(row.keyword_ledger, "Rust") == "gap"
 
 
 @pytest.mark.asyncio
@@ -271,14 +294,14 @@ async def test_seam_letter_generation_persists_the_refreshed_row(db):
     from applire.models.gap import GapAnalysis
     from applire.services.keyword_ledger import refresh_persist_and_rescore
 
-    _job_id, _pid, _cid, gap_id = await _seed(db, [dict(_STALE_GAP)])
+    _job_id, _pid, _cid, gap_id = await _seed(db, [dict(_UNBACKED_CLAIM)])
     gap = await db.get(GapAnalysis, gap_id)
     ledger = await refresh_persist_and_rescore(
         gap, _profile(), db, seam="letter generation"
     )
-    assert _status(ledger, "Kubernetes") == "direct"
+    assert _status(ledger, "Rust") == "gap"
     row = await _row(db, gap_id)
-    assert _status(row.keyword_ledger, "Kubernetes") == "direct"
+    assert _status(row.keyword_ledger, "Rust") == "gap"
 
 
 @pytest.mark.asyncio
@@ -304,7 +327,7 @@ async def test_a_letter_generated_after_a_vault_edit_reads_and_persists_the_refr
     from applire.models.cover_letter import CoverLetterStatus, GeneratedCoverLetter
     from applire.services.cover_letter import _render_cover_letter_background
 
-    job_id, _pid, cv_id, gap_id = await _seed(db, [dict(_STALE_GAP)])
+    job_id, _pid, cv_id, gap_id = await _seed(db, [dict(_UNBACKED_CLAIM)])
     cl_id = uuid.uuid4()
     db.add(GeneratedCoverLetter(
         id=cl_id, job_analysis_id=job_id, profile_id=_pid, template="classic_german",
@@ -346,9 +369,9 @@ async def test_a_letter_generated_after_a_vault_edit_reads_and_persists_the_refr
         await _render_cover_letter_background(cl_id=cl_id, cv_id=cv_id, job_id=job_id)
 
     row = await _row(db, gap_id)
-    assert _status(row.keyword_ledger, "Kubernetes") == "direct", (
-        "a letter generated end-to-end after the vault answered a gap must persist "
-        "the refreshed ledger — the same row the Gaps screen and the CV read"
+    assert _status(row.keyword_ledger, "Rust") == "gap", (
+        "a letter generated end-to-end after the vault stopped backing a claim must "
+        "persist the refreshed ledger — the same row the Gaps screen and the CV read"
     )
 
 
@@ -426,7 +449,7 @@ async def test_a_persist_failure_still_delivers_the_corrected_ledger(db):
     from applire.services.keyword_ledger import refresh_persist_and_rescore
 
     class _Boom:
-        keyword_ledger = [dict(_STALE_GAP)]
+        keyword_ledger = [dict(_UNBACKED_CLAIM)]
 
         def __setattr__(self, name, value):
             raise RuntimeError("simulated persist failure")
@@ -436,7 +459,7 @@ async def test_a_persist_failure_still_delivers_the_corrected_ledger(db):
     ledger = await refresh_persist_and_rescore(
         _Boom(), _profile(), db_stub, seam="test"
     )
-    assert _status(ledger, "Kubernetes") == "direct"
+    assert _status(ledger, "Rust") == "gap"
 
 
 @pytest.mark.asyncio
@@ -445,12 +468,18 @@ async def test_an_unchanged_ledger_writes_nothing(db):
     ATS-report render would churn the Gaps screen's `updated_at`."""
     from applire.services.cv import _latest_keyword_ledger
 
+    from applire.services.match_score import compute_match_score_from_ledger
+
     fresh = dict(_STALE_GAP)
     fresh.update(status="direct", claimable=True,
                  evidence="Betrieb der Services auf Kubernetes verantwortet.")
-    job_id, _pid, _cid, gap_id = await _seed(db, [fresh])
-    before = (await _row(db, gap_id)).match_score
+    # A stored score that does not match its own ledger is rewritten on purpose (issue
+    # 859: the interview's turn seams write rows without the score), so the current
+    # ledger is seeded with the score it computes to.
+    score = compute_match_score_from_ledger([dict(fresh)])["match_score"]
+    job_id, _pid, _cid, gap_id = await _seed(db, [fresh], match_score=score)
     await _latest_keyword_ledger(db, job_id, profile_json=_profile())
     row = await _row(db, gap_id)
-    assert row.match_score == before
+    assert row.match_score == score
+    assert not row.requirement_breakdown, "nothing was written: the breakdown is still empty"
     assert _status(row.keyword_ledger, "Kubernetes") == "direct"

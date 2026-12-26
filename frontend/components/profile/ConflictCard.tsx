@@ -44,6 +44,24 @@ export interface ConflictCardProps {
   onConfirmMerge: (text: string) => void;
 }
 
+function LanguageTag({
+  language,
+  t,
+}: {
+  language?: "de" | "en" | null;
+  t: (key: string) => string;
+}) {
+  if (!language) return null;
+  return (
+    <span
+      data-testid={`conflict-language-${language}`}
+      className="shrink-0 rounded-full bg-white/70 px-2 py-0.5 text-xs font-semibold text-primary"
+    >
+      {t(`language.${language}`)}
+    </span>
+  );
+}
+
 export function ConflictCard({
   conflict,
   busy,
@@ -59,7 +77,12 @@ export function ConflictCard({
   const [question, setQuestion] = useState<[string, string] | null>(null);
   const [proposing, setProposing] = useState(false);
 
-  const heading = describeConflict(conflict, tHealth, tProfile).heading;
+  const isDegree = conflict.section === "education" && conflict.field === "degree";
+  // "<degree> @ <school>": the degree is what the two values below dispute.
+  const school = isDegree ? conflict.entity_label?.split(" @ ").at(-1) : null;
+  const heading = school
+    ? t("degreeHeading", { school })
+    : describeConflict(conflict, tHealth, tProfile).heading;
   const source =
     conflictSourceLabel(tProfile, conflict.incoming_source) || tHealth("conflictSourceUnknown");
   const isRoleScalar =
@@ -81,8 +104,14 @@ export function ConflictCard({
   };
 
   const label = (o: ConflictOutcome) =>
-    o === "keep_both" && isRoleScalar ? t("keepBoth") : t(`outcome.${o}`);
+    o === "keep_both" && isRoleScalar
+      ? t("keepBoth")
+      : o === "keep_both" && isDegree
+        ? t("keepBothDegree")
+        : t(`outcome.${o}`);
   const hint = (o: ConflictOutcome) => {
+    if (o === "same_two_languages") return t("outcomeHint.same_two_languages");
+    if (o === "keep_both" && isDegree) return t("keepBothDegreeHint");
     if (o === "keep_both" && isRoleScalar) return t("keepBothHint");
     // A scalar's two values replace each other; the list hints talk of points.
     return conflict.shape === "list" ? t(`outcomeHint.${o}`) : null;
@@ -105,23 +134,31 @@ export function ConflictCard({
           <p className="text-sm text-on-surface-variant">
             {conflict.shape === "list"
               ? t("conflictIntro", { source })
-              : t("conflictIntroScalar", { source })}
+              : isDegree
+                ? t("conflictIntroDegree", { source: t("quoted", { value: source }) })
+                : t("conflictIntroScalar", { source })}
           </p>
-          <div className="rounded-lg bg-surface-container px-3 py-2 text-sm text-on-surface">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-              {t("currentLabel")}
-            </p>
-            <p data-testid="conflict-card-current" className="break-words">
-              {t("quoted", { value: conflictValueText(tHealth, conflict.field, conflict.existing_value_display) })}
-            </p>
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-surface-container px-3 py-2 text-sm text-on-surface">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+                {t("currentLabel")}
+              </p>
+              <p data-testid="conflict-card-current" className="break-words">
+                {t("quoted", { value: conflictValueText(tHealth, conflict.field, conflict.existing_value_display) })}
+              </p>
+            </div>
+            <LanguageTag language={conflict.existing_language} t={t} />
           </div>
-          <div className="rounded-lg bg-surface-container px-3 py-2 text-sm text-on-surface">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
-              {t("incomingLabel", { source })}
-            </p>
-            <p data-testid="conflict-card-incoming" className="break-words">
-              {t("quoted", { value: conflictValueText(tHealth, conflict.field, conflict.incoming_value_display) })}
-            </p>
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-surface-container px-3 py-2 text-sm text-on-surface">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-on-surface-variant">
+                {t("incomingLabel", { source })}
+              </p>
+              <p data-testid="conflict-card-incoming" className="break-words">
+                {t("quoted", { value: conflictValueText(tHealth, conflict.field, conflict.incoming_value_display) })}
+              </p>
+            </div>
+            <LanguageTag language={conflict.incoming_language} t={t} />
           </div>
           {question !== null && !mergeUnavailable && (
             <div

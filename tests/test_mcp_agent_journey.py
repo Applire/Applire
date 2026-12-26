@@ -100,6 +100,10 @@ _ALLOWED_SUMMARY_KEYS = {
     # entity id stay off this payload, for the same reason the `name_divergence`
     # names do — an agent that needs them reads `get_profile_health()`.
     "matched",
+    # #889 (ADR-110, ruling R2-12): the names kept from the CV the caller just
+    # submitted: section, field, that CV's wording and its language. The stored
+    # entry's own name stays off this payload (test_r2_second_wording_t5.py).
+    "second_names",
     # #367 (ADR-054 amended 2026-09-13): the ingest's OUTCOME, stated on every
     # call so a caller branches on a field rather than on the absence of one.
     # `merged`/`gated` ride every response; `staged_id`/`hold_reason` appear

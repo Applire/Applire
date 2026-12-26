@@ -50,6 +50,7 @@ from applire.providers.llm.debug_log import llm_log_stage
 from applire.services.model_ids import ShortIdMap, ShortIdProvider
 from applire.schemas.profile import MasterProfileData
 from applire.services.profile.reconcile.attribution import enforce_attribution
+from applire.services.profile.reconcile.entity_answer import EXECUTORS, with_named_candidates
 from applire.services.profile.reconcile.position_terms import enforce_position_terms
 from applire.services.profile.reconcile.ops import (
     ADAPTER_ONLY_CONFIRMATION_FIELDS,
@@ -60,6 +61,9 @@ from applire.services.profile.reconcile.ops import (
     ReconcileOp,
     ReconcileResult,
     RequestConfirmation,
+    AddBullets,
+    SetField,
+    text_list,
 )
 from applire.services.profile.reconcile.stance import (
     demote_ops_for_denials,
@@ -208,7 +212,7 @@ async def reconcile(
     # them), so the testimony write-loss witness can report an `op_rejected`
     # item instead of the loss being visible only at DEBUG log level.
     rejected_ops: list[str] = []
-    ops = _parse_ops(data.get("ops"), rejected=rejected_ops)
+    ops = _bullet_fields_as_add_bullets(_parse_ops(data.get("ops"), rejected=rejected_ops))
     # U-1r (ADR-046 amended 2026-10-28) — a bullet conflict whose own declared
     # values do not hold is not raised; its incoming bullet goes the add_bullets
     # way (on an import, through the restatement check).
@@ -435,13 +439,10 @@ def _no_figure_asks(
     return [no_figure_confirmation(context=c) for c in contexts]
 
 
-#: The engagement sections whose ask carries an executable entity op
-#: (`session._ENGAGEMENT_OPS`), by the op name the op parser reads.
-_ENGAGEMENT_OP_NAMES = {
-    "work_experience": "upsert_work",
-    "projects": "upsert_project",
-    "volunteer_activities": "upsert_volunteer",
-}
+#: The sections whose ask carries an executable entity op, by the op name the op
+#: parser reads. The session's executor reads the same list, so what an answer can
+#: write is always guarded at park time (RULING MD-6).
+_ENGAGEMENT_OP_NAMES = {section: spec.op_name for section, spec in EXECUTORS.items()}
 
 
 async def _guard_engagement_ask(
@@ -475,7 +476,7 @@ async def _guard_engagement_ask(
     # is an existing target), else against the new entity's ref.
     held_ids = {
         e.id for e in [*profile.work_experience, *profile.projects, *profile.volunteer_activities]
-    }
+    } | {e.id for e in profile.education}
     existing = [str(i) for i in context.get("existing_ids") or [] if i]
     target = existing[0] if existing and existing[0] in held_ids else ref
     carried = context.get("pending_bullets")
@@ -512,7 +513,14 @@ async def _guard_engagement_ask(
             "reconcile: engagement ask's carried content changed by the guards "
             "(MD-6): entity=%s raised=%d", entity is not None, len(raised),
         )
-    return ask.model_copy(update={"context": context}), raised
+    ask = ask.model_copy(update={"context": context})
+    if entity is not None:
+        # The model offers words of its own; the answer that writes is one of the
+        # built options, with a key (#669). Its question stays.
+        offered = with_named_candidates({**ask.model_dump(), "options": []}, profile)
+        ask = ask.model_copy(update={
+            k: offered[k] for k in ("context", "options", "options_i18n", "option_keys")})
+    return ask, raised
 
 
 def _structured_output_schema() -> dict[str, Any] | None:
@@ -661,6 +669,21 @@ def _parse_ops(raw: Any, *, rejected: list[str] | None = None) -> list[Reconcile
             if rejected is not None:
                 rejected.append(label)
     return ops
+
+
+def _bullet_fields_as_add_bullets(ops: list[ReconcileOp]) -> list[ReconcileOp]:
+    """RULING T-4 (a) — a ``set_field`` on a bullet list means "add this line": it
+    becomes the ``add_bullets`` the guards, the restatement check and the applier
+    already read, so no line passes them unseen."""
+    out: list[ReconcileOp] = []
+    for op in ops:
+        if isinstance(op, SetField) and op.field in ("responsibilities", "achievements", "technologies", "bullets"):
+            lines = text_list(op.value)
+            if isinstance(lines, list) and lines and all(isinstance(t, str) for t in lines):
+                field = "responsibilities" if op.field == "bullets" else op.field
+                op = AddBullets(target=op.target, **{field: lines})
+        out.append(op)
+    return out
 
 
 def _parse_denials(raw: Any) -> list[str]:

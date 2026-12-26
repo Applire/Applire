@@ -1,164 +1,91 @@
-// tests/e2e/oq/upload-flow.spec.ts
-import { test, expect } from "../support/auth-fixture";
+// Copyright (C) 2026 Tobias Rosenbaum
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// The guided start, the import card and the waiting view (#887, #888), without a
+// backend: a stub that behaves like the server, whose state the pages poll.
+
 import { type Page } from "@playwright/test";
-import path from "path";
-import { fileURLToPath } from "url";
+import { test, expect } from "../support/auth-fixture";
+import { importStatus } from "../support/guided-start";
 
-/**
- * Upload Flow — OQ Tests
- *
- * Covers:
- *  - Home page renders upload form for new users
- *  - Submit button is disabled until a CV file is selected
- *  - Submitting triggers the processing overlay
- *  - After all pipeline steps complete, navigates to /flow/:id/gaps
- *  - Error state renders when the JD analysis API fails
- *
- * Uses page.route() mocks — does NOT require a running backend.
- */
+const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+const cv = (name: string) => ({ name, mimeType: "application/pdf", buffer: Buffer.from("x") });
+const comparison = (state: string) => ({
+  job_id: "job-1", flow_id: "flow-1", role_title: "Projektleitung", company_name: "Beispielwerk", state, error_code: null,
+  requirements_total: state === "ready" ? 12 : null, requirements_covered: state === "ready" ? 8 : null, requirements_open: state === "ready" ? 3 : null,
+});
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SAMPLE_CV = path.join(__dirname, "../fixtures/profiles/sample_cv.pdf");
-
-const FLOW_ID = "flow-upload-0000-0000-0000-000000000001";
-const JOB_ID = "job-upload-0000-0000-0000-000000000002";
-const GAP_ID = "gap-upload-0000-0000-0000-000000000003";
-
-const MOCK_JD_ANALYZE = { id: JOB_ID, role_title: "Senior Software Engineer" };
-const MOCK_FLOW_CREATE = { flow_id: FLOW_ID };
-const MOCK_UPLOAD = { success: true };
-const MOCK_FLOW_STATE = {
-  job_id: JOB_ID,
-  user_type: "new",
-  available_actions: {},
-  gap_summary: null,
-  job_summary: { role_title: "Senior Software Engineer" },
-};
-const MOCK_GAP_ANALYSIS = {
-  id: GAP_ID,
-  match_score: 0.78,
-  category_a: ["Python"],
-  category_b: ["Docker"],
-  category_c: ["Kubernetes"],
-  strengths: ["Python"],
-};
-const MOCK_ADVANCE = { status: "ok" };
-const MOCK_APP_CREATE = { flow_session_id: FLOW_ID };
-
-async function setupUploadMocks(page: Page) {
-  await page.route("**/api/profile/exists", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ exists: false }) })
-  );
-  await page.route("**/api/job/analyze", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_JD_ANALYZE) })
-  );
-  // When jobId is non-null the overlay calls POST /api/applications (not /api/flow)
-  await page.route("**/api/applications", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_APP_CREATE) })
-  );
-  await page.route("**/api/flow", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_FLOW_CREATE) })
-  );
-  // Async import job (E036): POST returns a handle (202), then poll until ready.
-  await page.route("**/api/profile/import-jobs", (route) =>
-    route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ import_id: "imp-1", status: "pending" }) })
-  );
-  await page.route("**/api/profile/import-jobs/*", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ready", error_code: null, result: MOCK_UPLOAD }) })
-  );
-  await page.route(`**/api/flow/${FLOW_ID}/state`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_FLOW_STATE) })
-  );
-  // Gaps page GET-cached read (after the overlay advances and navigates to /gaps).
-  await page.route(`**/api/job/${JOB_ID}/gaps`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_GAP_ANALYSIS) })
-  );
-  // Async gap-analysis job (E037 N2): the overlay POSTs a handle (202), then polls
-  // until ready. Register the poll route (more specific) before the start route.
-  await page.route(`**/api/job/${JOB_ID}/gap-jobs/*`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ gap_job_id: "gj-1", status: "ready", error_code: null, result: MOCK_GAP_ANALYSIS }) })
-  );
-  await page.route(`**/api/job/${JOB_ID}/gap-jobs`, (route) =>
-    route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ gap_job_id: "gj-1", status: "pending" }) })
-  );
-  await page.route(`**/api/flow/${FLOW_ID}/advance`, (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_ADVANCE) })
-  );
+async function server(page: Page, first: Record<string, unknown>) {
+  const s = { status: first, posts: [] as string[], bodies: [] as unknown[], onPost: (_path: string) => {} };
+  await page.route("**/api/**", (r) => {
+    const path = new URL(r.request().url()).pathname;
+    if (r.request().method() === "POST" && !path.startsWith("/api/auth")) {
+      s.posts.push(path + new URL(r.request().url()).search);
+      const type = r.request().headers()["content-type"] ?? "";
+      if (type.includes("json")) s.bodies.push(r.request().postDataJSON());
+      s.onPost(path);
+      if (path === "/api/job/analyze") return r.fulfill(json({ id: "job-1", flow_session_id: "flow-1" }));
+      if (path === "/api/profile/import-jobs") return r.fulfill(json({ import_id: "new", status: "pending" }, 202));
+      return r.fulfill(json(s.status, 202));
+    }
+    if (path === "/api/profile/import-status") return r.fulfill(json(s.status));
+    if (path === "/api/applications") return r.fulfill(json({ items: [] }));
+    if (path.endsWith("/state")) return r.fulfill(json({ flow_id: "flow-1", job_id: "job-1", current_step: "gap_analysis", available_actions: {} }));
+    return r.fallback();
+  });
+  return s;
 }
 
-test.describe("Upload flow", () => {
-  test("submit button is disabled without a CV file", async ({ page }) => {
-    await page.route("**/api/profile/exists", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ exists: false }) })
-    );
-    await page.goto("/");
-    await expect(page.getByTestId("submit-button")).toBeDisabled({ timeout: 10000 });
-  });
+test("files, posting, reading, result: every step without a reload", async ({ page }) => {
+  const s = await server(page, importStatus([], { guided_step: "files" }));
+  const files = [{ state: "read" as const }, { state: "reading" as const }];
+  s.onPost = (path) => {
+    if (path === "/api/profile/import-jobs") s.status = importStatus(files, { guided_step: "job" });
+    if (path === "/api/job/analyze") s.status = importStatus(files, { guided_step: "reading", comparisons: [comparison("waiting")] });
+  };
+  await page.goto("/");
+  await page.getByTestId("file-input").setInputFiles([cv("a.pdf"), cv("b.pdf")]);
+  await page.getByTestId("start-to-job").click();
+  await expect(page.getByTestId("start-import-line")).toContainText("1 of 2 files read.");
+  // Back on the page: the same step.
+  await page.reload();
+  await expect(page.getByTestId("start-job")).toBeVisible();
+  await page.getByTestId("jd-url-input").fill("https://example.org/job");
+  await page.getByTestId("start-compare").click();
+  await expect(page.getByTestId("import-comparison")).toContainText("starts afterwards");
+  s.status = importStatus([{ state: "read" }, { state: "read" }], { comparisons: [comparison("running")], guided_step: "reading" });
+  await expect(page.getByTestId("import-comparison")).toContainText("running", { timeout: 10_000 });
+  s.status = importStatus([{ state: "read" }, { state: "read" }], { comparisons: [comparison("ready")] });
+  await expect(page).toHaveURL(/\/flow\/flow-1\/gaps/, { timeout: 30_000 });
+  expect(s.posts).toEqual(["/api/profile/import-jobs", "/api/profile/import-jobs", "/api/job/analyze"]);
+  expect(s.bodies).toEqual([{ url: "https://example.org/job", start_workflow: true }]);
+});
 
-  test("submit button enables after uploading a CV file", async ({ page }) => {
-    await page.route("**/api/profile/exists", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ exists: false }) })
-    );
-    await page.goto("/");
-    await expect(page.getByTestId("submit-button")).toBeDisabled({ timeout: 10000 });
+test("a held and a failed file: named with the reason, answered, and the card closes", async ({ page }) => {
+  const held = { state: "question" as const, filename: "zeugnis.pdf", gate: "not_a_cv" };
+  const failed = { state: "failed" as const, filename: "scan.pdf", error_code: "ocr_unavailable" };
+  const s = await server(page, importStatus([{ state: "read" }, held, failed], { comparisons: [comparison("waiting")] }));
+  s.onPost = (path) => {
+    if (path.endsWith("/answer")) s.status = importStatus([{ state: "read" }, failed], { comparisons: [comparison("ready")] });
+    if (path.endsWith("/settle")) s.status = importStatus([{ state: "read" }], { comparisons: [comparison("ready")] });
+    if (path.endsWith("/close")) s.status = importStatus();
+  };
+  await page.goto("/dashboard");
+  const card = page.getByTestId("import-card");
+  await expect(card).toContainText("Applire didn't recognize a CV in this file.", { timeout: 30_000 });
+  await expect(card).toContainText("This file is a scan");
+  await expect(card.getByTestId("comparison-waits-for-answer")).toBeVisible();
+  await expect(card.getByTestId("import-card-close")).toHaveCount(0);
+  await card.getByTestId("file-leave-out").click();
+  await expect(card.getByTestId("comparison-ready")).toContainText("Your profile covers 8 of 12 requirements. 3 are still open.");
+  await card.getByTestId("file-go-without").click();
+  await card.getByTestId("import-card-close").click();
+  await expect(card).toHaveCount(0);
+  expect(s.bodies).toEqual([{ action: "discard" }]);
+});
 
-    await page.getByTestId("file-input").setInputFiles(SAMPLE_CV);
-
-    await expect(page.getByTestId("submit-button")).toBeEnabled({ timeout: 5000 });
-  });
-
-  test("submitting shows processing overlay and navigates to gaps page", async ({ page }) => {
-    await setupUploadMocks(page);
-    await page.goto("/");
-
-    // Switch to paste-text JD mode and fill in text
-    await page.getByRole("button", { name: "Paste Text" }).click();
-    await page.locator("textarea").fill("We are looking for a Senior Software Engineer with Python and Docker experience.");
-
-    // Upload CV
-    await page.getByTestId("file-input").setInputFiles(SAMPLE_CV);
-    await expect(page.getByTestId("submit-button")).toBeEnabled({ timeout: 5000 });
-
-    // Submit
-    await page.getByTestId("submit-button").click();
-
-    // Processing overlay should appear
-    await expect(page.getByTestId("processing-indicator")).toBeVisible({ timeout: 5000 });
-
-    // Eventually navigates to gaps page
-    await expect(page).toHaveURL(new RegExp(`/flow/${FLOW_ID}/gaps`), { timeout: 30000 });
-  });
-
-  test("shows error when JD analysis API fails", async ({ page }) => {
-    await page.route("**/api/profile/exists", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ exists: false }) })
-    );
-    await page.route("**/api/job/analyze", (route) =>
-      route.fulfill({
-        status: 500,
-        contentType: "application/json",
-        body: JSON.stringify({ detail: "LLM service unavailable" }),
-      })
-    );
-    await page.route("**/api/flow", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MOCK_FLOW_CREATE) })
-    );
-    await page.route("**/api/profile/import-jobs", (route) =>
-      route.fulfill({ status: 202, contentType: "application/json", body: JSON.stringify({ import_id: "imp-1", status: "pending" }) })
-    );
-    await page.route("**/api/profile/import-jobs/*", (route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ready", error_code: null, result: MOCK_UPLOAD }) })
-    );
-
-    await page.goto("/");
-    await page.getByRole("button", { name: "Paste Text" }).click();
-    await page.locator("textarea").fill("Some job description text.");
-    await page.getByTestId("file-input").setInputFiles(SAMPLE_CV);
-    await page.getByTestId("submit-button").click();
-
-    // Processing overlay appears then shows error
-    await expect(page.getByTestId("processing-indicator")).toBeVisible({ timeout: 5000 });
-    await expect(page.getByTestId("processing-error")).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId("processing-error")).toContainText("LLM service unavailable");
-  });
+test("the profile page shows one line while files are read", async ({ page }) => {
+  await server(page, importStatus([{ state: "read" }, { state: "reading" }]));
+  await page.goto("/profile");
+  await expect(page.getByTestId("import-line")).toContainText("1 of 2 files read.", { timeout: 30_000 });
 });

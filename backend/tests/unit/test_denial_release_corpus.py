@@ -290,13 +290,19 @@ def test_site_1_build_keyword_ledger_uses_the_release_corpus(monkeypatch):
     assert spy.calls, "build_keyword_ledger's vault corpus must be the release corpus"
 
 
-def test_site_2_reevaluate_gap_ledger_uses_the_release_corpus(monkeypatch):
+def test_site_2_reevaluate_gap_ledger_reads_no_prose_corpus_any_more(monkeypatch):
+    """Site 2 used to build a release corpus for its denial check. Since 2026-12-25
+    (issue 859) the re-evaluation reads only LISTED items and the declared denials, so
+    there is no prose corpus at this site to be wide or narrow. Pinned so a re-import of
+    either corpus is a reviewed change."""
     from applire.services import keyword_ledger as kl
 
-    spy = _Spy()
-    monkeypatch.setattr(kl, "denial_release_corpus", spy)
-    kl.reevaluate_gap_ledger_against_vault([dict(_LEDGER_ROW)], _VAULT)
-    assert spy.calls, "the strip thread's DENIAL check must read the release corpus"
+    release, wide = _Spy(), _Spy()
+    monkeypatch.setattr(kl, "denial_release_corpus", release)
+    monkeypatch.setattr(kl, "profile_literal_corpus", wide)
+    out, _changed = kl.reevaluate_gap_ledger_against_vault([dict(_LEDGER_ROW)], _VAULT)
+    assert release.calls == [] and wide.calls == []
+    assert out[0]["status"] == "gap"
 
 
 def test_site_3_assert_claimable_backed_uses_the_release_corpus(monkeypatch):
@@ -316,20 +322,16 @@ def test_site_3_assert_claimable_backed_uses_the_release_corpus(monkeypatch):
     )
 
 
-def test_site_4_the_session_upgrade_seam_cannot_reach_the_wide_corpus():
-    """`services/session.py`'s upgrade-seam thread. Its call site sits inside an
-    async interview turn against a persisted `GapAnalysis`, so the pin here is
-    structural rather than a spy: the module binds the release corpus, and the
-    wide corpus is **not bound in the module at all** — the floor site was its
-    only importer, so divergence would need a re-import a reviewer sees."""
+def test_site_4_the_session_seam_raises_nothing_and_binds_no_wide_corpus():
+    """Issue 859, ruling R2-5: the interview seam only records denials, so no corpus can
+    release a raise there. Structural pin: it never passes ``upgrade=True`` and the wide
+    corpus is not bound in the module."""
     import inspect
 
     from applire.services import session as session_mod
 
-    assert session_mod.denial_release_corpus is denial_release_corpus
     assert not hasattr(session_mod, "profile_literal_corpus")
-    src = inspect.getsource(session_mod._upgrade_ledger_for_addressed_gap)
-    assert "denial_release_corpus(" in src
+    assert "upgrade=False" in inspect.getsource(session_mod._record_denials_on_ledger)
 
 
 def test_site_5_the_agent_bridge_thread_cannot_reach_the_wide_corpus():

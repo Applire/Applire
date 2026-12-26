@@ -17,7 +17,7 @@
 
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -173,12 +173,15 @@ async def get_cl_critic_report(
 async def get_html(
     cl_id: uuid.UUID,
     request: Request,
+    edit_targets: bool = Query(
+        False, description="Mark the editable body with a data attribute (the document page's preview)."
+    ),
     db: AsyncSession = Depends(get_db),
     user: User = Depends(user_or_signed_link),
 ) -> HTMLResponse:
     try:
         # ADR-107 (DL-1): every door serves the letter whatever the review says.
-        html = await get_cover_letter_html(cl_id, db, user_id=user.id)
+        html = await get_cover_letter_html(cl_id, db, user_id=user.id, edit_targets=edit_targets)
         return HTMLResponse(
             content=html,
             headers={

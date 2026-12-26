@@ -595,6 +595,7 @@ CV_DE = TailoredCVData.model_validate(
                 "field": "Maschinenbau",
                 "start_date": "2006-10",
                 "end_date": "2011-03",
+                "bullets": ["Diplomarbeit auf Englisch über Spannvorrichtungen"],
             },
             {
                 "institution": "Hochschule Augsburg",
@@ -687,6 +688,7 @@ CV_EN = TailoredCVData.model_validate(
                 "field": "Computer Science",
                 "start_date": "2010-09",
                 "end_date": "2012-06",
+                "bullets": ["Exchange semester in Lisbon on distributed systems"],
             },
             {
                 "institution": "University of Edinburgh",

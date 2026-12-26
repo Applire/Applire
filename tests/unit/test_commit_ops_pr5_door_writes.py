@@ -280,9 +280,9 @@ async def test_agent_channel_resolve_write_survives_the_request(durable_db):
 
     async with factory() as request_session:
         created = await create_profile_review_session(request_session, provider)
-        await send_message(
-            created.session_id, created.choices[1], request_session, provider
-        )
+        # K-1: `choices` and `outcomes` name the same answers in the same order
+        take_new = created.choices[created.current_conflict.outcomes.index("take_new")]
+        await send_message(created.session_id, take_new, request_session, provider)
 
     stored = await _read_back(engine, profile_id)
     assert stored["work_experience"][0]["role"] == "Ansible Automation Engineer"

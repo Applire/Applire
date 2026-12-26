@@ -161,23 +161,22 @@ class TestConflictClusterHelpers:
         from applire.services.interview_graph import (
             conflict_question,
             interpret_conflict_answer,
+            outcome_of_choice,
         )
+        from applire.services.profile.decisions import conflict_shape
 
         q = conflict_question(
             "work_experience", "achievements", self._BULLET_OLD, self._BULLET_NEW
         )
-        keep_choice, use_choice = q["choices"]
+        outcomes = conflict_shape("work_experience", "achievements", None)[1]
+        keep_choice, use_choice = q["choices"][:2]
         # Without the offered choices this is genuinely ambiguous…
         assert interpret_conflict_answer(
             keep_choice, self._BULLET_OLD, self._BULLET_NEW
         ) == "unclear"
         # …but the caller knows what it offered.
-        assert interpret_conflict_answer(
-            keep_choice, self._BULLET_OLD, self._BULLET_NEW, choices=q["choices"]
-        ) == "existing"
-        assert interpret_conflict_answer(
-            use_choice, self._BULLET_OLD, self._BULLET_NEW, choices=q["choices"]
-        ) == "incoming"
+        assert outcome_of_choice(keep_choice, q["choices"], outcomes) == "keep_current"
+        assert outcome_of_choice(use_choice, q["choices"], outcomes) == "take_new"
 
     def test_free_text_is_left_to_the_model(self):
         from applire.services.interview_graph import (
@@ -195,10 +194,10 @@ class TestConflictClusterHelpers:
             "no idea", self._BULLET_OLD, self._BULLET_NEW, choices=q["choices"]
         ) == "unclear"
 
-    def test_a_bullet_conflict_becomes_a_two_choice_cluster(self):
+    def test_a_bullet_conflict_becomes_a_cluster_with_a_choice_per_outcome(self):
         """#218 end-to-end shape: a conflict whose `field` names a bullet list
         travels the existing channel unchanged — `_open_conflicts` shape → cluster
-        → the drawer's two buttons — with both bullet texts intact."""
+        → one choice per outcome (K-1) — with both bullet texts intact."""
         from applire.services.interview_graph import build_conflict_clusters
 
         cid = uuid.uuid4().hex[:12]
@@ -217,7 +216,7 @@ class TestConflictClusterHelpers:
         assert entry["field"] == "achievements"
         assert self._BULLET_OLD in entry["question"]
         assert self._BULLET_NEW in entry["question"]
-        assert len(entry["choices"]) == 2
+        assert len(entry["choices"]) == 4
 
 
 # ===========================================================================

@@ -69,6 +69,7 @@ UnscopedReason = Literal[
     "job-refcount",
     "migration",
     "tooling",
+    "comparison-queue",
 ]
 UNSCOPED_REASONS: frozenset[str] = frozenset(get_args(UnscopedReason))
 

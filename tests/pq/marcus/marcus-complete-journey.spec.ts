@@ -5,6 +5,7 @@ import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { startFirstApplication } from "../../support/guided-start";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -50,18 +51,8 @@ async function resetBackendState(page: Page): Promise<void> {
  */
 async function setupCompleteJourney(page: Page): Promise<string> {
   await resetBackendState(page);
-  await page.goto('/');
-  await page.waitForLoadState('load');
-
-  // Paste JD (unique token prevents flow-creation idempotency re-using a stale flow)
   const uniqueJD = `${JD_TEXT}\n\n<!-- marcus-complete-journey: ${Date.now()} -->`;
-  await page.getByTestId('jd-mode-text').click();
-  await page.getByTestId('jd-text-input').fill(uniqueJD);
-
-  // Upload CV
-  await page.getByTestId('file-input').setInputFiles(CV_PATH);
-  await expect(page.getByTestId('submit-button')).toBeEnabled();
-  await page.getByTestId('submit-button').click();
+  await startFirstApplication(page, { cv: CV_PATH, jdText: uniqueJD });
 
   // Wait for gap analysis
   await expect(page).toHaveURL(/\/flow\/.*\/gaps/, { timeout: 90000 });
@@ -77,11 +68,8 @@ async function setupCompleteJourney(page: Page): Promise<string> {
   await expect(page.getByTestId('interview-loading')).not.toBeVisible({
     timeout: 30000,
   });
-  // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-  await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-  if (await page.getByTestId('interview-intro-start').isVisible()) {
-    await page.getByTestId('interview-intro-start').click();
-  }
+  // #890: the first question stands there at once, no card before it.
+  await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
   await expect(page.getByTestId('interview-question')).toBeVisible();
 
   // Answer one question
@@ -180,12 +168,18 @@ test.describe('Marcus — Complete Journey (PQ)', () => {
     const download = page.getByTestId('document-download-btn');
     await expect(download).toBeVisible();
     await expect(download).toBeEnabled();
-    await expect(page.getByTestId('document-download-points')).toBeVisible();
+    // #892: ONE line with the count only; the notice at the click names every point.
+    const points = page.getByTestId('document-download-points');
+    await expect(points).toBeVisible();
+    await expect(points).toHaveAttribute('data-state', 'open');
+    await expect(points).toHaveAttribute('data-count', /^[1-9]\d*$/);
 
     await page.getByTestId('sidebar-tab-review').click();
-    const card = page.getByTestId('review-open-points');
-    await expect(card).toHaveAttribute('data-acknowledged', 'false', { timeout: 15000 });
-    await card.getByTestId('review-open-points-keep').click();
+    // #892: the open points are steps of the review, one at a time — "Passt so" is on the
+    // step to decide (no open-points card, no data-acknowledged).
+    const step = page.getByTestId('review-step');
+    await expect(step).toHaveAttribute('data-decide', 'true', { timeout: 15000 });
+    await step.getByTestId('review-open-points-keep').click();
     await expect(page.getByTestId('review-open-points-decided')).toBeVisible();
 
     await expect(download).toBeEnabled({ timeout: 15000 });

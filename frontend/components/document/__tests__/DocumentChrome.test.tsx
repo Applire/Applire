@@ -27,9 +27,12 @@
 
 import { render, screen, fireEvent } from "@testing-library/react";
 import { vi, describe, it, expect } from "vitest";
+import { NextIntlClientProvider } from "next-intl";
+import de from "@/messages/de.json";
 import { withIntl } from "@/lib/test-utils/with-intl";
 import { DocumentIdentityBar } from "../DocumentIdentityBar";
 import { DocumentExportFooter } from "../DocumentExportFooter";
+import { DocumentInfoBlock } from "../DocumentInfoBlock";
 import { OpenPointsInlineNotice } from "../OpenPointsAtDownload";
 import type { DownloadPoints } from "@/lib/review-groups";
 
@@ -50,8 +53,34 @@ describe("DocumentIdentityBar — the document switch and the language badge", (
 
   it("marks the active document", () => {
     render(withIntl(<DocumentIdentityBar {...BASE} activeDoc="cover-letter" />));
-    expect(screen.getByTestId("document-nav-cover-letter").getAttribute("aria-current")).toBe("page");
-    expect(screen.getByTestId("document-nav-cv").getAttribute("aria-current")).toBeNull();
+    expect(screen.getByTestId("document-nav-cover-letter").getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByTestId("document-nav-cv").getAttribute("aria-selected")).toBe("false");
+  });
+
+  // #892: CV and letter are real tabs.
+  it("is one tab stop; the arrows move the focus and open nothing; Space opens", () => {
+    render(withIntl(<DocumentIdentityBar {...BASE} />));
+    const cv = screen.getByTestId("document-nav-cv");
+    const letter = screen.getByTestId("document-nav-cover-letter");
+    expect(screen.getByRole("tablist")).toBeTruthy();
+    expect([cv.tabIndex, letter.tabIndex]).toEqual([0, -1]);
+    expect(cv.getAttribute("aria-controls")).toBe("document-frame");
+    const opened = vi.fn((e: Event) => e.preventDefault());
+    letter.addEventListener("click", opened);
+    cv.focus();
+    fireEvent.keyDown(cv, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(letter);
+    expect(opened).not.toHaveBeenCalled();
+    fireEvent.keyDown(letter, { key: " " });
+    expect(opened).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(letter, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(cv);
+    fireEvent.keyDown(cv, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(letter);
+    fireEvent.keyDown(letter, { key: "Home" });
+    expect(document.activeElement).toBe(cv);
+    fireEvent.keyDown(cv, { key: "End" });
+    expect(document.activeElement).toBe(letter);
   });
 
   // E054/US289 (JF-F-G2.2): the badge must not claim a language the generation
@@ -108,7 +137,7 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
   // a nullable tri-state control ("Standard (an|aus) / mit / ohne").
   describe("the signature override control (F-4b)", () => {
     it("renders nothing extra when no signature prop is supplied", () => {
-      render(withIntl(<DocumentExportFooter onDownloadPdf={vi.fn()} />));
+      render(withIntl(<DocumentInfoBlock matchScore={78} validity={null} />));
       expect(screen.queryByTestId("signature-override-section")).toBeNull();
     });
 
@@ -117,8 +146,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
       // LETTER's review list, never a hint on the export footer (CV or letter).
       const { container } = render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: false, kindDefaultOn: true, override: null, onChange: vi.fn() }}
           />,
         ),
@@ -132,8 +162,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
     it("marks the default option pressed when override is null", () => {
       render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: true, kindDefaultOn: true, override: null, onChange: vi.fn() }}
           />,
         ),
@@ -148,8 +179,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
     it("words the default option from the kind default — on", () => {
       render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: true, kindDefaultOn: true, override: null, onChange: vi.fn() }}
           />,
         ),
@@ -160,8 +192,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
     it("words the default option from the kind default — off", () => {
       render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: true, kindDefaultOn: false, override: null, onChange: vi.fn() }}
           />,
         ),
@@ -172,8 +205,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
     it("marks the ON option pressed when override is true", () => {
       render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: true, kindDefaultOn: false, override: true, onChange: vi.fn() }}
           />,
         ),
@@ -187,8 +221,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
     it("marks the OFF option pressed when override is false", () => {
       render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: true, kindDefaultOn: true, override: false, onChange: vi.fn() }}
           />,
         ),
@@ -200,8 +235,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
       const onChange = vi.fn();
       render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: true, kindDefaultOn: true, override: null, onChange }}
           />,
         ),
@@ -215,8 +251,9 @@ describe("DocumentExportFooter — the exports, pinned to the panel", () => {
     it("disables the three options while saving", () => {
       render(
         withIntl(
-          <DocumentExportFooter
-            onDownloadPdf={vi.fn()}
+          <DocumentInfoBlock
+            matchScore={null}
+            validity={null}
             signature={{ available: true, kindDefaultOn: true, override: null, onChange: vi.fn(), saving: true }}
           />,
         ),
@@ -241,15 +278,14 @@ describe("DocumentExportFooter — ADR-107: a download is never refused; the per
     ],
   };
 
-  it("(a) names the open points above the buttons, links to the card, and the buttons stay on", () => {
+  it("(a) says in one line how many points are open (R2-2), and the buttons stay on", () => {
     const onDownloadPdf = vi.fn();
-    const onShowPoints = vi.fn();
     render(
       withIntl(
         <DocumentExportFooter
           onDownloadPdf={onDownloadPdf}
           onDownloadDocx={vi.fn()}
-          pointsNotice={<OpenPointsInlineNotice info={OPEN} onShowPoints={onShowPoints} />}
+          pointsNotice={<OpenPointsInlineNotice info={OPEN} />}
         />,
       ),
     );
@@ -257,12 +293,9 @@ describe("DocumentExportFooter — ADR-107: a download is never refused; the per
     expect(pdf.disabled).toBe(false);
     expect((screen.getByTestId("document-download-docx-btn") as HTMLButtonElement).disabled).toBe(false);
     const notice = screen.getByTestId("document-download-points");
-    expect(notice.textContent).toContain("2 points are still open");
-    expect(notice.textContent).toContain("you can download anyway");
-    expect(screen.getByTestId("document-download-points-list").querySelectorAll("li")).toHaveLength(2);
-    expect(notice.textContent).toContain("Dein Profil belegt diese Zahl nicht.");
-    fireEvent.click(screen.getByTestId("document-download-points-show"));
-    expect(onShowPoints).toHaveBeenCalledTimes(1);
+    expect(notice.textContent).toBe("2 open points. You can still download it.");
+    // Which ones: the review tab and the notice at the click, never here.
+    expect(notice.textContent).not.toContain("Dein Profil belegt diese Zahl nicht.");
     fireEvent.click(pdf);
     expect(onDownloadPdf).toHaveBeenCalledTimes(1);
   });
@@ -294,10 +327,28 @@ describe("DocumentExportFooter — ADR-107: a download is never refused; the per
     expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it("shows the draft badge in the identity bar only with open points", () => {
-    const { rerender } = render(withIntl(<DocumentIdentityBar flowId="f" activeDoc="cv" draftOpenCount={2} />));
-    expect(screen.getByTestId("document-draft-badge").textContent).toContain("2");
-    rerender(withIntl(<DocumentIdentityBar flowId="f" activeDoc="cv" draftOpenCount={null} />));
-    expect(screen.queryByTestId("document-draft-badge")).toBeNull();
+  it("DE: the approved line, one point and several", () => {
+    const at = (count: number) => (
+      <NextIntlClientProvider locale="de" messages={de}>
+        <OpenPointsInlineNotice info={{ ...OPEN, count }} />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(at(2));
+    expect(screen.getByTestId("document-download-points").textContent).toBe("2 Punkte offen. Herunterladen geht trotzdem.");
+    rerender(at(1));
+    expect(screen.getByTestId("document-download-points").textContent).toBe("1 Punkt offen. Herunterladen geht trotzdem.");
+  });
+});
+
+describe("DocumentInfoBlock — what the header and the footer used to carry (#892)", () => {
+  it("shows match and storage date with its explanation; nothing at all without data", () => {
+    const { container, rerender } = render(
+      withIntl(<DocumentInfoBlock matchScore={57.14} validity={{ label: "Kept until 18/01/2027", level: "warning" }} />),
+    );
+    expect(screen.getByTestId("document-match-score").textContent).toContain("57%");
+    expect(screen.getByTestId("document-validity").textContent).toContain("Kept until 18/01/2027");
+    expect(screen.getByTestId("document-validity").textContent).toContain("your profile stays");
+    rerender(withIntl(<DocumentInfoBlock matchScore={null} validity={null} />));
+    expect(container.textContent).toBe("");
   });
 });

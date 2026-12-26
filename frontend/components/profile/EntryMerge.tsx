@@ -316,6 +316,7 @@ function MergeDialog({
 }) {
   const t = useTranslations("profile.entryMerge");
   const tProfile = useTranslations("profile");
+  const tHealth = useTranslations("health");
   const locale: DisplayLocale = useLocale() === "de" ? "de" : "en";
   const [target, setTarget] = useState<EntryRef | null>(initialTarget);
   const [picked, setPicked] = useState<EntryRef | null>(null);
@@ -532,6 +533,24 @@ function MergeDialog({
                       );
                     })}
                   </fieldset>
+                )}
+
+                {(preview.differences ?? []).length > 0 && (
+                  <div data-testid="entry-merge-differences">
+                    <p className="text-sm font-medium text-on-surface">{t("differencesTitle")}</p>
+                    <dl className="mt-1 space-y-2 text-sm">
+                      {preview.differences!.map((d) => (
+                        <div key={d.field} className="rounded-lg border border-outline-variant px-3 py-2">
+                          <dt className="text-xs text-on-surface-variant">
+                            {tHealth.has(`fieldLabel.${d.field}`) ? tHealth(`fieldLabel.${d.field}`) : d.field}
+                          </dt>
+                          <dd className="break-words text-on-surface">{d.target_value}</dd>
+                          <dd className="break-words text-on-surface">{d.source_value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p className="mt-1 text-xs text-on-surface-variant">{t("differencesHint")}</p>
+                  </div>
                 )}
 
                 {preview.duplicate_pairs.length > 0 && (

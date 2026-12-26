@@ -27,7 +27,9 @@ vi.mock("next/navigation", () => ({
 
 const BASE = {
   preview: <div data-testid="slot-preview">preview</div>,
-  sidebar: <div data-testid="slot-sidebar">sidebar</div>,
+  activeDoc: "cv" as const,
+  identityBar: <div data-testid="slot-tabs">tabs</div>,
+  panel: <div data-testid="slot-panel">panel</div>,
 };
 
 describe("DocumentWorkspace", () => {
@@ -37,7 +39,7 @@ describe("DocumentWorkspace", () => {
     render(withIntl(<DocumentWorkspace {...BASE} />));
     expect(screen.getByTestId("document-workspace")).toBeTruthy();
     expect(screen.getByTestId("slot-preview")).toBeTruthy();
-    expect(screen.getByTestId("slot-sidebar")).toBeTruthy();
+    expect(screen.getByTestId("slot-panel")).toBeTruthy();
   });
 
   // ADR-081 cl. 1 / US299 — #625's MECHANISM, pinned structurally.
@@ -79,31 +81,26 @@ describe("DocumentWorkspace", () => {
     });
   });
 
-  // E040/US226 — responsive layout. jsdom can't evaluate media queries, so
-  // these assert the class strings that encode the below-md/md+ behaviour.
-  describe("responsive layout classes (E040/US226)", () => {
-    it("wraps the sidebar slot in `hidden md:contents` (hidden below md, direct flex child at md+)", () => {
+  // #892 — one tree for both sizes, one frame for both documents.
+  describe("one frame (#892)", () => {
+    it("mounts every slot once and hides none of them by viewport", () => {
       render(withIntl(<DocumentWorkspace {...BASE} />));
-      const wrapper = screen.getByTestId("slot-sidebar").parentElement;
-      expect(wrapper?.className).toContain("hidden");
-      expect(wrapper?.className).toContain("md:contents");
+      for (const slot of ["slot-tabs", "slot-preview", "slot-panel"]) {
+        expect(screen.getAllByTestId(slot)).toHaveLength(1);
+        for (let el = screen.getByTestId(slot).parentElement; el; el = el.parentElement) {
+          expect(el.className.split(/\s+/)).not.toContain("hidden");
+        }
+      }
     });
 
-    it("renders the commandBar slot when supplied", () => {
-      render(
-        withIntl(
-          <DocumentWorkspace
-            {...BASE}
-            commandBar={<div data-testid="slot-commandbar">command bar</div>}
-          />,
-        ),
-      );
-      expect(screen.getByTestId("slot-commandbar")).toBeTruthy();
-    });
-
-    it("omits the commandBar slot when not supplied", () => {
-      render(withIntl(<DocumentWorkspace {...BASE} />));
-      expect(screen.queryByTestId("slot-commandbar")).toBeNull();
+    it("is the tab panel the active document tab controls", () => {
+      const { rerender } = render(withIntl(<DocumentWorkspace {...BASE} />));
+      const frame = screen.getByTestId("document-workspace");
+      expect(frame.id).toBe("document-frame");
+      expect(frame.getAttribute("role")).toBe("tabpanel");
+      expect(frame.getAttribute("aria-labelledby")).toBe("document-tab-cv");
+      rerender(withIntl(<DocumentWorkspace {...BASE} activeDoc="cover-letter" />));
+      expect(screen.getByTestId("document-workspace").getAttribute("aria-labelledby")).toBe("document-tab-cover-letter");
     });
   });
 

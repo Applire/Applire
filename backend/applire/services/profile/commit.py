@@ -269,6 +269,10 @@ def _log_embedding_staleness_once() -> None:
 #: nobody routes a release through an ordinary commit.
 UN_DENIAL_INTAKE = "un_denial"
 
+#: A clicked "Trifft nicht zu" (ADR-089 am. 2026-12-26): its denials name exactly
+#: what they rule out (``DeniedConcept.named_only``, RULING F-3).
+CLOSED_NO_INTAKE = "closed_no"
+
 
 async def create_profile_record(
     db: AsyncSession, user_id: uuid.UUID | None = None
@@ -850,6 +854,7 @@ async def commit_ops(
                 statement=grounding.text,
                 source=provenance.source,
                 when=now,
+                named_only=provenance.intake == CLOSED_NO_INTAKE,
             )
         )
     # FS-7 / G-5 (ADR-059 amended 2026-10-24) — a recorded denial the candidate's

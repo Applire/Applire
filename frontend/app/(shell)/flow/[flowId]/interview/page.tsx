@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { use } from "react";
+import { createPortal } from "react-dom";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -30,8 +31,6 @@ import { ProgressLinear } from "@/components/ui/progress";
 import { DecisionTrailReview } from "@/components/review/DecisionTrailReview";
 import { cn, displayValue } from "@/lib/utils";
 import { describeConflict } from "@/lib/conflict-display";
-import { Archive, Check, Clock, Contrast, HelpCircle, Lock, Square } from "lucide-react";
-import { TONE } from "@/components/gaps/GapClusterCard";
 import { NoWriteReceipt, NoWriteReceiptLine } from "@/components/interview/NoWriteReceipt";
 import {
   NoFigureChip,
@@ -46,23 +45,27 @@ import {
   termsBeforeGeneration,
   type PostingTermsState,
 } from "@/lib/posting-terms";
+import {
+  ClosedAnswerButtons,
+  ClosedNoReceipt,
+  type ClosedAnswer,
+  type ClosedAnswerRecorded,
+} from "@/components/interview/ClosedAnswers";
+import { TOPBAR_ACTION_SLOT_ID } from "@/components/shell/AppTopbar";
 import { ChoiceLeadIn, choiceButtonLabel } from "@/components/interview/ChoiceLeadIn";
+import { StartNotice } from "@/components/interview/StartNotice";
 import { PositionLine, SavedToLine, type QuestionPosition } from "@/components/interview/PositionLine";
 import { isPastInterview, reopenedSummarySessionId } from "@/components/interview/reopened-summary";
 import { UnsavedEditDialog } from "@/components/document/UnsavedEditDialog";
 import { useUnsavedDraftGuard, type GuardedNav } from "@/components/document/useUnsavedDraftGuard";
-import { markSeenThisSession, seenThisSession } from "@/lib/session-once";
 import { SLOW_TURN_AFTER_SECONDS, useTurnElapsed } from "@/components/interview/useSlowTurn";
 import {
   clusterView,
   openRequirementConcepts,
-  openThemeCount,
   requirementCounts,
   requirementTopics,
   type GapCluster,
   type LedgerChipEntry,
-  type MemberState,
-  type TurnClusterCoverage,
 } from "@/lib/match-utils";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
@@ -91,7 +94,13 @@ interface GapAnalysisData {
   category_c?: string[];
 }
 
-interface SessionCreateResponse {
+/** What the last no noted and can still be taken back. */
+interface ClosedNoOpen {
+  closed_no_open?: string[];
+  closed_no_requirements?: Record<string, string[]>;
+}
+
+interface SessionCreateResponse extends ClosedNoOpen {
   session_id: string;
   mode: "targeted" | "guided";
   first_question: string;
@@ -113,6 +122,8 @@ interface SessionCreateResponse {
   position?: QuestionPosition | null;
   // #856 (M-5a) — the backend's word on whether the "no figure" chip belongs under this question.
   no_figure_allowed?: boolean | null;
+  // #890 — which closed answers belong under this question.
+  closed_answers?: ClosedAnswer[] | null;
   // #856 delivery finding 9 — a session resumed while it waits on a confirmation.
   pending_confirmations?: PendingConfirmation[] | null;
   resumed: boolean;
@@ -150,7 +161,7 @@ interface PendingConfirmation {
   context?: Record<string, unknown>;
 }
 
-interface MessageResponse {
+interface MessageResponse extends ClosedNoOpen {
   complete: boolean;
   question?: string;
   gaps_remaining?: number;
@@ -158,7 +169,10 @@ interface MessageResponse {
   choice_asks?: (string | null)[] | null;
   choice_unmentioned?: string[] | null;
   no_figure_allowed?: boolean | null;
+  // #890 — which closed answers belong under this question.
+  closed_answers?: ClosedAnswer[] | null;
   no_figure_recorded?: NoFigureRecorded | null;
+  closed_answer_recorded?: ClosedAnswerRecorded | null;
   reason?: "gaps_resolved" | "user_ended" | "max_questions_reached";
   questions_asked?: number;
   gaps_resolved?: number;
@@ -168,9 +182,6 @@ interface MessageResponse {
   // issue #241 item 1 — see SessionCreateResponse; same honest anchor, per-turn.
   current_gap_id?: string | null;
   addressed_gap_ids?: string[] | null;
-  // ADR-089 contract item 4 — the record this turn wrote on the cluster it
-  // answered (coverage, open members, remaining budget).
-  cluster_coverage?: TurnClusterCoverage | null;
   // #763 — the turn stated something and wrote nothing: the receipt's reason
   // (the same item the profile's Health hub shows). Absent/null = no receipt.
   no_write_receipt?: string | null;
@@ -178,61 +189,6 @@ interface MessageResponse {
   // a question about a position was saved (read from the committed changes).
   position?: QuestionPosition | null;
   saved_to?: QuestionPosition[] | null;
-}
-
-/** One cluster-tracker row's state. `resolved` keeps its pre-ADR-089 meaning
- * for a legacy analysis (no coverage record); with a record it means COVERED —
- * a cluster the session merely moved past no longer shows a check mark. */
-type TrackerStatus =
-  | "current"
-  | "resolved"
-  | "partly_covered"
-  | "declined"
-  | "spent"
-  | "left_open"
-  | "pending";
-
-/** Decorative, aria-hidden — the status is also spoken via an sr-only label.
- * `spent`, `left_open` and `partly_covered` draw a lucide icon instead (a
- * text ◐ rendered as a barely visible sliver in the UI font). */
-/** Tracker chips — the gap card's member colours (ruling C-1), smaller. */
-const TRACKER_CHIP: Record<MemberState, string> = {
-  covered: "bg-success-container text-on-surface",
-  partial: "bg-warning-container text-on-surface",
-  gap: "bg-white border border-dashed border-teal text-on-surface",
-  declined: "bg-surface-container text-on-surface-variant line-through",
-  closed: "bg-surface-container text-on-surface-variant",
-};
-const MEMBER_ORDER: Record<MemberState, number> = { gap: 0, partial: 1, closed: 2, covered: 3, declined: 4 };
-/** Lead G — a posting term the match does not count: neutral, whatever its
- * ledger state (the gap card's TERM chip, smaller). */
-const TRACKER_TERM_CHIP = "bg-surface-container text-on-surface-variant";
-
-const TRACKER_GLYPH: Record<Exclude<TrackerStatus, "spent" | "left_open" | "partly_covered">, string> = {
-  resolved: "✓",
-  current: "►",
-  declined: "–",
-  pending: "○",
-};
-
-function trackerStatus(
-  cluster: GapCluster,
-  opts: { current: boolean; addressed: boolean; turn: TurnClusterCoverage | null },
-): TrackerStatus {
-  if (opts.current) return "current";
-  const hasRecord = opts.turn !== null || typeof cluster.coverage === "string";
-  if (!hasRecord) return opts.addressed ? "resolved" : "pending";
-  const view = clusterView(cluster, opts.turn);
-  if (view.coverage === "covered") return "resolved";
-  if (view.coverage === "declined") return "declined";
-  if (view.budgetSpent) return "spent";
-  // Ruling K-1/K-1e — the tracker keeps every cluster; one the candidate left
-  // open on the gaps page is marked, never asked.
-  if (view.leftOpen) return "left_open";
-  if (view.coverage === "partly_covered" && (opts.addressed || view.asked > 0 || opts.turn)) {
-    return "partly_covered";
-  }
-  return "pending";
 }
 
 interface Message {
@@ -281,6 +237,8 @@ const ANSWER_NOT_SAVED = "answer_not_saved";
 const ANSWER_IS_OPENING = "answer_is_opening";
 /** #856 — the chip was sent on a turn that is not a gap question. */
 const NO_FIGURE_NOT_OFFERED = "no_figure_not_offered";
+/** #890 — the question on screen is no longer the one the click answers. */
+const QUESTION_CHANGED = "question_changed";
 
 /** A failed turn carrying its parsed error, so the catch below can tell
  * "not saved — the text goes back into the composer" from any other failure. */
@@ -300,7 +258,7 @@ async function parseApiError(res: Response): Promise<ApiErrorInfo> {
     if (detail && typeof detail === "object" && !Array.isArray(detail) && typeof detail.error_code === "string") {
       code = detail.error_code;
     }    // #856 — the refusal of the chip on a non-gap turn: a bare string detail.
-    if (detail === NO_FIGURE_NOT_OFFERED) code = NO_FIGURE_NOT_OFFERED;
+    if (detail === NO_FIGURE_NOT_OFFERED || detail === QUESTION_CHANGED) code = detail;
   } catch {
     // No body / invalid JSON — fall back to status-only classification below.
   }
@@ -312,6 +270,7 @@ function translateError(info: ApiErrorInfo, t: ReturnType<typeof useTranslations
   // R2-13 (P-1) — the answer reached the server but could not be merged into
   // the profile; nothing was saved and no follow-up was asked.
   if (info.code === ANSWER_NOT_SAVED) return t("answerNotSaved");
+  if (info.code === QUESTION_CHANGED) return t("questionChanged");
   if (info.code === ANSWER_IS_OPENING) return t("answerIsOpening");
   switch (info.status) {
     case 504: return t("http504");
@@ -327,7 +286,10 @@ function getReasonLabel(
   reason: string,
   t: ReturnType<typeof useTranslations>,
   openCount: number,
+  skipped: boolean,
 ): string {
+  // #890 — a skipped topic was not talked through: the headline says only that it is over.
+  if (skipped && reason === "gaps_resolved" && openCount > 0) return t("reasonWithSkipped");
   // R2-10 (lead G hunk): "gaps_resolved" means the PLAN of topics is walked,
   // not that every requirement is shown — the headline names the topics, and
   // only an empty open count may say nothing is open (round 2: "Gaps Closed!"
@@ -395,85 +357,6 @@ function ScoreGauge({
       <p className="text-xs font-semibold text-on-surface font-body text-center">{label}</p>
       {note && <p className="-mt-1 text-xs text-on-surface-variant font-body text-center">{note}</p>}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Interview intro (#789 "drops straight into Q1", mock F1-1 c, COPY.md §C)
-// ---------------------------------------------------------------------------
-
-function InterviewIntro({
-  roleTitle,
-  openCount,
-  typicalQuestions,
-  onStart,
-  onBack,
-}: {
-  roleTitle: string | null;
-  openCount: number;
-  typicalQuestions: number | null;
-  onStart: () => void;
-  onBack: () => void;
-}) {
-  const t = useTranslations("interview");
-  const rows: { icon: React.ReactNode; title: string; body: string }[] = [
-    {
-      icon: <HelpCircle aria-hidden="true" className="h-4 w-4" />,
-      title: t("introWhyTitle"),
-      body:
-        openCount > 0 ? t("introWhyBody", { count: openCount }) : t("introWhyBodyNoneOpen"),
-    },
-    {
-      icon: <Clock aria-hidden="true" className="h-4 w-4" />,
-      title: t("introHowLongTitle"),
-      body: typicalQuestions
-        ? t("introHowLongBody", { count: typicalQuestions })
-        : t("introHowLongBodyNoEstimate"),
-    },
-    {
-      icon: <Square aria-hidden="true" className="h-4 w-4" />,
-      title: t("introStopTitle"),
-      body: t("introStopBody"),
-    },
-    {
-      icon: <Check aria-hidden="true" className="h-4 w-4" />,
-      title: t("introHonestTitle"),
-      body: t("introHonestBody"),
-    },
-  ];
-  return (
-    <Card data-testid="interview-intro" className="p-6 md:p-7">
-      <p className="text-[11px] font-bold uppercase tracking-wide text-on-surface-variant">
-        {roleTitle ? t("introEyebrowRole", { role: roleTitle }) : t("introEyebrow")}
-      </p>
-      <h2 className="font-heading text-xl font-bold text-on-surface mt-1 mb-5">{t("introTitle")}</h2>
-      <ul className="space-y-4 mb-6">
-        {rows.map((row) => (
-          <li key={row.title} className="flex gap-3">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary-container text-primary">
-              {row.icon}
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-on-surface">{row.title}</p>
-              <p className="text-sm text-on-surface-variant">{row.body}</p>
-            </div>
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-3">
-        <Button data-testid="interview-intro-start" size="lg" onClick={onStart}>
-          {t("introStart")}
-        </Button>
-        <button
-          type="button"
-          data-testid="interview-intro-back"
-          onClick={onBack}
-          className="text-sm text-on-surface-variant underline hover:no-underline"
-        >
-          {t("introBack")}
-        </button>
-      </div>
-    </Card>
   );
 }
 
@@ -614,22 +497,15 @@ export default function InterviewPage({
   const { flowId } = use(params);
   const router = useRouter();
   const t = useTranslations("interview");
-  const tGaps = useTranslations("gaps");
   const tErrors = useTranslations("errors");
   const tCommon = useTranslations("common");
-  const chatEndRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const [flowState, setFlowState] = useState<FlowState | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [estimatedQuestions, setEstimatedQuestions] = useState(5);
-  // #789 "drops straight into Q1" — the soft question estimate the intro
-  // names ("about N questions"); `estimatedQuestions` holds the hard ceiling.
-  const [typicalQuestions, setTypicalQuestions] = useState<number | null>(null);
-  // The intro card before the first question (mock F1-1 c): a fresh session
-  // only — a resumed session (or one past Q1) goes straight to its question.
-  const [introOpen, setIntroOpen] = useState(false);
   const [questionsAsked, setQuestionsAsked] = useState(1);
   const [resumed, setResumed] = useState(false);
   const [showResumeBanner, setShowResumeBanner] = useState(false);
@@ -669,6 +545,8 @@ export default function InterviewPage({
   // is a draft: the sidebar, the back button and a reload ask first, the same
   // guard the section editor has.
   const [pendingNav, setPendingNav] = useState<GuardedNav | null>(null);
+  // RULING F-7 — ending the questions drops a typed answer too: the same question.
+  const [endAsked, setEndAsked] = useState(false);
   const draftGuard = useUnsavedDraftGuard(
     answer.trim().length > 0 && !completion,
     (nav) => setPendingNav(nav),
@@ -678,9 +556,10 @@ export default function InterviewPage({
   const [gapAnalysis, setGapAnalysis] = useState<GapAnalysisData | null>(null);
   const [resolvedClusterIds, setResolvedClusterIds] = useState<Set<string>>(new Set());
   const [currentClusterId, setCurrentClusterId] = useState<string | null>(null);
-  // ADR-089 — the record each turn wrote, per cluster, over the analysis the
-  // page loaded (so the tracker shows "partly covered", not a check mark).
-  const [turnCoverage, setTurnCoverage] = useState<Record<string, TurnClusterCoverage>>({});
+  // #890 — the topics this session walks, fixed when it opens ("Thema 1 von 4"):
+  // one already settled on the gaps page is not counted, and the numbers do not
+  // move when an answer settles one.
+  const [walkedTopicIds, setWalkedTopicIds] = useState<string[] | null>(null);
   const [choices, setChoices] = useState<string[] | null>(null);
   const [choiceAsks, setChoiceAsks] = useState<(string | null)[] | null>(null);
   const [choiceUnmentioned, setChoiceUnmentioned] = useState<string[] | null>(null);
@@ -690,9 +569,21 @@ export default function InterviewPage({
   const [lastNoFigure, setLastNoFigure] = useState<NoFigureRecorded | null>(null);
   // TF-9 — where the last answer to a question about a position was saved.
   const [lastSavedTo, setLastSavedTo] = useState<QuestionPosition[] | null>(null);
-  const [matchScore, setMatchScore] = useState<number | null>(null);
+  // #890 — "Trifft nicht zu" / "Überspringen", as the backend offers them; what
+  // the last click noted, until the next answer.
+  const [closedAnswers, setClosedAnswers] = useState<ClosedAnswer[]>([]);
+  const [skippedOne, setSkippedOne] = useState(false);
+  const [lastClosedNo, setLastClosedNo] = useState<string[] | null>(null);
+  const [closedRequirements, setClosedRequirements] = useState<Record<string, string[]>>({});
+  // A clicked no that is taken back whole was no answer; one in words still was.
+  const [noWasClicked, setNoWasClicked] = useState(false);
+  // "Ich bin fertig" sits in the top bar; without that bar it stays on the page.
+  const [actionSlot, setActionSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setActionSlot(document.getElementById(TOPBAR_ACTION_SLOT_ID)), []);
   // 783:195 — the finished interview's session, when the page is reopened later.
   const [reopenedSessionId, setReopenedSessionId] = useState<string | null>(null);
+  // Counts what was taken back after the end: the summary below is read again.
+  const [takenBackCount, setTakenBackCount] = useState(0);
 
   // #256 — extracted from the mount effect so the "couldn't start the
   // interview" screen below can call it again from a Retry button. Before
@@ -713,6 +604,14 @@ export default function InterviewPage({
       const reopened = reopenedSummarySessionId(fs);
       if (reopened) {
         setReopenedSessionId(reopened);
+        // #890 — what the last "Trifft nicht zu" noted can still be taken back.
+        fetch(`${API_BASE}/api/session/${reopened}`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((s: ClosedNoOpen | null) => {
+            setClosedRequirements(s?.closed_no_requirements ?? {});
+            if (s?.closed_no_open?.length) setLastClosedNo(s.closed_no_open);
+          })
+          .catch(() => {});
         return;
       }
       if (isPastInterview(fs)) {
@@ -726,10 +625,7 @@ export default function InterviewPage({
       fetch(`${API_BASE}/api/job/${fs.job_id}/gaps`)
         .then((r) => (r.ok ? r.json() : null))
         .then((data: GapAnalysisData | null) => {
-          if (data) {
-            setGapAnalysis(data);
-            setMatchScore(data.match_score);
-          }
+          if (data) setGapAnalysis(data);
         })
         .catch(() => {});
 
@@ -755,15 +651,6 @@ export default function InterviewPage({
       // "~7" midpoint estimate so "Question X of …" cannot be honestly
       // overshot by a session that legitimately runs to the true ceiling.
       setEstimatedQuestions(sessionData.hard_ceiling || sessionData.estimated_questions || 5);
-      setTypicalQuestions(sessionData.estimated_questions || null);
-      // F13 — the intro is shown once per interview session in this browser
-      // session: a reload after "Erste Frage zeigen" (nothing answered yet, so
-      // the server does not call it resumed) lands on the current question.
-      setIntroOpen(
-        !sessionData.resumed &&
-          (sessionData.questions_asked ?? 1) <= 1 &&
-          !seenThisSession("interview-intro", sessionData.session_id),
-      );
       setMessages([
         {
           role: "assistant",
@@ -775,6 +662,9 @@ export default function InterviewPage({
       setChoiceAsks(sessionData.choice_asks ?? null);
       setChoiceUnmentioned(sessionData.choice_unmentioned ?? null);
       setNoFigureAllowed(sessionData.no_figure_allowed === true);
+      setClosedAnswers(sessionData.closed_answers ?? []);
+      setClosedRequirements(sessionData.closed_no_requirements ?? {});
+      setLastClosedNo(sessionData.closed_no_open?.length ? sessionData.closed_no_open : null);
       setNoFigureOn(false);
       // #856 delivery finding 9 — after a reload the waiting confirmation is a card
       // again, never its options as editable answer ideas.
@@ -860,12 +750,27 @@ export default function InterviewPage({
   }, [gapAnalysis, currentClusterId]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, sending]);
+    if (walkedTopicIds !== null || !gapAnalysis || !sessionId) return;
+    setWalkedTopicIds(
+      requirementTopics(gapAnalysis.gap_clusters)
+        .filter((c) => c.id === currentClusterId || resolvedClusterIds.has(c.id) || clusterView(c).askable)
+        .map((c) => c.id),
+    );
+  }, [walkedTopicIds, gapAnalysis, sessionId, currentClusterId, resolvedClusterIds]);
 
-  async function sendAnswer(messageOverride?: string) {
-    const userMsg = (messageOverride ?? answer).trim();
-    if (!sessionId || !userMsg || sending) return;
+  // The next question starts at the top of the page, with what became of the last
+  // answer above it. Scrolling to the end hid the question's first line on a phone.
+  // Two boxes scroll here (the shell's <main>, the left column on a wide screen).
+  useEffect(() => {
+    if (messages.length <= 1) return;
+    for (let el = headerRef.current?.parentElement; el; el = el.parentElement) {
+      if (el.scrollTop > 0) el.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, [messages]);
+
+  async function sendAnswer(messageOverride?: string, closed?: ClosedAnswer) {
+    const userMsg = closed ? "" : (messageOverride ?? answer).trim();
+    if (!sessionId || (!userMsg && !closed) || sending) return;
 
     setAnswer("");
     setError("");
@@ -880,13 +785,27 @@ export default function InterviewPage({
     const sendNoFigure = noFigureOn && noFigureAllowed;
     setNoFigureOn(false);
     setLastNoFigure(null);
-    setMessages((prev) => [...prev, { role: "user", content: userMsg }]);
+    setLastClosedNo(null);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: closed ? t(closed === "skip" ? "skippedInHistory" : "doesNotApply") : userMsg },
+    ]);
 
     try {
       const res = await fetch(`${API_BASE}/api/session/${sessionId}/message`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(sendNoFigure ? { message: userMsg, no_figure: true } : { message: userMsg }),
+        body: JSON.stringify(
+          closed
+            ? {
+                closed_answer: closed,
+                // The question this click answers: a second click cannot answer the next one.
+                question: messages.filter((m) => m.role === "assistant").at(-1)?.content,
+              }
+            : sendNoFigure
+              ? { message: userMsg, no_figure: true }
+              : { message: userMsg },
+        ),
       });
       if (!res.ok) {
         const info = await parseApiError(res);
@@ -902,6 +821,23 @@ export default function InterviewPage({
         );
       }
       setNoFigureAllowed(!data.complete && data.no_figure_allowed === true);
+      setClosedAnswers(data.complete ? [] : data.closed_answers ?? []);
+      if (closed === "skip") setSkippedOne(true);
+      setClosedRequirements(data.closed_no_requirements ?? {});
+      // RULING F-3 — a no in the person's own words closed these requirements.
+      if (data.closed_no_open?.length) setLastClosedNo(data.closed_no_open);
+      const noted = data.closed_answer_recorded?.concepts ?? [];
+      setNoWasClicked(noted.length > 0);
+      if (noted.length > 0) {
+        setLastClosedNo(noted);
+        setMessages((prev) =>
+          prev.map((m, i) =>
+            i === prev.length - 1 && m.role === "user"
+              ? { ...m, content: t("doesNotApplyInHistory", { concepts: noted.join(", ") }) }
+              : m,
+          ),
+        );
+      }
 
       if (data.no_write_receipt) {
         const reason = data.no_write_receipt;
@@ -917,11 +853,6 @@ export default function InterviewPage({
         setMessages((prev) =>
           prev.map((m, i) => (i === prev.length - 1 && m.role === "user" ? { ...m, savedTo } : m)),
         );
-      }
-
-      const cc = data.cluster_coverage;
-      if (cc?.cluster_id) {
-        setTurnCoverage((prev) => ({ ...prev, [cc.cluster_id]: cc }));
       }
 
       if (data.complete) {
@@ -984,10 +915,6 @@ export default function InterviewPage({
           setCurrentClusterId(data.current_gap_id);
         }
 
-        // #789 — the sidebar ring shows the MATCH value of the analysis the
-        // page loaded; a turn's `completeness_score` is profile completeness
-        // (a different number, and null on a non-final turn), so it never
-        // lands on this ring.
       }
     } catch (e: unknown) {
       // #256 — the backend confirmed a failed turn never partially commits
@@ -1005,7 +932,8 @@ export default function InterviewPage({
         setAnswer((current) => (current.trim() ? current : userMsg));
         setRetryMessage(null);
         textareaRef.current?.focus();
-      } else {
+      } else if (!closed) {
+        // A closed answer needs no retry button: its own button is still there.
         setRetryMessage(userMsg);
       }
       setError(e instanceof Error ? e.message : tErrors("failedToStart"));
@@ -1062,9 +990,9 @@ export default function InterviewPage({
   // row's open requirements (the ledger, re-read after every turn).
   const openCount = requirementCounts(gapAnalysis).open;
   const openRequirementNames = openRequirementConcepts(gapAnalysis);
-  const themeCount = openThemeCount(gapAnalysis?.gap_clusters);
   const currentClusterLabel =
     (currentClusterId && gapAnalysis?.gap_clusters.find((c) => c.id === currentClusterId)?.label) || null;
+  const topicNumber = currentClusterId ? (walkedTopicIds?.indexOf(currentClusterId) ?? -1) + 1 : 0;
   // Progress by topic, not by the hard question ceiling ("1 of up to 18"):
   // the share of the page's topics this session has moved past.
   // R2-10 (lead G hunk): a cluster of posting terms only is not a topic.
@@ -1135,8 +1063,21 @@ export default function InterviewPage({
           <p className="text-sm text-gray-500 font-body mb-6 text-center">
             {t("reopenedSummaryLead")}
           </p>
+          {lastClosedNo && (
+            <ClosedNoReceipt
+              sessionId={reopenedSessionId}
+              concepts={lastClosedNo}
+              requirements={closedRequirements}
+              onTakenBack={() => setTakenBackCount((n) => n + 1)}
+            />
+          )}
           <div className="mb-8" data-testid="interview-summary-section">
-            <DecisionTrailReview mode="interview" sessionId={reopenedSessionId} onFix={() => router.push("/profile")} />
+            <DecisionTrailReview
+              key={takenBackCount}
+              mode="interview"
+              sessionId={reopenedSessionId}
+              onFix={() => router.push("/profile")}
+            />
           </div>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
             <Button
@@ -1175,6 +1116,25 @@ export default function InterviewPage({
               <SavedToLine positions={lastSavedTo} live className="mb-3 px-1" />
             </div>
           )}
+          {lastClosedNo && sessionId && (
+            <div className="text-left">
+              <ClosedNoReceipt
+                sessionId={sessionId}
+                concepts={lastClosedNo}
+                requirements={closedRequirements}
+                onTakenBack={(whole) => {
+                  // RULING F-2 — everything below tells what is recorded now.
+                  setTakenBackCount((n) => n + 1);
+                  setSkippedOne(true);
+                  if (whole && noWasClicked) {
+                    setCompletion((c) => c && { ...c, questions_asked: Math.max(0, c.questions_asked - 1) });
+                  }
+                  void refreshGapAnalysis();
+                  void refreshProfileCompleteness();
+                }}
+              />
+            </div>
+          )}
           {lastReceipt && (
             <div className="text-left">
               <NoWriteReceipt answer={lastReceipt.answer} reason={lastReceipt.reason} />
@@ -1193,7 +1153,7 @@ export default function InterviewPage({
               )}
             </div>
             <h2 className="font-heading text-2xl font-bold text-neutral-dark mb-2">
-              {getReasonLabel(completion.reason, t, openCount)}
+              {getReasonLabel(completion.reason, t, openCount, skippedOne)}
             </h2>
             <p className="text-sm text-gray-500 font-body">
               {completion.reason === "gaps_resolved"
@@ -1244,7 +1204,12 @@ export default function InterviewPage({
 
           {/* What we added from your answers — before generation (ADR-040, US148 / JF-M-5.2) */}
           <div className="mb-8" data-testid="interview-summary-section">
-            <DecisionTrailReview mode="interview" sessionId={sessionId} onFix={() => router.push("/profile")} />
+            <DecisionTrailReview
+              key={takenBackCount}
+              mode="interview"
+              sessionId={sessionId}
+              onFix={() => router.push("/profile")}
+            />
           </div>
 
           {/* Sorbet WP-Q10 (ruling Q7-2): between the summary and the CV button,
@@ -1287,7 +1252,7 @@ export default function InterviewPage({
   }
 
   // -------------------------------------------------------------------------
-  // Interview screen (19.1) — split-screen layout
+  // Interview screen (19.1) — one column (#890)
   // -------------------------------------------------------------------------
 
   const currentAssistant = messages.filter((m) => m.role === "assistant").at(-1);
@@ -1295,24 +1260,21 @@ export default function InterviewPage({
   const currentPosition = currentAssistant?.position ?? null;
   const exchangeCount = messages.length - 1;
 
-  return (
-    <div data-testid="interview-page" className="min-h-screen bg-gray-50">
-      {/* Mobile sticky header pill */}
-      <div className="md:hidden sticky top-0 z-10 bg-white border-b border-gray-200 px-4 py-2 flex items-center justify-between">
-        <span className="text-xs font-medium text-neutral-dark truncate max-w-[60%]">
-          {currentClusterId
-            ? (gapAnalysis?.gap_clusters.find((c) => c.id === currentClusterId)?.label ?? t("loading"))
-            : t("loading")}
-        </span>
-        {matchScore !== null && (
-          // eslint-disable-next-line formatjs/no-literal-string-in-jsx
-          <span className="text-xs font-semibold text-teal">{Math.round(matchScore * 100)}%</span>
-        )}
-      </div>
+  const doneButton = (
+    <button
+      data-testid="done-button"
+      className="inline-flex min-h-[44px] items-center whitespace-nowrap text-[13px] font-medium text-teal underline underline-offset-[3px] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+      onClick={() => setShowDoneConfirm(true)}
+      disabled={sending}
+      type="button"
+    >
+      {t("iAmDone")}
+    </button>
+  );
 
-      <div className="flex flex-col md:flex-row min-h-screen md:h-screen">
-        {/* LEFT PANEL — 65% */}
-        <div className="flex-1 md:w-[65%] overflow-y-auto p-4 md:p-8">
+  return (
+    <div data-testid="interview-page" className="mx-auto w-full max-w-[760px] md:px-6">
+      {actionSlot ? createPortal(doneButton, actionSlot) : <div className="flex justify-end">{doneButton}</div>}
           {/* Resume banner (19.5) */}
           {showResumeBanner && (
             <div data-testid="resume-banner" className="mb-4 flex items-center justify-between px-4 py-3 rounded-lg bg-teal/10 border border-teal/30">
@@ -1333,31 +1295,16 @@ export default function InterviewPage({
             </div>
           )}
 
-          {introOpen ? (
-            <InterviewIntro
-              roleTitle={flowState?.job_summary?.role_title ?? null}
-              openCount={openCount}
-              typicalQuestions={typicalQuestions}
-              onStart={() => {
-                setIntroOpen(false);
-                markSeenThisSession("interview-intro", sessionId);
-                // The question is already loaded behind the intro.
-                requestAnimationFrame(() => textareaRef.current?.focus());
-              }}
-              onBack={() => router.push(`/flow/${flowId}/gaps`)}
-            />
-          ) : (
-          <>
           {/* Header — #789: one number (open requirements, ruling F1-2) and
               the topic being asked, instead of "Frage 1 von bis zu 18" and a
               fourth gap count. */}
-          <div className="mb-4" data-testid="interview-header">
-            <div className="flex items-start justify-between gap-3 mb-1">
-              <p className="text-xs font-medium text-on-surface-variant font-body min-w-0">
+          <div ref={headerRef} className="mb-4" data-testid="interview-header">
+            <div className="mb-2 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+              <p className="text-[13px] text-on-surface-variant font-body min-w-0">
                 {/* 787:215 — a profile check (a confirmation) is not gap elicitation:
                     `questions_asked` does not move for it (RULING 787:L7), so it
                     gets its own label instead of repeating "Frage N". */}
-                <span data-testid="interview-question-number">
+                <span data-testid="interview-question-number" className="font-bold text-on-surface">
                   {pendingConfirmations.length > 0
                     ? t("confirmationLabel")
                     : t("questionNumber", { current: questionsAsked })}
@@ -1367,13 +1314,19 @@ export default function InterviewPage({
                     {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx */}
                     <span aria-hidden="true">{" · "}</span>
                     <span data-testid="interview-current-topic">
-                      {t("currentTopic", { label: currentClusterLabel })}
+                      {topicNumber > 0
+                        ? t("currentTopicOf", {
+                            current: topicNumber,
+                            total: walkedTopicIds?.length ?? 0,
+                            label: currentClusterLabel,
+                          })
+                        : t("currentTopic", { label: currentClusterLabel })}
                     </span>
                   </>
                 )}
               </p>
               {gapAnalysis && (
-                <p data-testid="interview-open-count" className="shrink-0 text-xs font-semibold text-primary font-body">
+                <p data-testid="interview-open-count" className="shrink-0 text-[13px] text-on-surface-variant font-body">
                   {t("openRequirements", { count: openCount })}
                 </p>
               )}
@@ -1381,15 +1334,27 @@ export default function InterviewPage({
             <ProgressLinear value={progressPct} className="h-1.5" />
           </div>
 
+          {/* The key closes the details with the first answer: the next question is the point then. */}
+          <StartNotice key={messages.length > 1 ? "later" : "first"} compact={resumed || messages.length > 1} />
+
           {/* #763 — what became of the last answer, before the next question. */}
           {lastNoFigure && (
             <NoFigureReceiptLine receipt={lastNoFigure} live className="mb-3 px-1" />
           )}
           {lastSavedTo && <SavedToLine positions={lastSavedTo} live className="mb-3 px-1" />}
+          {lastClosedNo && sessionId && (
+            <ClosedNoReceipt
+              sessionId={sessionId}
+              concepts={lastClosedNo}
+              requirements={closedRequirements}
+              busy={sending}
+              onTakenBack={() => void refreshGapAnalysis()}
+            />
+          )}
           {lastReceipt && <NoWriteReceipt answer={lastReceipt.answer} reason={lastReceipt.reason} />}
 
           {/* Question card */}
-          <Card data-testid="question-card" className="p-6 mb-4 border-l-4 border-l-primary">
+          <Card data-testid="question-card" className="mb-4 border border-outline-variant p-4 shadow-none md:p-6">
             {/* Cultural sensitivity badge (19.8) */}
             {isCategoryB && (
               <div data-testid="cultural-sensitivity-badge" className="flex items-center gap-2 mb-3 px-3 py-2 rounded-md bg-teal/10 border border-teal/20">
@@ -1425,47 +1390,6 @@ export default function InterviewPage({
                 onChoose={(option) => void sendAnswer(option)}
               />
             )}
-          </Card>
-
-          {/* Message history (collapsed, scrollable) */}
-          {messages.length > 2 && (
-            <details className="mb-4">
-              <summary className="cursor-pointer text-xs text-teal hover:underline mb-2">
-                {t("viewHistory", { count: exchangeCount })}
-              </summary>
-              <div className="max-h-48 overflow-y-auto space-y-2 px-1 py-2">
-                {messages.slice(0, -1).map((msg, i) => (
-                  <div key={i}>
-                    {msg.role === "assistant" && msg.position && (
-                      <PositionLine position={msg.position} className="mb-1 max-w-[85%]" />
-                    )}
-                    <div
-                      className={cn(
-                        "max-w-[85%] rounded-xl px-3 py-2 text-sm",
-                        msg.role === "user"
-                          ? "ml-auto bg-primary text-white rounded-br-sm"
-                          : "bg-gray-100 text-neutral-dark rounded-bl-sm",
-                      )}
-                    >
-                      {msg.content}
-                    </div>
-                    {msg.role === "user" && msg.noFigure && (
-                      <NoFigureReceiptLine receipt={msg.noFigure} className="ml-auto mt-1 max-w-[85%] text-right" />
-                    )}
-                    {msg.role === "user" && msg.savedTo && (
-                      <SavedToLine positions={msg.savedTo} className="ml-auto mt-1 max-w-[85%] justify-end text-right" />
-                    )}
-                    {msg.role === "user" && msg.receipt && (
-                      <NoWriteReceiptLine
-                        reason={msg.receipt}
-                        className="ml-auto mt-1 max-w-[85%] justify-end text-right"
-                      />
-                    )}
-                  </div>
-                ))}
-              </div>
-            </details>
-          )}
 
           {/* Error (#256) — a failed turn's translated message, plus a Retry
               affordance that re-sends the exact same answer (the backend
@@ -1502,7 +1426,8 @@ export default function InterviewPage({
                   : t("endConfirm")}
               </p>
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => void sendAnswer("done")}>
+                <Button size="sm" variant="outline" onClick={() => (answer.trim() ? setEndAsked(true) : void sendAnswer("done"))}
+                >
                   {t("endInterview")}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => setShowDoneConfirm(false)}>
@@ -1548,17 +1473,21 @@ export default function InterviewPage({
           )}
 
           {/* Input area */}
-          <div className="bg-white rounded-xl border border-gray-200 p-3 shadow-sm mt-4">
+          <div className="mt-4">
+            <label htmlFor="interview-answer" className="mb-1.5 block text-[13px] font-semibold text-on-surface">
+              {t("answerLabel")}
+            </label>
             <textarea
+              id="interview-answer"
               data-testid="answer-textarea"
               ref={textareaRef}
+              aria-describedby="interview-answer-keys"
               className={cn(
-                "w-full resize-none font-body text-sm text-neutral-dark placeholder-gray-400",
-                "border border-gray-200 rounded-lg px-3 py-2 min-h-[120px]",
+                "block w-full resize-y rounded-xl border border-gray-400 bg-white px-3.5 py-2.5 font-body text-sm leading-normal text-on-surface placeholder-gray-500",
                 "focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary",
                 "disabled:opacity-50 disabled:cursor-not-allowed transition-colors",
               )}
-              placeholder={t("placeholder")}
+              placeholder={t("answerPlaceholder")}
               value={answer}
               onChange={(e) => setAnswer(e.target.value)}
               onKeyDown={(e) => {
@@ -1570,35 +1499,32 @@ export default function InterviewPage({
               disabled={sending}
               rows={3}
             />
-            <div className="flex flex-wrap items-center justify-between gap-y-2 mt-2">
-              <button
-                data-testid="done-button"
-                className={cn(
-                  "text-xs text-gray-400 hover:text-gray-600 transition-colors",
-                  "disabled:opacity-30 disabled:cursor-not-allowed",
-                )}
-                onClick={() => setShowDoneConfirm(true)}
-                disabled={sending}
-                type="button"
-              >
-                {t("iAmDone")}
-              </button>
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {noFigureAllowed && (
-                  <NoFigureChip pressed={noFigureOn} onToggle={() => setNoFigureOn((v) => !v)} disabled={sending} />
-                )}
-                {sending && (
-                  <div className="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full" />
-                )}
-                <Button
-                  data-testid="send-button"
-                  size="sm"
-                  onClick={() => void sendAnswer()}
-                  disabled={!answer.trim() || sending}
-                >
-                  {tCommon("send")}
-                </Button>
+            <p id="interview-answer-keys" className="mt-1 text-xs text-on-surface-variant">
+              {t("answerKeys")}
+            </p>
+            {noFigureAllowed && (
+              <div className="mt-3 flex">
+                <NoFigureChip pressed={noFigureOn} onToggle={() => setNoFigureOn((v) => !v)} disabled={sending} />
               </div>
+            )}
+            <div className="mt-3 flex flex-col gap-x-5 gap-y-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <Button
+                data-testid="send-button"
+                size="lg"
+                className="h-12 w-full px-6 text-sm sm:w-auto"
+                onClick={() => void sendAnswer()}
+                disabled={!answer.trim() || sending}
+              >
+                {t("sendAnswer")}
+              </Button>
+              {sending && (
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              )}
+              <ClosedAnswerButtons
+                offered={closedAnswers}
+                disabled={sending || answer.trim().length > 0}
+                onAnswer={(closed) => void sendAnswer(undefined, closed)}
+              />
             </div>
           </div>
           {sending && turnElapsed >= SLOW_TURN_AFTER_SECONDS && (
@@ -1610,168 +1536,68 @@ export default function InterviewPage({
               {t("turnSlow", { seconds: turnElapsed })}
             </p>
           )}
-          </>
-          )}
-        </div>
+          </Card>
 
-        {/* RIGHT PANEL — 35%, hidden on mobile */}
-        <aside className="hidden md:flex md:w-[35%] flex-col border-l border-gray-200 bg-white overflow-y-auto p-6">
-          {/* Match score gauge */}
-          {/* #789 — this ring is the analysis' MATCH value, labelled as such
-              (it used to read "Profilvollständigkeit"). */}
-          {matchScore !== null && (
-            <ScoreGauge
-              score={matchScore}
-              label={t("matchWithJob")}
-              note={t("matchBeforeInterview")}
-              testId="match-gauge"
-            />
-          )}
-
-          {/* Cluster tracker */}
-          {gapAnalysis && topicClusters.length > 0 && (
-            <div className="mt-6 space-y-2">
-              <p
-                data-testid="tracker-open-count"
-                className="text-xs font-semibold text-on-surface-variant uppercase tracking-wide mb-3"
-              >
-                {t("trackerHeading", { count: openCount, topics: themeCount, total: totalTopics })}
-              </p>
-              {topicClusters.map((cluster) => {
-                const turn = turnCoverage[cluster.id] ?? null;
-                const status = trackerStatus(cluster, {
-                  current: cluster.id === currentClusterId,
-                  addressed: resolvedClusterIds.has(cluster.id),
-                  turn,
-                });
-                // Ruling C-4 — the glyph and edge carry the SAME worst-
-                // requirement tone as the cluster's card on the gaps page (one
-                // helper, `clusterView`); the glyph SHAPE carries the state.
-                const view = clusterView(cluster, turn);
-                const tone = TONE[view.tone];
-                // #821 (G-1) — the candidate's OWN wording where the server
-                // recorded one; a floored member (declined by a related denial
-                // it never named) is never listed as "you said you don't have".
-                const declinedTerms = [
-                  ...new Set(
-                    view.members
-                      .filter((m) => m.state === "declined" && m.floored !== true)
-                      .flatMap((m) => (m.deniedBy && m.deniedBy.length > 0 ? m.deniedBy : [m.term])),
-                  ),
-                ];
-                // Members, open ones first; a legacy row with no members
-                // falls back to the posting terms, shown neutrally.
-                // Lead G — a posting term (`requirement: false`) sorts after
-                // every requirement and is drawn neutrally, never as open.
-                const shownMembers: { term: string; state: MemberState; requirement: boolean }[] =
-                  view.members.length > 0
-                    ? [...view.members]
-                        .sort(
-                          (a, b) =>
-                            Number(a.requirement === false) - Number(b.requirement === false) ||
-                            MEMBER_ORDER[a.state] - MEMBER_ORDER[b.state],
-                        )
-                        .slice(0, 4)
-                    : cluster.jd_skills
-                        .slice(0, 3)
-                        .map((term) => ({ term, state: "closed" as MemberState, requirement: true }));
-                const srLabel =
-                  status === "resolved" && typeof cluster.coverage === "string"
-                    ? tGaps("coverageCovered")
-                    : status === "partly_covered"
-                      ? tGaps("coveragePartly")
-                      : status === "declined"
-                        ? tGaps("coverageDeclinedTerms", { terms: declinedTerms.join(", ") })
-                        : status === "spent"
-                          ? tGaps("trackerNoMoreQuestions")
-                          : status === "left_open"
-                            ? tGaps("trackerLeftOpen")
-                            : null;
-                return (
-                  <div
-                    key={cluster.id}
-                    data-testid={`gap-cluster-${cluster.id}`}
-                    data-status={status}
-                    data-tone={view.tone}
-                    className={cn(
-                      "rounded-md px-3 py-2 text-xs border-l-2 transition-colors",
-                      tone.border,
-                      status === "resolved" && "bg-success-container/40 text-on-surface-variant",
-                      status === "current" && "bg-teal/5 text-neutral-dark font-medium",
-                      status === "partly_covered" && "text-on-surface",
-                      (status === "declined" || status === "spent" || status === "left_open") &&
-                        "text-on-surface-variant",
-                      status === "pending" && "text-gray-400",
+          {/* Message history (collapsed, scrollable) */}
+          {messages.length > 2 && (
+            <details className="mb-4">
+              <summary className="cursor-pointer text-xs text-teal hover:underline mb-2">
+                {t("viewHistory", { count: exchangeCount })}
+              </summary>
+              <div className="max-h-48 overflow-y-auto space-y-2 px-1 py-2">
+                {messages.slice(0, -1).map((msg, i) => (
+                  <div key={i}>
+                    {msg.role === "assistant" && msg.position && (
+                      <PositionLine position={msg.position} className="mb-1 max-w-[85%]" />
                     )}
-                  >
-                    <div className="relative flex items-center gap-2">
-                      {status === "spent" ? (
-                        <Lock aria-hidden="true" className={cn("h-3 w-3 shrink-0", tone.icon)} />
-                      ) : status === "left_open" ? (
-                        <Archive aria-hidden="true" className={cn("h-3 w-3 shrink-0", tone.icon)} />
-                      ) : status === "partly_covered" ? (
-                        <Contrast aria-hidden="true" className={cn("h-3 w-3 shrink-0", tone.icon)} />
-                      ) : (
-                        <span aria-hidden="true" className={tone.icon}>
-                          {TRACKER_GLYPH[status]}
-                        </span>
+                    <div
+                      className={cn(
+                        "max-w-[85%] rounded-xl px-3 py-2 text-sm",
+                        msg.role === "user"
+                          ? "ml-auto bg-primary text-white rounded-br-sm"
+                          : "bg-gray-100 text-neutral-dark rounded-bl-sm",
                       )}
-                      <span className="truncate">{cluster.label}</span>
-                      {srLabel && <span className="sr-only">{srLabel}</span>}
+                    >
+                      {msg.content}
                     </div>
-                    {/* #789 — the chips are the cluster's MEMBERS with their own
-                        state (the gaps page's chips), never the raw posting
-                        terms: a declined topic no longer files a confirmed
-                        skill (ISO 9001 under the IFS/BRC denial) under
-                        "nicht vorhanden". */}
-                    {status === "declined" && declinedTerms.length > 0 && (
-                      <p data-testid="tracker-declined-terms" aria-hidden="true" className="mt-1 ml-5 text-[11px] text-on-surface-variant">
-                        {tGaps("coverageDeclinedTerms", { terms: declinedTerms.join(", ") })}
-                      </p>
+                    {msg.role === "user" && msg.noFigure && (
+                      <NoFigureReceiptLine receipt={msg.noFigure} className="ml-auto mt-1 max-w-[85%] text-right" />
                     )}
-                    {shownMembers.length > 0 && (
-                      <div className="flex flex-wrap gap-1 mt-1 ml-5">
-                        {shownMembers.map((m) => (
-                          <span
-                            key={m.term}
-                            data-testid="tracker-member"
-                            data-state={m.state}
-                            data-requirement={m.requirement === false ? "false" : undefined}
-                            title={m.requirement === false ? tGaps("postingTermTitle") : undefined}
-                            className={cn(
-                              "relative rounded-full px-1.5 py-0.5 text-[10px]",
-                              m.requirement === false ? TRACKER_TERM_CHIP : TRACKER_CHIP[m.state],
-                            )}
-                          >
-                            {m.term}
-                            {m.requirement === false && <span className="sr-only">{tGaps("postingTermSr")}</span>}
-                          </span>
-                        ))}
-                      </div>
+                    {msg.role === "user" && msg.savedTo && (
+                      <SavedToLine positions={msg.savedTo} className="ml-auto mt-1 max-w-[85%] justify-end text-right" />
+                    )}
+                    {msg.role === "user" && msg.receipt && (
+                      <NoWriteReceiptLine
+                        reason={msg.receipt}
+                        className="ml-auto mt-1 max-w-[85%] justify-end text-right"
+                      />
                     )}
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            </details>
           )}
-        </aside>
-      </div>
 
-      <div ref={chatEndRef} />
       <UnsavedEditDialog
-        open={pendingNav !== null}
+        open={pendingNav !== null || endAsked}
         sectionLabel={null}
         title={t("unsavedAnswerTitle")}
-        body={t("unsavedAnswerBody")}
+        body={t(endAsked ? "unsavedAnswerEndBody" : "unsavedAnswerBody")}
         onStay={() => {
           if (pendingNav?.kind === "back") draftGuard.rearmBack();
           setPendingNav(null);
+          if (endAsked) setShowDoneConfirm(false);
+          setEndAsked(false);
           requestAnimationFrame(() => textareaRef.current?.focus());
         }}
         onDiscard={() => {
           const nav = pendingNav;
           setPendingNav(null);
-          if (!nav) return;
+          setEndAsked(false);
+          if (!nav) {
+            if (endAsked) void sendAnswer("done");
+            return;
+          }
           draftGuard.release();
           if (nav.kind === "href") router.push(nav.href);
           // The guard entry is already popped; one more step leaves the page.

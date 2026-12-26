@@ -106,6 +106,21 @@ describe("TestimonyIntake", () => {
     expect(list.textContent).toContain("1350000");
   });
 
+  it("names a value the profile did not take by its own words (#895)", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      res({
+        submission_id: "s4", status: "no_change", changes: [], confirmations: [], conflicts: [],
+        not_applied: [{ span: "Leiterin at Cargonaut: Kiel", kind: "op", reason: "not_written" }],
+      }),
+    );
+    render(<TestimonyIntake />);
+    fireEvent.change(screen.getByTestId("testimony-textarea"), { target: { value: "I worked in Kiel." } });
+    fireEvent.click(screen.getByText("testimony.submit"));
+    const list = await screen.findByTestId("testimony-not-applied");
+    expect(list.textContent).toContain("testimony.notAppliedNotWritten");
+    expect(list.textContent).toContain("Kiel");
+  });
+
   it("names a not-saved submission in the UI language and keeps the text (R2-13)", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       res({

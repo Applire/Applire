@@ -569,7 +569,8 @@ als kurzlebigen Container neben deinem laufenden Applire, über stdio:
 ```
 
 **Der Server braucht dein persönliches Agent-Token.** Lege eines in Applire unter
-**Einstellungen → Tokens** an (es wird nur einmal angezeigt: nimm den Knopf
+**Einstellungen → Tokens → Agent verbinden → Applire läuft auf meinem eigenen
+Rechner** an (es wird nur einmal angezeigt: nimm den Knopf
 **Kopieren** im Dialog und füge es direkt in den `env`-Eintrag ein — die Liste
 danach zeigt nur die ersten Zeichen); der Agent arbeitet dann nur mit *deinen*
 Daten. Ein vollständiges Token hat die Form `apl_<8 Zeichen>_<43 Zeichen>`,
@@ -603,7 +604,9 @@ noch für diesen Hostnamen und für `localhost` an.
 (ein Custom Connector in Claude Desktop oder claude.ai, `claude mcp add --transport http`).
 Er ist standardmäßig aus und braucht `MCP_HTTP_ENABLED=true` und eine
 `APPLIRE_BASE_URL` mit `https`; der Client schickt dein Agent-Token als
-`Authorization: Bearer apl_…`. Lies vorher den Datenschutzhinweis und die
+`Authorization: Bearer apl_…`. Ist der Zugang an, bekommst du unter
+**Einstellungen → Tokens → Agent verbinden** den fertigen Befehl für Claude Code
+und kannst prüfen, ob dein Agent sich gemeldet hat. Lies vorher den Datenschutzhinweis und die
 Einrichtung in [SELF-HOSTING §16](docs/SELF-HOSTING.md) (auf Englisch): Was ein
 Agent aus deinem Applire liest, geht an den Anbieter dieses Clients.
 

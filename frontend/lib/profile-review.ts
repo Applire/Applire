@@ -15,7 +15,7 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ??
   (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
 
-export type ConflictOutcome = "keep_current" | "take_new" | "keep_both" | "merge";
+export type ConflictOutcome = "keep_current" | "take_new" | "keep_both" | "merge" | "same_two_languages";
 /** The wire value a confirmed merge is committed with. */
 export type CommitOutcome = Exclude<ConflictOutcome, "merge"> | "merge_confirm";
 
@@ -29,6 +29,31 @@ export interface CurrentConflict {
   existing_value_display?: string | null;
   incoming_value_display?: string | null;
   incoming_source?: string | null;
+  /** ADR-110 (#889) — the language each side is written in, on a name dispute. */
+  existing_language?: "de" | "en" | null;
+  incoming_language?: "de" | "en" | null;
+}
+
+/** ADR-110 — one name in two languages, as stored after `same_two_languages`. */
+export interface SavedNames {
+  section: string;
+  entry_id: string;
+  field: string;
+  de: string;
+  en: string;
+  /** A wording that stands under neither language; `other_kept`: as a further name. */
+  other?: string | null;
+  other_kept?: boolean;
+}
+
+/** ADR-111 (#895) — a code-built question with a form of its own. The keys pair
+ *  with the turn's `choices`. */
+export interface ReviewItem {
+  kind: "language_level";
+  entry_label?: string | null;
+  start_date?: string | null;
+  end_date?: string | null;
+  option_keys: string[];
 }
 
 /** How the server read and applied an answer (INTERFACE A1, A1-1 applied).
@@ -47,6 +72,8 @@ export interface Interpreted {
    *  facts, verbatim. Offered only after a resolved dispute; nothing is saved
    *  until the person answers through `answerOtherFacts`. */
   other_facts?: string[] | null;
+  /** ADR-110 — set with `same_two_languages` only. */
+  saved_names?: SavedNames | null;
 }
 
 /** TF-6 — the receipt of the yes/no to the other facts. */
@@ -69,6 +96,7 @@ export interface ReviewTurn {
   follow_up_used?: boolean;
   review_section?: string | null;
   current_gap_id?: string | null;
+  review_item?: ReviewItem | null;
 }
 
 export interface ReviewStart extends ReviewTurn {
@@ -179,6 +207,14 @@ export function answerWithText(sessionId: string, message: string): Promise<Revi
  *  server reads the facts from the offer it holds; the body carries none. */
 export function answerOtherFacts(sessionId: string, accept: boolean): Promise<OtherFactsReceipt> {
   return postJson(`/api/session/${sessionId}/other-facts`, { accept }) as Promise<OtherFactsReceipt>;
+}
+
+/** ADR-110 — "Zuordnung vertauschen": the two recorded wordings change places.
+ *  Resolves to the profile's new `updated_at` (the basis a later undo needs). */
+export async function swapNameLanguages(names: SavedNames): Promise<string> {
+  const body = { section: names.section, entry_id: names.entry_id, field: names.field };
+  const profile = (await postJson("/api/profile/names/swap", body)) as { updated_at: string };
+  return profile.updated_at;
 }
 
 export function requestMergeProposal(

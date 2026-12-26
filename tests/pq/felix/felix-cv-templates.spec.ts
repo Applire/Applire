@@ -5,6 +5,7 @@ import { test, expect, Page } from "@playwright/test";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
+import { startFirstApplication } from "../../support/guided-start";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -33,17 +34,8 @@ async function resetBackendState(page: Page): Promise<void> {
 
 async function generateCvAndNavigateToView(page: Page): Promise<void> {
   await resetBackendState(page);
-  await page.goto("/");
-  await page.waitForLoadState("load");
-
   const uniqueJD = `${JD_TEXT}\n\n<!-- felix-template-test: ${Date.now()} -->`;
-  await page.getByTestId("jd-mode-text").click();
-  await page.getByTestId('jd-text-input').fill(uniqueJD);
-
-  const fileInput = page.getByTestId("file-input");
-  await fileInput.setInputFiles(CV_PATH);
-  await expect(page.getByTestId("submit-button")).toBeEnabled();
-  await page.getByTestId("submit-button").click();
+  await startFirstApplication(page, { cv: CV_PATH, jdText: uniqueJD });
 
   await expect(page).toHaveURL(/\/flow\/.*\/gaps/, { timeout: 90000 });
   await expect(page.getByTestId("loading-indicator")).not.toBeVisible({ timeout: 30000 });

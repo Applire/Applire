@@ -118,6 +118,7 @@ describe("buildClProgressSteps", () => {
 // ─── CoverLetterPage polling loop tests ──────────────────────────────────────
 
 import CoverLetterPage from "../page";
+import { forgetDocumentPanels } from "@/lib/hooks/use-document-panel";
 
 const FLOW_STATE_RESPONSE = {
   cover_letter_summary: {
@@ -142,6 +143,7 @@ function renderPage(flowId = "test-flow") {
 
 describe("CoverLetterPage — polling loop", () => {
   afterEach(() => {
+    forgetDocumentPanels();
     vi.restoreAllMocks();
     // #789: the AI notice is once per set per browser SESSION — each test is
     // a fresh session.
@@ -482,9 +484,10 @@ describe("CoverLetterPage — polling loop", () => {
       { timeout: 8000 }
     );
 
-    // 0.39 → "39%", NOT Math.round(0.39) = "0%"
-    expect(screen.getByText("39%")).toBeInTheDocument();
-    expect(screen.queryByText("0%")).not.toBeInTheDocument();
+    // 0.39 → "39 %", NOT Math.round(0.39) = "0%"
+    const { fireEvent } = await import("@testing-library/react");
+    fireEvent.click(screen.getByTestId("sidebar-tab-actions"));
+    expect(screen.getByTestId("document-match-score").textContent).toContain("39%");
   });
 
   it("shows a 'no letter yet' empty state with a generate CTA when flow has no cover letter summary (F2)", async () => {
@@ -531,6 +534,7 @@ describe("CoverLetterPage — polling loop", () => {
 
 describe("CoverLetterPage — WP-L (#820 cue, failed view)", () => {
   afterEach(() => {
+    forgetDocumentPanels();
     vi.restoreAllMocks();
     window.sessionStorage.clear();
   });
@@ -623,6 +627,7 @@ describe("CoverLetterPage — WP-L (#820 cue, failed view)", () => {
 
 describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points downloads; the person is informed", () => {
   afterEach(() => {
+    forgetDocumentPanels();
     vi.restoreAllMocks();
     window.sessionStorage.clear();
   });
@@ -675,19 +680,17 @@ describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points dow
     return seen;
   }
 
-  it("(a) the open row names its points above the buttons, the buttons stay on, the letter is a draft", async () => {
+  it("(a) the line above the buttons counts the open points (R2-2), the buttons stay on", async () => {
     const seen = mockDoors({ checks: [HELD_ROW] });
     await act(async () => { renderPage(); });
     await waitFor(() => expect(screen.getByTestId("document-download-points")).toBeInTheDocument(), { timeout: 8000 });
-    expect(screen.getByTestId("document-download-points").textContent).toContain("2 points are still open");
-    expect(screen.getByTestId("document-download-points-list").querySelectorAll("li")).toHaveLength(2);
+    expect(screen.getByTestId("document-download-points").textContent).toBe("2 open points. You can still download it.");
     expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(false);
     expect((screen.getByTestId("document-download-docx-btn") as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByTestId("document-draft-badge").textContent).toContain("2");
     expect(seen.pdf).toBe(0);
   });
 
-  it("a kept decision on THESE points ends the notice and the draft badge", async () => {
+  it("a kept decision on THESE points ends the notice", async () => {
     mockDoors({
       checks: [HELD_ROW],
       reviewState: { walked_at: null, decisions: [{ finding_key: "send:terminal-review", label: "x", action: "kept", at: "t", undo: null, basis: "0123456789abcdef" }] },
@@ -696,7 +699,6 @@ describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points dow
     await waitFor(() => expect(screen.getByTestId("cl-document")).toBeInTheDocument(), { timeout: 8000 });
     await waitFor(() => expect((screen.getByTestId("document-download-btn") as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByTestId("document-download-points")).toBeNull();
-    expect(screen.queryByTestId("document-draft-badge")).toBeNull();
   });
 
   it("(b) the pre-download notice names the points at EVERY click, even after 'don't show again' and an earlier confirmation", async () => {
@@ -784,6 +786,7 @@ describe("CoverLetterPage — ADR-107 (DL-1/DL-3): a letter with open points dow
 
 describe("CoverLetterPage — Sorbet F-8: the re-check of a saved edit", () => {
   afterEach(() => {
+    forgetDocumentPanels();
     vi.restoreAllMocks();
     window.sessionStorage.clear();
   });
@@ -842,7 +845,7 @@ describe("CoverLetterPage — Sorbet F-8: the re-check of a saved edit", () => {
     expect(screen.queryByText(/ready to send|Ready to download/)).toBeNull();
     // the poll (3 s) reads the settled report: the notice names its point
     await waitFor(
-      () => expect(screen.getByTestId("document-download-points").textContent).toContain("1 point is still open"),
+      () => expect(screen.getByTestId("document-download-points").textContent).toContain("1 open point."),
       { timeout: 8000 },
     );
     expect(pdfButton().disabled).toBe(false);

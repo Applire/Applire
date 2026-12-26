@@ -165,6 +165,11 @@ def test_confirmations_module_exposes_exactly_nine_builder_functions():
         # Profil nennt X …".
         "denial_check_confirmation",
         "entity_dupe_confirmation",
+        # ADR-063 am. 2026-12-25 — family 1's answers, one "same" per listed entry
+        # (also re-offers an ask parked before); and the "not saved" re-ask sentence.
+        # The reader of the answer, and what an option without a key means.
+        "entity_option_meaning",
+        "entity_options",
         # #730 (2026-09-20) — the skill-decision resolution moved here whole, so
         # the module that WRITES the option keys is the only one that reads them:
         # `resolve_skill_decision` is THE resolver, `match_skill_decision_text`
@@ -175,7 +180,9 @@ def test_confirmations_module_exposes_exactly_nine_builder_functions():
         "no_figure_confirmation",
         "position_title_confirmation",
         "project_parent_confirmation",
+        "render_answer_not_saved_hint",
         "render_unmatched_answer_hint",
+        "resolve_entity_decision",
         "resolve_option_key",
         "resolve_skill_decision",
         "skill_containment_confirmation",

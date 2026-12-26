@@ -593,14 +593,16 @@ APPLIRE_BASE_URL=https://applire.example.org
 
 then `docker compose up -d`. The door is served only when `APPLIRE_BASE_URL` is set, is not the shipped default and starts with `https` (`http` is accepted only for `localhost` and `127.0.0.1`). If one of these fails, Applire still starts, **without** the door, and logs one ERROR naming the reason; Administration → Operator shows the door as on, off or refused, with the reason in words. Every start with the door on logs a WARNING "remote agent door ON at /mcp". Requests are accepted for the host of `APPLIRE_BASE_URL` (any port) and for loopback; a request from a browser page of another origin gets 403. The door keeps no session: every request stands alone, so a restart disconnects nobody. `/mcp/` and anything below it answer 404.
 
-**Connect a client.** Create an **agent** token under Settings → Tokens (one per client, see below), then:
+**Connect a client.** Open **Settings → Tokens → Connect an agent** (one token per client, see below). The dialog shows the finished Claude Code command, or address and header for another program, with the address from `APPLIRE_BASE_URL`; an address containing anything but a plain host, port and path is not offered. *Check connection* says whether this token has been used. While the door is off or refused, the dialog says so and offers only the local way. By hand:
 
 - **Claude Desktop / claude.ai:** Settings → Connectors → Add custom connector. URL `https://<your-host>/mcp`; in the connector's request-headers field add `Authorization: Bearer <agent token>`.
 - **Claude Code:**
 
   ```bash
-  claude mcp add --transport http applire https://<your-host>/mcp --header "Authorization: Bearer apl_…"
+  claude mcp add --scope user --transport http applire https://<your-host>/mcp --header "Authorization: Bearer apl_…"
   ```
+
+  `--scope user` makes Applire available in every folder; without it, Claude Code knows it only in the folder where you ran the command. If it answers that `applire` already exists, for example with a new token, run `claude mcp remove --scope user applire` first. The command puts the token into your shell history and into Claude Code's own configuration file.
 
 A call without a valid token, with the token in the address, with a cookie alone, or with an *api* or monitoring token is answered with 401 and `WWW-Authenticate: Bearer`.
 
@@ -610,7 +612,7 @@ A call without a valid token, with the token in the address, with a cookie alone
 
 ### Stdio (local or over SSH)
 
-An **MCP client** configuration gains the token. The agent runs inside your running backend container (the same command the token dialog shows):
+An **MCP client** configuration gains the token. The agent runs inside your running backend container (the same command the dialog shows under *Applire runs on my own computer*):
 
 ```json
 {

@@ -395,7 +395,7 @@ async def test_SEAM_letter_generation_names_no_contradicted_denial(db, monkeypat
         captured["writer"] = kw
         return "PROMPT"
 
-    async def fake_refresh(gap, profile_json, db_, seam=None):
+    async def fake_refresh(gap, profile_json, db_, seam=None, **_kw):
         return copy.deepcopy(LEDGER)
 
     provider = MagicMock()

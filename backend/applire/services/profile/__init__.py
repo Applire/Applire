@@ -25,6 +25,7 @@ from applire.content_log import content_logger
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from io import BytesIO
@@ -70,7 +71,7 @@ from applire.services.profile.extract_segmented import extract_with_fallback
 from applire.services.profile.field_edit import build_replace_section_op
 from applire.services.profile.owner import resolve_owner
 from applire.services.profile.reconcile.import_bridge import reconcile_import
-from applire.services.profile.reconcile.ops import ApplyImportMerge
+from applire.services.profile.reconcile.ops import ApplyImportMerge, CommitOp
 from applire.services.profile.resolution import (
     build_resolve_confirmation_op,
     build_resolve_field_op,
@@ -95,6 +96,7 @@ from applire.schemas.profile import (
     MasterProfileResponse,
     MatchReceipt,
     KeptSeparateReceipt,
+    SecondName,
     RestatedReceipt,
     PendingConfirmation,
     ProfileChangesResponse,
@@ -208,6 +210,7 @@ def _to_import_response(
     matched: list[MatchReceipt] | None = None,
     restated: list[RestatedReceipt] | None = None,
     kept_separate: list[KeptSeparateReceipt] | None = None,  # FS-6
+    second_names: list[SecondName] | None = None,  # R2-12
     extraction_review: "ExtractionReview | None" = None,
 ) -> ProfileImportResponse:
     """Same construction as :func:`_to_response`, plus the import fact (#615,
@@ -235,6 +238,7 @@ def _to_import_response(
         matched=list(matched or []),
         restated=list(restated or []),  # D-B3V6
         kept_separate=list(kept_separate or []),  # FS-6
+        second_names=list(second_names or []),  # R2-12
         extraction_review=extraction_review,  # 783:L41
         # #367 — the same number under the name the import callers read.
         completeness_score=base.completeness,
@@ -267,6 +271,12 @@ async def get_profile_for_user(
         .limit(1)
     )
     return result.scalar_one_or_none()
+
+
+def has_content(record: MasterProfile | None) -> bool:
+    """Something to compare with a posting. The questions of a person without a CV
+    begin on an empty row (``create_profile_record``): that is no profile yet."""
+    return record is not None and bool(record.profile_json)
 
 
 def _make_enrichment_record(
@@ -336,6 +346,7 @@ def _surviving_parked_items(
     existing_data: MasterProfileData,
     round_conflicts: list[Conflict],
     round_confirmations: list[PendingConfirmation],
+    merged: MasterProfileData | None = None,
 ) -> tuple[list[Conflict], list[PendingConfirmation]]:
     """The pending metadata lists an import round may write, preserving every
     still-open item parked by an earlier round or another write path.
@@ -348,7 +359,8 @@ def _surviving_parked_items(
     upload (#333). A parked item is the human's open question; discarding it is
     indistinguishable from silently dropping the claim it stands for.
 
-    So: every unresolved existing item survives, whatever its source, and the
+    So: every unresolved existing item survives, whatever its source, unless this
+    merge itself settled it, and the
     round's own items are appended only where they are not the same open
     question again (`_confirmation_key` / `_conflict_key`) — otherwise a repeat
     upload would accumulate one duplicate per round. The preserved item wins the
@@ -360,7 +372,11 @@ def _surviving_parked_items(
     if meta is None:
         return list(round_conflicts), list(round_confirmations)
 
-    kept_conflicts = [c for c in meta.pending_conflicts if not c.resolved]
+    # Ruling N-4 — the merge may have settled a question of an earlier round (a kept
+    # name, a role end) or re-based it: what the merged profile still holds counts,
+    # never the copy from before the merge.
+    still = merged.metadata if merged is not None and merged.metadata is not None else meta
+    kept_conflicts = [c for c in still.pending_conflicts if not c.resolved]
     kept_confirmations = [c for c in meta.pending_confirmations if not c.resolved]
     seen_conflicts = {_conflict_key(c) for c in kept_conflicts}
     seen_confirmations = {_confirmation_key(c) for c in kept_confirmations}
@@ -401,7 +417,7 @@ def _apply_import_metadata(
       own; they are already on `merged.metadata`).
     """
     parked_conflicts, parked_confirmations = _surviving_parked_items(
-        existing_data, merge_result.conflicts, merge_result.pending_confirmations
+        existing_data, merge_result.conflicts, merge_result.pending_confirmations, merged
     )
     if merged.metadata is None:
         merged.metadata = ProfileMetadata(
@@ -618,6 +634,7 @@ async def _import_from_text(
         matched=outcome.merge.matched,
         restated=list(getattr(outcome.merge, "restated", None) or []),  # D-B3V6
         kept_separate=list(getattr(outcome.merge, "kept_separate", None) or []),  # FS-6
+        second_names=list(getattr(outcome.merge, "second_names", None) or []),  # R2-12
         extraction_review=getattr(outcome, "extraction_review", None),
     )
 
@@ -655,6 +672,7 @@ async def patch_profile_section(
     document_id: str | None = None,
     keep_stored_confirmations: bool = True,
     commit: bool = True,
+    then: Sequence[CommitOp] = (),
 ) -> MasterProfileResponse:
     """The manual section edit — the `FieldEdit` intake, on `commit_ops`.
 
@@ -669,6 +687,9 @@ async def patch_profile_section(
 
     ``commit=False`` (the answer service, F1): flush only, so the caller's row
     lock and its own write commit together.
+
+    ``then`` (RULING N-3b): adapter-only ops of the same batch, applied after the
+    section (a degree's recorded wordings, which the section door cannot write).
 
     ``document_kind`` / ``document_id`` (A-5, MD7-10): set by the CV section
     editor's "also save to profile" — the edit is already in that CV, so the
@@ -722,7 +743,7 @@ async def patch_profile_section(
 
     result = await commit_ops(
         db,
-        [op],
+        [op, *then],
         CommitProvenance(
             source=source,
             intake="field_edit",
@@ -753,6 +774,8 @@ async def patch_profile_section(
         await db.flush()
         return _to_response(result.record)
     await db.commit()
+    if section == "education":  # ADR-111 — a new text may name a foreign language
+        await raise_after_write(db, provider, record.user_id)
     await db.refresh(result.record)
     return _to_response(result.record)
 
@@ -1239,6 +1262,7 @@ async def resolve_conflict(
     db: AsyncSession,
     *,
     user_id: uuid.UUID | None = None,
+    languages: dict[str, str | None] | None = None,
 ) -> MasterProfileResponse:
     """Resolve a pending conflict by conflict_id — the `ResolveField` intake.
 
@@ -1317,11 +1341,12 @@ async def resolve_conflict(
 
     # NF-9 — a side picked from values the profile no longer holds: the
     # applier writes nothing and re-bases the dispute; the door says so.
-    stale = resolution in ("existing", "incoming") and size_dispute_is_stale(profile_data, conflict)
+    # A name edited while its question was open works the same (#889).
+    stale = resolution in ("existing", "incoming", "same") and size_dispute_is_stale(profile_data, conflict)
 
     # Pure adapter first: an unknown resolution is refused before anything
     # touches the database, exactly as it was.
-    op = build_resolve_field_op(conflict, resolution=resolution, value=value)
+    op = build_resolve_field_op(conflict, resolution=resolution, value=value, languages=languages)
 
     result = await commit_ops(
         db,
@@ -1387,9 +1412,14 @@ def _plan_resolution(conflict: Conflict, resolution: str, value: object):
     from applire.services.profile.resolution import normalise_resolution
 
     resolution = normalise_resolution(resolution)
-    if resolution not in ("both", "merge"):
+    if resolution not in ("both", "merge", "same"):
         return resolution, None
     _shape, outcomes = conflict_shape(conflict.section, conflict.field, conflict.entity_id)
+    if resolution == "same":
+        # ADR-110 — "Rückgängig machen" restores the open question (MERGE snapshot).
+        if "same_two_languages" not in outcomes:
+            raise ValueError(f"same_two_languages is not offered for {conflict.section}.{conflict.field}")
+        return "same", SnapshotClass.MERGE
     if resolution == "both":
         if "keep_both" not in outcomes:
             raise ValueError(f"keep_both is not offered for {conflict.section}.{conflict.field}")
@@ -1444,14 +1474,23 @@ async def propose_conflict_merge(
     return await propose_merge(provider, existing, incoming, label, choice=choice)
 
 
+class AnswerNotWrittenError(ValueError):
+    """Closing this question alone would lose what the person answered."""
+
+
 async def resolve_confirmation(
     confirmation_id: str,
     chosen_option: str,
     db: AsyncSession,
     *,
     user_id: uuid.UUID | None = None,
+    written: bool = False,
 ) -> MasterProfileResponse:
     """Resolve a pending import-time confirmation (E037 PQ #4).
+
+    ``written``: the caller has just stored what the answer says. A question whose
+    answer adds or merges an entry or a skill is not closed without it (ADR-063 am.
+    2026-12-25) — ``AnswerNotWrittenError``; doors go through ``services.session``.
 
     The reconciler already applied its best-effort merge at import time; a
     confirmation asks the user to confirm/steer an *identity* judgement (synonym
@@ -1499,6 +1538,11 @@ async def resolve_confirmation(
     )
     if confirmation is None:
         raise LookupError(f"Confirmation '{confirmation_id}' not found")
+
+    if not written and (
+        is_entity_ask(confirmation.model_dump()) or (confirmation.context or {}).get("incoming_skill")
+    ):
+        raise AnswerNotWrittenError(confirmation_id)
 
     result = await commit_ops(
         db,
@@ -2086,6 +2130,7 @@ async def upload_cv(
         matched=merge_outcome.matched,
         restated=list(getattr(merge_outcome, "restated", None) or []),  # D-B3V6
         kept_separate=list(getattr(merge_outcome, "kept_separate", None) or []),  # FS-6
+        second_names=list(getattr(merge_outcome, "second_names", None) or []),  # R2-12
         # 783:L41 — the extraction review outcome of this import.
         extraction_review=outcome.extraction_review,
     )
@@ -2140,9 +2185,14 @@ class ApplyMergeOutcome:
     matched: list[MatchReceipt] = field(default_factory=list)
     restated: list[RestatedReceipt] = field(default_factory=list)  # D-B3V6
     kept_separate: list[KeptSeparateReceipt] = field(default_factory=list)  # FS-6
+    second_names: list[SecondName] = field(default_factory=list)  # R2-12
 
 
+from applire.services.profile import names  # noqa: E402 — ADR-110
+from applire.services.profile.receipts import second_names  # noqa: E402 — R2-12
+from applire.services.profile.reconcile.entity_answer import is_entity_ask  # noqa: E402
 from applire.services.profile.aspiration import aspiration_verdict_ops  # noqa: E402 — RULING B-1
+from applire.services.profile.language_hint import language_hint_ops, raise_after_write  # noqa: E402 — ADR-111
 
 
 async def _identity_verdict_ops(merged: MasterProfileData, provider: LLMProvider) -> list:
@@ -2315,6 +2365,9 @@ async def _apply_merge_once(
         await mark_already_present(list(enrichment.not_applied), merged, provider)
         verdict_ops = await _identity_verdict_ops(merged, provider)  # U-9
         verdict_ops += await aspiration_verdict_ops(merged, provider)  # RULING B-1
+        verdict_ops += await language_hint_ops(merged, provider)  # ADR-111
+        if merged.metadata is not None:  # ADR-110 cl. 4
+            await names.propose_languages(provider, merged.metadata.pending_conflicts)
         committed = await commit_ops(
             db,
             [
@@ -2351,6 +2404,9 @@ async def _apply_merge_once(
             matched=enrichment.matched,  # #674 line 72
             restated=enrichment.restated,  # D-B3V6
             kept_separate=enrichment.kept_separate,  # FS-6
+            second_names=second_names(
+                MasterProfileData.model_validate(existing.profile_json), committed.enrichment_record
+            ),
         )
 
     # First upload — the committer creates the profile (#480 PR 8), through the
@@ -2369,6 +2425,7 @@ async def _apply_merge_once(
     )
     verdict_ops = await _identity_verdict_ops(incoming, provider)  # U-9
     verdict_ops += await aspiration_verdict_ops(incoming, provider)  # RULING B-1
+    verdict_ops += await language_hint_ops(incoming, provider)  # ADR-111
     committed = await commit_ops(
         db,
         [
@@ -2488,6 +2545,7 @@ async def resolve_staged_extraction(
             matched=merge_outcome.matched,  # #717
             restated=list(getattr(merge_outcome, "restated", None) or []),  # D-B3V6
             kept_separate=list(getattr(merge_outcome, "kept_separate", None) or []),  # FS-6
+            second_names=merge_outcome.second_names,
         )
 
     raise ValueError(f"unknown resolve action: {action!r}")

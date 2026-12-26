@@ -6,6 +6,7 @@
 // forgot, invite/reset (token only in the fragment + body, no-referrer).
 
 import { test, expect, ADMIN_USER, UNAUTHENTICATED_BODY } from "../support/auth-fixture";
+import { importStatus } from "../support/guided-start";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => ({
   status,
@@ -78,8 +79,8 @@ test.describe("/login", () => {
       return r.fulfill({ status: 204 });
     });
     await page.route("**/api/profile", (r) => r.fulfill(json({ profile: null })));
-    // The dashboard asks whether a profile exists before it renders (a fresh DB has none).
-    await page.route("**/api/profile/exists", (r) => r.fulfill(json({ exists: true })));
+    // The dashboard asks whether the person is in the guided start (a fresh DB says yes).
+    await page.route("**/api/profile/import-status", (r) => r.fulfill(json(importStatus())));
     await page.route("**/api/applications**", (r) => r.fulfill(json([])));
     await page.goto("/share-target?text=Senior%20QA%20https%3A%2F%2Fjobs.example.org%2F42");
     await expect(page).toHaveURL(/\/login\?next=%2Fdashboard%3Fjd_url%3Dhttps/);
@@ -113,7 +114,7 @@ test.describe("/setup", () => {
       calls += 1;
       return calls === 1 ? r.fulfill(err("invalid_setup_token", 403)) : r.fulfill({ status: 204 });
     });
-    await page.route("**/api/profile/exists", (r) => r.fulfill(json({ exists: false })));
+    await page.route("**/api/profile/import-status", (r) => r.fulfill(json(importStatus([], { guided_step: "files" }))));
     await page.goto("/setup");
     await expect(page.getByText("docker compose logs backend")).toBeVisible();
     await page.getByLabel("Setup code").fill("AAAA-BBBB");
@@ -152,7 +153,7 @@ test.describe("/invite and /reset", () => {
       r.fulfill(json({ purpose: "invite", email: "mira.santos@example.org", state: "valid" })),
     );
     await page.route("**/api/auth/links/redeem", (r) => r.fulfill({ status: 204 }));
-    await page.route("**/api/profile/exists", (r) => r.fulfill(json({ exists: false })));
+    await page.route("**/api/profile/import-status", (r) => r.fulfill(json(importStatus([], { guided_step: "files" }))));
     await page.goto("/invite#SECRETtoken123");
     await expect(page.getByText("Set a password for mira.santos@example.org")).toBeVisible();
     await expect(page.locator('meta[name="referrer"]')).toHaveAttribute("content", "no-referrer");

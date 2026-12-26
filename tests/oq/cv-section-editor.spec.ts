@@ -122,7 +122,7 @@ test.describe("CV Section Editor — Browse/Edit/Save", () => {
       });
     });
 
-    await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (route) => {
+    await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "text/html",
@@ -217,6 +217,8 @@ test.describe("CV Section Editor — Browse/Edit/Save", () => {
     await expect(textarea).toBeVisible({ timeout: 5_000 });
     const value = await textarea.inputValue();
     expect(value.length).toBeGreaterThan(0);
+    // #892: "Abbrechen" is always enabled — also before the first keystroke.
+    await expect(page.locator('[data-testid="section-cancel"]')).toBeEnabled();
   });
 
   // -------------------------------------------------------------------------
@@ -225,7 +227,7 @@ test.describe("CV Section Editor — Browse/Edit/Save", () => {
 
   test("editing + saving updates the preview iframe", async ({ page }) => {
     let cvHtmlCallCount = 0;
-    await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (route) => {
+    await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (route) => {
       cvHtmlCallCount++;
       await route.fulfill({
         status: 200,
@@ -350,7 +352,7 @@ test.describe("CV Section Editor — KaileChat Rewrite", () => {
       });
     });
 
-    await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (route) => {
+    await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "text/html",
@@ -484,7 +486,7 @@ test.describe("CV Section Editor — Actions Tab", () => {
       });
     });
 
-    await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (route) => {
+    await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: "text/html",
@@ -512,8 +514,12 @@ test.describe("CV Section Editor — Actions Tab", () => {
       timeout: 10_000,
     });
 
-    // Match score should be visible
-    await expect(page.getByText("85%")).toBeVisible({ timeout: 3_000 });
+    // #892: the header carries no match score any more — it stands in the info block on Aktionen.
+    await expect(page.getByTestId("document-match-score")).toHaveCount(0);
+    await page.getByTestId("sidebar-tab-actions").click();
+    await expect(page.getByTestId("document-info").getByTestId("document-match-score")).toContainText(/85\s?%/, {
+      timeout: 5_000,
+    });
 
     // Download PDF button is on the page action bar above the CV
     await expect(page.locator('[data-testid="document-download-btn"]')).toBeVisible();

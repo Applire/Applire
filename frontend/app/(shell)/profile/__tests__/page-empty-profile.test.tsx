@@ -26,6 +26,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import ProfilePage from "../page";
+import { importStatus } from "@/lib/test-utils/import-status";
 import { withIntl } from "@/lib/test-utils/with-intl";
 
 const mockPush = vi.fn();
@@ -82,6 +83,8 @@ function mockFetch(profileOk: boolean) {
       return { ok: true, json: async () => ({ issues: [], completeness: { score: 0, gaps: [], field_gaps: [] } }) };
     if (url.includes("/api/profile/enrichment-history"))
       return { ok: true, json: async () => [] };
+    if (url.includes("/api/profile/import-status"))
+      return { ok: true, json: async () => importStatus() };
     if (url.includes("/api/profile")) {
       profileCalls += 1;
       // First call fails (no profile); once profileOk flips true (after the

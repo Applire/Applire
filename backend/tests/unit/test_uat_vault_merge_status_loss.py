@@ -59,6 +59,9 @@ _LOSS = {
     # ADR-063 amended 2026-10-20 (783:L7/L60) — an op's target named no
     # entity, so its content was written nowhere: loss by the F-7 definition.
     "target_unresolved",
+    # #895 T-4 (2026-12-26) — an op's value met a field that says something else,
+    # and nothing asked the person: it stands nowhere, so loss by the F-7 definition.
+    "field_populated",
 }
 _NOT_LOSS = {
     "no_op_carried_entry",
@@ -150,8 +153,8 @@ class TestMergeStatusFromNotApplied:
         assert count == 0
 
     def test_every_loss_reason_together_counts_each_one(self):
-        # Six since ADR-063 amended 2026-10-20 (target_unresolved, 783:L7/L60).
+        # Seven since #895 T-4 (field_populated); six since target_unresolved (783:L7/L60).
         items = [_item(reason) for reason in sorted(_LOSS)]
         status, count = _merge_status_from_not_applied(items)
         assert status == "partial"
-        assert count == len(_LOSS) == 6
+        assert count == len(_LOSS) == 7

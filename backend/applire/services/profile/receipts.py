@@ -34,6 +34,7 @@ from applire.schemas.profile import (
     ReceiptFact,
     ReceiptGroup,
     ReceiptSummary,
+    SecondName,
 )
 from applire.services.profile.entity_label import label_for
 from applire.services.profile.reconcile.apply import _norm
@@ -101,6 +102,57 @@ def _locate(profile: MasterProfileData, section: str, field: str, text: str) -> 
     return None
 
 
+def _leaves(value: Any) -> Iterable[str]:
+    if isinstance(value, dict):
+        for v in value.values():
+            yield from _leaves(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _leaves(v)
+    elif isinstance(value, (str, int, float)):
+        yield _norm(str(value).strip())
+
+
+class _RecordedNow:
+    """RULING F-2 (2026-12-26) — is a fact a turn wrote still in the profile?
+
+    The trail says what each turn wrote; a no that was taken back, an entry that
+    was removed or an answer that was undone stays on it. The interview summary
+    names only what the profile holds now, so every fact is looked up there: a
+    limit among the recorded denials, a story by its title, everything else as a
+    value of its section (an engagement's line may have moved to another
+    engagement). A literal lookup, no judgement: a line reworded since is not
+    this answer's line any more."""
+
+    def __init__(self, profile: MasterProfileData) -> None:
+        self._profile = profile
+        denied = profile.metadata.denied_concepts if profile.metadata else []
+        self._limits = {_norm(d.concept) for d in denied}
+        self._titles = {_norm(s.title) for s in profile.signature_stories if s.title}
+        self._values: dict[str, set[str]] = {}
+
+    def _section(self, section: str) -> set[str] | None:
+        names = _ENGAGEMENT_SECTIONS if section in _ENGAGEMENT_SECTIONS else {section}
+        key = "engagements" if section in _ENGAGEMENT_SECTIONS else section
+        if key not in self._values:
+            if not all(hasattr(self._profile, n) for n in names):
+                return None  # not a profile section: nothing to look it up in
+            dump = self._profile.model_dump(mode="json", include=set(names))
+            self._values[key] = set(_leaves(dump))
+        return self._values[key]
+
+    def __call__(self, fact: ReceiptFact) -> bool:
+        text = _norm(fact.text)
+        if fact.kind == "limit":
+            return text in self._limits
+        if fact.kind == "story":
+            return text in self._titles
+        if fact.kind in ("position", "project") and fact.entity_label:
+            return True  # the label was read from the entry itself
+        values = self._section(fact.section)
+        return values is None or text in values
+
+
 def _raw_facts(change: FieldChange, profile: MasterProfileData) -> Iterable[ReceiptFact]:
     section, field = change.section, change.field
     if section == "metadata":
@@ -158,7 +210,7 @@ def summarize_session_receipts(
 ) -> ReceiptSummary:
     """The receipt summary of one interview session (latest when ``None``)."""
     sid, records = _session_records(profile, session_id)
-    facts, groups, top = _summarize(profile, records)
+    facts, groups, top = _summarize(profile, records, recorded_now=_RecordedNow(profile))
     return ReceiptSummary(
         session_id=sid,
         answers=len(records),
@@ -170,7 +222,8 @@ def summarize_session_receipts(
 
 
 def _summarize(
-    profile: MasterProfileData, records: list[EnrichmentRecord]
+    profile: MasterProfileData, records: list[EnrichmentRecord],
+    recorded_now: _RecordedNow | None = None,
 ) -> tuple[list[ReceiptFact], list[ReceiptGroup], list[ReceiptFact]]:
     """One fact per written item across ``records``, grouped per section (the
     interview receipt and the import summary share this — ADR-066)."""
@@ -180,7 +233,7 @@ def _summarize(
         for change in record.changes:
             for fact in _raw_facts(change, profile):
                 key = _norm(fact.text)
-                if not key:
+                if not key or (recorded_now is not None and not recorded_now(fact)):
                     continue
                 if fact.kind == "limit":
                     key = f"limit:{key}"
@@ -247,6 +300,36 @@ def _current_section_sizes(profile: MasterProfileData) -> list[ReceiptGroup]:
     return groups
 
 
+def second_names(profile: MasterProfileData, record: EnrichmentRecord | None) -> list[SecondName]:
+    """RULING R2-12 — the other-language names ``record``'s import kept, as the profile
+    holds them NOW: a removed one is gone, a swapped one shows swapped."""
+    from applire.services.profile.names import recorded
+    from applire.services.profile.reconcile.op_receipt import entry_label
+    from applire.services.profile.reconcile.second_wording import KEPT
+
+    out = []
+    for c in record.changes if record is not None else ():
+        if c.rationale_key != KEPT:
+            continue
+        entry = next((e for e in getattr(profile, c.section) if e.id == c.entity_id), None)
+        pair = recorded(entry, c.field) if entry is not None else {}
+        came_from, brought = next(
+            ((k, v) for k, v in c.new_value.items() if _norm(v) != _norm(c.old_value)), (None, None)
+        )
+        added = next((k for k, v in pair.items() if _norm(v) == _norm(brought)), None)
+        if len(pair) == 2 and added:
+            out.append(SecondName(
+                section=c.section, entry_id=entry.id, field=c.field, entry_label=entry_label(c.section, entry),
+                de=pair["de"], en=pair["en"], added=added, came_from=came_from,
+            ))
+    return out
+
+
+def last_import(profile: MasterProfileData) -> EnrichmentRecord | None:
+    trail = profile.metadata.enrichment_history if profile.metadata else []
+    return next((r for r in reversed(trail) if r.source in _IMPORT_SOURCES), None)
+
+
 def summarize_last_import(
     profile: MasterProfileData, file_name: str | None = None
 ) -> ImportReceiptSummary:
@@ -257,8 +340,7 @@ def summarize_last_import(
     present (FS-6: one question each unless answered or a language-table
     fact), the bindings it kept apart, and the restatements it held back.
     A VIEW of the stored record; the trail is never rewritten here."""
-    trail = profile.metadata.enrichment_history if profile.metadata else []
-    record = next((r for r in reversed(trail) if r.source in _IMPORT_SOURCES), None)
+    record = last_import(profile)
     if record is None:
         return ImportReceiptSummary()
     if _is_creation_record(record):
@@ -274,6 +356,8 @@ def summarize_last_import(
             not_applied_total=len(record.not_applied),
         )
     facts, groups, _top = _summarize(profile, [record])
+    # Names kept from the other language are no fact of an entry; they have their own block.
+    kept = second_names(profile, record)
     pairs: dict[tuple[str, str], MatchReceipt] = {}
     for m in record.matched:
         if m.undone_at is not None or _norm(m.incoming) == _norm(m.existing):
@@ -284,11 +368,12 @@ def summarize_last_import(
         timestamp=record.timestamp,
         source=record.source,
         file_name=file_name,
-        added_total=len(facts),
+        added_total=len(facts) + len(kept),
         groups=groups,
         facts=facts,
         matched=list(pairs.values()),
         kept_separate=list(record.kept_separate),
         restated=list(record.restated),
+        second_names=kept,
         not_applied_total=len(record.not_applied),
     )

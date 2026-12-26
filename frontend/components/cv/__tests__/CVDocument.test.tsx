@@ -90,7 +90,7 @@ describe("CVDocument", () => {
     render(withIntl(<CVDocument cvId={CV_ID} />));
     await screen.findByTestId("cv-iframe");
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining(`/api/cv/${CV_ID}/html`)
+      expect.stringContaining(`/api/cv/${CV_ID}/html?edit_targets=true`)
     );
   });
 });

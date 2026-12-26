@@ -813,6 +813,11 @@ def _enforce_denial_stance(
             for e in ledger
         ]
 
+    # RULING F-3 — a clicked no rules out what it names, whatever is cited to it.
+    named_only = {
+        _norm(d.get("concept", "")) for d in denied_concepts or []
+        if isinstance(d, dict) and d.get("named_only")
+    }
     result: list[dict[str, Any]] = []
     for entry in ledger:
         concept = entry.get("concept", "")
@@ -826,6 +831,11 @@ def _enforce_denial_stance(
         # declared by the candidate's own record, and a declared denial is
         # never released (`containment_release_form`).
         bound = _bound_denial(entry, entries)
+        if bound is not None and _norm(bound[0]) in named_only:
+            # What it does name, the string matcher below closes.
+            logger.info("_enforce_denial_stance: ignored a binding to a clicked no (F-3)")
+            entry = {k: v for k, v in entry.items() if k != DENIED_BY_KEY}
+            bound = None
         if (
             bound is not None
             # the record's words reach this row literally at all (corpus None:
@@ -2814,6 +2824,10 @@ def _list_entry_labels(profile_json: dict[str, Any]) -> set[str]:
             labels.update(
                 _norm(ed[k]) for k in ("degree", "field", "institution") if isinstance(ed.get(k), str)
             )
+    # ADR-110: a name's wording in the other language is the same list entry.
+    for e in [*(profile_json.get("certifications") or []), *(profile_json.get("education") or [])]:
+        for pair in (e.get("names_by_language") or {}).values() if isinstance(e, dict) else ():
+            labels.update(_norm(v) for v in pair.values())
     for lang in profile_json.get("languages") or []:
         if isinstance(lang, dict) and isinstance(lang.get("language"), str):
             labels.add(_norm(lang["language"]))
@@ -2821,303 +2835,103 @@ def _list_entry_labels(profile_json: dict[str, Any]) -> set[str]:
     return labels
 
 
+def _held_item_texts(profile_json: dict[str, Any] | None) -> list[str]:
+    """The names of the items a claimable profile LISTS as the person's own: skills and
+    their second names, certificates, technologies of a position. Never prose."""
+    pj = exclude_unconfirmed(profile_json) or {}
+    out: list[Any] = []
+    for s in pj.get("skills") or []:
+        if isinstance(s, dict):
+            out += [s.get("name"), *(s.get("aliases") or [])]
+    out += [c.get("name") for c in pj.get("certifications") or [] if isinstance(c, dict)]
+    for section in ("work_experience", "projects", "volunteer_activities"):
+        for entry in pj.get(section) or []:
+            if isinstance(entry, dict):
+                out += list(entry.get("technologies") or [])
+    return [t for t in out if isinstance(t, str) and t.strip()]
+
+
 def reevaluate_gap_ledger_against_vault(
     keyword_ledger: list[dict[str, Any]] | None,
     profile_json: dict[str, Any] | None,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Deterministically re-check every still-open (``status == "gap"``,
-    ``claimable`` False) ledger entry against the CURRENT vault (#274/#284/
-    #273, PO reframing 2026-07-26).
+    """Re-read REOPENED rows (``denial_contradiction.writer_ledger``): a ``denied`` row the
+    same profile contradicts is open again, and it is met when an item the profile LISTS
+    (a skill or its second name, a certificate, a technology) IS the requirement, equal
+    after normalisation.
 
-    A requirement's status must reflect whether the VAULT answers it, not
-    whether one particular interview turn happened to write something.
-    ``upgrade_ledger_for_concepts`` (#188) already covers the "this turn
-    addressed it" case; this covers every OTHER door the evidence could have
-    arrived through — CV import, testimony intake, an earlier interview
-    session, ``submit_claims`` (agent_bridge.py) — none of which run the
-    interview's own addressed-gate.
+    ADR-048 / ADR-062 amended 2026-12-25 (issue 859): until then this function raised ANY
+    open row whose word occurred ANYWHERE in the profile, and ran at the interview start
+    and, through :func:`refresh_ledger_against_vault`, at every generation. "Pulled the
+    weekly list from SAP IS-H" made the requirement "SAP IS-H" met. Whether a text shows a
+    requirement is a judgement; new text is now judged by
+    ``services/ledger_new_evidence.py``. What stays here is an identity of two names.
 
-    Reuses the two instruments this touches ALWAYS have to agree with:
-
-    * :func:`applire.services.ats_audit.surface_present` — THE shared
-      presence predicate (#122, US212). The loop that grades a document
-      (the ATS panel, :func:`verified_missing_claimable`) and the loop that
-      heals a ledger entry here must never disagree on "present".
-    * :func:`upgrade_ledger_for_concepts` — the ONE write path (#188) that
-      flips a ledger entry to claimable. This function only decides WHICH
-      concepts qualify and what real evidence to cite; it never duplicates
-      the flip logic itself.
-
-    Truthfulness floor (ADR-059): a concept the candidate explicitly denied
-    (``ProfileMetadata.denied_concepts``) is NEVER upgraded, however the
-    vault or the denial's own statement phrases it. The PRESENCE corpus (the
-    coverage half) is built from :func:`profile_literal_corpus`'s own
-    flattening (``_strip_denial_text`` + ``_draft_strings``) — denial-testimony
-    text is stripped BEFORE flattening, so a denial's own receipt can never
-    satisfy this presence check and defeat the floor it is supposed to respect
-    (the same class of trap ``_enforce_denial_stance``/``profile_literal_corpus``
-    already close for the classifier's adjacency inference — see that
-    docstring). ``is_denied_concept`` is checked independently as a second,
-    belt-and-braces floor, and reads the narrower RELEASE corpus (below).
-
-    SKIP-ONLY BY DESIGN (ADR-059 amended 2026-08-08, #486). This function never
-    flips an entry to ``denied`` — it only refuses to upgrade one — so it holds
-    the never-upgrade half and NOTHING of the assert half: containment matching
-    stays whole here, and the declared/containment split has no work to do. Its
-    delegate call to ``upgrade_ledger_for_concepts`` passes no
-    ``denied_concepts`` precisely so that seam's write path stays out of reach.
-    Adding an assert half here would invent testimony from a vault read.
-
-    #480 step 1: the presence corpus is built from the CONFIRMED vault only
-    (``exclude_unconfirmed``) — an unconfirmed entry backs nothing, so it may
-    not heal a gap here. #480 §7.5(a) then SPLIT the two corpora this function
-    was building as one: the release half (the ``is_denied_concept`` floor)
-    reads
-    :func:`applire.services.profile.reconcile.stance.denial_release_corpus`,
-    the attested entity labels alone, while the coverage half keeps the
-    flattened confirmed vault — narrowing coverage too would stop this
-    function healing gap rows from bullets, which is why it exists.
-
-    Conservative by construction (at least as conservative as #188):
-
-    * only ``status == "gap"`` entries are eligible — a ``partial`` entry is
-      already claimable and stays exactly as classified; this function never
-      upgrades partial evidence to "fully answered" on a bare substring hit,
-      which would be LESS conservative than the original LLM classification
-      that assigned "partial" rather than "direct" in the first place;
-    * a concept only upgrades when a REAL vault text node contains a surface
-      form (the node itself becomes the ``evidence`` — never a synthesized
-      marker, never fabricated);
-    * an entry with no concept, or whose forms match nothing in the corpus,
-      passes through untouched (fail-closed — never invents evidence).
-
-    Deterministic, no LLM call. Pure; tolerant of ``None``/empty.
-    """
+    Unchanged floors: only ``gap`` rows, never a scope row (ADR-069), never a row a
+    recorded denial NAMES (#821, ADR-059), nothing from an unconfirmed entry (ADR-061
+    cl. 3). Pure; never writes ``denied``; tolerant of ``None``/empty."""
     if not keyword_ledger:
         return list(keyword_ledger or []), False
-
-    from applire.services.ats_audit import _norm as ats_norm
-    from applire.services.ats_audit import surface_present
-
-    # #480 step 1 — the presence corpus this floor consults is the CONFIRMED
-    # vault only (ADR-061 clause 3): an `unconfirmed` entry backs nothing, so
-    # it can neither heal a gap here nor release a denial through the
-    # containment branch's independent-affirmation check. Same build-time
-    # filter as `build_keyword_ledger`'s `vault_corpus`.
-    stripped_profile = _strip_denial_text(exclude_unconfirmed(profile_json) or {})
-    strings = [s for s in _draft_strings(stripped_profile) if s and s.strip()]
-    corpus = ats_norm(" ".join(strings))
-
-    # ADR-059 amended 2026-08-09 (#480 §7.5(a)) — site 2 of five, and the first
-    # of the two that needed SPLITTING. One corpus was feeding two predicates
-    # of opposite polarity: the RELEASE half below (`is_denied_concept`'s
-    # independent-affirmation branch) and the COVERAGE half (`surface_present`,
-    # which decides whether a gap row heals, and which cites a real vault text
-    # node as its evidence). Only the release half narrows — narrowing coverage
-    # too would stop this function healing gap rows from bullets, which is the
-    # entire reason it exists.
-    release_corpus = denial_release_corpus(profile_json)
-    list_labels = _list_entry_labels(exclude_unconfirmed(profile_json) or {})
-    lifted: set[str] = set()
-
-    # ADR-064 — reuse the same dict-or-str normaliser _enforce_denial_stance
-    # uses, so this caller's extraction can never quietly diverge from that
-    # one's. This function only ever SKIPS a denied concept (never flips it
-    # to status="denied" itself — that write path is _enforce_denial_stance,
-    # inside build_keyword_ledger), so only the concept string is needed here;
-    # is_denied_concept has no notion of denial_level.
+    held = {_norm(t): t for t in reversed(_held_item_texts(profile_json))}
     denials = [
         concept
         for concept, _level in _denied_concept_entries(
             ((profile_json or {}).get("metadata") or {}).get("denied_concepts")
         )
     ]
-
     ledger = list(keyword_ledger)
     changed = False
     for entry in keyword_ledger:
-        if entry.get("claimable") or entry.get("status") != "gap":
-            continue
-        # ADR-069: a scope entry's status moves only via the gap-analysis
-        # judgement seam or elicited testimony — literal presence of its
-        # synthesised label (or its number) in unrelated vault prose is not
-        # evidence about a span or a budget (the ADR-059 every-seam rule).
-        if is_scope_entry(entry):
+        if entry.get("claimable") or entry.get("status") != "gap" or is_scope_entry(entry):
             continue
         concept = entry.get("concept", "")
         if not _norm(concept):
             continue
-        forms = [f for f in (entry.get("surface_forms") or [concept]) if f]
-        probes = list(dict.fromkeys(forms + [concept]))  # dedupe, keep order
-
-        # ADR-059 floor: never upgrade a denied concept, however the vault or
-        # its own denial statement phrases it (corpus already denial-stripped
-        # above — this is the belt-and-braces second check).
-        # SF-GAP.10 (ADR-059 amended 2026-09-11) — site 4 of the every-seam
-        # rule: the release is judged at the entry's full width too, or a
-        # rebuild and a re-evaluation of the same row disagree about whether
-        # the containment reading stands.
-        # #821 (G-1, ADR-059 amended 2026-11-07): only a denial that NAMES the
-        # row skips it; a containment-only match no longer floors, so the row
-        # may be lifted on real vault evidence outside the denial statements.
+        probes = list(dict.fromkeys([concept, *(f for f in entry.get("surface_forms") or [] if f)]))
         if denials and any(declared_denial_matches(p, denials) for p in probes):
             continue
-
-        if not any(surface_present(p, corpus) for p in probes):
-            continue
-
-        # Cite the REAL vault text node the form was actually found in —
-        # never a synthesized marker.
-        evidence = next(
-            (s for p in probes for s in strings if surface_present(p, ats_norm(s))),
-            None,
-        )
+        evidence = next((held[_norm(p)] for p in probes if _norm(p) in held), None)
         if not evidence:
-            continue  # presence only at a join seam between two strings — fail closed
-
+            continue
         ledger, did_change = upgrade_ledger_for_concepts(ledger, [concept], evidence)
-        changed = changed or did_change
         if did_change:
-            lifted.add(_norm(concept))
-            # Ruling V-1 = B, narrowed by V-1b (787:L11): THIS seam knows the one
-            # vault text node it lifted on. When that node is a bare LIST label
-            # (a skill, certification, degree or language name) the row is
-            # listed-only by construction; a sentence (a bullet, a story, the
-            # summary) is not. Stamped only on the rows this seam moved — rows
-            # the classifier built cite its own evidence, which is not a list
-            # label (D1, v2 gate corpus: 26 such rows, almost all testimony).
-            listed = _norm(evidence) in list_labels
+            changed = True
             ledger = [
-                {**e, "listed_only": listed}
+                {**e, "listed_only": True}
                 if _norm(e.get("concept", "")) == _norm(concept) and e.get("claimable")
                 else e
                 for e in ledger
             ]
-    # #525 site 2 — this seam's evidence IS a vault text node, so its owner is
-    # the most directly derivable of the three. Stamped over the whole ledger,
-    # not only the rows this call moved: the vault may have gained the entry that
-    # owns an already-claimable term since the row was written.
-    ledger = annotate_evidence_owners(ledger, profile_json)
-    # Founder ruling V-1 = B (Hazelnut build 2, 787:L11): a bare skills-list
-    # entry still lifts the gap, but the lifted row must carry what backs it.
-    # `narrative_backed` (#260) was stamped when the row was BUILT, as a gap;
-    # the lift above never re-stamped it, so a row lifted by a bullet kept a
-    # stale False and a row lifted by a bare name kept whatever the build
-    # wrote. Re-stamped here against today's vault, the same final pass the
-    # builder and the gap-analysis merge run (ADR-066: one implementation).
-    # The writers read it as the "listed only" marker
-    # (`render_ledger_prompt_block`).
-    # Re-stamped only where it can be stale: on the rows this call LIFTED, and
-    # on rows that already carry the key. A row neither lifted nor stamped keeps
-    # its shape (the persisted contract of an untouched row does not change).
-    if profile_json is not None:
-        restamp = [
-            e for e in ledger
-            if _norm(e.get("concept", "")) in lifted or "narrative_backed" in e
-        ]
-        fresh = {id(e): f for e, f in zip(restamp, _annotate_narrative_backed(restamp, profile_json))}
-        ledger = [fresh.get(id(e), e) for e in ledger]
-        # A listed-only row whose term a narrative entry has since come to state
-        # is no longer listed-only.
-        ledger = [
-            {**e, "listed_only": False}
-            if e.get("listed_only") and e.get("narrative_backed")
-            else e
-            for e in ledger
-        ]
-    return ledger, changed
+    return _restamp_against_vault(ledger, profile_json, moved=keyword_ledger), changed
 
 
-def _keep_whole_token_lifts(
-    original: list[dict[str, Any]],
-    refreshed: list[dict[str, Any]],
+def _restamp_against_vault(
+    ledger: list[dict[str, Any]],
+    profile_json: dict[str, Any] | None,
     *,
-    seam: str = "",
-) -> tuple[list[dict[str, Any]], bool]:
-    """Keep only the lifts whose cited vault sentence carries the term as a
-    WHOLE TOKEN; restore the persisted row for every other one (#592).
-
-    Found by measurement, not by reasoning. Replaying
-    :func:`refresh_ledger_against_vault` over all 932 captured writer prompts
-    lifted 23 forbidden terms; three of them were wrong, and all three for one
-    reason: ``reevaluate_gap_ledger_against_vault`` grounds with
-    ``ats_audit.surface_present``, a SUBSTRING match. Real hits from that corpus:
-    ``Bias`` inside *Tobias Rosenbaum*, ``ML`` inside *UML*.
-
-    That predicate is not a defect where it lives. It is THE shared coverage
-    predicate, and its own contract is that "the loop that grades a document and
-    the loop that heals a ledger entry must never disagree on present" — so it
-    is deliberately generous, and it is not changed here. But a substring is
-    enough to say a term is COVERED and not enough to say the candidate may
-    CLAIM it, and this seam decides the second question. The bound is
-    ``review_compliance.term_present`` — token-boundary, the same predicate
-    ``pin_reach.pin_ledger_conflicts`` and :func:`annotate_evidence_owners` use
-    for "does this text carry this term as a term".
-
-    Strictly narrowing, and only at the seams this function serves: a refused
-    lift keeps its persisted row byte-for-byte, so the failure direction is
-    "forbid a term the candidate could have claimed" — the same direction the
-    ledger already fails in, and the one ADR-062 clause 5 sanctions for a
-    fail-safe. **The interview seam (``services/session.py``) does NOT carry this
-    bound**; that asymmetry is deliberate for this change and recorded.
-    """
-    from applire.services.review_compliance import term_present
-
-    # The pairing is positional because ``reevaluate_gap_ledger_against_vault``
-    # rebuilds the list in order and never adds or removes a row. If that ever
-    # stops being true, a positional zip would SILENTLY DROP the tail — so the
-    # invariant is checked rather than assumed, and a violation fails toward the
-    # refresh's own answer (the unbounded one) with a loud line, never toward a
-    # truncated ledger.
-    if len(original) != len(refreshed):
-        logger.warning(
-            "refresh_ledger_against_vault[%s]: the vault re-evaluation changed the "
-            "ledger's LENGTH (%d -> %d) — the whole-token bound cannot pair rows "
-            "positionally and is skipped for this call (#592)",
-            seam or "unnamed-seam",
-            len(original),
-            len(refreshed),
-        )
-        return list(refreshed), True
-
-    out: list[dict[str, Any]] = []
-    changed = False
-    refused: list[str] = []
-    for was, now in zip(original, refreshed, strict=True):
-        if not isinstance(was, dict) or not isinstance(now, dict):
-            out.append(now)
-            continue
-        if was.get("status") == now.get("status") and was.get("claimable") == now.get("claimable"):
-            out.append(now)
-            continue
-        evidence = str(now.get("evidence") or "")
-        forms = [
-            f
-            for f in ([now.get("concept", "")] + list(now.get("surface_forms") or []))
-            if isinstance(f, str) and f.strip()
-        ]
-        if evidence and any(term_present(f, evidence) for f in forms):
-            out.append(now)
-            changed = True
-        else:
-            out.append(was)
-            refused.append(str(now.get("concept", "")))
-    if refused:
-        logger.info("refresh_ledger_against_vault[%s]: %d lift(s) refused — the vault carries "
-            "the term only as a substring, which grounds coverage but not a claim "
-            "(#592)",
-            seam or "unnamed-seam",
-            len(refused),
-        )
-        clog.debug(
-            "refresh_ledger_against_vault[%s]: %d lift(s) refused — the vault carries "
-            "the term only as a substring, which grounds coverage but not a claim "
-            "(#592): %s",
-            seam or "unnamed-seam",
-            len(refused),
-            refused,
-        )
-    return out, changed
+    moved: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Re-derive the stamps that describe a row's evidence in TODAY's profile: the
+    position that owns the term (#525), ``narrative_backed`` (#260) and ``listed_only``
+    (rulings V-1 = B, V-1b). Never a status. ``narrative_backed`` is stamped only on rows
+    that carry it already and on rows whose status differs from *moved*."""
+    ledger = annotate_evidence_owners(ledger, profile_json)
+    if profile_json is None:
+        return ledger
+    before = {_norm(e.get("concept", "")): e.get("status") for e in moved or []}
+    restamp = [
+        e for e in ledger
+        if "narrative_backed" in e
+        or (moved is not None and before.get(_norm(e.get("concept", ""))) != e.get("status"))
+    ]
+    fresh = {id(e): f for e, f in zip(restamp, _annotate_narrative_backed(restamp, profile_json))}
+    ledger = [fresh.get(id(e), e) for e in ledger]
+    # A listed-only row whose term a narrative entry has since come to state is no longer
+    # listed-only.
+    return [
+        {**e, "listed_only": False} if e.get("listed_only") and e.get("narrative_backed") else e
+        for e in ledger
+    ]
 
 
 def refresh_ledger_against_vault(
@@ -3126,103 +2940,144 @@ def refresh_ledger_against_vault(
     *,
     seam: str = "",
 ) -> tuple[list[dict[str, Any]], bool]:
-    """THE persisted-ledger-vs-current-vault refresh (#592, ADR-048 amended).
+    """The deterministic half of the ledger refresh: what today's profile lets CODE say
+    about a persisted ledger. **It never raises a row** (ADR-048 amended 2026-12-25,
+    issue 859): it may lower one and it re-derives the stamps.
 
-    A ledger row is a statement about the vault *as it stood when the analysis
-    ran*. The vault keeps moving after that — a CV import, a testimony intake,
-    an interview turn, ``submit_claims`` — and nothing re-derives the ledger on
-    the generation path. The delivered consequence is that the CV/letter writer
-    receives a ``DO NOT CLAIM`` list contradicting the very profile it is handed,
-    and the reviewer's check 6(b) then enforces the contradiction as a BLOCKING
-    fabrication finding against the candidate's own words.
+    * the person's own "not reached yet" (D-12) and a title that is no evidence lower a
+      stale claimable row, because those answers usually arrive after the analysis;
+    * ``posting_word_only``, ``narrative_backed``, ``listed_only`` and the evidence owners
+      are derived again (a word the person has since used is theirs).
 
-    **Measured, not asserted.** Over every captured gap-classification call
-    (1608 calls, 7497 ``gap`` rows) the classifier returns ``gap`` against a term
-    the same prompt's profile carries in **9 rows (0.12 %)**, and all nine are
-    true gaps — six are candidate denials, three are a different sense of an
-    English common noun ("the quality and reliability of a LIMS" against a JD's
-    "AI reliability"). The classifier is not the defect. At the DELIVERY point
-    the number is different: of **4119** forbidden-term instances across **932**
-    captured writer prompts, **30 (0.73 %)** are carried by the same prompt's own
-    non-metadata vault text, and **10 of those 30** are also on the denial rail
-    (correctly forbidden — see the floor below). The residue is staleness.
+    From #592 (2026-09-04) until 2026-12-25 it also raised a ``gap`` row to ``direct`` when
+    a profile text contained its word. The staleness #592 found is real (a "do not claim"
+    list that forbids what the profile says since the last edit); it is answered by one
+    model call on the NEW entries, in :func:`refresh_persist_and_rescore`.
 
-    Pinned to one captured pair: at gap-analysis time
-    (``backend/logs/llm/2026-08-24.jsonl`` rec 18, 16:09 UTC) the Anna-Bauer
-    vault's two work entries carried **zero** responsibilities and **zero**
-    achievements, so ``REST APIs``/``microservices``/``backend``/``Kubernetes``
-    were genuinely absent and every ``gap`` verdict was right. By CV-writing time
-    (``2026-08-25.jsonl`` rec 4, 17:11 UTC) the same profile carried 2+2 and 2+1
-    bullets naming all four — and the DO-NOT-CLAIM block still forbade them.
-
-    This function is **reuse, not a new mechanism** (ADR-066 clause 2): the
-    whole of it is :func:`reevaluate_gap_ledger_against_vault`, which
-    ``services/session.py`` has run at interview start since #274/#284/#273. It
-    upgrades a still-open ``gap`` row ONLY when a real vault text node contains
-    one of its surface forms, and cites that node verbatim as the new evidence.
-    Denial-testimony text is stripped from its corpus before flattening, and
-    ``is_denied_concept`` is checked independently as a second floor, so a
-    concept the candidate denied is never lifted however the vault phrases it —
-    which matters here, because 10 of the 30 measured delivery-point
-    contradictions are terms that are ALSO on the denial rail. Skip-only: it
-    never writes ``denied``, never demotes, and never invents evidence.
-
-    **What this deliberately does NOT re-run: ADR-061/#318's affirmative
-    invariant.** ``assert_claimable_backed`` is specified as running "at every
-    ledger PERSIST seam" (its own docstring), and the seams this function serves
-    are READS. Re-running it here would newly demote claimable rows whenever the
-    vault SHRANK since the analysis — a real direction, but one no measurement in
-    #592 asked for, and one that would silently change what every generation
-    ships. That direction stays where ADR-061 put it: on the write paths
-    (``gap.py`` build, the liability downgrade, the interview seam, the agent
-    door). Recorded rather than assumed — see the report's open decisions.
-
-    No new status value, no new judgement, no LLM call, and no flip this module
-    did not already own: the fifth-status design of 2026-08-28 was refuted
-    (ADR-062 clause 1 — "whether a negation attaches to a concept" is a
-    judgement) and is not what this is.
-
-    Returns ``(ledger, changed)``. Pure — the input list and its rows are never
-    mutated. ``changed`` is the signal a persisting caller needs; a read-only
-    caller may ignore it.
-    """
+    Returns ``(ledger, changed)``; ``changed`` covers the lowering and the posting-word
+    stamp. Pure: the input list and its rows are never mutated."""
     if not keyword_ledger or profile_json is None:
         return list(keyword_ledger or []), False
-    before = [(e.get("concept"), e.get("status")) for e in keyword_ledger if isinstance(e, dict)]
-    ledger, changed = reevaluate_gap_ledger_against_vault(keyword_ledger, profile_json)
-    if changed:
-        ledger, changed = _keep_whole_token_lifts(keyword_ledger, ledger, seam=seam)
-    # D-12 (Hazelnut build 5): the one demotion this read seam owns — the
-    # candidate's own "not reached yet" answer usually arrives AFTER the analysis
-    # (the interview), so a stale claimable row would otherwise reach the writer.
+    changed = False
+    ledger = _restamp_against_vault(list(keyword_ledger), profile_json)
     aimed = enforce_title_stance(enforce_aim_only_stance(ledger, profile_json), profile_json)
     if any(a is not b for a, b in zip(aimed, ledger)):
         ledger, changed = aimed, True
     # Sorbet WP-Q7: the posting-word-only stamp, re-derived against today's vault
-    # on every read — a word the person has since used in their own text is theirs.
+    # on every read - a word the person has since used in their own text is theirs.
     stamped = stamp_posting_word_only(ledger, profile_json)
     if any(a is not b for a, b in zip(stamped, ledger)):
         ledger, changed = stamped, True
     if changed:
-        after = [(e.get("concept"), e.get("status")) for e in ledger if isinstance(e, dict)]
-        moved = [
-            f"{c}: {s0} -> {s1}"
-            for (c, s0), (_c1, s1) in zip(before, after, strict=False)
-            if s0 != s1
-        ]
-        logger.info("refresh_ledger_against_vault[%s]: the persisted ledger disagreed with the "
-            "current vault — %d row(s) re-derived (#592)",
-            seam or "unnamed-seam",
-            len(moved),
-        )
-        clog.debug(
-            "refresh_ledger_against_vault[%s]: the persisted ledger disagreed with the "
-            "current vault — %d row(s) re-derived (#592): %s",
-            seam or "unnamed-seam",
-            len(moved),
-            moved,
-        )
+        logger.info("refresh_ledger_against_vault[%s]: rows re-derived against the current profile",
+                    seam or "unnamed-seam")
     return ledger, changed
+
+
+async def _raise_on_new_evidence(
+    gap_analysis: Any, profile_json: dict[str, Any] | None, db: Any, provider: Any, job: Any, *, seam: str,
+    session_id: str | None = None,
+) -> tuple[Any, bool, dict[str, str]]:
+    """Judge the profile entries this comparison has not read and raise the open rows they
+    show (``services/ledger_new_evidence.py``). Returns ``(row, wrote, kinds)``: *kinds* is
+    what the call said per requirement (folded text), empty when nothing was judged.
+
+    *session_id* is given by the interview turn (ruling R2-5): partly met rows are sent too,
+    and on a comparison from before migration 0099 the entries this interview's answers wrote
+    are the new ones; what else that comparison read stays unknown, so no list is stored.
+
+    The call runs without a lock. Afterwards the row is read again under a lock and the
+    verdicts are applied to the ledger as it stands THEN: an interview turn that wrote in
+    between is kept. When a second document generated at the same time has read the same
+    entries first, its result stands and these verdicts are dropped, so both documents are
+    written from one judgement."""
+    from sqlalchemy import select
+
+    from applire.models.gap import GapAnalysis
+    from applire.services import ledger_new_evidence as ne
+
+    partly = session_id is not None
+    seen = getattr(gap_analysis, "evidence_seen", None)
+    stores_list = isinstance(seen, list)
+    if not stores_list and session_id is not None:
+        seen = ne.seen_before(profile_json, session_id)
+    elif not stores_list:
+        if seen is None and job is not None and getattr(gap_analysis, "gap_inputs_fingerprint", None):
+            from types import SimpleNamespace
+
+            from applire.services.gap import _gap_inputs_fingerprint
+
+            if gap_analysis.gap_inputs_fingerprint == _gap_inputs_fingerprint(
+                job, SimpleNamespace(profile_json=profile_json)
+            ):
+                gap_analysis.evidence_seen = ne.evidence_fingerprints(profile_json)
+                return gap_analysis, gap_analysis.evidence_seen is not None, {}
+        logger.info("LEDGER_NEW_EVIDENCE seam=%s skipped: the comparison predates evidence_seen", seam)
+        return gap_analysis, False, {}
+    judgement = await ne.judge_new_evidence(
+        gap_analysis.keyword_ledger, seen, profile_json, provider, seam=seam, partly=partly
+    )
+    if judgement is None:
+        return gap_analysis, False, {}
+    await db.flush()  # what the caller wrote on this row must survive the re-read
+    row = (
+        await db.execute(
+            select(GapAnalysis)
+            .where(GapAnalysis.id == gap_analysis.id, GapAnalysis.user_id == gap_analysis.user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return gap_analysis, False, {}
+    kinds = {req: kind for req, (kind, _entry) in judgement.verdicts.items()}
+    current = set(row.evidence_seen or [])
+    if judgement.read and current.issuperset(judgement.read):
+        logger.info("LEDGER_NEW_EVIDENCE seam=%s: another run judged the same entries first", seam)
+        return row, False, {}
+    ledger, raised = ne.apply_judgement(row.keyword_ledger, judgement, profile_json, partly=partly)
+    if raised:
+        row.keyword_ledger = ledger
+    if stores_list:
+        row.evidence_seen = sorted(current.union(judgement.read))
+    clog.debug("LEDGER_NEW_EVIDENCE seam=%s raised %s", seam, raised)
+    return row, True, kinds
+
+
+async def judge_turn_evidence(
+    gap_analysis: Any, profile_json: dict[str, Any], db: Any, provider: Any, *, session_id: str
+) -> dict[str, str]:
+    """The interview turn's raise (ADR-089 cl. 2 amended 2026-12-26, ruling R2-5): the entries
+    the answer wrote, against every open and partly met requirement, in the turn's own
+    transaction. The score is stored with the rows, so an interview left right afterwards
+    keeps both. Returns the kinds of :func:`_raise_on_new_evidence`; never raises."""
+    seam = "interview turn"
+    kinds: dict[str, str] = {}
+    try:
+        gap_analysis, _wrote, kinds = await _raise_on_new_evidence(
+            gap_analysis, profile_json, db, provider, None, seam=seam, session_id=session_id
+        )
+    except Exception as exc:  # noqa: BLE001 - the interview goes on; the entries stay unread
+        logger.error("LEDGER_NEW_EVIDENCE seam=%s could not be applied (%s)", seam, type(exc).__name__)
+        clog.debug("LEDGER_NEW_EVIDENCE seam=%s could not be applied", seam, exc_info=True)
+    ledger, _violations = assert_claimable_backed(gap_analysis.keyword_ledger or [], profile_json, seam=seam)
+    store_ledger_and_score(gap_analysis, ledger)
+    await db.flush()
+    return kinds
+
+
+def store_ledger_and_score(gap_analysis: Any, ledger: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Put *ledger* and everything derived from it on the row (ADR-048 section 5). The WHOLE
+    list is reassigned: `keyword_ledger` is a plain _JSON column, not a MutableList."""
+    from applire.services.match_score import compute_match_score_from_ledger
+
+    gap_analysis.keyword_ledger = ledger
+    scored = compute_match_score_from_ledger(ledger) if ledger else None
+    if scored is not None:
+        for key in ("match_score", "category_a", "category_b", "category_c",
+                    "critical_gaps", "minor_gaps", "requirement_breakdown"):
+            setattr(gap_analysis, key, scored[key])
+    return scored
 
 
 async def refresh_persist_and_rescore(
@@ -3231,86 +3086,65 @@ async def refresh_persist_and_rescore(
     db: Any,
     *,
     seam: str,
+    provider: Any = None,
+    job: Any = None,
 ) -> list[dict[str, Any]]:
-    """ADR-048 amended 2026-09-05 (#670, founder ruling 9): the document-facing READ
-    seams persist the refreshed ledger and re-score it.
+    """Bring one persisted ledger up to today's profile, store it and its score on the SAME
+    ``gap_analyses`` row (ADR-048 amended 2026-09-08, #670; amended 2026-12-25, issue 859).
+    Every surface that shows a score reads that row, so the number is one number.
 
-    #592 made :func:`refresh_ledger_against_vault` run at the four document-facing
-    reads and deliberately left them READ-ONLY, which left a divergence its own report
-    recorded: a generated document sees the current vault while the persisted row — and
-    with it the match score, the Gaps screen and the interview routing — still sees the
-    old one. **Ruling: persist.** The convergence is worth a moving score; the candidate
-    is shown a score that matches the document they are about to receive.
+    1. With a *provider* (CV generation, letter generation, start of the follow-up
+       questions): profile entries the comparison has not read are judged once by a small
+       model call and may raise an open row (:func:`_raise_on_new_evidence`). Without one
+       (the report reads) no row is ever raised.
+    2. :func:`refresh_ledger_against_vault`: lowering and stamps.
+    3. ADR-061 / #318's invariant: a claimable row the profile no longer backs is lowered.
+    4. The ADR-048 section 5 score, from the resulting ledger. A stored score that no longer
+       matches its own ledger is rewritten too: the interview's turn seams write rows
+       without the score.
 
-    Three things happen here, and the second is the one the ruling adds:
+    The E037 PQ #3 upward clamp is not applied: this function can also remove evidence.
 
-    1. the #592 refresh (skip-only lifts of still-open ``gap`` rows the vault now
-       backs — never a demotion, never invented evidence);
-    2. **ADR-061 / #318's affirmative invariant, re-run at a READ.**
-       :func:`refresh_ledger_against_vault`'s own docstring records why #592 did not:
-       it is specified for PERSIST seams, and running it at a read would newly demote
-       claimable rows whenever the vault SHRANK since the analysis. That direction is
-       exactly what the ruling asks for — a vault that shrank is not caught before
-       generation today — and it is why this function persists rather than returning a
-       corrected copy: a demotion the caller sees and the row does not is the divergence
-       one level down;
-    3. the ADR-048 §5 re-score, written with the same fields ``gap.py``'s own persist
-       seams write, so a score never disagrees with the ledger it was computed from.
+    Never raises: a failed call or a failed write leaves the caller with the best ledger
+    there is. Writes only when something changed. With a *provider* the write is COMMITTED,
+    because the caller's next step is a long model call and the row must not stay locked
+    behind it; otherwise it is flushed into the caller's transaction."""
+    from applire.services.match_score import compute_match_score_from_ledger
 
-    **The E037 PQ-#3 monotonic-up clamp is deliberately NOT applied here.** That clamp
-    exists on the ``/gaps/refresh`` path because *adding evidence can only raise the
-    score*; this seam can also REMOVE evidence, and clamping would show the candidate a
-    number the document does not support. The ruling names the moving score as the price
-    it accepts.
-
-    Writes only when something actually changed, flushes rather than commits (the
-    caller's transaction owns the boundary), and NEVER raises: a failed persist logs and
-    returns the corrected ledger anyway, because the document must reflect the current
-    vault whether or not the row could be updated.
-    """
+    wrote = False
+    if provider is not None and profile_json is not None and getattr(gap_analysis, "keyword_ledger", None):
+        try:
+            gap_analysis, wrote, _kinds = await _raise_on_new_evidence(
+                gap_analysis, profile_json, db, provider, job, seam=seam
+            )
+        except Exception as exc:  # noqa: BLE001 - the document or the interview goes on
+            logger.error("LEDGER_NEW_EVIDENCE seam=%s could not be applied (%s)", seam, type(exc).__name__)
+            clog.debug("LEDGER_NEW_EVIDENCE seam=%s could not be applied", seam, exc_info=True)
     ledger, changed = refresh_ledger_against_vault(
         (getattr(gap_analysis, "keyword_ledger", None) or []), profile_json, seam=seam
     )
     ledger, violations = assert_claimable_backed(ledger, profile_json, seam=seam)
-    if not (changed or violations):
-        return ledger
     try:
-        from applire.services.match_score import compute_match_score_from_ledger
-
-        # JSONB tracking gotcha (mirrors session.py and gap.py): `keyword_ledger` is a
-        # plain _JSON column, not a MutableList — reassign the WHOLE list.
-        gap_analysis.keyword_ledger = ledger
-        scored = compute_match_score_from_ledger(ledger)
-        gap_analysis.match_score = scored["match_score"]
-        gap_analysis.category_a = scored["category_a"]
-        gap_analysis.category_b = scored["category_b"]
-        gap_analysis.category_c = scored["category_c"]
-        gap_analysis.critical_gaps = scored["critical_gaps"]
-        gap_analysis.minor_gaps = scored["minor_gaps"]
-        gap_analysis.requirement_breakdown = scored["requirement_breakdown"]
-        await db.flush()
-        logger.info(
-            "LEDGER_READ_SEAM_PERSISTED (#670, ADR-048 amended) seam=%s lifted=%s "
-            "demoted=%d match_score=%s — the persisted row, the score and the "
-            "delivered document now agree",
-            seam,
-            changed,
-            len(violations),
-            scored["match_score"],
-        )
+        scored = compute_match_score_from_ledger(ledger) if ledger else None
+        stale_score = scored is not None and scored["match_score"] != getattr(gap_analysis, "match_score", None)
+        if changed or violations or wrote or stale_score:
+            store_ledger_and_score(gap_analysis, ledger)
+            await db.flush()
+            logger.info(
+                "LEDGER_READ_SEAM_PERSISTED (#670, ADR-048 amended) seam=%s judged=%s "
+                "changed=%s demoted=%d match_score=%s",
+                seam, wrote, changed, len(violations), scored and scored["match_score"],
+            )
+        if provider is not None:
+            await db.commit()  # also ends the lock when nothing was written
     except Exception as _exc:
         logger.error(
-            "LEDGER_READ_SEAM_PERSIST_FAILED (#670) seam=%s — delivering the corrected "
+            "LEDGER_READ_SEAM_PERSIST_FAILED (#670) seam=%s: delivering the corrected "
             "ledger anyway; the document must reflect the current vault whether or not "
             "the row could be updated (%s)",
             seam, type(_exc).__name__,
         )
-        clog.debug(
-            "LEDGER_READ_SEAM_PERSIST_FAILED (#670) seam=%s — delivering the corrected "
-            "ledger anyway; the document must reflect the current vault whether or not "
-            "the row could be updated",
-            seam, exc_info=True,
-        )
+        clog.debug("LEDGER_READ_SEAM_PERSIST_FAILED (#670) seam=%s", seam, exc_info=True)
     return ledger
 
 
@@ -3692,6 +3526,9 @@ _DENIAL_TEXT_METADATA_KEYS: tuple[str, ...] = (
     "denied_concepts",
     "withdrawn_denials",
     "pending_confirmations",
+    # ADR-110: a dispute holds what a second document says until the person answers
+    # (``incoming_value``, ``incoming_entry``). An answered one is in the profile itself.
+    "pending_conflicts",
     "denial_scope_answered",
     # #856 — the answered no-figure questions' keys (they restate the question).
     "no_figure_answered",
@@ -3748,6 +3585,8 @@ def _strip_denial_text(profile_json: dict[str, Any]) -> dict[str, Any]:
       trail carries the same concept text (``new_value``/``old_value``) plus
       the "Noted limit: …" rationale — or the receipt of a resolved question
       (:func:`_is_question_receipt_change`), which restates the question.
+    * every name the person declined or an import could not place, and the document's
+      label of a matched entry (ruling N-1s, ``profile.declined_names``).
 
     Every other field — including every OTHER enrichment-history change —
     passes through untouched, so a genuinely evidenced broad concept
@@ -3765,7 +3604,9 @@ def _strip_denial_text(profile_json: dict[str, Any]) -> dict[str, Any]:
     for key in _DENIAL_TEXT_METADATA_KEYS:
         filtered_metadata.pop(key, None)
 
-    history = metadata.get("enrichment_history")
+    from applire.services.profile.declined_names import evidence_trail
+
+    history = evidence_trail(metadata.get("enrichment_history"))
     if isinstance(history, list):
         new_history: list[Any] = []
         for record in history:

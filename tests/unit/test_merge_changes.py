@@ -86,7 +86,7 @@ class TestMergeEmitsStructuredChanges:
         stub = _Stub({
             "ops": [{"op": "upsert_work", "ref": "w1", "target": wid, "company": "Acme GmbH",
                      "role": "Senior Developer", "start_date": "2020-01", "end_date": "2022-12"}],
-            "ambiguities": [],
+            "ambiguities": [], "pairs": [{"pair": 1, "same": True, "a": "de", "b": "en"}],
         })
         result = await reconcile_import(existing, incoming, "cv_upload", stub)
         assert any(c.action == "merged" for c in result.changes), (

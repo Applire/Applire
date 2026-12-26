@@ -206,16 +206,20 @@ async def test_import_certifications_union_keeps_distinct_certs_from_same_issuer
 
 
 @pytest.mark.asyncio
-async def test_import_folds_synonym_role_into_existing():
+@pytest.mark.parametrize("same", [True, False])
+async def test_import_folds_synonym_role_into_existing(same):
+    """The second name becomes an alias only when the small call says it is one (N-1)."""
     existing = MasterProfileData(work_experience=[WorkEntry(company="Applire", role="Founder & Lead Developer")])
     wid = existing.work_experience[0].id
     incoming = MasterProfileData(work_experience=[WorkEntry(company="applire", role="Owner")])
-    stub = _Stub({"ops":[{"op":"upsert_work","ref":"w1","target":wid,"company":"applire","role":"Owner"}],"ambiguities":[]})
+    stub = _Stub({"ops":[{"op":"upsert_work","ref":"w1","target":wid,"company":"applire","role":"Owner"}],"ambiguities":[],
+                  "pairs":[{"pair":1,"same":same,"a":"de","b":"en"}]})
     result = await reconcile_import(existing, incoming, "linkedin_import", stub)
     assert isinstance(result, MergeResult)
     assert len(result.merged_profile.work_experience) == 1            # no duplicate
-    assert "Owner" in result.merged_profile.work_experience[0].role_aliases
-    assert result.changes
+    assert ("Owner" in result.merged_profile.work_experience[0].role_aliases) is same
+    assert [c.incoming_value for c in result.conflicts] == ([] if same else ["Owner"])
+    assert bool(result.changes) is same
     assert isinstance(result.reconciliation, dict)
 
 

@@ -53,12 +53,12 @@ test.describe("CV Design tab", () => {
         body: JSON.stringify(MOCK_FLOW_STATE),
       });
     });
-    await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (route) => {
+    await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (route) => {
       await route.fulfill({ status: 200, contentType: "text/html", body: MOCK_CV_HTML });
     });
     await page.route(`**/api/cv/${TEST_CV_ID}/color`, async (route) => {
       // Serve re-colored HTML on the next GET /html call after PATCH
-      await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (r) => {
+      await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (r) => {
         await r.fulfill({ status: 200, contentType: "text/html", body: MOCK_CV_HTML_RECOLORED });
       });
       await route.fulfill({

@@ -82,7 +82,10 @@ class OwnerWorld:
             with authorized_profile_write():
                 p = MasterProfile(
                     user_id=self.user.id,
-                    profile_json={"personal_info": {"name": f"Owner {self.user.email}"}},
+                    profile_json={
+                        "personal_info": {"name": f"Owner {self.user.email}"},
+                        "certifications": [{"id": "certificate-1", "name": "Forklift licence"}],
+                    },
                 )
             self.db.add(p)
             return p
@@ -250,6 +253,8 @@ NOT_RESOURCE_PARAMS: dict[str, str] = {
     "section_id": "a section inside the CV the route's cv_id names",
     "cluster_id": "a gap cluster inside the gap analysis of the route's job_id",
     "gap_id": "a gap cluster inside the analysis of the tool's job_id",
+    "entry_id": "an entry inside a section of the CALLER's own vault (swap_name_languages)",
+    "certificate_id": "a certificate of the CALLER's own vault, inside the CV the route's cv_id names",
     "conflict_id": "a conflict inside the CALLER's own vault",
     "record_id@/api/profile/denial-checks": "a denial-check history record inside the CALLER's own vault (GB-22)",
     "pin_id": "a fact pin inside the application the route's application_id names",

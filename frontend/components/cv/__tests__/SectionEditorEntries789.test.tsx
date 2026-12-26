@@ -76,4 +76,31 @@ describe("SectionEditor — entry sections (789:193)", () => {
     expect(screen.getByTestId("section-textarea")).toBeTruthy();
     expect(screen.queryByTestId("section-entry-fields")).toBeNull();
   });
+
+  // RULING N-3 (d): never a silent part.
+  it.each([
+    ["saved", ""],
+    ["saved_kept", "Deine Änderung ist gespeichert. Was du hier herausgenommen hast, steht weiterhin in deinem Profil."],
+    ["unchanged", "In deinem Profil gab es nichts zu ändern."],
+    ["no_entry", "Nur im Lebenslauf gespeichert: In deinem Profil gibt es diesen Eintrag nicht mehr."],
+    ["no_name", "Nur im Lebenslauf gespeichert: Im Profil braucht der Eintrag eine Bezeichnung."],
+    ["import_running", "Nur im Lebenslauf gespeichert: Gerade werden Dateien für dein Profil gelesen. Ändere den Eintrag danach in deinem Profil."],
+    ["replaced", "Der Eintrag in deinem Profil wurde ersetzt. Entfernt wurden auch: Note, Abschlussarbeit, weitere Bezeichnungen. Diese Angaben wurden inzwischen in deinem Profil geändert und bleiben dort so: Ausstellende Stelle, Stichpunkte."],
+    ["kept_newer", "Diese Angaben wurden inzwischen in deinem Profil geändert und bleiben dort so: Ausstellende Stelle, Stichpunkte."],
+    [null, ""],
+  ])("says what became of the save to the profile: %s", async (profile_save, text) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ html: "<p/>", overrides_applied: [], resolved_gaps: [], profile_save, profile_removed: ["other_names", "grade", "thesis_title", "unknown"], profile_kept: ["bullets", "issuing_organization", "x"] }), { status: 200 }),
+    );
+    const p = props();
+    render(withIntl(<SectionEditor {...p} />, "de"));
+    fireEvent.change(screen.getByTestId("section-entry-name"), { target: { value: "Kranschein" } });
+    fireEvent.click(screen.getByTestId("section-save"));
+    fireEvent.click(screen.getByTestId("save-to-profile-btn"));
+    await waitFor(() => expect(p.onSaved).toHaveBeenCalled());
+    expect(screen.getByTestId("section-profile-save").textContent).toBe(text);
+    // the next edit takes the message away
+    fireEvent.change(screen.getByTestId("section-entry-name"), { target: { value: "Kran" } });
+    expect(screen.getByTestId("section-profile-save").textContent).toBe("");
+  });
 });

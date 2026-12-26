@@ -132,9 +132,9 @@ def writer_ledger(keyword_ledger: list[dict[str, Any]] | None, profile_json: dic
     when it is bound to a contradicted denial (its ``denied_by``, or its concept), or
     when an item the profile holds names the row's own term (the classifier bound
     "Payment settlement" to the denial "PSD2 licence" while the profile holds the skill
-    "payment settlement", delivery run 3). The vault check that lifts an open row the
-    vault backs (``reevaluate_gap_ledger_against_vault``, on :func:`writer_profile`) then
-    reads it. Other rows untouched; the caller's rows are never changed."""
+    "payment settlement", delivery run 3). ``reevaluate_gap_ledger_against_vault`` (on
+    :func:`writer_profile`) then reads it: it is met when a LISTED item is the requirement
+    (ADR-062 amended 2026-12-25), never because the word occurs in a sentence. Other rows untouched; the caller's rows are never changed."""
     ledger = list(keyword_ledger or [])
     if not any(isinstance(r, dict) and r.get("status") == "denied" for r in ledger):
         return ledger

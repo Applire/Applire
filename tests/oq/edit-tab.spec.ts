@@ -13,8 +13,8 @@ import { test, expect } from '../support/auth-fixture';
 import { stubDocuments, FLOW_ID, EDITED_LETTER_BODY } from './edit-tab-stub';
 import type { Page } from '@playwright/test';
 
-// The desktop panel. On the CV page a phone sheet with a second editor is
-// mounted too (hidden at this width), so every editor locator is scoped here.
+// The panel. #892: one DOM at every width (the phone's second editor in a sheet is gone);
+// every editor locator is still scoped here, away from the preview's own edit buttons.
 const panel = (page: Page) => page.getByTestId('sidebar-body');
 
 test.use({
@@ -31,11 +31,13 @@ test.use({
 const CV = `/flow/${FLOW_ID}/cv`;
 const LETTER = `/flow/${FLOW_ID}/cover-letter`;
 
-/** ADR-099 / RULING C-1 (2): the review card has no editor handle — the editor
- *  is offered after a take-out that left the finding listed. */
+/** ADR-099 / RULING C-1 (2): the editor is offered after a take-out that left the finding
+ *  listed. #892: its handle is the card's own "Selbst bearbeiten" (`review-answer-edit`);
+ *  the separate `review-action-edit-after` button is gone. */
 async function openEditorFromCard(page: import('@playwright/test').Page) {
   await page.getByTestId('review-action-takeout').click();
-  await page.getByTestId('review-action-edit-after').click();
+  await expect(page.getByTestId('review-takeout-still')).toBeVisible();
+  await page.getByTestId('review-answer-edit').click();
 }
 
 test.describe('#737 — CV Edit tab', () => {
@@ -103,7 +105,7 @@ test.describe('#737 — CV Edit tab', () => {
     await panel(page).getByTestId('section-textarea').fill('- Entwurf');
     await page.getByTestId('sidebar-tab-review').click();
     const dialog = page.getByTestId('edit-unsaved-dialog');
-    await expect(dialog).toContainText('Produktionsleiter — Weberit Kunststofftechnik GmbH');
+    await expect(dialog).toContainText('Produktionsleiter, Weberit Kunststofftechnik GmbH');
     await page.getByTestId('edit-unsaved-stay').click();
     await expect(panel(page).getByTestId('section-textarea')).toHaveValue('- Entwurf');
     await page.getByTestId('sidebar-tab-review').click();
@@ -132,7 +134,7 @@ test.describe('#737 — CV Edit tab', () => {
     await page.getByTestId('sidebar-tab-actions').click();
     await page.getByTestId('cv-actions-regenerate').click();
     const dialog = page.getByTestId('edit-new-version-dialog');
-    await expect(page.getByTestId('edit-new-version-loss')).toContainText('Produktionsleiter — Weberit Kunststofftechnik GmbH');
+    await expect(page.getByTestId('edit-new-version-loss')).toContainText('Produktionsleiter, Weberit Kunststofftechnik GmbH');
     await page.getByTestId('edit-new-version-cancel').click();
     await expect(dialog).toHaveCount(0);
     expect(server.generates).toHaveLength(0);
@@ -164,7 +166,7 @@ test.describe('#737 — RULING E-1 = A: Bearbeiten edits this CV, Aktionen makes
     await expect(block.getByTestId('doc-language-switch')).toBeVisible();
     await expect(block.getByTestId('cv-new-version-pins')).toContainText('kommt in jede neue Fassung');
     await expect(block.getByText('Fakt aus dem Profil auswählen')).toBeVisible();
-    await expect(block.getByTestId('cv-new-version-loss')).toContainText('Produktionsleiter — Weberit Kunststofftechnik GmbH');
+    await expect(block.getByTestId('cv-new-version-loss')).toContainText('Produktionsleiter, Weberit Kunststofftechnik GmbH');
     // Other template: asks first, then opens the template picker — no generate yet.
     await block.getByTestId('cv-actions-other-template').click();
     await page.getByTestId('edit-new-version-confirm').click();
@@ -178,7 +180,7 @@ test.describe('#737 — cover letter', () => {
     await stubDocuments(page);
     await page.goto(LETTER);
     await page.getByTestId('sidebar-tab-edit').click();
-    await expect(page.getByTestId('letter-look')).toContainText('übernimmt das Anschreiben von Deinem Lebenslauf: Klassisch.');
+    await expect(page.getByTestId('letter-look')).toContainText('übernimmt das Anschreiben von deinem Lebenslauf: Klassisch.');
     await expect(page.locator('[data-testid^="cl-template-"]')).toHaveCount(0);
   });
 
@@ -287,6 +289,7 @@ test.describe('#737 adv-review 11 — leaving the page with a draft', () => {
   test('CV: the browser back button asks; stay keeps the draft and the page', async ({ page }) => {
     await stubDocuments(page);
     await page.goto(LETTER);
+    await expect(page.getByTestId('document-nav-cv')).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('document-nav-cv').click();
     await expect(page).toHaveURL(new RegExp(`${CV}$`));
     await page.getByTestId('sidebar-tab-edit').click();
@@ -306,6 +309,7 @@ test.describe('#737 adv-review 11 — leaving the page with a draft', () => {
   test('CV: no draft, no question — links and back behave normally', async ({ page }) => {
     await stubDocuments(page);
     await page.goto(LETTER);
+    await expect(page.getByTestId('document-nav-cv')).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('document-nav-cv').click();
     await expect(page).toHaveURL(new RegExp(`${CV}$`));
     await page.goBack();
@@ -316,6 +320,7 @@ test.describe('#737 adv-review 11 — leaving the page with a draft', () => {
   test('CV: after the draft is saved, one back press leaves the page (the guard entry is gone)', async ({ page }) => {
     await stubDocuments(page);
     await page.goto(LETTER);
+    await expect(page.getByTestId('document-nav-cv')).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('document-nav-cv').click();
     await expect(page).toHaveURL(new RegExp(`${CV}$`));
     await page.getByTestId('sidebar-tab-edit').click();
@@ -342,6 +347,7 @@ test.describe('#737 adv-review 11 — leaving the page with a draft', () => {
   test('letter: an in-app link and back both ask with the body draft', async ({ page }) => {
     await stubDocuments(page, 'de', { letterBodyEdited: true });
     await page.goto(CV);
+    await expect(page.getByTestId('document-nav-cover-letter')).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('document-nav-cover-letter').click();
     await expect(page).toHaveURL(new RegExp(`${LETTER}$`));
     await page.getByTestId('sidebar-tab-edit').click();

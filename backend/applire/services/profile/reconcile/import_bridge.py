@@ -34,6 +34,7 @@ from applire.schemas.profile import (
     Certification,
     Conflict,
     FieldChange,
+    ImportNotApplied,
     MasterProfileData,
     MatchReceipt,
     PendingConfirmation,
@@ -57,7 +58,10 @@ from applire.services.profile.reconcile.alias_writer import record_bound_aliases
 from applire.services.profile.reconcile.binding_guard import refuse_false_skill_bindings
 from applire.services.profile.reconcile.engine import reconcile
 from applire.services.profile.reconcile.import_witness import compute_import_not_applied
+from applire.services.profile.reconcile.op_receipt import names_entry
 from applire.services.profile.reconcile.ops import CommitOp, RequestConfirmation
+from applire.services.profile.reconcile.name_receipts import names_left_out
+from applire.services.profile.reconcile.second_wording import drop_taken, keep_second_wordings, not_said
 from applire.services.profile.reconcile.restatement import hold_back_restatements
 from applire.services.profile.reconciliation import compute_merge_reconciliation
 from applire.services.skill_enrichment import enrich_skills_deterministic
@@ -172,6 +176,7 @@ async def _reconcile_import_batched(
     ambiguities: list[RequestConfirmation] = []
     all_ops: list[CommitOp] = []
     all_rejected_ops: list[str] = []
+    not_applied: list[ImportNotApplied] = []
     restated: list[RestatedReceipt] = []
     kept_separate: list[KeptSeparateReceipt] = []  # FS-6
     # 783:190 — the slices' `match_existing` / binding receipts accumulate like
@@ -198,13 +203,14 @@ async def _reconcile_import_batched(
         # "what this document ADDED".
         demotions.extend(applied.demotions)
         matched.extend(applied.matched)  # 783:190
+        not_applied.extend(applied.not_applied)
         ambiguities.extend(result.ambiguities)
         ambiguities.extend(applied.pending_confirmations)
         all_ops.extend(slice_ops)
         all_rejected_ops.extend(result.rejected_ops)
     accumulated = ApplyResult(
         profile=current, changes=changes, conflicts=conflicts, demotions=demotions,
-        matched=matched,
+        matched=matched, not_applied=not_applied,
     )
     return accumulated, ambiguities, all_ops, all_rejected_ops, restated, kept_separate
 
@@ -509,6 +515,8 @@ async def reconcile_import(
     # text); the receipt keeps the incoming entry for the #717 undo. Pure,
     # no LLM call; part of this import's one write.
     record_bound_aliases(incoming, applied.profile, emitted_ops, applied.matched, applied.changes)
+    # RULING R2-12 — a name in the CV's other language is kept, or receipted.
+    unkept = await keep_second_wordings(existing, incoming, applied, provider, source)
     # E037 PQ #4 — ambiguities ride the confirmation channel (question + options
     # intact); they are NO LONGER coerced into the 2-value Conflict shape, which
     # garbled the dialog. Real two-value disputes still come through `conflicts`.
@@ -526,6 +534,19 @@ async def reconcile_import(
     not_applied = compute_import_not_applied(
         incoming, applied.profile, emitted_ops, rejected_ops=rejected_ops
     )
+    # RULING T-4 (b) — the applier's own receipts, which this door dropped. An entry
+    # the witness already lists is not named twice.
+    listed = [i for i in not_applied if i.reason == "no_op_carried_entry"]
+    op_receipts = drop_taken(
+        [i for i in applied.not_applied if not any(names_entry(i, entry) for entry in listed)],
+        applied.changes, applied.profile,
+    )
+    op_receipts += not_said(unkept, op_receipts, listed)
+    # RULING N-2 — a name of a matched entry that now stands nowhere is said.
+    op_receipts += names_left_out(
+        existing, applied.profile, incoming, emitted_ops, [*not_applied, *op_receipts],
+        conflicts, pending_confirmations,
+    )
     return MergeResult(
         merged_profile=applied.profile,
         added=added,
@@ -536,7 +557,7 @@ async def reconcile_import(
         changes=applied.changes + applied.demotions,
         reconciliation=compute_merge_reconciliation(incoming, applied.profile, not_applied),
         pending_confirmations=pending_confirmations,
-        not_applied=not_applied,
+        not_applied=[*not_applied, *op_receipts],
         matched=list(applied.matched),  # #707
         restated=restated,  # D-B3V6
         kept_separate=kept_separate,  # FS-6

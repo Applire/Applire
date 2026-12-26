@@ -544,12 +544,12 @@ async def test_a_forged_engagement_ask_is_guarded_at_park_time(path):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("chosen", ["add_separate", "merge", "Ja"])
+@pytest.mark.parametrize("chosen", ["distinct", "merge", "Ja"])
 async def test_the_interview_door_executes_only_the_guarded_engagement_content(db, chosen):
     """The real seam: ``reconcile`` parks the ask, the interview door's
     ``_apply_engagement_confirmation`` executes its context on the answer."""
     from applire.services.profile import _get_latest
-    from applire.services.session import _apply_engagement_confirmation
+    from applire.services.session import ConfirmationAnswerUnmatched, _apply_engagement_confirmation
     from tests.support.profile_factory import make_master_profile
 
     db.add(make_master_profile(profile_json=_profile_json()))
@@ -558,9 +558,12 @@ async def test_the_interview_door_executes_only_the_guarded_engagement_content(d
                              _Stub(_engagement_payload()))
     (ask,) = result.ambiguities
     record = await _get_latest(db, None)
-    await _apply_engagement_confirmation(
-        db, record, dict(ask.context), chosen, session_id="s-1", option_key=None,
-    )
+    assert ask.option_keys == ["merge", "distinct"]  # the engine keys the model's ask
+    if chosen == "Ja":  # ADR-063 am. 2026-12-25: no offered option, nothing written
+        with pytest.raises(ConfirmationAnswerUnmatched):
+            await _apply_engagement_confirmation(db, record, ask.model_dump(), chosen, session_id="s-1")
+        return
+    await _apply_engagement_confirmation(db, record, ask.model_dump(), chosen, session_id="s-1")
     await db.commit()
     stored = MasterProfileData.model_validate((await _get_latest(db, None)).profile_json)
     texts = _texts(stored)

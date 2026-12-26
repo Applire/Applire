@@ -96,6 +96,10 @@ PROMPT_EXCLUDED_METADATA_KEYS: frozenset[str] = frozenset(
         # reaches it as the entry's own ``not_yet_reached`` list.
         "aspiration_verdicts",
         "aspiration_answers",
+        # ADR-111 — which education texts were read for a language hint and which
+        # languages were asked about: bookkeeping.
+        "language_hints_read",
+        "language_hints_asked",
         # #856 — the no-figure records reach the writers through their own block
         # (``vault_evidence.render_no_figure_block``) and the placement judge
         # through ``figure_placement``, never through the dumped profile; the
@@ -119,7 +123,10 @@ PROMPT_EXCLUDED_METADATA_KEYS: frozenset[str] = frozenset(
 #: docstring, never content, and ``extra="allow"`` means it can grow keys we
 #: have never seen. Its readers (``services/profile/completeness``,
 #: ``services/profile/health``) take it off the RAW JSON and are unaffected.
-PROMPT_EXCLUDED_TOP_LEVEL_KEYS: frozenset[str] = frozenset({"_meta"})
+PROMPT_EXCLUDED_TOP_LEVEL_KEYS: frozenset[str] = frozenset(
+    # ADR-110, the marker of ``names.for_document``'s view; ADR-112, the certificates to print
+    {"_meta", "wordings_for_document", "certificates_for_document"}
+)
 
 #: `personal_info` keys no prompt view carries (#781, ruling F-2): the photo's
 #: framing geometry. `PersonalInfo` omits it from a dump while unset, so only a

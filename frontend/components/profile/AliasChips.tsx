@@ -60,12 +60,19 @@ export function aliasesOf(section: string, entry: Entry): Array<{ field: string;
   const dated = new Set(
     section === "work_experience" ? datedRoleAliasesOf(entry).map((d) => normName(d.role)) : [],
   );
+  // A name recorded for a document language has its own line (`EntryNames`).
+  const recorded = new Set(
+    Object.values((entry.names_by_language ?? {}) as Record<string, Record<string, string>>)
+      .filter((p) => p.de && p.en)
+      .flatMap((p) => Object.values(p).map(normName)),
+  );
   const out: Array<{ field: string; value: string }> = [];
   for (const field of fields) {
     const list = entry[field];
     if (!Array.isArray(list)) continue;
     for (const value of list) {
       if (typeof value !== "string" || !value.trim()) continue;
+      if (recorded.has(normName(value))) continue;
       if (field === "role_aliases" && dated.has(normName(value))) continue;
       out.push({ field, value });
     }

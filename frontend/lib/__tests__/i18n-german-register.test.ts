@@ -51,6 +51,14 @@ const enValues = flattenValues(en);
  * person) is untouched; a sentence-initial third-person "Sie" would be a false
  * positive — rephrase rather than weaken this guard.
  */
+/** Founder-approved sentences that begin with the third person plural ("sie", the
+ *  answers). Pinned to the whole value: any change of the text is checked again. */
+const APPROVED_THIRD_PERSON: Record<string, string> = {
+  // R2-1, COPY.md #890
+  "interview.startStoredBody":
+    "Applire speichert sie in deinem Bewerberprofil. Sie helfen auch bei späteren Bewerbungen.",
+};
+
 const FORMAL_PRONOUNS = /\b(Sie|Ihnen|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihres)\b/;
 
 /**
@@ -90,7 +98,7 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set([
   "profile.personalInfoEditor.fieldLinkedin",
   "profile.personalInfoEditor.fieldXing",
   "coverLetter.recipientNamePlaceholder",
-  "home.jdUrlTab",
+  "importStatus.region",
   "dashboard.jdTabUrl",
   "coverLetter.autoTag",
   "coverLetter.optionalHint",
@@ -183,7 +191,7 @@ const IDENTICAL_VALUE_ALLOWLIST = new Set([
 describe("German UI register (BRAND.md §2.3)", () => {
   it("de.json addresses the user as 'du', never 'Sie'", () => {
     const offenders = Object.entries(deValues)
-      .filter(([, value]) => FORMAL_PRONOUNS.test(value))
+      .filter(([key, value]) => FORMAL_PRONOUNS.test(value) && APPROVED_THIRD_PERSON[key] !== value)
       .map(([key, value]) => `${key}: ${value}`);
     expect(offenders).toEqual([]);
   });

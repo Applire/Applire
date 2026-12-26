@@ -41,6 +41,7 @@ import { trimStringList } from "@/lib/profile-entries";
 import { formatDisplayDate, type DisplayLocale } from "@/lib/profileDisplay";
 import { saveProfileSection } from "@/lib/sectionSave";
 import { AliasChips, DatedRoleAliasLines, datedRoleAliasesOf } from "@/components/profile/AliasChips";
+import { EntryNames } from "@/components/profile/SecondNames";
 import { EntryDropZone, EntryMergeControls } from "./EntryMerge";
 import { toEntryRef } from "@/lib/profile-merge";
 import { PartialDateField } from "./PartialDateField";
@@ -347,6 +348,7 @@ export function WorkExperienceEditor({
                 )}
                 <DatedRoleAliasLines entries={entries} index={i} apiBase={apiBase} profileUpdatedAt={profileUpdatedAt} onProfileUpdated={onProfileUpdated} formatSince={(since) => formatDisplayDate(since, locale)} />
                 <AliasChips section="work_experience" entries={entries} index={i} apiBase={apiBase} profileUpdatedAt={profileUpdatedAt} onProfileUpdated={onProfileUpdated} />
+                <EntryNames section="work_experience" entry={e} onChanged={onProfileUpdated} />
                 {bullets.length > 0 && (
                   <ul className="mt-1.5 list-disc pl-4 space-y-0.5 text-sm text-gray-700">
                     {bullets.map((b, bi) => {

@@ -114,6 +114,21 @@ describe("EntryMerge", () => {
     expect(screen.getByText("Disponent · Nordwerk Logistik")).toBeTruthy();
   });
 
+  it("(a2) names the fields where the two entries differ, before the merge (#895)", async () => {
+    Object.assign(PREVIEW, { differences: [{ field: "grade", target_value: "1,3", source_value: "2,0" }] });
+    try {
+      renderHarness();
+      await openPreviewViaPicker();
+      const box = screen.getByTestId("entry-merge-differences");
+      expect(box.textContent).toContain("1,3");
+      expect(box.textContent).toContain("2,0");
+      expect(box.textContent).toContain("Applire asks you which one is right");
+      expect(box.textContent).not.toContain("fieldLabel");
+    } finally {
+      delete (PREVIEW as Record<string, unknown>).differences;
+    }
+  });
+
   it("(b) confirm stays disabled until dates and every pair are answered; empty combine keeps it disabled", async () => {
     renderHarness();
     await openPreviewViaPicker();

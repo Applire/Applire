@@ -49,10 +49,11 @@ describe("SectionEditor", () => {
     expect(textarea.value).toBe("Original content");
   });
 
-  it("disables Save and Cancel when content is unchanged", () => {
+  // #892: "Abbrechen" is the way out of an untouched section too.
+  it("disables Save, not Cancel, when content is unchanged", () => {
     render(withIntl(<SectionEditor {...BASE_PROPS} />));
     expect((screen.getByTestId("section-save") as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByTestId("section-cancel") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("section-cancel") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("enables Save and Cancel when content changes", () => {

@@ -56,7 +56,6 @@ function renderCard(overrides: Partial<React.ComponentProps<typeof DashboardAppl
       roleTitle="Software Engineer"
       companyName="Acme GmbH"
       workflowStatus="analyzing"
-      flowSessionId="flow-1"
       updatedAt={NOW}
       {...overrides}
     />
@@ -189,18 +188,18 @@ describe("DashboardApplicationCard", () => {
     expect(screen.getByRole("button", { name: /open/i })).toBeInTheDocument();
   });
 
-  it("action button shows 'Start Flow' for tracking", () => {
+  it("action button starts the comparison for tracking", () => {
     renderCard({ workflowStatus: "none" });
-    expect(screen.getByRole("button", { name: /actionStartFlow/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /startComparison/i })).toBeInTheDocument();
   });
 
   it("action button shows 'Open' for in_progress", () => {
-    renderCard({ workflowStatus: "analyzing", updatedAt: NOW });
+    renderCard({ workflowStatus: "analyzing", comparison: "ready", updatedAt: NOW });
     expect(screen.getByRole("button", { name: /open/i })).toBeInTheDocument();
   });
 
   it("action button shows 'Open' for interrupted", () => {
-    renderCard({ workflowStatus: "analyzing", updatedAt: STALE_48H });
+    renderCard({ workflowStatus: "analyzing", comparison: "ready", updatedAt: STALE_48H });
     expect(screen.getByRole("button", { name: /open/i })).toBeInTheDocument();
   });
 
@@ -220,28 +219,28 @@ describe("DashboardApplicationCard", () => {
   // no capability is lost by no longer hard-coding a flow step here.
 
   it("Open button (cv_ready) navigates to /applications/{id}", () => {
-    renderCard({ workflowStatus: "completed", flowSessionId: "flow-99" });
+    renderCard({ workflowStatus: "completed" });
     fireEvent.click(screen.getByRole("button", { name: /open/i }));
     expect(mockPush).toHaveBeenCalledWith("/applications/app-1");
   });
 
   it("Open button (in_progress) navigates to /applications/{id}", () => {
-    renderCard({ workflowStatus: "analyzing", updatedAt: NOW, flowSessionId: "flow-42" });
+    renderCard({ workflowStatus: "analyzing", comparison: "ready", updatedAt: NOW });
     fireEvent.click(screen.getByRole("button", { name: /open/i }));
     expect(mockPush).toHaveBeenCalledWith("/applications/app-1");
   });
 
   it("Open button (interrupted) navigates to /applications/{id}", () => {
-    renderCard({ workflowStatus: "analyzing", updatedAt: STALE_48H, flowSessionId: "flow-7" });
+    renderCard({ workflowStatus: "analyzing", comparison: "ready", updatedAt: STALE_48H });
     fireEvent.click(screen.getByRole("button", { name: /open/i }));
     expect(mockPush).toHaveBeenCalledWith("/applications/app-1");
   });
 
-  it("Start Flow button calls onStartFlow callback", () => {
-    const onStartFlow = vi.fn();
-    renderCard({ workflowStatus: "none", onStartFlow });
-    fireEvent.click(screen.getByRole("button", { name: /actionStartFlow/i }));
-    expect(onStartFlow).toHaveBeenCalled();
+  it("the start button starts the comparison and does not leave the dashboard", () => {
+    const onStartComparison = vi.fn().mockResolvedValue(null);
+    renderCard({ workflowStatus: "none", onStartComparison });
+    fireEvent.click(screen.getByRole("button", { name: /startComparison/i }));
+    expect(onStartComparison).toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
   });
 
@@ -253,11 +252,11 @@ describe("DashboardApplicationCard", () => {
     expect(screen.getByTestId("dashboard-card-open-btn")).toBeInTheDocument();
     unmountCvReady();
 
-    const { unmount: unmountInProgress } = renderCard({ workflowStatus: "analyzing", updatedAt: NOW });
+    const { unmount: unmountInProgress } = renderCard({ workflowStatus: "analyzing", comparison: "ready", updatedAt: NOW });
     expect(screen.getByTestId("dashboard-card-open-btn")).toBeInTheDocument();
     unmountInProgress();
 
-    renderCard({ workflowStatus: "analyzing", updatedAt: STALE_48H });
+    renderCard({ workflowStatus: "analyzing", comparison: "ready", updatedAt: STALE_48H });
     expect(screen.getByTestId("dashboard-card-open-btn")).toBeInTheDocument();
   });
 
@@ -272,16 +271,6 @@ describe("DashboardApplicationCard", () => {
     renderCard();
     expect(screen.getByText("Software Engineer")).toBeInTheDocument();
     expect(screen.getByText("Acme GmbH")).toBeInTheDocument();
-  });
-
-  it("uses companyName initial for avatar when company provided", () => {
-    renderCard({ companyName: "Zara" });
-    expect(screen.getByText("Z")).toBeInTheDocument();
-  });
-
-  it("falls back to roleTitle initial when companyName is null", () => {
-    renderCard({ companyName: null, roleTitle: "Manager" });
-    expect(screen.getByText("M")).toBeInTheDocument();
   });
 
   it("renders fallback text when roleTitle is null", () => {
@@ -365,5 +354,73 @@ describe("DashboardApplicationCard", () => {
     renderCard({ workflowStatus: "completed", coverLetterReady: true });
     expect(screen.getByText("chipCvAndLetterReady")).toBeInTheDocument();
     expect(screen.queryByText("chipCvReady")).toBeNull();
+  });
+
+  // ── Match value (#891) ───────────────────────────────────────────────────
+
+  it("shows the match value, rounded as in the gap view, also when it is 0", () => {
+    const { unmount } = renderCard({ comparison: "ready", matchScore: 0.584 });
+    expect(screen.getByTestId("card-match-score")).toHaveTextContent("matchScore:58");
+    expect(screen.getByTestId("card-match")).toHaveTextContent("matchScoreLabel");
+    expect(screen.queryByTestId("card-match-changed")).toBeNull();
+    expect(screen.queryByTestId("card-match-none")).toBeNull();
+    unmount();
+    renderCard({ comparison: "ready", matchScore: 0 });
+    expect(screen.getByTestId("card-match-score")).toHaveTextContent("matchScore:0");
+    expect(screen.queryByTestId("dashboard-card-start-comparison")).toBeNull();
+  });
+
+  it("says that the profile changed since, in the gap view's words", () => {
+    renderCard({ comparison: "ready", matchScore: 0.5, matchInputsChanged: true });
+    expect(screen.getByTestId("card-match-changed")).toHaveTextContent("inputsChangedTitle");
+  });
+
+  it.each([
+    ["none", null, "matchNone", true],
+    ["interviewing", null, "matchNone", true],
+    ["cv_generating", null, "matchNone", true],
+    ["analyzing", null, "matchNone", true],
+    ["analyzing", "failed", "matchNone", true],
+    ["completed", null, "matchNone", true],
+    ["interviewing", "waiting", "matchWaits", false],
+    ["analyzing", "waiting", "matchWaits", false],
+    ["analyzing", "running", "matchRunning", false],
+  ] as const)("workflow %s, comparison %s: %s, start offered: %s", (workflowStatus, comparison, line, start) => {
+    renderCard({ workflowStatus, comparison });
+    expect(screen.queryByTestId("card-match")).toBeNull();
+    expect(screen.getByTestId("card-match-none")).toHaveTextContent(line);
+    expect(screen.queryByTestId("dashboard-card-start-comparison") !== null).toBe(start);
+    // Past the comparison's step "Öffnen" stays beside it.
+    const past = !["none", "analyzing"].includes(workflowStatus);
+    expect(screen.queryByTestId("dashboard-card-open-btn") !== null).toBe(!start || past);
+  });
+
+  it("a comparison without a score is neither a number nor called missing", () => {
+    renderCard({ comparison: "ready", matchScore: null });
+    expect(screen.queryByTestId("card-match")).toBeNull();
+    expect(screen.queryByTestId("card-match-none")).toBeNull();
+    expect(screen.getByTestId("dashboard-card-open-btn")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["log_consent_required", "refusedConsent"],
+    ["provider_key_required", "refusedKey"],
+    ["provider_key_unreadable", "analysisKeyUnreadable"],
+    ["instance_daily_limit", "refusedDaily"],
+    ["allowance_unavailable", "refusedCounting"],
+  ])("a refusal %s is named, whether it came later or at the click", async (code, text) => {
+    const { unmount } = renderCard({ comparison: "failed", comparisonError: code });
+    expect(screen.getByTestId("card-comparison-problem")).toHaveTextContent(text);
+    unmount();
+    renderCard({ workflowStatus: "none", onStartComparison: vi.fn().mockResolvedValue(code) });
+    fireEvent.click(screen.getByTestId("dashboard-card-start-comparison"));
+    expect(await screen.findByTestId("card-comparison-problem")).toHaveTextContent(text);
+    expect(screen.getByTestId("dashboard-card-start-comparison")).toBeEnabled();
+  });
+
+  it("any other failure at the click asks to try again", async () => {
+    renderCard({ workflowStatus: "none", onStartComparison: vi.fn().mockRejectedValue(new Error("offline")) });
+    fireEvent.click(screen.getByTestId("dashboard-card-start-comparison"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("actionFailed");
   });
 });

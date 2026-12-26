@@ -19,10 +19,15 @@ ZERO achievements — ``REST APIs`` / ``microservices`` / ``backend`` /
 same profile with 2+2 and 2+1 bullets carrying all four terms — and a
 DO-NOT-CLAIM block still forbidding them.
 
-``reevaluate_gap_ledger_against_vault`` exists for exactly this (#274/#284/#273:
-"a requirement's status must reflect whether the VAULT answers it, not whether
-one particular interview turn happened to write something") and was called at
-ONE seam only — ``services/session.py`` at interview-session start.
+``reevaluate_gap_ledger_against_vault`` existed for exactly this (#274/#284/#273) and
+#592 ran it at every generation read.
+
+**Withdrawn 2026-12-25 (issue 859).** A word found in a profile sentence no longer raises
+a row. "Pulled the weekly list from SAP IS-H" made the requirement "SAP IS-H" met.
+``refresh_ledger_against_vault`` now only lowers rows and re-derives stamps, so the tests
+below pin that a gap row stays a gap, with or without a listed skill of the same name.
+The staleness #592 found is answered by one model call on the new profile entries
+(``refresh_persist_and_rescore``; ``test_859_ledger_new_evidence.py``).
 """
 from __future__ import annotations
 
@@ -63,8 +68,10 @@ def _gap_row(concept: str, forms: list[str] | None = None) -> dict:
     }
 
 
-def test_refresh_heals_a_gap_row_the_vault_now_answers():
-    """The #592 shape: the ledger was built before the bullet existed."""
+def test_refresh_leaves_a_gap_row_alone_whose_word_a_sentence_uses():
+    """The #592 shape (the ledger was built before the bullet existed), after 859: the
+    bullet uses the word, and that raises nothing. Only a judgement of the new entry
+    can."""
     ledger = [_gap_row("REST APIs")]
     vault = _vault(
         bullets=["Built and maintained REST APIs in FastAPI serving 2 million-plus daily requests."]
@@ -72,13 +79,26 @@ def test_refresh_heals_a_gap_row_the_vault_now_answers():
 
     refreshed, changed = refresh_ledger_against_vault(ledger, vault, seam="test")
 
-    assert changed is True
+    assert changed is False
     row = refreshed[0]
-    assert row["status"] == "direct"
-    assert row["claimable"] is True
-    assert "REST APIs" in row["evidence"]
+    assert row["status"] == "gap"
+    assert row["claimable"] is False
     _claimable, forbidden = split_ledger_for_prompt(refreshed)
-    assert "REST APIs" not in forbidden
+    assert "REST APIs" in forbidden
+
+
+def test_refresh_does_not_raise_a_gap_row_even_when_a_listed_skill_has_its_name():
+    """The refresh only lowers. Meeting a requirement by a listed item of the same name
+    is `reevaluate_gap_ledger_against_vault`'s job, for reopened denied rows only."""
+    ledger = [_gap_row("Kubernetes")]
+    vault = _vault(bullets=["Built and maintained REST APIs in FastAPI."])
+    vault["skills"] = [{"name": "Kubernetes", "category": "technical"}]
+
+    refreshed, changed = refresh_ledger_against_vault(ledger, vault, seam="test")
+
+    assert changed is False
+    assert refreshed[0]["status"] == "gap"
+    assert refreshed[0]["claimable"] is False
 
 
 def test_refresh_leaves_a_genuine_gap_alone():
@@ -121,6 +141,15 @@ def test_refresh_never_lifts_a_denied_concept_the_vault_prose_also_mentions():
     assert changed is False
     assert refreshed[0]["status"] == "gap"
     assert refreshed[0]["claimable"] is False
+    # Positive control for the re-evaluation that does raise: the same row, the same
+    # profile, a listed skill of the same name and no denial. Only the denial differs.
+    from applire.services.keyword_ledger import reevaluate_gap_ledger_against_vault
+
+    listed = {**vault, "skills": [{"name": "Produktion", "category": "technical"}]}
+    raised, _ = reevaluate_gap_ledger_against_vault(ledger, {**listed, "metadata": {"denied_concepts": []}})
+    assert raised[0]["status"] == "direct", "control: without the denial the listed skill meets it"
+    held, _ = reevaluate_gap_ledger_against_vault(ledger, listed)
+    assert held[0]["status"] == "gap", "with the denial the row stays open"
 
 
 def test_refresh_never_touches_a_row_already_written_as_denied():
@@ -143,7 +172,8 @@ def test_refresh_never_touches_a_row_already_written_as_denied():
 
 def test_refresh_does_not_demote_a_claimable_row_at_a_read_seam():
     """The stated carve-out: ADR-061/#318's affirmative invariant runs at every
-    ledger PERSIST seam, and this is a READ. A claimable row whose vault backing
+    ledger PERSIST seam (`refresh_persist_and_rescore`, #670, lowers it there), and
+    this helper alone is a READ. A claimable row whose vault backing
     has since disappeared is NOT demoted here — that direction stays on the
     write paths, so a generation can never silently ship less than the persisted
     analysis authorised. Pinned in both directions so the carve-out cannot be
@@ -169,14 +199,15 @@ def test_refresh_does_not_demote_a_claimable_row_at_a_read_seam():
 
 
 def test_refresh_is_a_no_op_on_an_already_current_ledger():
-    """Idempotence: the second refresh over the same vault reports no change."""
+    """Idempotence: the second refresh over the same vault reports no change and returns
+    the same rows."""
     ledger = [_gap_row("REST APIs")]
     vault = _vault(bullets=["Built and maintained REST APIs in FastAPI."])
 
     once, changed_1 = refresh_ledger_against_vault(ledger, vault, seam="test")
     twice, changed_2 = refresh_ledger_against_vault(once, vault, seam="test")
 
-    assert changed_1 is True
+    assert changed_1 is False
     assert changed_2 is False
     assert twice == once
 
@@ -200,16 +231,19 @@ def test_refresh_does_not_mutate_its_input():
 @pytest.mark.parametrize(
     "concept,should_heal",
     [
-        ("REST APIs", True),
-        ("microservices", True),
-        ("backend", True),
+        ("REST APIs", False),
+        ("microservices", False),
+        ("backend", False),
         ("GraphQL", False),
         ("Redis", False),
     ],
 )
 def test_refresh_reproduces_the_592_capture(concept: str, should_heal: bool):
-    """The four concepts of the captured 2026-08-25 Anna-Bauer DO-NOT-CLAIM
-    block, against the vault as the CV writer received it that day."""
+    """The concepts of the captured 2026-08-25 Anna-Bauer DO-NOT-CLAIM block, against
+    the vault as the CV writer received it that day. Before 859 the first three healed
+    because their word occurs in a bullet; now none heals without a judgement of the
+    new entries, so every term stays forbidden. (`should_heal` is kept to show the
+    column that changed.)"""
     vault = {
         "work_experience": [
             {
@@ -256,7 +290,8 @@ def test_refresh_reproduces_the_592_capture(concept: str, should_heal: bool):
 
 
 def test_refresh_refuses_a_lift_the_vault_carries_only_as_a_SUBSTRING():
-    """Measured, not imagined. Replaying this refresh over all 932 captured
+    """Since 859 no word lifts any row, so this holds a fortiori; the corpus case stays
+    as a pin. (History: measured, not imagined. Replaying this refresh over all 932 captured
     writer prompts lifted 23 forbidden terms, and three of them were wrong for
     one reason: ``reevaluate_gap_ledger_against_vault`` grounds with
     ``surface_present``, a SUBSTRING match, because it is THE shared coverage
@@ -269,7 +304,7 @@ def test_refresh_refuses_a_lift_the_vault_carries_only_as_a_SUBSTRING():
     vault sentence carries the term at a token boundary (``term_present``, the
     predicate ``pin_ledger_conflicts`` and ``annotate_evidence_owners`` use for
     the same question). Strictly narrowing, and only here — the shared predicate
-    is untouched, and a refused lift keeps its persisted row exactly.
+    is untouched, and a refused lift keeps its persisted row exactly.)
     """
     ledger = [_gap_row("Bias"), _gap_row("ML")]
     vault = {
@@ -295,9 +330,9 @@ def test_refresh_refuses_a_lift_the_vault_carries_only_as_a_SUBSTRING():
     assert forbidden == ["Bias", "ML"]
 
 
-def test_refresh_still_lifts_a_term_carried_as_a_whole_token():
-    """The bound must not cost the fix its own case — all six legitimate lifts
-    in the captured corpus are whole-token hits."""
+def test_refresh_does_not_lift_a_term_carried_as_a_whole_token_either():
+    """The whole-token bound is gone because nothing lifts any more: a term the vault
+    carries as a whole token stays a gap too, until a judgement of the entry raises it."""
     ledger = [_gap_row("Supply Chain")]
     vault = _vault(
         bullets=["Schnittstelle zu Einkauf, Qualitätssicherung und Supply Chain."]
@@ -305,8 +340,8 @@ def test_refresh_still_lifts_a_term_carried_as_a_whole_token():
 
     refreshed, changed = refresh_ledger_against_vault(ledger, vault, seam="test")
 
-    assert changed is True
-    assert refreshed[0]["status"] == "direct"
+    assert changed is False
+    assert refreshed[0]["status"] == "gap"
 
 
 # ── the write-side allowlist audit, executable ─────────────────────────────
@@ -319,7 +354,7 @@ def test_the_refresh_introduces_no_status_outside_the_write_side_allowlists():
     broke `match_score` once (#383) by exactly this route.
 
     The four gates, and why each is satisfied:
-      * `keyword_ledger._VALID_STATUS` — the refresh emits only `direct`;
+      * `keyword_ledger._VALID_STATUS` — the re-evaluation emits only `direct`;
       * `upgrade_ledger_for_concepts`'s `upgrade_status` coercion
         (`status if status in {"direct","partial"} else "direct"`) — called with
         its default;
@@ -337,35 +372,16 @@ def test_the_refresh_introduces_no_status_outside_the_write_side_allowlists():
         ]
     )
     ledger = [_gap_row("REST APIs"), _gap_row("Kubernetes"), _gap_row("GraphQL")]
+    vault["skills"] = [{"name": "Kubernetes", "category": "technical"}]
 
     refreshed, _changed = refresh_ledger_against_vault(ledger, vault, seam="test")
+    assert {row["status"] for row in refreshed} == {"gap"}, "the refresh raises nothing"
 
-    statuses = {row["status"] for row in refreshed}
+    # The re-evaluation is the one place a row is raised (a listed skill of the same name).
+    from applire.services.keyword_ledger import reevaluate_gap_ledger_against_vault
+
+    raised, _ = reevaluate_gap_ledger_against_vault(ledger, vault)
+    statuses = {row["status"] for row in raised}
     assert statuses <= _VALID_STATUS, f"a status outside the builder's allowlist: {statuses}"
     assert statuses <= set(_FACTOR), f"a status match_score cannot weigh: {statuses}"
     assert statuses == {"direct", "gap"}
-
-
-def test_the_whole_token_bound_pairs_rows_positionally_and_says_so_if_it_cannot():
-    """The bound pairs the persisted row with its refreshed twin by POSITION,
-    which is safe only while the vault re-evaluation neither adds nor removes a
-    row. Checked rather than assumed: a length change fails toward the refresh's
-    own (unbounded) answer with a WARNING, never toward a truncated ledger — a
-    silent `zip` would drop the tail."""
-    from applire.services import keyword_ledger as kl
-
-    ledger = [_gap_row("REST APIs"), _gap_row("GraphQL")]
-    vault = _vault(bullets=["Built and maintained REST APIs in FastAPI."])
-
-    def shorter(_led, _prof):
-        return [_gap_row("REST APIs")], True
-
-    original = kl.reevaluate_gap_ledger_against_vault
-    try:
-        kl.reevaluate_gap_ledger_against_vault = shorter
-        out, changed = kl.refresh_ledger_against_vault(ledger, vault, seam="test")
-    finally:
-        kl.reevaluate_gap_ledger_against_vault = original
-
-    assert changed is True
-    assert [e["concept"] for e in out] == ["REST APIs"]

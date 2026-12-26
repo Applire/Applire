@@ -91,6 +91,21 @@ class SectionPatchResponse(BaseModel):
     html: Optional[str] = None
     overrides_applied: list[str]
     resolved_gaps: list[str] = []
+    #: With ``save_to_profile``: what happened in the profile (RULING N-3 (d)). The CV
+    #: holds the edit in every case. saved_kept = what the edit took out is still in
+    #: the profile, the rest is saved; replaced = another certificate or degree took the
+    #: entry's place and ``profile_removed`` went with the old one;
+    #: kept_newer = ``profile_kept`` was changed in the profile since this CV's last save
+    #: and stays so, though the text here differs; no_entry = no such entry there (any more); no_name = an entry
+    #: needs a name; import_running = an import holds the profile.
+    profile_save: Optional[
+        Literal["saved", "saved_kept", "replaced", "kept_newer", "unchanged", "no_entry", "no_name", "import_running"]
+    ] = None
+    #: ``services/cv_entry_save.py::DETAILS`` and ``other_names`` (RULING N-3c).
+    profile_removed: list[str] = []
+    #: Fields of the entry line (``cv_section_editor.ENTRY_FIELDS``) and ``bullets``; also
+    #: beside "replaced" (RULING N-3d).
+    profile_kept: list[str] = []
     #: Always None since ADR-107 (DL-1: no door withholds a document); kept so a
     #: client that reads the field does not break.
     html_withheld: Optional[str] = None

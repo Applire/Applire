@@ -99,7 +99,7 @@
   <div class="date">{{ letter.recipient.date }}</div>
   <div class="subject">{{ subject }}{% if letter.recipient.company %} — {{ letter.recipient.company }}{% endif %}</div>
 
-  <div class="body">
+  <div class="body"{{ edit_attr("body") }}>
     {% for para in letter.body.paragraphs %}<p>{{ para }}</p>{% endfor %}
   </div>
 

@@ -33,7 +33,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applire import ownership
@@ -207,17 +207,139 @@ def _as_cv_upload_response(result: object) -> CVUploadResponse:
         matched=result.matched,
         restated=result.restated,  # D-B3V6
         kept_separate=result.kept_separate,  # FS-6
+        second_names=result.second_names,  # R2-12
         extraction_review=getattr(result, "extraction_review", None),  # 783:L41
     )
 
 
+class ImportFileNotFound(LookupError):
+    """No such file of this person's (unknown and foreign read the same)."""
+
+
+class ImportFileNotOpen(Exception):
+    """The file is not in the state this answer is for (already answered,
+    being read, not failed). ``code`` is the stable machine code."""
+
+    def __init__(self, code: str) -> None:
+        self.code = code
+        super().__init__(code)
+
+
+#: Rows of failed and held files live as long as the upload (ADR-109 cl. 9).
+def _question_expiry() -> datetime:
+    return datetime.now(timezone.utc) + timedelta(days=UPLOAD_TTL_DAYS)
+
+
+def staged_id_of(job: CVImportJob) -> uuid.UUID | None:
+    """The parked upload of a job whose result the pre-merge gate held."""
+    result = job.result or {}
+    if result.get("status") != "GATED" or not result.get("staged_id"):
+        return None
+    return uuid.UUID(str(result["staged_id"]))
+
+
+async def gate_states(db: AsyncSession, jobs: list[CVImportJob]) -> dict[uuid.UUID, str]:
+    """Job id -> ``question`` | ``merged`` | ``gone`` for every held file.
+
+    Read from the upload's own gate record, which every door answers through
+    (ADR-109 cl. 9), never from the job's copy of the result."""
+    from applire.models.uploads import UploadRecord
+    from applire.services.profile import _OPEN_GATES
+
+    staged = {sid: j.id for j in jobs if (sid := staged_id_of(j)) is not None}
+    if not staged:
+        return {}
+    owner = jobs[0].user_id
+    rows = (
+        await db.execute(
+            select(UploadRecord.id, UploadRecord.gate_status, UploadRecord.expires_at).where(
+                UploadRecord.id.in_(list(staged)), UploadRecord.user_id == owner
+            )
+        )
+    ).all()
+    out = {job_id: "gone" for job_id in staged.values()}
+    now = datetime.now(timezone.utc)
+    for upload_id, gate, expires_at in rows:
+        if gate in _OPEN_GATES and _aware(expires_at) > now:
+            out[staged[upload_id]] = "question"
+        elif gate == "resolved_merged":
+            out[staged[upload_id]] = "merged"
+    return out
+
+
+async def current_batch(
+    db: AsyncSession, *, user_id: uuid.UUID | None
+) -> list[tuple[CVImportJob, str]]:
+    """The files the import status shows, oldest first, each with its state:
+    ``waiting`` | ``reading`` | ``question`` | ``read`` | ``failed`` (ADR-109 cl. 8)."""
+    jobs = list(
+        (
+            await db.execute(
+                select(CVImportJob)
+                .where(
+                    CVImportJob.user_id == resolve_owner(user_id),
+                    CVImportJob.deleted_at.is_(None),
+                    CVImportJob.settled_at.is_(None),
+                    CVImportJob.expires_at > datetime.now(timezone.utc),
+                )
+                .order_by(CVImportJob.created_at.asc())
+            )
+        ).scalars()
+    )
+    gates = await gate_states(db, jobs)
+    out: list[tuple[CVImportJob, str]] = []
+    for job in jobs:
+        if job.status == CVImportStatus.pending.value:
+            state = "waiting"
+        elif job.status == CVImportStatus.processing.value:
+            state = "reading"
+        elif job.status == CVImportStatus.failed.value:
+            state = "failed"
+        elif job.status == CVImportStatus.ready.value:
+            gate = gates.get(job.id)
+            if gate == "gone":  # left out, or its upload expired
+                continue
+            state = "question" if gate == "question" else "read"
+        else:
+            continue
+        out.append((job, state))
+    return out
+
+
+#: States a comparison waits for (ADR-109 cl. 2). A failed file is not one.
+OPEN_FILE_STATES = frozenset({"waiting", "reading", "question"})
+
+
+async def has_open_import_files(db: AsyncSession, *, user_id: uuid.UUID | None) -> bool:
+    return any(s in OPEN_FILE_STATES for _, s in await current_batch(db, user_id=user_id))
+
+
 async def create_import_job(
-    db: AsyncSession, *, filename: str, user_id: uuid.UUID | None
+    db: AsyncSession,
+    *,
+    filename: str,
+    user_id: uuid.UUID | None,
+    replaces: uuid.UUID | None = None,
 ) -> CVImportJob:
-    """Create a pending import job and return it (the upload's immediate handle)."""
+    """Create a pending import job and return it (the upload's immediate handle).
+
+    ``replaces`` names the failed file this one stands in for: it is settled in
+    the same transaction. An upload into a batch with nothing open starts a new
+    batch: the finished files of the old one are settled."""
+    owner = resolve_owner(user_id)
+    batch = await current_batch(db, user_id=owner)
+    now = datetime.now(timezone.utc)
+    if replaces is not None:
+        await _open_file(db, replaces, owner, status=CVImportStatus.failed, code="not_failed")
+        for old, _ in batch:
+            if old.id == replaces:
+                old.settled_at = now
+    elif all(state == "read" for _, state in batch):
+        for old, _ in batch:
+            old.settled_at = now
     job = CVImportJob(
         filename=(filename or "upload")[:512],
-        user_id=resolve_owner(user_id),
+        user_id=owner,
         status=CVImportStatus.pending.value,
     )
     db.add(job)
@@ -246,6 +368,143 @@ async def get_import_job(
     if job is None or job.deleted_at is not None:
         return None
     return job
+
+
+async def _open_file(
+    db: AsyncSession, import_id: uuid.UUID, owner: uuid.UUID, *, status: CVImportStatus, code: str
+) -> CVImportJob:
+    job = await get_import_job(db, import_id, user_id=owner)
+    if job is None:
+        raise ImportFileNotFound(str(import_id))
+    if job.settled_at is not None or job.status != status.value:
+        raise ImportFileNotOpen(code)
+    return job
+
+
+async def settle_failed_file(
+    db: AsyncSession, import_id: uuid.UUID, *, user_id: uuid.UUID | None
+) -> None:
+    """"Ohne diese Datei weiter": the person goes on without a failed file."""
+    job = await _open_file(
+        db, import_id, resolve_owner(user_id), status=CVImportStatus.failed, code="not_failed"
+    )
+    job.settled_at = datetime.now(timezone.utc)
+    await db.commit()
+
+
+async def close_batch(db: AsyncSession, *, user_id: uuid.UUID | None) -> None:
+    """The finished card is closed. Refused while a file is open or failed."""
+    batch = await current_batch(db, user_id=user_id)
+    if any(state != "read" for _, state in batch):
+        raise ImportFileNotOpen("files_open")
+    now = datetime.now(timezone.utc)
+    for job, _ in batch:
+        job.settled_at = now
+    await db.commit()
+
+
+async def answer_held_file(
+    db: AsyncSession, import_id: uuid.UUID, *, action: str, user_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The person's answer to a held file (founder ruling R2-4).
+
+    ``discard`` is done here. ``merge`` is model work of minutes: the job goes
+    back to ``pending`` and the parked upload's id is returned for
+    :func:`run_held_merge_background`. One UPDATE decides between two tabs."""
+    from applire.services.profile import resolve_staged_extraction
+
+    owner = resolve_owner(user_id)
+    job = await _open_file(
+        db, import_id, owner, status=CVImportStatus.ready, code="no_open_question"
+    )
+    if (await gate_states(db, [job])).get(job.id) != "question":
+        raise ImportFileNotOpen("no_open_question")
+    staged_id = staged_id_of(job)
+    if action == "discard":
+        await resolve_staged_extraction(db, staged_id, action="discard", user_id=owner)
+        return None
+    claimed = await db.execute(
+        update(CVImportJob)
+        .where(
+            CVImportJob.id == import_id,
+            CVImportJob.user_id == owner,
+            CVImportJob.status == CVImportStatus.ready.value,
+        )
+        .values(status=CVImportStatus.pending.value, error_code=None, retried=False)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    if claimed.rowcount != 1:
+        raise ImportFileNotOpen("no_open_question")
+    return staged_id
+
+
+async def run_held_merge_background(
+    import_id: uuid.UUID,
+    staged_id: uuid.UUID,
+    user_id: uuid.UUID,
+    *,
+    session_factory: Callable[[], AsyncSession] = AsyncSessionLocal,
+) -> None:
+    """Take a held file over, in its turn with the person's other files. A merge
+    that fails puts the question back with its reason. Never raises."""
+    from applire.services.comparisons import run_due_comparisons
+
+    import_guard.hold(user_id)
+    try:
+        with ownership.owner_context(user_id):
+            async with _import_lock_for(user_id):
+                with import_guard.erasure_watch(user_id, import_id):
+                    await _merge_held_file(import_id, staged_id, user_id, session_factory)
+    finally:
+        import_guard.release(user_id)
+    await run_due_comparisons(user_id, session_factory=session_factory)
+
+
+async def _merge_held_file(
+    import_id: uuid.UUID,
+    staged_id: uuid.UUID,
+    user_id: uuid.UUID,
+    session_factory: Callable[[], AsyncSession],
+) -> None:
+    from applire.services.profile import (
+        StagedExtractionAlreadyResolved,
+        resolve_staged_extraction,
+    )
+
+    async with session_factory() as db:
+        job = await db.get(CVImportJob, import_id)
+        if job is None:
+            return
+        job.status = CVImportStatus.processing.value
+        await db.commit()
+        code: str | None = None
+        retried = False
+        merged = None
+        try:
+            merged = await resolve_staged_extraction(
+                db, staged_id, action="merge", user_id=user_id, provider=get_provider()
+            )
+        except StagedExtractionAlreadyResolved:
+            await db.rollback()  # answered through another door meanwhile
+        except Exception as exc:  # noqa: BLE001 — background task, last line of defence
+            await db.rollback()
+            code = classify_import_error(exc)
+            retried = bool(getattr(exc, "retried", False))
+            logger.warning("held file %s was not taken over (%s)", import_id, code)
+        job = await db.get(CVImportJob, import_id, populate_existing=True)
+        if job is None:
+            return
+        job.status = CVImportStatus.ready.value
+        job.error_code = code
+        job.retried = retried
+        if merged is not None:
+            job.result = {
+                **(job.result or {}),
+                "conflicts": [c.model_dump(mode="json") for c in merged.conflicts],
+                "second_names": [n.model_dump(mode="json") for n in merged.second_names],  # R2-12
+            }
+        await db.commit()
 
 
 #: Statuses that mean "this import is still running" (queued or being processed).
@@ -401,6 +660,11 @@ async def run_import_job_background(
                     )
     finally:
         import_guard.release(user_id)
+    # ADR-109 cl. 4: the last file of the batch starts what waited for it. After
+    # the lock and the guard, so the person can edit their profile meanwhile.
+    from applire.services.comparisons import run_due_comparisons
+
+    await run_due_comparisons(user_id, session_factory=session_factory)
 
 
 async def _process_import_job(
@@ -464,10 +728,14 @@ async def _process_import_job(
                 job.error_message = scrub_secrets(str(exc))[:500]
                 # RULING SG-9 — the merge timed out twice (one automatic retry).
                 job.retried = bool(getattr(exc, "retried", False))
+                job.expires_at = _question_expiry()
                 await db.commit()
             return
 
         job.result = result.model_dump(mode="json")
         job.status = CVImportStatus.ready.value
         job.error_code = None
+        if result.status == "GATED":
+            # The question is shown as long as the parked upload can answer it.
+            job.expires_at = result.expires_at
         await db.commit()

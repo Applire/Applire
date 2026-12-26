@@ -138,7 +138,7 @@ test.describe("Settings → Account (password + SSO not linked)", () => {
 });
 
 test.describe("Settings → Tokens", () => {
-  test("create an agent token: shown once with the MCP snippet, then only its prefix", async ({ page }) => {
+  test("create an agent token, local way: shown once with the MCP snippet, then only its prefix", async ({ page }) => {
     let tokens: unknown[] = [];
     await stubSettings(page);
     await page.route("**/api/me/tokens", (route) => {
@@ -156,9 +156,11 @@ test.describe("Settings → Tokens", () => {
       tokens = [{ ...created, token: undefined }];
       return json(route, created, 201);
     });
+    await page.route("**/api/me/agent-door", (route) => json(route, { remote: false, url: null }));
     await page.goto("/settings");
     await expect(page.getByTestId("tokens-agent-table-empty")).toHaveText("No tokens yet.");
     await page.getByTestId("tokens-agent-create").click();
+    await page.getByTestId("tokens-agent-off-local").click();
     await page.getByTestId("tokens-create-dialog-name").fill("Claude Desktop (laptop)");
     // ADR-107 am. 2026-12-09 (SF-MCP.30, founder shape b): the open-points warning is
     // ticked before an agent token is created (agent-token-warning specs pin it in full).

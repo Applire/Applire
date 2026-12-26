@@ -18,19 +18,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { ProfileUpdateChooser } from "../ProfileUpdateChooser";
+import { importStatus } from "@/lib/test-utils/import-status";
 import { withIntl } from "@/lib/test-utils/with-intl";
 
+const replace = vi.fn();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: vi.fn(), replace }),
   usePathname: () => "/profile/upload",
-}));
-
-// The first-run screen and the import banner have their own tests.
-vi.mock("@/components/onboarding/FirstRunScreen", () => ({
-  FirstRunScreen: () => <div data-testid="first-run" />,
-}));
-vi.mock("@/components/dashboard/ImportInProgressBanner", () => ({
-  ImportInProgressBanner: () => null,
 }));
 
 const realFetch = global.fetch;
@@ -38,12 +32,11 @@ afterEach(() => {
   global.fetch = realFetch;
 });
 
-function mockExists(exists: boolean | "unreadable") {
+function mockStatus(step: "files" | null | "unreadable") {
+  replace.mockReset();
   global.fetch = vi.fn((url: string) => {
-    if (url.includes("/api/profile/exists")) {
-      return exists === "unreadable"
-        ? Promise.resolve({ ok: false, json: async () => ({}) })
-        : Promise.resolve({ ok: true, json: async () => ({ exists }) });
+    if (url.includes("/api/profile/import-status") && step !== "unreadable") {
+      return Promise.resolve({ ok: true, json: async () => importStatus([], { guided_step: step }) });
     }
     return Promise.resolve({ ok: false, json: async () => ({}) });
   }) as unknown as typeof fetch;
@@ -51,7 +44,7 @@ function mockExists(exists: boolean | "unreadable") {
 
 describe("ProfileUpdateChooser", () => {
   it("renders both action cards with i18n labels (en)", async () => {
-    mockExists(true);
+    mockStatus(null);
     render(withIntl(<ProfileUpdateChooser />, "en"));
     await waitFor(() => screen.getByTestId("profile-update-chooser"));
     expect(screen.getByRole("link", { name: /Upload a new CV/i })).toHaveAttribute(
@@ -65,7 +58,7 @@ describe("ProfileUpdateChooser", () => {
   });
 
   it("renders German labels under the de locale", async () => {
-    mockExists(true);
+    mockStatus(null);
     render(withIntl(<ProfileUpdateChooser />, "de"));
     await waitFor(() => screen.getByTestId("profile-update-chooser"));
     expect(screen.getByText(/Neuen Lebenslauf hochladen/)).toBeInTheDocument();
@@ -73,11 +66,10 @@ describe("ProfileUpdateChooser", () => {
   });
 
   // Hazelnut b3 A-11 — first contact through the sidebar entry.
-  it("a person without a profile gets the first-run screen, never 'Was hat sich geändert?'", async () => {
-    mockExists(false);
+  it("a person without a profile goes to the guided start, never 'Was hat sich geändert?'", async () => {
+    mockStatus("files");
     render(withIntl(<ProfileUpdateChooser />, "de"));
-    await waitFor(() => screen.getByTestId("profile-update-first-run"));
-    expect(screen.getByTestId("first-run")).toBeInTheDocument();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"));
     expect(screen.queryByText(/Was hat sich geändert/)).toBeNull();
     expect(screen.queryByText(/Berufserfahrung hinzufügen/)).toBeNull();
   });
@@ -86,13 +78,11 @@ describe("ProfileUpdateChooser", () => {
     global.fetch = vi.fn(() => new Promise(() => {})) as unknown as typeof fetch;
     render(withIntl(<ProfileUpdateChooser />, "de"));
     expect(screen.queryByTestId("profile-update-chooser")).toBeNull();
-    expect(screen.queryByTestId("first-run")).toBeNull();
   });
 
   it("an unreadable check falls back to the chooser", async () => {
-    mockExists("unreadable");
+    mockStatus("unreadable");
     render(withIntl(<ProfileUpdateChooser />, "de"));
     await waitFor(() => screen.getByTestId("profile-update-chooser"));
-    expect(screen.queryByTestId("first-run")).toBeNull();
   });
 });

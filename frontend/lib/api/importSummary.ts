@@ -5,6 +5,7 @@
  * the last import in the user's terms (backend `receipts.summarize_last_import`).
  */
 import type { KeptSeparateItem, MatchReceiptItem, RestatedReceiptItem } from "@/lib/import-cv";
+import type { SecondName } from "./secondNames";
 import { getApiErrorMessage } from "./errors";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
@@ -27,6 +28,8 @@ export interface ImportSummary {
   matched: MatchReceiptItem[];
   kept_separate: KeptSeparateItem[];
   restated: RestatedReceiptItem[];
+  /** Names taken from a CV in the other language (#889). */
+  second_names?: SecondName[];
   not_applied_total: number;
   /** 783:260 — this import created the profile; `groups` are its current section sizes. */
   created?: boolean;

@@ -31,6 +31,11 @@ if str(_backend) not in sys.path:
 from applire.db.session import Base
 from applire.ownership import owner_context
 from applire.models.import_job import CVImportJob, CVImportStatus
+from applire.models.job import JobAnalysis
+from applire.models.application import Application
+from applire.models.flow import FlowSession
+from applire.models.profile import MasterProfile
+from applire.models.user_settings import UserSettings
 from applire.schemas.profile import CVUploadResponse
 from applire.exceptions import LLMTruncatedError, LLMTimeoutError
 from applire.services.profile.import_jobs import (
@@ -58,7 +63,7 @@ async def factory():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         await conn.run_sync(
-            lambda c: Base.metadata.create_all(c, tables=[CVImportJob.__table__])
+            lambda c: Base.metadata.create_all(c, tables=[CVImportJob.__table__, UserSettings.__table__, MasterProfile.__table__, Application.__table__, JobAnalysis.__table__, FlowSession.__table__])
         )
     f = async_sessionmaker(engine, expire_on_commit=False)
     yield f

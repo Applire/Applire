@@ -51,6 +51,8 @@ Tools:
   submit_testimony   — reconcile a whole free-text testimony document into the profile (#258)
   get_profile_health — deterministic Master Profile health + the held merges (#58)
   undo_last_merge    — restore the pre-merge snapshot (US168 / ADR-042) (#58)
+  swap_name_languages — swap which wording of a name belongs to which language (#889)
+  change_cv_certificate — add a left-out certificate to a CV, take that back, or name it in the CV's language (#894)
   resolve_held_merge — relay the human's merge/discard decision for a held import (US167) (#58)
 
 Resources:
@@ -147,9 +149,11 @@ from applire.schemas.cover_letter import CLTone, CoverLetterGenerateRequest
 from applire.schemas.cv import GeneratedCVResponse
 from applire.schemas.flow import AdvanceFlowRequest, CreateFlowRequest
 from applire.schemas.profile_roles import AddRoleRequest, CloseRoleEntry
+from applire.schemas.session import TakeBackNoResponse
 from applire.services.profile.role_add import add_role_to_profile, AddRoleValidationError
 from applire.services.scraper import ScraperError, scrape_job_url
 from applire.services import application as app_svc
+from applire.services import certificate_panel
 from applire.services import fact_pins as pin_svc
 from applire.services import cover_letter as cover_letter_svc
 from applire.services import cv as cv_svc
@@ -177,7 +181,7 @@ MAX_CV_BYTES = 10 * 1024 * 1024  # 10 MB pre-encode cap (ADR-010 amendment)
 # 2026-08-25 while the document it returned said 2026-07-25. An agent that
 # caches by version could not tell it had a stale document. Pinned in both
 # directions by `test_guide_version_matches_the_guides_own_revision_line`.
-GUIDE_VERSION = "2026-12-23"
+GUIDE_VERSION = "2026-12-26"
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
@@ -341,6 +345,8 @@ async def _agent_call_body(fn, args, kwargs):
             async with get_db() as db:
                 await allowance.load_facts(db, user)
             action = getattr(fn, "__applire_admits__", None)
+            if kwargs.get(getattr(fn, "__applire_unless__", None) or ""):
+                action = None
             if action is not None:
                 try:
                     allowance.admit_from_facts(action)
@@ -405,16 +411,19 @@ def agent_resource(*args, **kwargs):
     return decorate
 
 
-def agent_tool(*, admits: str | None = None, **kwargs):
+def agent_tool(*, admits: str | None = None, unless: str | None = None, **kwargs):
     """``@mcp.tool(...)`` for an identity-checked tool — every Applire tool uses it.
 
     ``admits`` (ADR-096 cl. 4): the action a model-work tool is admitted for
     before its body runs (``"model_work"``). A tool that never builds a
     provider leaves it ``None`` and is never refused — reading needs no admission.
+    ``unless``: a parameter that, when set, makes the call one without model work
+    (the body refuses it beside anything else), so it is not refused either.
     """
 
     def decorate(fn):
         fn.__applire_admits__ = admits
+        fn.__applire_unless__ = unless
         return mcp.tool(**kwargs)(_agent_call(fn))
 
     return decorate
@@ -574,6 +583,15 @@ def _conflicts_waiting(conflicts) -> list[dict]:
     return out
 
 
+def _second_name_summary(names) -> list[dict]:
+    """R2-12 (#889) — the names an import kept from a CV in the other language, in the
+    document's own words only: which stored entry they belong to is left out (T-4s)."""
+    return [
+        {"section": n.section, "field": n.field, "wording": getattr(n, n.added), "language": n.added}
+        for n in names
+    ]
+
+
 def _profile_summary(profile_response) -> dict:
     """Non-sensitive extraction summary for agents — never the raw profile.
 
@@ -584,6 +602,8 @@ def _profile_summary(profile_response) -> dict:
     present on ``data`` here — the same import-door fact every other adapter
     carries, added to the existing five fields rather than replacing them.
     """
+    from applire.services.profile.receipts import last_import, second_names
+
     data = profile_response.model_dump(mode="json")
     profile = data.get("profile") or {}
     stats = data.get("stats") or {}
@@ -603,11 +623,15 @@ def _profile_summary(profile_response) -> dict:
         # `adoptable`). "Übernehmen" is a REST/hub act, and the captured entry
         # is the import's own content echoed back — the agent door keeps the
         # three-field receipt it always had (black-box data minimisation).
+        # `entry_label` names a STORED entry and is left out for the same reason.
         "not_applied": [
             {k: item.get(k) for k in ("section", "label", "reason")}
             for item in (data.get("not_applied") or [])
             if isinstance(item, dict)
         ],
+        "second_names": _second_name_summary(
+            second_names(profile_response.profile, last_import(profile_response.profile))
+        ),
         # #674 line 72 (ADR-063 door parity) — the other half of the same
         # merge's honesty: `not_applied` says what the merge did not carry,
         # `matched` says which of those entries the vault already holds under
@@ -705,6 +729,10 @@ _JD_DERIVED_FIELDS: dict[str, list[str]] = {
         "gap_clusters[].jd_skills", "gap_clusters[].jd_context",
         "keyword_liabilities", "unasked_requirements",
     ],
+    # The person's labels for a posting are the posting's own text.
+    "get_import_status": [
+        "comparisons[].role_title", "comparisons[].company_name", "waiting_postings[].role_title",
+    ],
     "ats_report": [
         "keywords.present", "keywords.missing", "keywords.missing_claimable",
         "keywords.missing_honest_gap", "keywords.present_unsupported",
@@ -719,6 +747,10 @@ _JD_DERIVED_FIELDS: dict[str, list[str]] = {
         "current_gap_id", "addressed_gap_ids", "gaps_unresolved", "first_question",
         # ADR-089 — the cluster's open members are the posting's own terms.
         "cluster_coverage.open_concepts",
+        # ADR-089 am. 2026-12-26 — so are the requirements a clicked no is about.
+        "closed_answer_concepts", "closed_answer_recorded.concepts", "closed_no_open",
+        "closed_no_requirements",
+        "concept", "remaining",
     ],
     "resolve_gap": ["gap_id", "question_asked", "open_concepts", "follow_up_question"],
     # Sorbet WP-Q10: the terms are the posting's words; `their_words` is the
@@ -760,6 +792,7 @@ _GENERATED_DOCUMENT_FIELDS: dict[str, list[str]] = {
     # document; the take-out also shows the document's own sections before and after.
     "take_out_point": ["changes[].before", "changes[].after", *_POINT_TEXT],
     "decide_open_points": list(_POINT_TEXT),
+    "change_cv_certificate": list(_POINT_TEXT),
     "apply_figure_out": list(_POINT_TEXT),
     # ADR-107: the inline letter generation answers ready with its open points.
     "generate_cover_letter": list(_POINT_TEXT),
@@ -1200,6 +1233,25 @@ async def undo_last_merge() -> dict:
 
 @agent_tool(
     description=(
+        "Swap the German and the English wording of a profile name (guide)."
+    )
+)
+async def swap_name_languages(section: str, entry_id: str, field: str) -> dict:
+    """ADR-110 (#889) — the agent form of „Zuordnung vertauschen“."""
+    from applire.services.profile.names import recorded, swap_name_languages as swap_svc
+
+    uid = await _current_user_id()
+    async with get_db() as db:
+        try:
+            result = await swap_svc(db, section=section, entry_id=entry_id, field=field, user_id=uid)
+        except LookupError:
+            raise not_found("This entry and field hold no name recorded in two languages.")
+    entry = next(e for e in getattr(result.profile, section) if e.id == entry_id)
+    return {"section": section, "entry_id": entry_id, "field": field, **recorded(entry, field)}
+
+
+@agent_tool(
+    description=(
         "Resolve an import the pre-merge integrity gate held (staged_id from "
         "get_profile_health.held_merges). decision: 'merge' or 'discard'. "
         "RELAY ONLY — put the choice to the human and pass their answer; "
@@ -1248,7 +1300,47 @@ async def resolve_held_merge(staged_id: str, decision: str) -> dict:
             raise invalid_input(f"That held merge was already resolved ({exc}).")
         except ValueError as exc:
             raise invalid_input(str(exc))
-    return result.model_dump(mode="json")
+    # The stored entry an item was aimed at stays with the profile's own doors.
+    return {
+        **result.model_dump(mode="json", exclude={"not_applied": {"__all__": {"entry_label"}}}),
+        "second_names": _second_name_summary(result.second_names),
+    }
+
+
+@agent_tool(
+    description=(
+        "Status of the files uploaded in Applire and of the comparisons waiting "
+        "for them: per file state and reason, open contradictions (guide)."
+    )
+)
+async def get_import_status() -> dict:
+    from applire.services.profile.import_status import get_import_status as status_svc
+
+    uid = await _current_user_id()
+    async with get_db() as db:
+        result = await status_svc(db, user_id=uid)
+    return _marked(result.model_dump(mode="json"), "get_import_status")
+
+
+@agent_tool(
+    description=(
+        "Go on without a file that could not be read (import_id from "
+        "get_import_status, state failed). Only on the human's word."
+    )
+)
+async def settle_import_file(import_id: str) -> dict:
+    from applire.services.profile import import_jobs
+
+    iid = _parse_uuid(import_id, "import_id")
+    uid = await _current_user_id()
+    async with get_db() as db:
+        try:
+            await import_jobs.settle_failed_file(db, iid, user_id=uid)
+        except import_jobs.ImportFileNotFound:
+            raise not_found(f"No import with id {import_id}")
+        except import_jobs.ImportFileNotOpen:
+            raise invalid_input("Only a file in state 'failed' can be left out this way.")
+    return {"import_id": import_id, "settled": True}
 
 
 @agent_tool(
@@ -1429,17 +1521,39 @@ async def run_interview(job_id: str | None = None) -> dict:
 
 
 @agent_tool(
-    admits="model_work",
+    admits="model_work", unless="take_back",
     description=(
-        "Send a message in an active interview session. "
-        "Returns the next question, or {complete: true} when finished. "
-        "Reply 'done' to end. If 'pending_confirmations' is present, reply "
-        "with one of the listed 'options' VERBATIM (guide)."
+        "Answer an interview. Returns next question or {complete: true}; "
+        "'done' ends it. 'pending_confirmations': send one 'option' "
+        "VERBATIM. On a dispute send 'outcome', not choice text."
     )
 )
-async def send_message(session_id: str, message: str, no_figure: bool = False) -> dict:
+async def send_message(
+    session_id: str, message: str = "", no_figure: bool = False, outcome: str | None = None,
+    closed_answer: str = "", take_back: str = "",
+) -> dict:
     sid = _parse_uuid(session_id, "session_id")
-    if not message.strip():
+    if take_back:
+        # The web receipt's "Zurücknehmen": the same service as
+        # POST /api/session/{id}/take-back-no. No model work.
+        if message.strip() or no_figure or outcome or closed_answer:
+            raise invalid_input("take_back goes alone: leave the other fields empty")
+        uid = await _current_user_id()
+        async with get_db() as db:
+            await _owned(db, InterviewSession, sid, "interview session")
+            try:
+                taken = await session_svc.take_back_closed_no(sid, take_back, db, user_id=uid)
+            except session_svc.closed_answer_undo.NothingToTakeBack:
+                raise invalid_input(
+                    "nothing_to_take_back: this interview holds no does_not_apply on "
+                    "that requirement; closed_no_open lists what can be taken back."
+                )
+            except LookupError as exc:
+                raise not_found(str(exc))
+        return _marked(TakeBackNoResponse(**taken).model_dump(mode="json"), "session")
+    if closed_answer and closed_answer not in ("does_not_apply", "skip"):
+        raise invalid_input("closed_answer must be 'does_not_apply' or 'skip'")
+    if not (message.strip() or outcome or closed_answer):
         raise invalid_input("message must not be empty")
     provider = get_provider()
     uid = await _current_user_id()
@@ -1448,10 +1562,13 @@ async def send_message(session_id: str, message: str, no_figure: bool = False) -
         try:
             result = await session_svc.send_message(
                 sid, message.strip(), db, provider, user_id=uid,
-                no_figure=bool(no_figure), door="agent",
+                no_figure=bool(no_figure), door="agent", outcome=outcome or None,
+                closed_answer=closed_answer or None,
             )
         except LookupError as exc:
             raise not_found(str(exc))
+        except session_svc.OutcomeNotOffered:
+            raise invalid_input("outcome_not_offered: use one of current_conflict.outcomes.")
         except session_svc.NoFigureNotOffered as exc:
             # #856 RULING M-5a — a gap question only; nothing was read or written.
             raise invalid_input(str(exc))
@@ -1834,7 +1951,46 @@ async def get_cv_status(cv_id: str) -> dict:
         # ADR-107 (DL-1): the links are always given; the open points inform — the
         # agent tells the human before sending and relays their answer (decide_open_points).
         payload["open_points"] = _open_points_envelope(record)
+        # ADR-112 (#894): which certificates this CV prints and why, and what it left out.
+        payload["certificates"] = (
+            (await certificate_panel.certificates_of(cid, db, user_id=uid)).model_dump(mode="json")
+            if payload.get("status") == "ready" else None
+        )
     return _marked_document(payload, "get_cv_status")
+
+
+@agent_tool(
+    description=(
+        "Certificates of a CV (get_cv_status.certificates). action: 'add', 'undo', or "
+        "'name' with the human's wording for the CV's language. Only on their word; see guide."
+    )
+)
+async def change_cv_certificate(cv_id: str, certificate_id: str, action: str, name: str = "") -> dict:
+    """ADR-112 cl. 11 — the agent form of the panel's „Aufnehmen“, „Rückgängig machen“
+    and „Englische Bezeichnung eintragen“."""
+    cid = _parse_uuid(cv_id, "cv_id")
+    uid = await _current_user_id()
+    async with get_db() as db:
+        record = await _owned(db, GeneratedCV, cid, "CV")
+        try:
+            if action == "add":
+                out = await certificate_panel.add(cid, certificate_id, db, user_id=uid)
+            elif action == "undo":
+                out = await certificate_panel.take_back(cid, certificate_id, db, user_id=uid)
+            elif action == "name":
+                out = await certificate_panel.name_in_document_language(cid, certificate_id, name, db, user_id=uid)
+            else:
+                raise invalid_input("action must be 'add', 'undo' or 'name'")
+        except LookupError as exc:
+            raise not_found(str(exc))
+        except ValueError as exc:
+            raise invalid_input(str(exc))
+        await db.refresh(record)
+        return _marked_document({
+            "cv_id": str(cid),
+            "certificates": out.model_dump(mode="json"),
+            "open_points": _open_points_envelope(record),
+        }, "change_cv_certificate")
 
 
 def _open_points_envelope(record) -> dict | None:

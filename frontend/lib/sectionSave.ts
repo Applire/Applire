@@ -81,6 +81,26 @@ function completedPartialDate(sent: unknown, returned: unknown): boolean {
   return false;
 }
 
+type Names = Record<string, Record<string, string>>;
+
+/** The server returned the sent names minus some, and nothing new. */
+function renamed(sent: Record<string, unknown>, a: unknown, b: unknown): boolean {
+  const before = (a ?? {}) as Names;
+  const after = (b ?? {}) as Names;
+  return Object.entries(before).every(([field, pair]) =>
+    after[field] === undefined
+      ? !Object.values(pair).includes(String(sent[field] ?? ""))
+      : JSON.stringify(after[field]) === JSON.stringify(pair),
+  ) && Object.keys(after).every((field) => field in before);
+}
+
+/** Only recorded wordings left the alias list. */
+function takenWordings(sent: Record<string, unknown>, a: unknown[], b: unknown): boolean {
+  const wordings = Object.values((sent.names_by_language ?? {}) as Names).flatMap((p) => Object.values(p));
+  const rest = Array.isArray(b) ? b : [];
+  return rest.every((v) => a.includes(v)) && a.every((v) => rest.includes(v) || wordings.includes(String(v)));
+}
+
 /** Deep-equal by JSON, tolerating only the backend's partial-date completion. */
 function entriesEquivalent(sent: Record<string, unknown>, returned: Record<string, unknown>): boolean {
   const keys = new Set([...Object.keys(sent), ...Object.keys(returned)]);
@@ -89,6 +109,13 @@ function entriesEquivalent(sent: Record<string, unknown>, returned: Record<strin
     const b = returned[key];
     if (JSON.stringify(a) === JSON.stringify(b)) continue;
     if (completedPartialDate(a, b)) continue;
+    // Payload only: what the person keeps although the name changed (ADR-110).
+    if (key === "keep_names") continue;
+    // A changed name takes the wordings of the old one with it (ADR-110).
+    if (key === "names_by_language" && renamed(sent, a, b)) continue;
+    if (key.endsWith("_aliases") && Array.isArray(a) && takenWordings(sent, a, b)) continue;
+    // An emptied map is stored as "no key" (ADR-110).
+    if (b === undefined && JSON.stringify(a) === "{}") continue;
     return false;
   }
   return true;

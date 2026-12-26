@@ -134,6 +134,7 @@ export async function getApplication(
   id: string;
   user_status: string;
   applied_at: string | null;
+  company_name?: string | null;
   submitted_cv_id?: string | null;
   submitted_cv_created_at?: string | null;
 }> {

@@ -83,6 +83,15 @@ describe("groupNotAppliedItems", () => {
     expect(screen.getByTestId("group-labels").textContent).toBe("Acme Corp, Beta GmbH");
   });
 
+  it("names the stored entry an item was aimed at before what the document said (#895)", () => {
+    const items = [
+      { section: "work_experience", label: "location = Kiel", entry_label: "Lead at Acme", reason: "field_populated" },
+    ];
+    render(withIntl(<Probe items={items} />, "en"));
+    expect(screen.getByTestId("group-labels").textContent).toBe("Lead at Acme: location = Kiel");
+    expect(screen.getByTestId("group-reason").textContent).toContain("something else is already there");
+  });
+
   it("renders the German section label under the de locale", () => {
     const items = [
       { section: "work_experience", label: "Acme Corp", reason: "no_op_carried_entry" },

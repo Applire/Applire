@@ -58,6 +58,8 @@ SUB_KEY_VALUES = {
     "cluster_id": "cluster-1",
     "gap_id": "cluster-1",
     "conflict_id": "conflict-1",
+    "entry_id": "entry-1",
+    "certificate_id": "certificate-1",
     "record_id": "record-1",  # GB-22 denial-check history record (own vault)
     "pin_id": "pin-1",
     "scheme_id": str(uuid.UUID(int=7)),
@@ -74,12 +76,15 @@ REST_BODIES: dict[tuple[str, str], dict] = {
     ("POST", "/api/job/{job_id}/gaps/liabilities/downgrade"): {"concept": "Python"},
     ("POST", "/api/job/{job_id}/gaps/{cluster_id}/left-open"): {"left_open": True},
     ("POST", "/api/profile/staged/{staged_id}/resolve"): {"action": "discard"},
+    ("POST", "/api/profile/import-jobs/{import_id}/answer"): {"action": "discard"},
     ("POST", "/api/profile/enrich/{session_id}/respond"): {"answer": "Yes."},
     ("POST", "/api/session/{session_id}/message"): {"message": "Hello."},
     # Hazelnut build 5 (ADR-099 cl. 11): "Zusammenführen" inside a review.
     ("POST", "/api/session/{session_id}/merge-proposal"): {"conflict_id": "c1"},
     # TF-6: the yes/no to a dispute reply's other facts.
     ("POST", "/api/session/{session_id}/other-facts"): {"accept": False},
+    # #890: one clicked "does not apply" taken back.
+    ("POST", "/api/session/{session_id}/take-back-no"): {"concept": "Python"},
     ("POST", "/api/flow/{flow_id}/advance"): {"step": "gap_analysis"},
     ("POST", "/api/cv/{cv_id}/sections/{section_id}/assist"): {"gap_id": "cluster-1"},
     ("PATCH", "/api/cv/{cv_id}/sections/{section_id}/assist"): {"session_id": str(uuid.UUID(int=9)), "answer": "Yes."},
@@ -121,6 +126,9 @@ REST_BODIES: dict[tuple[str, str], dict] = {
     ("POST", "/api/cv/{cv_id}/page-overflow"): {"choice": "cut"},
     # R-1: the page-count preview of the person's own role pick.
     ("POST", "/api/cv/{cv_id}/page-overflow/preview"): {"roles": [1]},
+    # ADR-112 (#894): the person's acts on the certificates of a CV.
+    ("POST", "/api/cv/{cv_id}/certificates/{certificate_id}"): {"included": True},
+    ("PUT", "/api/cv/{cv_id}/certificates/{certificate_id}/name"): {"name": "Forklift licence"},
     ("PATCH", "/api/applications/{application_id}"): {"notes": "Changed by B."},
     ("POST", "/api/applications/{application_id}/pins"): {
         "entry_type": "skill", "entry_id": "s1", "quote": "Python",

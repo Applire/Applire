@@ -64,7 +64,16 @@ import pytest
 # TF-6 (ADR-099 cl. 11 am. 2026-12-23): raised from 20,600 for the tool
 # answer_other_facts (471 chars, a one-line description; measured 20,548 ->
 # 21,019); the guidance lives in the guide.
-TOOL_SURFACE_CHAR_BUDGET = 21_070
+# ADR-109 (#888, 2026-12-25): raised from 21,070 for the two tools get_import_status
+# (292 chars) and settle_import_file (325 chars), both with one-line descriptions
+# (measured 21,019 -> 21,636); the guidance lives in the guide.
+# ADR-110 (#889, 2026-12-25): raised from 21,070 for the tool swap_name_languages and
+# send_message's `outcome` parameter (measured 21,019 -> 21,578 chars, one-line texts);
+# the guidance lives in the guide.
+# Both together (release 2): 21,019 + 617 + 559 = 22,195 measured.
+# ADR-112 (#894, 2026-12-26): raised for the tool change_cv_certificate (one description
+# of two lines, measured 22,195 -> 22,775); the guidance lives in the guide.
+TOOL_SURFACE_CHAR_BUDGET = 22_830
 
 # No single tool may cost more than this. `update_application` (2,053 chars) is
 # the grandfathered exception and the reason the rule exists: the budget went

@@ -66,75 +66,8 @@ describe("CoverLetterDocument", () => {
     render(<CoverLetterDocument coverLetterId={CL_ID} />);
     await screen.findByTestId("cover-letter-iframe");
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining(`/api/cover-letter/${CL_ID}/html`)
+      expect.stringContaining(`/api/cover-letter/${CL_ID}/html?edit_targets=true`)
     );
-  });
-
-  it("applies CSS scale transform proportional to container width", async () => {
-    let roCallback: ResizeObserverCallback | undefined;
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(cb: ResizeObserverCallback) {
-          roCallback = cb;
-        }
-        observe = vi.fn();
-        unobserve = vi.fn();
-        disconnect = vi.fn();
-      }
-    );
-    vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      text: async () => TEST_HTML,
-    } as Response);
-
-    render(<CoverLetterDocument coverLetterId={CL_ID} />);
-    const iframe = await screen.findByTestId("cover-letter-iframe") as HTMLIFrameElement;
-
-    // 600px container → scale = Math.min(1, 600/794) ≈ 0.755...
-    act(() => {
-      roCallback?.(
-        [{ contentRect: { width: 600 } } as ResizeObserverEntry],
-        {} as ResizeObserver
-      );
-    });
-
-    await waitFor(() => {
-      expect(iframe.style.transform).toMatch(/scale\(0\.7/);
-    });
-  });
-
-  it("caps scale at 1 for containers wider than 794px", async () => {
-    let roCallback: ResizeObserverCallback | undefined;
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(cb: ResizeObserverCallback) {
-          roCallback = cb;
-        }
-        observe = vi.fn();
-        unobserve = vi.fn();
-        disconnect = vi.fn();
-      }
-    );
-    vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      text: async () => TEST_HTML,
-    } as Response);
-
-    render(<CoverLetterDocument coverLetterId={CL_ID} />);
-    const iframe = await screen.findByTestId("cover-letter-iframe") as HTMLIFrameElement;
-
-    act(() => {
-      roCallback?.(
-        [{ contentRect: { width: 1000 } } as ResizeObserverEntry],
-        {} as ResizeObserver
-      );
-    });
-
-    await waitFor(() => {
-      expect(iframe.style.transform).toBe("scale(1)");
-    });
   });
 
   describe("generation-input hint (L-1)", () => {
