@@ -140,6 +140,7 @@ closed).
 
 | Method · path | Dep | Request | Response | Errors | Owner |
 |---|---|---|---|---|---|
+| `GET /api/me/agent-door` | `require_session_user` | — | `me.AgentDoorResponse` `{remote, url}` — `url` is `<APPLIRE_BASE_URL>/mcp` while the remote agent door is served, else `null` | 401 | — |
 | `GET /api/me/tokens` | `require_session_user` | — | `me.TokenListResponse` `{tokens: [TokenItem]}` — `agent` + `api`, not revoked; never the secret | 401 | 1c |
 | `POST /api/me/tokens` | `require_session_user` | `me.TokenCreateRequest` `{name, scope: agent\|api}` | **201** `me.TokenCreatedResponse` = `TokenItem` + `token` (shown once) | 401, 422 | 1c |
 | `DELETE /api/me/tokens/{token_id}` | `require_session_user` | — | 204 (revoking an `agent` token bumps `users.link_epoch`) | 404 `token not found` (foreign = missing) | 1c |

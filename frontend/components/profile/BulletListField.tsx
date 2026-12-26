@@ -35,6 +35,10 @@ interface BulletListFieldProps {
   itemAriaLabel: (index: number) => string;
   disabled?: boolean;
   allowReorder?: boolean;
+  /** One sentence under the label saying what belongs here. */
+  lead?: string;
+  /** Visible rows per item. */
+  rows?: number;
 }
 
 export function BulletListField({
@@ -46,6 +50,8 @@ export function BulletListField({
   itemAriaLabel,
   disabled,
   allowReorder = true,
+  lead,
+  rows = 1,
 }: BulletListFieldProps) {
   const t = useTranslations("profile");
 
@@ -75,6 +81,7 @@ export function BulletListField({
   return (
     <div className="space-y-1.5" data-testid={id}>
       <p className="text-xs font-medium text-on-surface-variant">{label}</p>
+      {lead && <p className="text-xs text-on-surface-variant">{lead}</p>}
       <ul className="space-y-1.5">
         {items.map((item, i) => (
           <li key={i} className="flex items-start gap-1.5">
@@ -84,7 +91,7 @@ export function BulletListField({
               value={item}
               disabled={disabled}
               onChange={(e) => updateItem(i, e.target.value)}
-              rows={1}
+              rows={rows}
               className="min-w-0 flex-1 resize-y rounded-lg border border-outline-variant bg-white px-2 py-1.5 text-sm text-on-surface"
             />
             <div className="flex shrink-0 flex-col gap-0.5">

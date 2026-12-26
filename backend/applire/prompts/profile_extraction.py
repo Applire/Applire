@@ -126,6 +126,11 @@ STRICT EXTRACTION RULES — follow these before writing any output:
    test-driven development, incident management). When such a named standard or methodology is a
    genuine competency, route it to "skills" instead, or omit it. Populate "technologies" per role
    with the stack that role actually names, so a tailored CV can say which stack was used where.
+8b. EDUCATION BULLETS (#895): "bullets" holds what the document states about a degree and no other
+   field carries: a focus, a semester abroad, an honour, a thesis line that says more than the title
+   ("Diplomarbeit auf Englisch über Lagerstandorte"). One line per statement, in the document's
+   words. Never repeat a plain title already in "thesis_title", never invent a line; [] when there
+   is none. A thesis written in a language is not an entry in "languages".
 8. EDUCATION FIELD (#548): "field" names a specialisation the "degree" string does NOT already
    state — never repeat a word from "degree" in "field". Many German titles already carry the
    specialisation as part of the title itself (e.g. "Industriemeister Metall", "Fachinformatiker
@@ -243,7 +248,8 @@ Schema:
       "end_date": "string or null",
       "grade": "string or null — final grade or GPA as stated",
       "thesis_title": "string or null — thesis or dissertation title",
-      "relevant_coursework": ["Relevant courses if listed"]
+      "relevant_coursework": ["Relevant courses if listed"],
+      "bullets": ["Every other line the document states about this degree, as written — see rule 8b"]
     }
   ],
   "languages": [

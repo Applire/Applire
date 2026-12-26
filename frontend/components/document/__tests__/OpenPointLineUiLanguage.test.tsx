@@ -16,7 +16,7 @@ import { NextIntlClientProvider } from "next-intl";
 import en from "@/messages/en.json";
 import de from "@/messages/de.json";
 
-import { OpenPointsInlineNotice } from "../OpenPointsAtDownload";
+import { OpenPointsList } from "../OpenPointsAtDownload";
 import { TerminalReviewDetail } from "../TerminalReviewDetail";
 import type { ATSCheck, CheckNote } from "@/lib/ats-report";
 
@@ -39,7 +39,7 @@ const NOTES: CheckNote[] = [
 function renderBox(locale: "de" | "en", points: CheckNote[] = NOTES) {
   return render(
     <NextIntlClientProvider locale={locale} messages={locale === "de" ? de : en}>
-      <OpenPointsInlineNotice info={{ open: true, count: points.length, points, unreviewed: false }} />
+      <OpenPointsList points={points} testid="document-download-points-list" />
     </NextIntlClientProvider>,
   );
 }
@@ -53,7 +53,7 @@ describe("TF-9 — open-point notes in the UI language, quotes verbatim", () => 
   it("German UI: every coded line is German; the quoted document text stays as written", () => {
     renderBox("de");
     const [truth, numeric, capHeld, mixed, shape, letterLang, unknown] = lines();
-    expect(truth).toBe(`„${QUOTE}“ – diese Aussage belegt Dein Profil nicht.`);
+    expect(truth).toBe(`„${QUOTE}“ – diese Aussage belegt dein Profil nicht.`);
     expect(numeric).toBe(de.ats.terminalReview.code["letter-critic_numeric"]);
     expect(capHeld).toBe(de.ats.terminalReview.code["cv-skills_cap_held"]);
     expect(mixed).toBe(de.ats.terminalReview.code["cv-language_mixed"]);

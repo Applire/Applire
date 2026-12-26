@@ -31,6 +31,7 @@ from mcp.shared.exceptions import McpError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from applire.services.ledger_new_evidence import evidence_fingerprints
 from tests.support.profile_factory import make_master_profile, retire_live_profiles
 
 
@@ -87,6 +88,7 @@ async def _seed(db, *, outcome=None, coverage="open", members=("Kubernetes", "Te
         critical_gaps=[], minor_gaps=[], strengths=[], keyword_gaps=[],
         category_a=[], category_b=[], category_c=["Kubernetes", "Terraform"],
         keyword_ledger=[_row("Kubernetes"), _row("Terraform")],
+        evidence_seen=evidence_fingerprints(profile.profile_json),
         gap_clusters=[{
             "id": _INFRA, "label": "Cloud infrastructure", "category": "C",
             "gaps": list(members), "jd_skills": ["Kubernetes", "Terraform"], "jd_context": "",
@@ -108,6 +110,8 @@ def _bridge(*, add_skills=(), addressed=None):
         changes = []
         for name in add_skills:
             pj.setdefault("skills", []).append({"name": name, "category": "technical"})
+            # as the reconciler does: the line the answer tells, not only the bare name (#260)
+            pj["work_experience"][0].setdefault("responsibilities", []).append(f"Worked with {name} at Acme.")
             changes.append(FieldChange(section="skills", field=name, action="added", new_value=name))
         with authorized_profile_write():
             profile_record.profile_json = pj
@@ -141,12 +145,23 @@ def _db_cm(session):
     return cm
 
 
+def _provider():
+    from tests.support.ledger_859 import new_evidence_reply
+
+    async def _parse(prompt, **kwargs):
+        return new_evidence_reply(prompt, kwargs.get("system")) or {"approved": True}
+
+    provider = MagicMock()
+    provider.aparse_json = AsyncMock(side_effect=_parse)
+    return provider
+
+
 async def _call(db, job_id, answer, *, bridge, writer, gap_id=_INFRA):
     from applire.mcp.server import resolve_gap
 
     with ExitStack() as stack:
         stack.enter_context(patch("applire.mcp.server.get_db", return_value=_db_cm(db)))
-        stack.enter_context(patch("applire.mcp.server.get_provider", return_value=MagicMock()))
+        stack.enter_context(patch("applire.mcp.server.get_provider", return_value=_provider()))
         stack.enter_context(patch("applire.services.session.reconcile_interview_turn", new=bridge))
         stack.enter_context(patch("applire.services.session.question_generator_with_profile", new=writer))
         stack.enter_context(patch("applire.services.session.analyze_gaps", new=AsyncMock()))

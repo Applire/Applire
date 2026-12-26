@@ -124,6 +124,9 @@ class KeywordLedgerEntry(BaseModel):
     # published it on 0 of 42, because an undeclared key is stripped by
     # `GapAnalysisResponse.model_validate` on every response.
     jd_phrase: str | None = None
+    # R2-8 (ADR-089 cl. 5 amended 2026-12-26): the grade this row had until its old grade,
+    # set by a word match, failed its check. Gone at the next comparison.
+    regraded_from: Literal["direct", "partial"] | None = None
     # G-4 (founder, Hazelnut build 4; ADR-095: additive) — DERIVED, never read
     # from a stored row: True on a row the ADR-059 containment floor wrote
     # (keyword_ledger.is_denial_floored). Surfaces count it in the declined
@@ -273,6 +276,9 @@ class GapAnalysisResponse(BaseModel):
     # refresh door): the computation IS the check. Set by the read route
     # (GET /api/job/{id}/gaps) through services.gap.stored_analysis_inputs_changed.
     inputs_changed: bool = False
+    # R2-8 — derived from ``regraded_from``: the requirements this comparison lowered because
+    # nothing showed them. The gap view names them, so a lower score is explained.
+    regraded_requirements: list[str] = Field(default_factory=list)
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -292,6 +298,9 @@ class GapAnalysisResponse(BaseModel):
         from applire.services.keyword_ledger import unasked_hard_requirements
 
         entries = [e.model_dump() for e in self.keyword_ledger]
+        from applire.services.ledger_regrade import regraded_requirements
+
+        self.regraded_requirements = regraded_requirements(entries)
         self.keyword_liabilities = [
             KeywordLedgerEntry(**e) for e in _compute(entries)
         ]
@@ -392,6 +401,9 @@ class GapJobResponse(BaseModel):
 
     gap_job_id: uuid.UUID
     status: _GAP_JOB_STATUS
+    #: ADR-109: it is ``pending`` because the person's files are not all read, or
+    #: one of them waits for an answer (``GET /api/profile/import-status``).
+    waits_for_files: bool = False
 
 
 class GapJobStatusResponse(BaseModel):
@@ -404,5 +416,6 @@ class GapJobStatusResponse(BaseModel):
 
     gap_job_id: uuid.UUID
     status: _GAP_JOB_STATUS
+    waits_for_files: bool = False
     error_code: str | None = None
     result: GapAnalysisResponse | None = None

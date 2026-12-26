@@ -100,13 +100,13 @@ def test_the_facts_still_reach_the_prompt():
     assert "Senior Backend Engineer @ Sample AG" in positions
 
 
-def test_the_coverage_rejudge_renders_the_same_facts_block():
-    """``coverage_judge.rejudge_open_members`` builds the prompt from the same helper."""
+def test_the_denial_check_renders_the_same_facts_block():
+    """``coverage_judge.close_ruled_out_members`` builds the prompt from the same helper."""
     import inspect
 
     from applire.services.interview import coverage_judge
 
-    src = inspect.getsource(coverage_judge.rejudge_open_members)
+    src = inspect.getsource(coverage_judge.close_ruled_out_members)
     assert "experience_facts(job, profile_json)" in src
     assert "pre_classify" not in src
 

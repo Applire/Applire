@@ -313,7 +313,7 @@ async def test_the_bearer_result_is_cached_per_request_and_scope(token_db, monke
 def _me_app(tdb, user):
     from applire.routers import me_tokens
 
-    return build_app(tdb, [me_tokens.router], as_user=user)
+    return build_app(tdb, [me_tokens.router, me_tokens.door_router], as_user=user)
 
 
 @pytest.mark.asyncio
@@ -368,6 +368,7 @@ async def test_my_token_list_hides_probe_tokens(token_db):
 async def test_anonymous_is_401_on_my_tokens(token_db):
     async with _client(_me_app(token_db, None)) as c:
         assert (await c.get("/api/me/tokens")).status_code == 401
+        assert (await c.get("/api/me/agent-door")).status_code == 401
 
 
 @pytest.mark.asyncio

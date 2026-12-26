@@ -37,7 +37,7 @@ describe("EditContextStrip", () => {
     const strip = screen.getByTestId("edit-context-finding");
     expect(strip.textContent).toContain("Aus der Prüfung");
     expect(screen.getByTestId("edit-context-label").textContent).toBe("Industrie 4.0");
-    expect(strip.textContent).toContain("„MES-Einführung“ ist nicht durch Dein Profil gedeckt");
+    expect(strip.textContent).toContain("„MES-Einführung“ ist nicht durch dein Profil gedeckt");
     fireEvent.click(screen.getByTestId("edit-context-back"));
     expect(onBack).toHaveBeenCalledOnce();
     expect(screen.getByTestId("edit-context-back").textContent).toContain("Zurück zur Prüfung");
@@ -51,7 +51,7 @@ describe("EditContextStrip", () => {
     expect(strip.textContent).toContain(
       "Applire hat diese Stelle nach der letzten Prüfung geändert und sie nicht mehr geprüft. Lies sie gegen und ändere, was nicht stimmt.",
     );
-    expect(strip.textContent).not.toContain("nicht durch Dein Profil gedeckt");
+    expect(strip.textContent).not.toContain("nicht durch dein Profil gedeckt");
   });
 
   it("the earlier-draft context in English", () => {
@@ -139,7 +139,7 @@ describe("NewVersionDialog", () => {
       ),
     );
     expect(screen.getByTestId("edit-new-version-loss").textContent).toBe(
-      "Nicht übernommen werden Deine Bearbeitungen in: Einleitung, Fähigkeiten.",
+      "Nicht übernommen werden deine Bearbeitungen in: Einleitung, Fähigkeiten.",
     );
     fireEvent.click(screen.getByTestId("edit-new-version-confirm"));
     expect(onConfirm).toHaveBeenCalledOnce();
@@ -190,7 +190,7 @@ describe("LetterLookLine", () => {
   it("says the letter follows the CV's template and links there", () => {
     render(withIntl(<LetterLookLine template="modern_swiss" cvEditHref="/flow/f/cv?tab=edit" />, "de"));
     expect(screen.getByTestId("letter-look").textContent).toContain(
-      "Vorlage und Farbe übernimmt das Anschreiben von Deinem Lebenslauf: Modern (Schweiz).",
+      "Vorlage und Farbe übernimmt das Anschreiben von deinem Lebenslauf: Modern (Schweiz).",
     );
     expect(screen.getByTestId("letter-look-cv-link").getAttribute("href")).toBe("/flow/f/cv?tab=edit");
     // No template buttons — the old list discarded the choice.

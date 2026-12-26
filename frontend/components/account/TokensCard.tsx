@@ -6,14 +6,20 @@
 /**
  * Settings → "Tokens für Agenten und Skripte" (US327 UI, RD-10; mock tokens.html
  * §1–§6). Two lists from one `GET /api/me/tokens`, split by scope: agent tokens
- * (stdio MCP) and API tokens (REST scripts).
+ * (MCP) and API tokens (REST scripts).
+ *
+ * "Agent verbinden" (#893, ADR-106 cl. 16) first asks the server what works on this
+ * instance: the remote door is served, so the token comes with the ready command; or
+ * it is not, so a note stands there and the local way (Docker) behind its link. An
+ * unreadable answer opens nothing.
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 
-import { createMyToken, listMyTokens, revokeMyToken, type PersonalTokenScope, type TokenCreated, type TokenItem } from "./api";
+import { createMyToken, getAgentDoor, listMyTokens, revokeMyToken, type PersonalTokenScope, type TokenCreated, type TokenItem } from "./api";
+import { AgentDoorOffDialog, ConnectAgentDialog } from "./ConnectAgentDialog";
 import { ActionButton } from "./Dialog";
 import { agentSnippet, apiSnippet, CreateTokenDialog, RevokeDialog, ShownOnceDialog, TokenTable } from "./tokens";
 
@@ -25,6 +31,12 @@ export function TokensCard() {
   const [created, setCreated] = useState<TokenCreated | null>(null);
   const [revoking, setRevoking] = useState<TokenItem | null>(null);
 
+  // The remote address for the agent token being made; null = the local way.
+  const [agentUrl, setAgentUrl] = useState<string | null>(null);
+  const [doorOff, setDoorOff] = useState(false);
+  const [doorFailed, setDoorFailed] = useState(false);
+  const [askingDoor, setAskingDoor] = useState(false);
+
   const load = useCallback(async () => {
     const list = await listMyTokens();
     setLoadFailed(list === null);
@@ -34,6 +46,18 @@ export function TokensCard() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function connectAgent() {
+    setDoorFailed(false);
+    setAskingDoor(true);
+    const door = await getAgentDoor(); // asked at every opening, never remembered
+    setAskingDoor(false);
+    if (door === null) setDoorFailed(true);
+    else if (door.remote && door.url) {
+      setAgentUrl(door.url);
+      setCreating("agent");
+    } else setDoorOff(true);
+  }
 
   const agent = (tokens ?? []).filter((tok) => tok.scope === "agent");
   const api = (tokens ?? []).filter((tok) => tok.scope === "api");
@@ -50,12 +74,18 @@ export function TokensCard() {
         <ActionButton
           data-testid={`tokens-${scope}-create`}
           className="shrink-0 self-start"
-          onClick={() => setCreating(scope)}
+          disabled={scope === "agent" && askingDoor}
+          onClick={() => (scope === "agent" ? void connectAgent() : setCreating(scope))}
         >
           <Plus className="h-4 w-4" aria-hidden />
-          {scope === "agent" ? t("createAgentToken") : t("createApiToken")}
+          {scope === "agent" ? t("connectAgent") : t("createApiToken")}
         </ActionButton>
       </div>
+      {scope === "agent" && doorFailed && (
+        <p role="alert" data-testid="tokens-agent-door-failed" className="mt-2 text-[13px] text-critical">
+          {t("errorGeneric")}
+        </p>
+      )}
       {tokens !== null && <TokenTable tokens={list} onRevoke={setRevoking} testId={`tokens-${scope}-table`} />}
     </div>
   );
@@ -76,7 +106,7 @@ export function TokensCard() {
 
       <CreateTokenDialog
         open={creating !== null}
-        title={creating === "api" ? t("createDialogTitleApi") : t("createDialogTitleAgent")}
+        title={creating === "api" ? t("createDialogTitleApi") : t("connectAgent")}
         placeholder={t("tokenNamePlaceholder")}
         testId="tokens-create-dialog"
         agentWarning={creating === "agent"}
@@ -97,8 +127,29 @@ export function TokensCard() {
         }}
       />
 
+      <AgentDoorOffDialog
+        open={doorOff}
+        testId="tokens-agent-off"
+        onClose={() => setDoorOff(false)}
+        onLocal={() => {
+          setDoorOff(false);
+          setAgentUrl(null);
+          setCreating("agent");
+        }}
+      />
+
+      <ConnectAgentDialog
+        token={created?.scope === "agent" && agentUrl !== null ? created : null}
+        url={agentUrl ?? ""}
+        testId="tokens-connect-agent"
+        onClose={() => {
+          setCreated(null);
+          void load();
+        }}
+      />
+
       <ShownOnceDialog
-        token={created?.token ?? null}
+        token={created && !(created.scope === "agent" && agentUrl !== null) ? created.token : null}
         testId="tokens-shown-once"
         setupHint={created?.scope === "api" ? t("apiSetupHint") : t("agentSetupHint")}
         snippet={created ? (created.scope === "api" ? apiSnippet(created.token) : agentSnippet(created.token)) : ""}

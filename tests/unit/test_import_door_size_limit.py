@@ -29,6 +29,11 @@ if str(_backend) not in sys.path:
 from applire.constants import MAX_CV_UPLOAD_BYTES
 from applire.db.session import Base
 from applire.models.import_job import CVImportJob
+from applire.models.job import JobAnalysis
+from applire.models.application import Application
+from applire.models.flow import FlowSession
+from applire.models.profile import MasterProfile
+from applire.models.user_settings import UserSettings
 
 UID = uuid.uuid4()
 OVER = b"x" * (MAX_CV_UPLOAD_BYTES + 1)
@@ -48,7 +53,7 @@ async def factory():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         await conn.run_sync(
-            lambda c: Base.metadata.create_all(c, tables=[CVImportJob.__table__])
+            lambda c: Base.metadata.create_all(c, tables=[CVImportJob.__table__, UserSettings.__table__, MasterProfile.__table__, Application.__table__, JobAnalysis.__table__, FlowSession.__table__])
         )
     f = async_sessionmaker(engine, expire_on_commit=False)
     yield f

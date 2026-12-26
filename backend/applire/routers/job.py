@@ -42,7 +42,16 @@ from applire.schemas.gap import (
 from applire.schemas.job import JobAnalyzeRequest, JobAnalysisResponse
 from applire.services.gap import analyze_gaps, downgrade_keyword_liability, set_cluster_left_open
 from applire.services.gap_coverage import AnswerScope, LeftOpenRefused
-from applire.services.gap_jobs import create_gap_job, get_gap_job, run_gap_job_background
+from applire.services.gap_jobs import get_gap_job
+from applire.schemas.application import CreateApplicationRequest
+from applire.services.application import create_application
+from applire.services.comparisons import (
+    ProfileRequired,
+    ask_for_comparison,
+    run_due_comparisons,
+    start_comparison,
+)
+from applire.services.profile.import_jobs import has_open_import_files
 from applire.services.job import analyze_jd, caller_link, get_job_for_user
 from applire.services.posting_labels import posting_response
 from applire.services.scraper import ScraperError, scrape_job_url
@@ -77,6 +86,7 @@ async def _linked_job(
 async def analyze_job_description(
     body: JobAnalyzeRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     provider: LLMProvider = Depends(_get_provider),
     current_user: User = Depends(require_user),
@@ -125,6 +135,16 @@ async def analyze_job_description(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     except Exception as exc:
         raise internal_server_error(exc, where="job.analyze_job_description", logger=logger)
+    if body.start_workflow:
+        # ADR-109 cl. 11: the application exists before the answer leaves, so a
+        # page closed meanwhile loses nothing.
+        app = await create_application(
+            current_user.id,
+            CreateApplicationRequest(job_analysis_id=analysis.id, start_workflow=True),
+            db,
+        )
+        await start_comparison(db, background_tasks, user_id=current_user.id, job_id=analysis.id)
+        analysis.flow_session_id = app.flow_session_id
     return analysis
 
 
@@ -278,23 +298,13 @@ async def get_latest_gap_analysis(
     ``inputs_changed`` compares the row's gap-relevant fingerprint with the
     current profile — and the gap view offers the re-check
     (``POST /gaps/refresh``)."""
-    from sqlalchemy import select, desc
-    from applire.models.gap import GapAnalysis
+    from applire.services.current_comparison import current_analysis_stmt
 
     job = await get_job_for_user(db, job_id, current_user.id)
 
     # ADR-092 cl. 3 / S-17: the posting is shared, the gap analysis is the
-    # caller's — newest gap BY OWNER, never another user's analysis of it.
-    gap_result = await db.execute(
-        select(GapAnalysis)
-        .where(
-            GapAnalysis.job_analysis_id == job_id,
-            GapAnalysis.user_id == current_user.id,
-            GapAnalysis.deleted_at.is_(None),
-        )
-        .order_by(desc(GapAnalysis.created_at))
-        .limit(1)
-    )
+    # caller's. The application card reads the same row (#891).
+    gap_result = await db.execute(current_analysis_stmt(job_id, current_user.id))
     gap = gap_result.scalar_one_or_none()
     if gap is None:
         raise HTTPException(
@@ -332,12 +342,25 @@ async def start_gap_analysis_endpoint(
     GET /api/job/{job_id}/gap-jobs/{gap_job_id} until status is ``ready`` or ``failed``.
     Idempotency (migration 0040 input_fingerprint) is preserved: the background task calls
     the same analyze_gaps, which reuses a matching gap_analyses row and skips the LLM.
+    409 ``profile_required``: no profile and no file being read, so nothing is stored.
     """
     user = current_user
     await get_job_for_user(db, job_id, user.id)  # ADR-092 cl. 5c: 404 without a link
-    job = await create_gap_job(db, job_analysis_id=job_id, user_id=user.id)
-    background_tasks.add_task(run_gap_job_background, job.id, job_id, user.id)
-    return GapJobResponse(gap_job_id=job.id, status=GapJobStatus(job.status))
+    try:
+        job, waits_for_files = await ask_for_comparison(
+            db, job_analysis_id=job_id, user_id=user.id
+        )
+    except ProfileRequired as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail={"error_code": exc.code}
+        )
+    # ADR-109 cl. 2: it runs now, or as soon as the person's files are read.
+    background_tasks.add_task(run_due_comparisons, user.id)
+    return GapJobResponse(
+        gap_job_id=job.id,
+        status=GapJobStatus(job.status),
+        waits_for_files=waits_for_files,
+    )
 
 
 @router.get(
@@ -369,6 +392,10 @@ async def get_gap_job_status_endpoint(
     return GapJobStatusResponse(
         gap_job_id=job.id,
         status=GapJobStatus(job.status),
+        waits_for_files=(
+            job.status == GapJobStatus.pending.value
+            and await has_open_import_files(db, user_id=user.id)
+        ),
         error_code=job.error_code,
         result=result,
     )

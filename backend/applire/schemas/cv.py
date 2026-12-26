@@ -17,9 +17,9 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from applire.constants import MAX_TARGET_PAGES
 from applire.models.cv import CVGenerationStatus
@@ -133,7 +133,7 @@ class CVPageOverflowCut(BaseModel):
     "Kürzen" says exactly what went)."""
     kind: Literal[
         "duplicate_project", "off_job_skills", "repeated_industry",
-        "oldest_certification", "oldest_education", "old_role_bullets",
+        "oldest_certification", "education_bullets", "oldest_education", "old_role_bullets",
     ]
     items: list[str] = Field(default_factory=list)
 
@@ -246,6 +246,12 @@ def _coerce_none_str(cls, v):
     return v if v is not None else ""
 
 
+def _drop_blank_bullets(cls, v):
+    """A bullet without text prints as a gap in the document (delivery run 2026-12-26:
+    the writer model returned one). Nothing the person said is lost with it."""
+    return [b for b in v if not (b is None or (isinstance(b, str) and not b.strip()))] if isinstance(v, list) else v
+
+
 class TailoredProjectEntry(BaseModel):
     """A tailored project (US187). Rendered under its parent position in the CV
     when nested on a TailoredWorkEntry, or in a standalone section when it has no
@@ -255,6 +261,7 @@ class TailoredProjectEntry(BaseModel):
     bullets: list[str] = []
 
     _coerce_fields = field_validator("name", mode="before")(_coerce_none_str)
+    _no_blank_bullets = field_validator("bullets", mode="before")(_drop_blank_bullets)
 
 
 class TailoredWorkEntry(BaseModel):
@@ -293,6 +300,7 @@ class TailoredWorkEntry(BaseModel):
 
     _coerce_fields = field_validator("company", "role", "start_date", mode="before")(_coerce_none_str)
     _coerce_id = field_validator("id", mode="before")(_coerce_none_str)
+    _no_blank_bullets = field_validator("bullets", mode="before")(_drop_blank_bullets)
 
 
 class TailoredEducationEntry(BaseModel):
@@ -301,8 +309,12 @@ class TailoredEducationEntry(BaseModel):
     field: str = ""
     start_date: str = ""
     end_date: str | None = None
+    #: ADR-111 (#895) — what the writer chose to print about this degree, from the
+    #: entry's own bullets, thesis and courses. Empty on every CV made before it.
+    bullets: list[str] = []
 
     _coerce_fields = field_validator("institution", "degree", "field", "start_date", mode="before")(_coerce_none_str)
+    _no_blank_bullets = field_validator("bullets", mode="before")(_drop_blank_bullets)
 
 
 class TailoredLanguage(BaseModel):
@@ -325,6 +337,20 @@ class TailoredCertification(BaseModel):
     issuing_organization: str = ""
     date_obtained: str = ""
     expiry_date: str = ""
+    #: ADR-112 (#894): the certificate's id in the profile, and its name there when the
+    #: CV prints another recorded wording. Never printed; omitted while unset, so a CV
+    #: made before them dumps as it did.
+    id: str | None = None
+    profile_name: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_source(self, handler: Any) -> Any:
+        data = handler(self)
+        if isinstance(data, dict):
+            for key in ("id", "profile_name"):
+                if not data.get(key):
+                    data.pop(key, None)
+        return data
 
     _coerce_fields = field_validator(
         "name", "issuing_organization", "date_obtained", "expiry_date", mode="before"

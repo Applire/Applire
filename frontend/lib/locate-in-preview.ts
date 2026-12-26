@@ -40,6 +40,8 @@
  * finds nothing would read as a fabricated finding (ADR-090 cl. 2).
  */
 
+import { sectionAround } from "@/lib/edit-targets";
+
 /** One form to look for. `stem` = the audit matched it only through the token-stem fallback. */
 export interface LocateTarget {
   form: string;
@@ -395,9 +397,9 @@ const CURRENT_ATTR = "data-applire-current";
 const STYLE_ID = "applire-locate-style";
 
 // Inside the preview iframe (not Tailwind): the canvas' two marks — every hit
-// underlined on a pale ground, the current one on the ink ground with an outline.
+// underlined on a pale ground, the current one on a stronger yellow with an outline.
 const MARK_CSS = `mark[${MARK_ATTR}]{background:#fff8d6;color:inherit;border-bottom:2px solid #e5a832;padding:0 1px}
-mark[${MARK_ATTR}][${CURRENT_ATTR}]{background:#fecb00;outline:2px solid #003399;outline-offset:1px;border-radius:2px}`;
+mark[${MARK_ATTR}][${CURRENT_ATTR}]{background:#fff1b0;border-bottom-color:transparent;outline:2px solid #7a5b00;outline-offset:1px;border-radius:2px}`;
 
 /** Remove every mark this module placed, restoring the original text nodes. */
 export function clearHighlights(doc: Document): void {
@@ -461,6 +463,8 @@ export interface LocateResult {
   total: number;
   /** The document's own wording at each place, in order. */
   texts: string[];
+  /** `show` only: the marked section the current place sits in (`lib/edit-targets.ts`), if any. */
+  section?: { sectionId: string; place: string } | null;
 }
 
 /** Count (and read) the places without touching the DOM. */
@@ -476,8 +480,9 @@ export function scanDocument(doc: Document, targets: LocateTarget[]): LocateResu
 }
 
 /**
- * Highlight every place, emphasise place `current` (0-based) and scroll it into
- * view. Returns the same result as `scanDocument`.
+ * Highlight every place and emphasise place `current` (0-based). Returns the same
+ * result as `scanDocument` plus the section the place sits in. The preview frame
+ * brings the mark into view (`DocumentPreviewFrame`, `revealNonce`).
  */
 export function highlightInDocument(
   doc: Document,
@@ -515,8 +520,7 @@ export function highlightInDocument(
     }
   }
   const first = doc.querySelector(`mark[${MARK_ATTR}="${current}"]`) as HTMLElement | null;
-  first?.scrollIntoView?.({ block: "center", behavior: "smooth" });
-  return { total: hits.length, texts };
+  return { total: hits.length, texts, section: sectionAround(first) };
 }
 
 /** What a document preview exposes to the review surface. `null` doc = not loaded yet. */

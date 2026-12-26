@@ -27,6 +27,7 @@ import type { TruthfulnessReport } from "@/lib/truthfulness-display";
 import type { OutcomeCriticReport } from "@/components/cv/CriticAdvisoryPanel";
 import { refreshedReport, type ReviewState } from "@/lib/api/document-review";
 import { makePreviewLocator } from "@/lib/locate-in-preview";
+import { goToFinding, goToStepWhere, questionKeysInOrder, stepKindsInOrder } from "./review-steps-helpers";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -97,8 +98,8 @@ function renderSurface(over: Partial<ReviewSurfaceProps> = {}) {
   return render(withIntl(<ReviewSurface {...FULL_INPUTS} {...over} />));
 }
 
-/** The OPEN group-1 rows rendered. */
-const openRows = () => document.querySelectorAll('[data-testid^="review-item-g1-"][data-status="open"]');
+/** The OPEN question steps, in step order (#892: one card at a time — the arrows walk them). */
+const openRows = () => questionKeysInOrder();
 const verdictNumber = () => Number(screen.getByTestId("review-verdict").dataset.count);
 
 // A preview document holding "AI governance" twice (one across an inline element).
@@ -140,26 +141,58 @@ describe("ADR-090 cl. 1 — one layout, no mode switch", () => {
     expect(screen.queryByText(/still unread/i)).toBeNull();
   });
 
-  it("group 1 is a list of buttons with the first open finding as the current card", () => {
+  it("#892: the open findings are steps — the first is the current card, the arrows walk to the others", () => {
     renderSurface({ atsReport: MATCHED_ATS });
-    const rows = Array.from(openRows());
-    expect(rows).toHaveLength(3);
-    rows.forEach((r) => expect(r.tagName).toBe("BUTTON"));
     expect(screen.getByTestId("review-card").getAttribute("data-finding-key")).toBe("ats:it data & ai governance");
-    expect(screen.getByTestId("review-card-position").textContent).toMatch(/^1 OF 3/);
-    // Every row opens its card.
-    fireEvent.click(rows[2]);
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("question");
+    // The list of OPEN rows is gone: the list holds only decided rows, and there are none.
+    expect(screen.queryByTestId("review-group1-list")).toBeNull();
+    expect(screen.queryByTestId("review-card-position")).toBeNull();
+    expect((screen.getByTestId("review-step-prev") as HTMLButtonElement).disabled).toBe(true);
+    expect(openRows()).toEqual(["ats:it data & ai governance", "ats:collibra", "ats:snowflake"]);
+    // Every step opens its card.
+    goToFinding("ats:snowflake");
     expect(screen.getByTestId("review-card").getAttribute("data-finding-key")).toBe("ats:snowflake");
-    expect(screen.getByTestId("review-card-position").textContent).toMatch(/^3 OF 3/);
+    expect((screen.getByTestId("review-step-next") as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("an unclassified card offers Show me where, Stimmt and Take out — no editor handle (ruling C-1 (2))", () => {
-    renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(previewDoc) });
+  it("an unclassified card marks its place by itself and offers Stimmt, Take out and Edit it myself (#892 replaces ruling C-1 (2))", () => {
+    const doc = previewDoc();
+    const onEditFinding = vi.fn();
+    renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(() => doc), onEditFinding });
     const card = screen.getByTestId("review-card");
-    expect(within(card).getByTestId("review-action-locate").textContent).toBe("Show me where");
+    // No "Show me where" button any more: the place is marked as the step shows.
+    expect(within(card).queryByTestId("review-action-locate")).toBeNull();
+    expect(doc.querySelectorAll("mark[data-applire-hit]").length).toBeGreaterThanOrEqual(2);
     expect(within(card).getByTestId("review-action-add").textContent).toBe("It’s true, add it to my profile");
     expect(within(card).getByTestId("review-action-takeout").textContent).toBe("Take it out for me");
-    expect(within(card).queryByTestId("review-action-edit")).toBeNull();
+    expect(within(card).getByTestId("review-answer-edit").textContent).toBe("Edit it myself");
+    fireEvent.click(within(card).getByTestId("review-answer-edit"));
+    expect(onEditFinding).toHaveBeenCalledWith({
+      findingKey: "ats:it data & ai governance",
+      label: "IT Data & AI Governance",
+      targets: [{ form: "AI governance", stem: false }],
+      placeIndex: 0,
+      sectionId: null,
+    });
+  });
+
+  it("names the place in the document's words and hands the editor the section the mark sits in", () => {
+    const doc = previewDoc();
+    doc.body.setAttribute("data-applire-section", "position::7");
+    doc.body.setAttribute("data-applire-place", "Berufserfahrung · Hansa Fracht AG");
+    const onEditFinding = vi.fn();
+    const onLocated = vi.fn();
+    renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(() => doc), onEditFinding, onLocated });
+    expect(screen.getByTestId("review-place").textContent).toBe("Berufserfahrung · Hansa Fracht AG");
+    expect(onLocated).toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("review-answer-edit"));
+    expect(onEditFinding.mock.calls[0][0]).toMatchObject({ sectionId: "position::7" });
+  });
+
+  it("without an editor wired in, the card offers no Edit it myself", () => {
+    renderSurface({ atsReport: MATCHED_ATS });
+    expect(screen.queryByTestId("review-answer-edit")).toBeNull();
   });
 
   it("R2-10: the group-3 count is the gaps page's open-requirement count, not the ATS keyword misses", () => {
@@ -176,11 +209,11 @@ describe("ADR-090 cl. 1 — one layout, no mode switch", () => {
     expect(screen.getByTestId("review-group3-link").textContent).toContain("Open in the gap analysis");
   });
 
-  it("ADR-099 cl. 3: the verdict carries the one-question line; no coverage line, no progress bar", () => {
+  it("ADR-099 cl. 3 (#892): the verdict is the position line alone — no sub line, no coverage line, no progress bar", () => {
     renderSurface();
-    expect(screen.getByTestId("review-verdict-sub").textContent).toBe(
-      "Each point asks you one question. Your answer settles it – then Applire checks the document again. You can download at any time.",
-    );
+    // The headline sentences and the one-question sub line are gone by design.
+    expect(screen.queryByTestId("review-verdict-sub")).toBeNull();
+    expect(screen.getByTestId("review-verdict").textContent).toBe("To look at");
     expect(screen.queryByTestId("review-coverage")).toBeNull();
     expect(screen.queryByTestId("review-progress")).toBeNull();
   });
@@ -203,7 +236,8 @@ describe("ADR-081 cl. 4 (amended by ADR-090 cl. 6) — the verdict counts the OP
     renderSurface({ atsReport: ats({ present_unsupported: ["Kubernetes", "Terraform"] }), reviewState: state });
     expect(verdictNumber()).toBe(2);
     expect(openRows()).toHaveLength(2);
-    expect(screen.getByTestId("review-row-status-taken_out").textContent).toBe("Taken out");
+    // The decided row sits in the list of decided rows (the only rows that list holds).
+    expect(within(screen.getByTestId("review-group1-list")).getByTestId("review-row-status-taken_out").textContent).toBe("Taken out");
   });
 
   // SF-REVIEW.9 — the mutation this kills: trusting `review_state` over the live report.
@@ -214,8 +248,9 @@ describe("ADR-081 cl. 4 (amended by ADR-090 cl. 6) — the verdict counts the OP
     };
     renderSurface({ atsReport: ats({ present_unsupported: ["Kubernetes"] }), reviewState: state });
     expect(verdictNumber()).toBe(1);
-    // One row → the card alone (ruling C-1 (1): the list shows from two rows).
+    // One row → the card alone (no arrows: there is nothing to step to).
     expect(screen.getByTestId("review-card").getAttribute("data-finding-key")).toBe("ats:kubernetes");
+    expect(screen.queryByTestId("review-step-next")).toBeNull();
     expect(screen.getByTestId("review-card").getAttribute("data-status")).toBe("open");
     expect(screen.queryByTestId("review-row-status-taken_out")).toBeNull();
   });
@@ -233,6 +268,7 @@ describe("ADR-081 cl. 4 (amended by ADR-090 cl. 6) — the verdict counts the OP
     const head = screen.getByTestId("review-verdict");
     expect(head.textContent).toBe("Nothing needs you any more – the document is ready to send.");
     expect(head.getAttribute("data-count")).toBe("0");
+    expect(screen.queryByTestId("review-step")).toBeNull();
     expect(screen.getByTestId("review-group3-link")).toBeTruthy();
   });
 
@@ -247,9 +283,13 @@ describe("ADR-081 cl. 4 (amended by ADR-090 cl. 6) — the verdict counts the OP
     const head = screen.getByTestId("review-verdict");
     // GB-20: a failed check holds nothing — the headline counts it as one to look at.
     expect(head.dataset.count).toBe("1");
-    expect(head.textContent).toBe("Ready to download");
-    expect(screen.getByTestId("review-verdict-look").textContent).toBe("1 point to look at");
+    expect(head.dataset.decide).toBe("0");
+    expect(head.dataset.look).toBe("1");
+    // #892: the headline sentences and the look line are gone; the position line says it is nothing open.
+    expect(head.textContent).toBe("To look at");
+    expect(screen.queryByTestId("review-verdict-look")).toBeNull();
     expect(head.className).toContain("font-bold");
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("fallback");
     expect(screen.getByTestId("review-fallback-contact-name").dataset.counted).toBe("true");
     expect(screen.queryByText("Scrum")).toBeNull();
   });
@@ -297,8 +337,10 @@ describe("ADR-081 cl. 9 — a producer that did not run renders as unknown, neve
   // geprüft" row with "Jetzt prüfen" — never zero, never the all-clear.
   it("Oracle absent: one counted unknown row with the re-check action", () => {
     renderSurface({ truthReport: null });
-    const box = screen.getAllByTestId("review-unknown").find((b) => /Truthfulness Oracle/.test(b.textContent ?? ""))!;
-    expect(box).toBeTruthy();
+    // #892: each unknown row is a step of its own — walk to the Oracle's.
+    goToStepWhere(() => /Truthfulness Oracle/.test(screen.queryByTestId("review-unknown")?.textContent ?? ""));
+    const box = screen.getByTestId("review-unknown");
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("unknown");
     expect(box.dataset.resolver).toBe("recheck");
     expect(within(box).getByTestId("review-unknown-recheck").textContent).toBe("Check now");
     expect(screen.getByTestId("review-verdict").textContent).not.toMatch(/ready to send/);
@@ -307,11 +349,12 @@ describe("ADR-081 cl. 9 — a producer that did not run renders as unknown, neve
   it("both group-1 producers absent: two unknown rows counted, never an all-clear or a zero", () => {
     // ADV-11: the critic ran clean here, so only the two group-1 producers are unknown.
     renderSurface({ atsReport: null, truthReport: null, criticReport: { ran: true, mount: "cv", advisories: [], dropped_citations: 0 } as never, gapClusters: null });
-    expect(screen.getAllByTestId("review-unknown")).toHaveLength(2);
+    expect(stepKindsInOrder().filter((k) => k === "unknown")).toHaveLength(2);
     expect(screen.getByTestId("review-verdict").getAttribute("data-count")).toBe("2");
     // GB-20: nothing holds the download here; both rows are to look at.
-    expect(screen.getByTestId("review-verdict").textContent).toBe("Ready to download");
-    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("2 points to look at");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("To look at");
+    expect(screen.queryByTestId("review-verdict-look")).toBeNull();
+    expect(screen.getByTestId("review-verdict").dataset.look).toBe("2");
   });
 
   it("keeps an unknown group OUT of the passed-checks collapse", () => {
@@ -400,7 +443,8 @@ describe("ADR-090 cl. 2 — Show me where", () => {
   it("marks every place, steps between them, and emphasises the current one", () => {
     const doc = previewDoc();
     renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(() => doc) });
-    fireEvent.click(screen.getByTestId("review-action-locate"));
+    // #892: no "Show me where" button — the places are marked as the step shows.
+    expect(screen.queryByTestId("review-action-locate")).toBeNull();
     expect(doc.querySelectorAll("mark[data-applire-hit]").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByTestId("review-locate-stepper").textContent).toContain("Showing place 1 of 2");
     expect((screen.getByTestId("review-locate-prev") as HTMLButtonElement).disabled).toBe(true);
@@ -413,51 +457,31 @@ describe("ADR-090 cl. 2 — Show me where", () => {
   it("opening another card removes the marks", () => {
     const doc = previewDoc();
     renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(() => doc) });
-    fireEvent.click(screen.getByTestId("review-action-locate"));
-    fireEvent.click(screen.getByTestId("review-item-g1-ats:collibra"));
+    expect(doc.querySelectorAll("mark").length).toBeGreaterThan(0);
+    goToFinding("ats:collibra");
     expect(doc.querySelectorAll("mark")).toHaveLength(0);
   });
 
   it("no matched forms in the report → the card says so and still offers the other handles", () => {
     renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(previewDoc) });
-    fireEvent.click(screen.getByTestId("review-item-g1-ats:snowflake"));
+    goToFinding("ats:snowflake");
     expect(screen.getByTestId("review-locate-not-found").textContent).toBe(
       "This place could not be marked in the preview.",
     );
     expect(screen.queryByTestId("review-action-locate")).toBeNull();
     expect(screen.getByTestId("review-action-takeout")).toBeTruthy();
     expect(screen.getByTestId("review-action-add")).toBeTruthy();
-    // Ruling C-1 (2): no editor handle on the card.
-    expect(screen.queryByTestId("review-action-edit")).toBeNull();
+    // #892 replaces ruling C-1 (2): the editor handle is "Edit it myself" (only with an editor wired in).
+    expect(screen.queryByTestId("review-answer-edit")).toBeNull();
   });
 
   it("matched forms that the preview does not hold → could not be marked (never a silent locate)", () => {
     renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(previewDoc) });
-    fireEvent.click(screen.getByTestId("review-item-g1-ats:collibra"));
+    goToFinding("ats:collibra");
     expect(screen.getByTestId("review-locate-not-found")).toBeTruthy();
     expect(screen.queryByTestId("review-card-matched")).toBeNull();
   });
 
-  it("phone: Show me where switches to the locate view and Back to review returns to the card", () => {
-    const onLocateModeChange = vi.fn();
-    const doc = previewDoc();
-    renderSurface({
-      atsReport: MATCHED_ATS,
-      locator: makePreviewLocator(() => doc),
-      layout: "sheet",
-      onLocateModeChange,
-    });
-    fireEvent.click(screen.getByTestId("review-action-locate"));
-    expect(onLocateModeChange).toHaveBeenLastCalledWith(true);
-    const view = screen.getByTestId("review-phone-locate");
-    expect(within(view).getByTestId("review-locate-place").textContent).toBe("“AI governance” · place 1 of 2");
-    // The card's answers ride along in the locate sheet (ADR-099: one card, its answers).
-    expect(within(view).getByTestId("review-action-takeout")).toBeTruthy();
-    fireEvent.click(within(view).getByTestId("review-locate-back"));
-    expect(onLocateModeChange).toHaveBeenLastCalledWith(false);
-    expect(screen.queryByTestId("review-phone-locate")).toBeNull();
-    expect(doc.querySelectorAll("mark")).toHaveLength(0);
-  });
 });
 
 /* ------------------------------------------------------ cl. 3 — take out */
@@ -551,7 +575,9 @@ describe("ADR-090 cl. 3 — Take it out for me", () => {
     expect(screen.getByTestId("review-takeout-still").textContent).toBe(
       "The check still finds this in the document. Edit it yourself to remove it.",
     );
-    expect(screen.getByTestId("review-action-edit-after")).toBeTruthy();
+    // #892: the editor handle is the card's own "Edit it myself" (review-action-edit-after is gone).
+    expect(screen.getByTestId("review-answer-edit").textContent).toBe("Edit it myself");
+    expect(screen.queryByTestId("review-action-edit-after")).toBeNull();
     expect(screen.getByTestId("review-card").getAttribute("data-status")).toBe("open");
     expect(verdictNumber()).toBe(3);
   });
@@ -734,6 +760,8 @@ describe("ADR-090 cl. 4 — It's true, add it to my profile", () => {
     fireEvent.click(screen.getByTestId("review-action-add"));
     expect(await screen.findByTestId("review-add-box")).toBeTruthy();
     expect(api.confirmSupported).toHaveBeenCalledTimes(1);
+    // The typed-answer draft outlives the card (module memory): close it so no later test inherits an open box.
+    fireEvent.click(screen.getByTestId("review-add-cancel"));
   });
 });
 
@@ -748,15 +776,15 @@ describe("ADR-090 cl. 5 — the editor, after a take-out that left the finding l
     const onEditFinding = vi.fn();
     const doc = previewDoc();
     renderSurface({ atsReport: MATCHED_ATS, locator: makePreviewLocator(() => doc), onEditFinding });
-    fireEvent.click(screen.getByTestId("review-action-locate"));
     fireEvent.click(screen.getByTestId("review-locate-next"));
     fireEvent.click(screen.getByTestId("review-action-takeout"));
-    fireEvent.click(await screen.findByTestId("review-action-edit-after"));
+    fireEvent.click(await screen.findByTestId("review-answer-edit"));
     expect(onEditFinding).toHaveBeenCalledWith(
       expect.objectContaining({
         findingKey: "ats:it data & ai governance",
         label: "IT Data & AI Governance",
         targets: [{ form: "AI governance", stem: false }],
+        placeIndex: 1,
       }),
     );
   });
@@ -783,7 +811,7 @@ describe("ADR-090 cl. 6 — walked_at replaces the browser-local walked bit", ()
   it("never touches localStorage", () => {
     const spy = vi.spyOn(Storage.prototype, "setItem");
     renderSurface({ atsReport: MATCHED_ATS });
-    fireEvent.click(screen.getByTestId("review-item-g1-ats:collibra"));
+    goToFinding("ats:collibra");
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -822,7 +850,7 @@ describe("ruling B-1 — a stem-only finding offers no Take it out", () => {
     fireEvent.click(screen.getByTestId("review-action-takeout"));
     await waitFor(() => expect(screen.getByTestId("review-takeout-still")).toBeTruthy());
     expect(screen.queryByTestId("review-action-error")).toBeNull();
-    expect(screen.getByTestId("review-action-edit-after")).toBeTruthy();
+    expect(screen.getByTestId("review-answer-edit")).toBeTruthy();
   });
 });
 
@@ -882,8 +910,10 @@ describe("#759 under ADR-099 — a failed document-language check is never the a
     const row = screen.getByTestId("review-fallback-document-language");
     expect(row.dataset.counted).toBe("true");
     expect(screen.getByTestId("review-surface").textContent ?? "").not.toMatch(/items not written/);
-    expect(screen.getByTestId("review-verdict").textContent).toBe("Download bereit");
-    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("1 Punkt zum Ansehen");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Zum Ansehen");
+    expect(screen.queryByTestId("review-verdict-look")).toBeNull();
+    expect(screen.getByTestId("review-verdict").dataset.look).toBe("1");
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("fallback");
   });
 
   it("no row when the check passed", () => {
@@ -895,16 +925,18 @@ describe("#759 under ADR-099 — a failed document-language check is never the a
 
 /* ------------------------------------------------- #786 / T-2 degradation */
 
-describe("ADR-081 cl. 9 amended (#786, T-2) — a review step that did not run is told above the verdict", () => {
-  it("renders the degradation note before the verdict and wires the regenerate path", () => {
+describe("ADR-081 cl. 9 amended (#786, T-2) — a review step that did not run is told, as a step of its own (#892)", () => {
+  it("renders the degradation note as a step of its own and wires the regenerate path", () => {
     const onRegenerate = vi.fn();
     renderSurface({
       degradation: [{ check: "cv_language", stage: "review", reason: "timeout", attempt: 1, count: 3 }],
       onRegenerate,
     });
+    // #892: the note is no longer above the verdict; it is a step of its own, the last one.
+    expect(screen.queryByTestId("review-degradation")).toBeNull();
+    expect(stepKindsInOrder()).toContain("degradation");
+    goToStepWhere((s) => s.dataset.kind === "degradation");
     const note = screen.getByTestId("review-degradation");
-    const verdict = screen.getByTestId("review-verdict");
-    expect(note.compareDocumentPosition(verdict) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(note).toHaveTextContent("Language check: did not run — the AI provider did not answer in time.");
     fireEvent.click(screen.getByTestId("review-degradation-regenerate"));
     expect(onRegenerate).toHaveBeenCalledOnce();

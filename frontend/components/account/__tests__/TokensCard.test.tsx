@@ -24,6 +24,10 @@ const tok = (over: Partial<TokenItem>): TokenItem => ({
 
 let calls: { url: string; method: string; body: unknown }[];
 let list: TokenItem[];
+/** What `GET /api/me/agent-door` answers; null = the route fails. */
+let door: { remote: boolean; url: string | null } | null;
+const DOOR_ON = { remote: true, url: "https://applire.example.org/mcp" };
+const DOOR_OFF = { remote: false, url: null };
 const realFetch = globalThis.fetch;
 
 function mockApi(extra: (url: string, method: string) => Response | undefined = () => undefined) {
@@ -35,13 +39,21 @@ function mockApi(extra: (url: string, method: string) => Response | undefined = 
     const custom = extra(url, method);
     if (custom) return custom;
     if (url === "/api/me/tokens" && method === "GET") return new Response(JSON.stringify({ tokens: list }), { status: 200 });
+    if (url === "/api/me/agent-door" && door) return new Response(JSON.stringify(door), { status: 200 });
     return new Response(null, { status: 500 });
   }) as unknown as typeof fetch;
 }
 
 beforeEach(() => {
   list = [];
+  door = DOOR_OFF;
 });
+
+/** The local (Docker) way: the note, then its link. */
+async function openLocalWay(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByTestId("tokens-agent-create"));
+  await user.click(await screen.findByTestId("tokens-agent-off-local"));
+}
 afterEach(() => {
   cleanup();
   globalThis.fetch = realFetch;
@@ -89,7 +101,7 @@ describe("TokensCard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("The tokens could not be loaded.");
   });
 
-  it("create agent token: POST {name, scope:'agent'}, shown once with the APPLIRE_AGENT_TOKEN snippet, gone after Done", async () => {
+  it("create agent token, local way: POST {name, scope:'agent'}, shown once with the APPLIRE_AGENT_TOKEN snippet, gone after Done", async () => {
     const created = { ...tok({ id: "new", name: "Laptop", prefix: "ab12cd34" }), token: SECRET_AGENT };
     mockApi((url, method) =>
       url === "/api/me/tokens" && method === "POST" ? new Response(JSON.stringify(created), { status: 201 }) : undefined,
@@ -98,7 +110,7 @@ describe("TokensCard", () => {
     render(withIntl(<TokensCard />));
     await screen.findByTestId("tokens-agent-table-empty");
 
-    await user.click(screen.getByTestId("tokens-agent-create"));
+    await openLocalWay(user);
     const submit = screen.getByTestId("tokens-create-dialog-submit");
     expect(submit).toBeDisabled();
     await user.type(screen.getByTestId("tokens-create-dialog-name"), "  Laptop  ");
@@ -140,7 +152,7 @@ describe("TokensCard", () => {
     const user = userEvent.setup();
     render(withIntl(<TokensCard />));
     await screen.findByTestId("tokens-agent-table-empty");
-    await user.click(screen.getByTestId("tokens-agent-create"));
+    await openLocalWay(user);
 
     const warning = screen.getByTestId("tokens-create-dialog-warning");
     expect(warning).toHaveTextContent("Before your agent sends anything");
@@ -159,11 +171,172 @@ describe("TokensCard", () => {
     await user.click(screen.getByTestId("tokens-create-dialog-understood"));
     expect(screen.getByTestId("tokens-create-dialog-submit")).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    await user.click(screen.getByTestId("tokens-agent-create"));
+    await openLocalWay(user);
     expect(screen.getByTestId("tokens-create-dialog-understood")).not.toBeChecked();
     await user.type(screen.getByTestId("tokens-create-dialog-name"), "Laptop");
     expect(screen.getByTestId("tokens-create-dialog-submit")).toBeDisabled();
     expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  describe("connect an agent (#893, ADR-106 cl. 16-18)", () => {
+    const COMMAND =
+      `claude mcp add --scope user --transport http applire https://applire.example.org/mcp ` +
+      `--header "Authorization: Bearer ${SECRET_AGENT}"`;
+
+    async function openConnected(user: ReturnType<typeof userEvent.setup>) {
+      const created = { ...tok({ id: "new", name: "Laptop", prefix: "ab12cd34" }), token: SECRET_AGENT };
+      mockApi((url, method) => {
+        if (url !== "/api/me/tokens" || method !== "POST") return undefined;
+        list = [...list, tok({ id: "new", name: "Laptop" })]; // last: the check must not take the first one
+        return new Response(JSON.stringify(created), { status: 201 });
+      });
+      render(withIntl(<TokensCard />));
+      await screen.findByTestId("tokens-agent");
+      await user.click(screen.getByTestId("tokens-agent-create"));
+      await user.type(await screen.findByTestId("tokens-create-dialog-name"), "Laptop");
+      await user.click(screen.getByTestId("tokens-create-dialog-understood"));
+      await user.click(screen.getByTestId("tokens-create-dialog-submit"));
+      return screen.findByTestId("tokens-connect-agent");
+    }
+
+    it("door on: the ready command with the server's address; no Docker entry", async () => {
+      door = DOOR_ON;
+      const user = userEvent.setup();
+      const dialog = await openConnected(user);
+      expect(screen.getByTestId("tokens-connect-agent-command").textContent).toBe(COMMAND);
+      expect(COMMAND).not.toMatch(/\n/);
+      expect(dialog).toHaveTextContent("Copy the access key now. Applire won't show it again after you close this window.");
+      expect(dialog).not.toHaveTextContent("docker");
+      expect(screen.queryByTestId("tokens-shown-once")).toBeNull();
+      // RM-5 / ADR-106 cl. 14 stays on both tabs.
+      expect(screen.getByTestId("tokens-connect-agent-advice")).toHaveTextContent("Use one token per AI client.");
+    });
+
+    it("the copy button copies the command as one line", async () => {
+      door = DOOR_ON;
+      const user = userEvent.setup();
+      await openConnected(user);
+      await user.click(screen.getByTestId("tokens-connect-agent-command-copy"));
+      expect(await navigator.clipboard.readText()).toBe(COMMAND);
+      expect(screen.getByTestId("tokens-connect-agent-command-copy")).toHaveTextContent("Copied");
+    });
+
+    it("another program: address and header, the token never in the address; tabs by arrow key", async () => {
+      door = DOOR_ON;
+      const user = userEvent.setup();
+      await openConnected(user);
+      screen.getByTestId("tokens-connect-agent-tab-claude").focus();
+      await user.keyboard("{ArrowRight}");
+      expect(screen.getByTestId("tokens-connect-agent-tab-other")).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByTestId("tokens-connect-agent-url").textContent).toBe("https://applire.example.org/mcp");
+      expect(screen.getByTestId("tokens-connect-agent-header").textContent).toBe(`Authorization: Bearer ${SECRET_AGENT}`);
+      expect(screen.getByTestId("tokens-connect-agent-advice")).toBeInTheDocument();
+    });
+
+    it("the check reads THIS token: another agent's use does not count, its own does and hides the key", async () => {
+      door = DOOR_ON;
+      list = [tok({ id: "old", name: "Other agent", last_used_at: new Date().toISOString() })];
+      const user = userEvent.setup();
+      await openConnected(user);
+      await user.click(screen.getByTestId("tokens-connect-agent-check"));
+      expect(await screen.findByText(/Last checked/)).toBeInTheDocument();
+      expect(screen.getByTestId("tokens-connect-agent-status")).toHaveTextContent("Your agent hasn't connected yet.");
+
+      list = list.map((t) => (t.id === "new" ? { ...t, last_used_at: new Date().toISOString() } : t));
+      await user.click(screen.getByTestId("tokens-connect-agent-check"));
+      expect(await screen.findByTestId("tokens-connect-agent-connected")).toHaveTextContent(
+        "Connected. Your agent just got in touch.",
+      );
+      expect(document.body.textContent).not.toContain(SECRET_AGENT);
+      expect(screen.getByTestId("tokens-connect-agent-close")).toHaveFocus();
+    });
+
+    it("a revoked key and a failed check are named", async () => {
+      door = DOOR_ON;
+      const user = userEvent.setup();
+      await openConnected(user);
+      list = [];
+      await user.click(screen.getByTestId("tokens-connect-agent-check"));
+      expect(await screen.findByText("This access key has been revoked. Close this window and create a new one.", { exact: false })).toBeInTheDocument();
+      mockApi((url) => (url === "/api/me/tokens" ? new Response(null, { status: 500 }) : undefined));
+      await user.click(screen.getByTestId("tokens-connect-agent-check"));
+      expect(await screen.findByText("Applire couldn't check the connection. Try again.")).toBeInTheDocument();
+    });
+
+    it("a click beside it or Escape keeps an unused key and points to the button that closes", async () => {
+      door = DOOR_ON;
+      const user = userEvent.setup();
+      const dialog = await openConnected(user);
+      const close = screen.getByTestId("tokens-connect-agent-close");
+      for (const leave of [
+        () => user.keyboard("{Escape}"),
+        () => user.pointer({ keys: "[MouseLeft]", target: dialog.parentElement as HTMLElement }),
+      ]) {
+        screen.getByTestId("tokens-connect-agent-check").focus();
+        await leave();
+        await waitFor(() => expect(close).toHaveFocus());
+        expect(screen.getByTestId("tokens-connect-agent-command").textContent).toBe(COMMAND);
+      }
+      // A check without a use changes nothing about it, and takes no focus away.
+      await user.click(screen.getByTestId("tokens-connect-agent-check"));
+      await screen.findByText(/Last checked/);
+      expect(screen.getByTestId("tokens-connect-agent-check")).toHaveFocus();
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(close).toHaveFocus());
+      // The keyboard's way out.
+      await user.keyboard("{Enter}");
+      expect(screen.queryByTestId("tokens-connect-agent")).toBeNull();
+    });
+
+    it.each(["connected", "revoked"])("Escape closes it once the key is %s", async (state) => {
+      door = DOOR_ON;
+      const user = userEvent.setup();
+      await openConnected(user);
+      list = state === "revoked" ? [] : list.map((t) => ({ ...t, last_used_at: new Date().toISOString() }));
+      await user.click(screen.getByTestId("tokens-connect-agent-check"));
+      await screen.findByText(state === "revoked" ? /has been revoked/ : /just got in touch/);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("tokens-connect-agent")).toBeNull());
+    });
+
+    it("closing drops the key from the page", async () => {
+      door = DOOR_ON;
+      const user = userEvent.setup();
+      await openConnected(user);
+      await user.click(screen.getByTestId("tokens-connect-agent-close"));
+      expect(screen.queryByTestId("tokens-connect-agent")).toBeNull();
+      expect(document.body.textContent).not.toContain(SECRET_AGENT);
+    });
+
+    it("door off: the note, no token form, no remote way; the local way behind its link", async () => {
+      mockApi();
+      const user = userEvent.setup();
+      render(withIntl(<TokensCard />));
+      await screen.findByTestId("tokens-agent-table-empty");
+      await user.click(screen.getByTestId("tokens-agent-create"));
+      const note = await screen.findByTestId("tokens-agent-off");
+      expect(note).toHaveTextContent("Agent access isn't turned on for this Applire instance yet.");
+      expect(document.body.textContent).not.toMatch(/claude mcp add|\/mcp/);
+      expect(screen.queryByTestId("tokens-create-dialog")).toBeNull();
+      await user.click(screen.getByTestId("tokens-agent-off-local"));
+      expect(screen.getByTestId("tokens-create-dialog-warning")).toBeInTheDocument();
+      expect(screen.queryByTestId("tokens-agent-off")).toBeNull();
+    });
+
+    it("an unreadable answer opens nothing and says so; the door is asked again each time", async () => {
+      door = null;
+      mockApi();
+      const user = userEvent.setup();
+      render(withIntl(<TokensCard />));
+      await screen.findByTestId("tokens-agent-table-empty");
+      await user.click(screen.getByTestId("tokens-agent-create"));
+      expect(await screen.findByTestId("tokens-agent-door-failed")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      door = DOOR_ON;
+      await user.click(screen.getByTestId("tokens-agent-create"));
+      expect(await screen.findByTestId("tokens-create-dialog")).toBeInTheDocument();
+      expect(screen.queryByTestId("tokens-agent-door-failed")).toBeNull();
+    });
   });
 
   it("create API token: scope 'api', curl snippet, no restart note", async () => {
@@ -196,7 +369,7 @@ describe("TokensCard", () => {
     const user = userEvent.setup();
     render(withIntl(<TokensCard />));
     await screen.findByTestId("tokens-agent-table-empty");
-    await user.click(screen.getByTestId("tokens-agent-create"));
+    await openLocalWay(user);
     await user.type(screen.getByTestId("tokens-create-dialog-name"), "X");
     await user.click(screen.getByTestId("tokens-create-dialog-understood"));
     await user.click(screen.getByTestId("tokens-create-dialog-submit"));

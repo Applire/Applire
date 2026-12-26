@@ -38,6 +38,7 @@ import { trimStringList } from "@/lib/profile-entries";
 import { type DisplayLocale } from "@/lib/profileDisplay";
 import { saveProfileSection } from "@/lib/sectionSave";
 import { AliasChips } from "@/components/profile/AliasChips";
+import { EntryNames } from "@/components/profile/SecondNames";
 import { EntryDropZone, EntryMergeControls } from "./EntryMerge";
 import { toEntryRef } from "@/lib/profile-merge";
 import { PartialDateField } from "./PartialDateField";
@@ -154,6 +155,10 @@ export function EducationEditor({ entries, apiBase, profileUpdatedAt, onProfileU
     if (inFlight.current) return;
     const { index } = dialog;
     const draft = { ...dialog.draft, relevant_coursework: trimStringList(dialog.draft.relevant_coursework) };
+    // The backend stores no key for an empty list, and the save compares what came back.
+    const points = trimStringList(dialog.draft.bullets);
+    if (points.length > 0) draft.bullets = points;
+    else delete draft.bullets;
     const institution = (draft.institution ?? "").trim();
     const degree = (draft.degree ?? "").trim();
     if (!institution || !degree) {
@@ -316,7 +321,18 @@ export function EducationEditor({ entries, apiBase, profileUpdatedAt, onProfileU
                   <p className="text-xs text-gray-600">{e.institution}</p>
                 )}
                 <AliasChips section="education" entries={entries} index={i} apiBase={apiBase} profileUpdatedAt={profileUpdatedAt} onProfileUpdated={onProfileUpdated} />
+                <EntryNames section="education" entry={e} onChanged={onProfileUpdated} />
                 {nonEmptyText(e.grade) && <p className="text-xs text-gray-500">{e.grade}</p>}
+                {(e.bullets ?? []).length > 0 && (
+                  <ul
+                    data-testid={`education-bullets-${i}`}
+                    className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-on-surface-variant"
+                  >
+                    {e.bullets!.map((b, j) => (
+                      <li key={j} className="break-words">{b}</li>
+                    ))}
+                  </ul>
+                )}
               </EntryDropZone>
             );
           })}
@@ -433,6 +449,20 @@ export function EducationEditor({ entries, apiBase, profileUpdatedAt, onProfileU
                     value={dialog.draft.thesis_title ?? ""}
                     onChange={(e) => updateDraft({ thesis_title: e.target.value || null })}
                     className="w-full rounded-lg border border-outline-variant bg-white px-3 py-2 text-sm text-on-surface"
+                  />
+                </div>
+
+                <div className="rounded-xl bg-surface-container p-3">
+                  <BulletListField
+                    id="education-bullets"
+                    label={t("educationEditor.fieldBullets")}
+                    lead={t("educationEditor.bulletsLead")}
+                    rows={2}
+                    items={dialog.draft.bullets ?? []}
+                    onChange={(items) => updateDraft({ bullets: items })}
+                    addButtonLabel={t("educationEditor.addBullet")}
+                    itemAriaLabel={(i) => t("educationEditor.bulletAria", { index: i + 1 })}
+                    allowReorder={false}
                   />
                 </div>
 

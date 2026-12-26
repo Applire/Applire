@@ -17,8 +17,9 @@
 
 import json
 import uuid
+from typing import Awaitable
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +59,12 @@ from applire.services.cv_assist import (
     start_assist_session,
     submit_assist_answer,
 )
+from applire.schemas.cv_certificates import (
+    CertificateActionRequest,
+    CertificateNameRequest,
+    CVCertificatesResponse,
+)
+from applire.services import certificate_panel
 from applire.services.cv_section_editor import get_cv_sections, patch_cv_section
 from applire.services.flow.orchestrator import record_generated_cv
 
@@ -198,12 +205,15 @@ async def get_cv_profile_diff_handler(
 async def get_html(
     cv_id: uuid.UUID,
     request: Request,
+    edit_targets: bool = Query(
+        False, description="Mark each editable section with data attributes (the document page's preview)."
+    ),
     db: AsyncSession = Depends(get_db),
     _auth: User = Depends(user_or_signed_link),
 ) -> HTMLResponse:
     try:
         # ADR-107 (DL-1): every door serves the CV whatever the review says.
-        html = await get_cv_html(cv_id, db, user_id=_auth.id)
+        html = await get_cv_html(cv_id, db, user_id=_auth.id, edit_targets=edit_targets)
         return HTMLResponse(
             content=html,
             headers={
@@ -547,3 +557,66 @@ async def post_page_overflow_preview(
         raise
     except Exception as exc:
         raise internal_server_error(exc, where="cv.page_overflow_preview")
+
+
+# ── ADR-112 (#894): the certificates of this CV ──────────────────────────────
+
+
+@router.get("/{cv_id}/certificates", response_model=CVCertificatesResponse)
+async def get_certificates(
+    cv_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    _auth: User = Depends(require_user),
+) -> CVCertificatesResponse:
+    """What this CV prints of the profile's certificates and why, and what it leaves out."""
+    return await _certificates("cv.get_certificates", certificate_panel.certificates_of(cv_id, db, user_id=_auth.id))
+
+
+@router.post("/{cv_id}/certificates/{certificate_id}", response_model=CVCertificatesResponse)
+async def post_certificate(
+    cv_id: uuid.UUID,
+    certificate_id: str,
+    body: CertificateActionRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    _door: ModelWorkDoor = Depends(try_admit_model_work),
+    _auth: User = Depends(require_user),
+) -> CVCertificatesResponse:
+    """``included: true`` prints the certificate in this CV and pins it for this
+    application; ``false`` takes that back. 409 ``pin_limit`` / ``cv_not_ready``."""
+    act = certificate_panel.add if body.included else certificate_panel.take_back
+    return await _certificates("cv.post_certificate", act(
+        cv_id, certificate_id, db, user_id=_auth.id, background_tasks=background_tasks))
+
+
+@router.put("/{cv_id}/certificates/{certificate_id}/name", response_model=CVCertificatesResponse)
+async def put_certificate_name(
+    cv_id: uuid.UUID,
+    certificate_id: str,
+    body: CertificateNameRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    _door: ModelWorkDoor = Depends(try_admit_model_work),
+    _auth: User = Depends(require_user),
+) -> CVCertificatesResponse:
+    """The person's wording of the name in this CV's language: stored in the profile
+    (ADR-110) and printed here."""
+    return await _certificates("cv.put_certificate_name", certificate_panel.name_in_document_language(
+        cv_id, certificate_id, body.name, db, user_id=_auth.id, background_tasks=background_tasks))
+
+
+async def _certificates(where: str, act: Awaitable[CVCertificatesResponse]) -> CVCertificatesResponse:
+    try:
+        return await act
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except certificate_panel.CertificateConflict as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail={"error_code": exc.code, "message": str(exc)}
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise internal_server_error(exc, where=where)

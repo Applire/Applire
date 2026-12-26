@@ -194,7 +194,7 @@ def _twin_scope_texts(pin: FactPin, tailored: TailoredCVData) -> list[str] | Non
         return [
             " ".join(filter(None, (e.institution, e.degree, e.field)))
             for e in tailored.education
-        ]
+        ] + [b for e in tailored.education for b in e.bullets]
     if pin.entry_type == "language":
         return [
             " ".join(filter(None, (l.language, l.level)))
@@ -212,6 +212,8 @@ def pin_present_in_cv(pin: FactPin, tailored: TailoredCVData) -> bool:
     quote_norm = _norm_quote(pin.quote)
     if not quote_norm:
         return False
+    if pin.entry_type == "certification" and any(c.id == pin.entry_id for c in tailored.certifications):
+        return True  # printed under whichever recorded wording (ADR-077 am. 2026-12-26)
     scope = _twin_scope_texts(pin, tailored)
     if not scope:
         return False

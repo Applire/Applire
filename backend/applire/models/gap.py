@@ -87,6 +87,11 @@ class GapAnalysis(Base):
     # the user the analysis is stale; never an idempotency key. NULL = a row
     # from before 0069 (readers fall back to input_fingerprint).
     gap_inputs_fingerprint: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # ADR-048 amended 2026-12-25 (Alembic 0099, issue 859): short hashes of the profile
+    # entries this comparison has read. An entry outside the list is new since then and is
+    # judged once (services/ledger_new_evidence.py). NULL = a row from before 0099:
+    # unknown, so nothing is raised from it.
+    evidence_seen: Mapped[list | None] = mapped_column(_JSON, nullable=True)
     gap_clusters: Mapped[list] = mapped_column(_JSON, nullable=False, default=list)
     requirement_breakdown: Mapped[list] = mapped_column(_JSON, nullable=False, default=list)
     created_at: Mapped[datetime] = mapped_column(

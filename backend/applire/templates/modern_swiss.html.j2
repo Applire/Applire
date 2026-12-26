@@ -367,7 +367,7 @@
       <span class="section-title-en">{{ labels.summary }}</span>
       <div class="section-rule"></div>
     </div>
-    <p class="summary-text">{{ cv.summary }}</p>
+    <p class="summary-text"{{ edit_attr("introduction") }}>{{ cv.summary }}</p>
   </section>
   {% endif %}
 
@@ -386,7 +386,7 @@
     {% set n_proj_bullets = job.projects | map(attribute='bullets') | map('length') | sum %}
     {% set n_chars = (job.bullets | join(' ') | length) + (job.projects | map(attribute='bullets') | map('join', ' ') | map('length') | sum) %}
     {% set short = n_bullets + n_proj_bullets <= 3 and n_chars <= atomic_chars %}
-    <div class="entry{{ ' entry-atomic' if short else '' }}">
+    <div class="entry{{ ' entry-atomic' if short else '' }}"{{ edit_attr("position", loop.index0) }}>
       {% set head %}
       <div class="entry-meta">
         <div class="entry-title">{{ job.role }}</div>
@@ -528,12 +528,13 @@
     {% for edu in cv.education %}
     {% if n_edu > 6 and loop.index == 3 %}</div>{% endif %}
     {% if n_edu > 6 and loop.revindex == 2 %}<div class="section-tail">{% endif %}
-    <div class="entry entry-atomic">
+    <div class="entry entry-atomic"{{ edit_attr("education", loop.index0) }}>
       <div class="entry-meta">
         <div class="entry-title">{{ edu.degree | education_title(edu.field) }}</div>
         <div class="entry-dates">{% set edu_period = edu | period(labels.present, "education") %}{{ edu_period.start }}{% if edu_period.dash %} – {% endif %}{{ edu_period.end }}</div>
       </div>
       <div class="entry-subtitle">{{ edu.institution }}</div>
+      {% if edu.bullets %}<ul class="entry-bullets">{% for b in edu.bullets %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
     </div>
     {% endfor %}
     {% if n_edu > 6 %}</div>{% endif %}
@@ -552,7 +553,7 @@
     {% for cert in cv.certifications %}
     {% if n_certs > 6 and loop.index == 3 %}</div>{% endif %}
     {% if n_certs > 6 and loop.revindex == 2 %}<div class="section-tail">{% endif %}
-    <div class="entry entry-atomic">
+    <div class="entry entry-atomic"{{ edit_attr("certification", loop.index0) }}>
       <div class="entry-meta">
         <div class="entry-title">{{ cert.name }}</div>
         <div class="entry-dates">{{ cert.date_obtained | month_year }}</div>
@@ -577,7 +578,7 @@
       <span class="section-title-en">{{ labels.skills }}</span>
       <div class="section-rule"></div>
     </div>
-    <ul class="skills-grid">
+    <ul class="skills-grid"{{ edit_attr("skills") }}>
       {% for skill in cv.skills %}
       <li>{{ skill }}</li>
       {% endfor %}

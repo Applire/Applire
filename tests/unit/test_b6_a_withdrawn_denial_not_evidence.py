@@ -21,7 +21,8 @@ One seam test per consumer of the literal corpus, each with a positive control
 that the same text in real vault content still counts:
 
 1. ``assert_claimable_backed`` — the ADJACENT heal (the D-4 site);
-2. ``reevaluate_gap_ledger_against_vault`` — the gap-heal presence corpus;
+2. ``reevaluate_gap_ledger_against_vault`` — the gap-heal (since 2026-12-25 it reads only
+   listed items, so the control is a listed skill of the name, not a bullet);
 3. ``cv_diff.compute_cv_profile_diff`` — the US147 pre-download diff;
 4. the ATS ``present_unsupported`` guard, fed by ``profile_literal_corpus`` at
    four doors (CV report, CV docx, letter report, letter docx);
@@ -176,8 +177,12 @@ def test_a_withdrawn_clause_never_heals_a_gap_row_as_present():
     assert (new_ledger[0]["status"], new_ledger[0]["claimable"]) == ("gap", False)
 
 
-def test_control_a_real_bullet_naming_the_term_still_heals_the_gap_row():
-    vault = _withdrawn_vault(responsibilities=["Migration der Datenstrecken nach Microsoft Azure geleitet"])
+def test_control_a_listed_skill_of_the_name_still_heals_the_gap_row():
+    """Since 2026-12-25 (issue 859) the re-evaluation reads listed items, not prose: the
+    control is a confirmed skill of the same name, next to the same withdrawn clause."""
+    vault = _withdrawn_vault(skills=[
+        {"id": "s-az", "name": "Microsoft Azure", "category": "technical", "status": "confirmed"},
+    ])
     ledger = [_entry("Microsoft Azure", status="gap", claimable=False, evidence="")]
     new_ledger, changed = reevaluate_gap_ledger_against_vault(ledger, vault)
     assert changed is True and new_ledger[0]["claimable"] is True

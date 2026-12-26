@@ -30,7 +30,7 @@ Endpoints:
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applire.internal_errors import internal_server_error
@@ -47,6 +47,7 @@ from applire.schemas.application import (
     PatchApplicationRequest,
 )
 from applire.schemas.application_mark_hired import MarkHiredResponse
+from applire.services.comparisons import start_comparison
 from applire.services.fact_pins import add_fact_pin, remove_fact_pin
 from applire.services.application import (
     ConflictError,
@@ -80,6 +81,7 @@ async def list_pipeline(
 async def create(
     body: CreateApplicationRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
 ) -> ApplicationResponse:
@@ -90,7 +92,12 @@ async def create(
     """
     user = current_user
     try:
-        return await create_application(user.id, body, db)
+        app = await create_application(user.id, body, db)
+        if body.start_workflow:
+            await start_comparison(
+                db, background_tasks, user_id=user.id, job_id=app.job_analysis_id
+            )
+        return app
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ConflictError as exc:
@@ -154,6 +161,7 @@ async def delete(
 async def start_workflow(
     application_id: uuid.UUID,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
 ) -> ApplicationResponse:
@@ -163,7 +171,9 @@ async def start_workflow(
     """
     user = current_user
     try:
-        return await start_application_workflow(application_id, user.id, db)
+        app = await start_application_workflow(application_id, user.id, db)
+        await start_comparison(db, background_tasks, user_id=user.id, job_id=app.job_analysis_id)
+        return app
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
     except ConflictError as exc:

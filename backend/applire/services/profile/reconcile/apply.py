@@ -77,6 +77,8 @@ from applire.services.profile.reconcile.dedupe import (
     classify_dupe,
     classify_education_dupe,
     classify_engagement_dupe,
+    education_dates_exclude,
+    education_institution_is_same,
 )
 from applire.services.profile.reconcile.confirmations import (
     entity_dupe_confirmation,
@@ -103,9 +105,15 @@ from applire.services.profile.reconcile.role_end import (
 )
 from applire.services.profile.reconcile.witness import compute_no_write
 from applire.services.profile.reconcile import aliases as _aliases
+from applire.services.profile.reconcile import op_receipt as _op_receipt
+from applire.services.profile.reconcile.second_wording import record_removals
+from applire.services.profile.reconcile.entity_answer import listed_labels, waiver_ref
+from applire.services.profile import names as _names
 from applire.services.profile.language_names import canonical_language, same_language
 from applire.services.profile.reconcile.ops import (
     LEADERSHIP_KIND_FIELDS,
+    TEXT_LIST_FIELDS,
+    text_list,
     AddBullets,
     AddRole,
     ApplyImportMerge,
@@ -131,6 +139,10 @@ from applire.services.profile.reconcile.ops import (
     RequestConfirmation,
     ResolveConfirmation,
     ResolveField,
+    RecordLanguageHints,
+    SwapNameLanguages,
+    RemoveNameLanguages,
+    SetNameWordings,
     SetField,
     SetPersonalInfo,
     SetProfileMeta,
@@ -438,11 +450,14 @@ def _coerce_to_field_type(model_or_instance: Any, field_name: str, value: Any) -
       (``"6"`` → ``6``, ``6.0`` → ``6``).
     - target ``float`` ← a clean numeric string / ``int`` → ``float``.
     - anything Pydantic already accepts for the field is written as-is.
+    - a list-of-text field ← a single string is one item (RULING T-4 a).
     - a genuinely uncoercible value returns ``_SKIP`` (never corrupt the field).
     """
     annotation = _field_annotation(model_or_instance, field_name)
     if annotation is None:
         return _SKIP  # unknown field — never write
+    if field_name in TEXT_LIST_FIELDS:
+        value = text_list(value)  # RULING T-4 (a) — one string is one item
     # Empty/None stays as-is (callers gate on emptiness separately).
     if value is None or value == "" or value == []:
         return value
@@ -491,6 +506,14 @@ def _coerce_to_field_type(model_or_instance: Any, field_name: str, value: Any) -
         return TypeAdapter(annotation).validate_python(value)
     except (ValidationError, ValueError, TypeError):
         return _SKIP
+
+
+#: Upserts that can match a stored entry and write nothing; every other
+#: model-emittable op receipts inside its own handler.
+_RECEIPTED_UPSERTS = (
+    UpsertWork, UpsertProject, UpsertVolunteer, UpsertCertification,
+    UpsertLanguage, UpsertEducation, UpsertPublication, UpsertStory,
+)
 
 
 def _append_dedup(existing: list[str], incoming: list[str]) -> list[str]:
@@ -602,6 +625,8 @@ def apply_ops(
     # kind answer that corrected the size, and the person's resolve answer.
     size_touched: set[str] = set()
     extraction_review: ExtractionReview | None = None  # 783:L41
+    kept_names: set[tuple[str, str]] = set()  # ADR-110 — wordings the person keeps
+    worded: set[tuple[str, str]] = set()  # N-3b — wordings the person set in this batch
     matched: list[MatchReceipt] = []  # #707 — see ApplyResult.matched
     restated: list[RestatedReceipt] = []  # D-B3V6 — see ApplyResult.restated
     kept_separate: list[KeptSeparateReceipt] = []  # FS-6
@@ -633,8 +658,8 @@ def apply_ops(
         by #633, 2026-09-01).
 
         ``resolve`` above is deliberately experience-only: it backs ``parent``,
-        ``evidence`` and ``add_bullets``, where an education entry or a language
-        is not a legal referent. But ``set_field``'s and ``flag_conflict``'s
+        ``evidence`` and ``add_bullets``, where a language or a certificate is not
+        a legal referent (an education entry is, for ``add_bullets`` only: ADR-111). But ``set_field``'s and ``flag_conflict``'s
         target legitimately IS any entity — and pointing either at an education /
         certification / language / publication / skill / signature_story id
         resolved to ``None``, so their handlers returned silently: no change, no
@@ -683,7 +708,25 @@ def apply_ops(
                 return entry
         return None
 
+    def _trace() -> tuple[int, ...]:
+        return tuple(map(len, (changes, conflicts, pending, matched, not_applied, demotions, denials)))
+
+    before_op, previous, entry_of = _trace(), None, None
+
+    def _settle_previous() -> None:
+        """RULING T-4 (b) — an upsert that left no trace is a restatement or a receipt."""
+        if not isinstance(previous, _RECEIPTED_UPSERTS) or _trace() != before_op:
+            return
+        entry = ref_map.get(previous.ref) if hasattr(previous, "ref") else entry_of
+        item = entry is not None and _op_receipt.unwritten(
+            previous, entry, _section_for(entry), _same_filled_fact
+        )
+        if item:
+            not_applied.append(item)
+
     for op in ops:
+        _settle_previous()
+        before_op, previous, entry_of = _trace(), op, None
         if isinstance(op, UpsertWork):
             _apply_upsert_work(
                 op, new_profile, ref_map, changes, pending, source,
@@ -702,7 +745,10 @@ def apply_ops(
             )
         elif isinstance(op, AddBullets):
             _apply_add_bullets(
-                op, resolve, changes, pending, not_applied, dated_aliases=dated_aliases
+                op,
+                # ADR-111 — a degree carries bullets too, addressed by its id.
+                lambda h: resolve(h) or next((e for e in new_profile.education if e.id == h), None),
+                changes, pending, not_applied, dated_aliases=dated_aliases,
             )
         elif isinstance(op, UpsertSkill):
             # #480 PR 7 — the bypass is keyed to the skill the candidate
@@ -725,19 +771,22 @@ def apply_ops(
         elif isinstance(op, DemoteSkill):
             _apply_demote_skill(op, new_profile, demotions)
         elif isinstance(op, UpsertCertification):
-            _apply_upsert_certification(op, new_profile, changes, pending, source, conflicts)
+            entry_of = _apply_upsert_certification(
+                op, new_profile, changes, pending, source, conflicts, user_confirmed_engagement)
         elif isinstance(op, UpsertLanguage):
-            _apply_upsert_language(op, new_profile, changes, pending, matched, source, conflicts)
+            entry_of = _apply_upsert_language(op, new_profile, changes, pending, matched, source, conflicts)
         elif isinstance(op, UpsertEducation):
-            _apply_upsert_education(op, new_profile, changes, pending, matched, source, conflicts)
+            entry_of = _apply_upsert_education(
+                op, new_profile, changes, pending, matched, source, conflicts, user_confirmed_engagement)
         elif isinstance(op, UpsertPublication):
-            _apply_upsert_publication(op, new_profile, changes, pending, source, conflicts)
+            entry_of = _apply_upsert_publication(
+                op, new_profile, changes, pending, source, conflicts, user_confirmed_engagement)
         elif isinstance(op, UpsertStory):
-            _apply_upsert_story(op, new_profile, resolve, source, changes)
+            entry_of = _apply_upsert_story(op, new_profile, resolve, source, changes)
         elif isinstance(op, SetField):
             _apply_set_field(op, resolve_any, changes, not_applied, source=source, conflicts=conflicts)
         elif isinstance(op, SetPersonalInfo):
-            _apply_set_personal_info(op, new_profile, source, changes, conflicts)
+            _apply_set_personal_info(op, new_profile, source, changes, conflicts, not_applied)
         elif isinstance(op, SetSummary):
             _apply_set_summary(
                 op, new_profile, source, changes, conflicts, not_applied
@@ -773,7 +822,7 @@ def apply_ops(
         elif isinstance(op, (MergeEntries, KeepEntriesSeparate, RecordEntryIdentityVerdicts)):
             # Hazelnut build 5 (U-11 / U-9) — the candidate's entry-merge act and
             # the two entry-identity bookkeeping writes.
-            _apply_entry_ops(op, new_profile, changes)
+            _apply_entry_ops(op, new_profile, changes, conflicts)
             if isinstance(op, MergeEntries) and op.section == "work_experience":
                 kind_merged.append((op.target_id, op.source_id))
         elif isinstance(op, WithdrawDenial):
@@ -792,7 +841,7 @@ def apply_ops(
         elif isinstance(op, MatchExisting):
             # #707 (ADR-046 amended 2026-09-16) — the model's "already there":
             # a receipt on `matched`, never a change, never a write.
-            _apply_match_existing(op, resolve_any, matched, new_profile.skills)
+            _apply_match_existing(op, resolve_any, matched, new_profile.skills, not_applied)
         elif isinstance(op, RequestConfirmation):
             pending.append(op)
         elif isinstance(op, ReplaceSection):
@@ -800,7 +849,7 @@ def apply_ops(
             # freshly validated profile because a section replace re-shapes a
             # whole branch of the tree (the PATCH intake always round-tripped
             # the dict through `MasterProfileData`; that is unchanged).
-            new_profile = _apply_replace_section(op, new_profile, changes)
+            new_profile = _apply_replace_section(op, new_profile, changes, kept_names)
         elif isinstance(op, ResolveField):
             # #480 PR 5 — the AUTHORISED overwrite. Returns a freshly validated
             # profile for the same reason `ReplaceSection` does: the write is
@@ -882,6 +931,21 @@ def apply_ops(
             from applire.services.profile.aspiration import apply_aspiration_op
 
             apply_aspiration_op(op, new_profile, changes)
+        elif isinstance(op, SwapNameLanguages):
+            _apply_swap_name_languages(op, new_profile, changes)
+        elif isinstance(op, RemoveNameLanguages):
+            entry = next((e for e in getattr(new_profile, op.section) if e.id == op.entry_id), None)
+            if entry is not None:  # ``record_removals`` below receipts it
+                _names.remove(entry, op.section, op.field)
+        elif isinstance(op, SetNameWordings):
+            if _apply_set_name_wordings(op, new_profile, changes):
+                worded.add((op.entry_id, op.field))
+        elif isinstance(op, RecordLanguageHints):
+            from applire.services.profile.language_hint import apply_record_hints
+
+            apply_record_hints(op, new_profile, pending)
+
+    _settle_previous()
 
     # MD-30 (adv-own-1/201, 2026-10-05) — the class guard behind the per-op one
     # in `_apply_set_personal_info`: NO op in this vocabulary may change a field
@@ -894,6 +958,17 @@ def apply_ops(
     # carried over here whatever the batch did, and any receipt claiming
     # otherwise is dropped with it.
     new_profile, changes = _restore_user_managed_fields(profile, new_profile, changes)
+
+    # ADR-110 am. 2026-12-26 — a changed name takes the old name's wordings with it,
+    # whichever op of the batch changed it.
+    for section, entry, field, wording in _names.settle_renames(profile, new_profile, kept_names | worded):
+        changes.append(FieldChange(
+            section=section, field=field, action="updated", old_value=wording, new_value=getattr(entry, field),
+            rationale="This name belonged to the old one and was removed with it.",
+            rationale_key="names_wording_removed", entity_id=entry.id,
+        ))
+    # A wording the person corrected is not one they removed (N-3b).
+    changes.extend(c for c in record_removals(profile, new_profile) if (c.entity_id, c.field) not in worded)
 
     # MD-Q5 (security review of 3808819d) — the same class guard for a role's
     # leadership kind: written ONLY by a `RecordLeadershipKind` op (the
@@ -942,7 +1017,7 @@ def apply_ops(
     close_ended_roles(new_profile, changes)
     # NF-9 (adv/vault re-probe 2) — a size dispute never outlives the size it
     # disputes; same seat as the role-end settling above, whatever the door.
-    settle_stale_size_disputes(new_profile, conflicts)
+    settle_stale_size_disputes(new_profile, conflicts, changes)
 
     # Defense in depth (ADR-046): the write-time coercion above is the real fix,
     # but apply_ops must NEVER hand back a profile that won't re-load. Round-trip
@@ -1520,7 +1595,8 @@ def _keep_leadership_kind(section: str, before: Any, after: Any) -> Any:
 
 
 def _apply_replace_section(
-    op: ReplaceSection, profile: MasterProfileData, changes: list[FieldChange]
+    op: ReplaceSection, profile: MasterProfileData, changes: list[FieldChange],
+    kept_names: set[tuple[str, str]] | None = None,
 ) -> MasterProfileData:
     """Replace (or merge-patch) one section and receipt the diff.
 
@@ -1562,6 +1638,7 @@ def _apply_replace_section(
             op.section, before, op.value
         )
         dumped[op.section] = _keep_alias_subset(op.section, before, dumped[op.section])
+        dumped[op.section] = _names.keep_on_replace(op.section, before, dumped[op.section], kept_names)
         dumped[op.section] = _keep_leadership_kind(op.section, before, dumped[op.section])
         # Q3-4 — the same carry for the "Ersetzt" records (bullet_replace.py).
         from applire.services.profile.bullet_replace import keep_replaced_bullets
@@ -1739,11 +1816,13 @@ def _apply_resolve_field(
     # The winning value comes from the DISPUTE for the two non-manual
     # resolutions, so an adapter cannot claim "incoming" and write something
     # else. Only `manual` reads the op's own `value` — the candidate's words.
+    if op.resolution == "same" and not size_dispute_is_stale(profile, conflict):
+        return _apply_resolve_same_name(op, conflict, profile, changes)
     if op.resolution in ("both", "merge"):
         return _apply_resolve_both_or_merge(op, conflict, profile, changes)
-    if op.resolution in ("existing", "incoming") and size_dispute_is_stale(profile, conflict):
+    if op.resolution in ("existing", "incoming", "same") and size_dispute_is_stale(profile, conflict):
         # NF-9 — the person picked a side of values the profile no longer
-        # holds ("Bisher 38" while 50 is stored): nothing is written; the
+        # holds ("Bisher 38" while 50 is stored; a name edited since): nothing is written; the
         # dispute stays and ``settle_stale_size_disputes`` re-bases it, so the
         # door asks again with the current values.
         logger.info(
@@ -1801,6 +1880,9 @@ def _apply_resolve_field(
             for c in updated.metadata.pending_conflicts
             if c.conflict_id != op.conflict_id
         ]
+    # ADR-110 cl. 5 — one degree, whichever wording won: what the second document
+    # stated about it still reaches the entry's empty fields.
+    _take_incoming_education(conflict, updated, changes)
     if wrote:
         changes.append(
             FieldChange(
@@ -1814,9 +1896,139 @@ def _apply_resolve_field(
                 new_value=chosen,
                 rationale=f"Resolved a conflict on {op.field} ({op.resolution}).",
                 rationale_key="conflict_resolved",
+                **_decided_name(conflict, chosen),
             )
         )
     return updated
+
+
+def _decided_name(conflict: Conflict, chosen: Any) -> dict[str, Any]:
+    """Ruling N-1 — an answer about a name says which wordings the person did not take;
+    ``second_wording.decided_against`` reads it at the next import."""
+    if not conflict.entity_id or not _names.is_name_field(conflict.section, conflict.field):
+        return {}
+    sides = (conflict.existing_value, conflict.incoming_value)
+    return {
+        "entity_id": conflict.entity_id,
+        "rejected": [v for v in sides if isinstance(v, str) and v.strip() and _norm(v) != _norm(chosen)],
+    }
+
+
+def _take_incoming_education(
+    conflict: Conflict, profile: MasterProfileData, changes: list[FieldChange]
+) -> None:
+    """A degree dispute raised from a second education entry carries that entry
+    (``Conflict.incoming_entry``). Once the person says it is the SAME degree, its
+    facts fill the stored entry's empty fields and lists; a filled field that
+    differs becomes its own dispute (SG-16)."""
+    if conflict.section != "education" or not conflict.incoming_entry:
+        return
+    entry = next((e for e in profile.education if e.id == conflict.entity_id), None)
+    if entry is None:
+        return
+    parked = profile.metadata.pending_conflicts if profile.metadata is not None else None
+    take_incoming_degree(conflict, entry, conflict.source, parked, changes)
+
+
+def take_incoming_degree(
+    conflict: Conflict, entry: Any, source: str, parked: list[Conflict] | None, changes: list[FieldChange]
+) -> None:
+    """The facts of the second document's degree, once it is known to be this one; new
+    disputes go to ``parked``. Nothing when the dispute carries no entry."""
+    if not conflict.incoming_entry:
+        return
+    op = UpsertEducation.model_validate(
+        {**conflict.incoming_entry, "op": "upsert_education"}
+    )
+    # SG-16 does not name the thesis; here the person has just said it is one degree.
+    _record_merge_divergence(op, entry, "education", {"thesis_title": op.thesis_title}, parked)
+    _merge_education_facts(op, entry, source, parked, changes)
+
+
+def _apply_resolve_same_name(
+    op: ResolveField, conflict: Conflict, profile: MasterProfileData, changes: list[FieldChange]
+) -> MasterProfileData:
+    """ADR-110 (#889) — "Dasselbe, nur in zwei Sprachen": both wordings are kept,
+    each for its document language; the stored value stays the field's value.
+    Refused (the dispute stays open) on anything that is not a name field."""
+    updated = profile.model_copy(deep=True)
+    entry = next(
+        (e for e in getattr(updated, op.section, None) or [] if getattr(e, "id", None) == conflict.entity_id),
+        None,
+    ) if _names.is_name_field(op.section, op.field) else None
+    existing, incoming = conflict.existing_value, conflict.incoming_value
+    if (
+        entry is None or not isinstance(existing, str) or not isinstance(incoming, str)
+        or not existing.strip() or not incoming.strip()
+    ):
+        logger.info("apply_ops: refused resolve_field same for %s — not offered on %s.%s",
+                    label(op.conflict_id), label(op.section), label(op.field))
+        return profile
+    # The entry as it stands now: an edited name was asked about again before this
+    # point (``size_dispute_is_stale``), a respelled one is taken as it is.
+    existing = getattr(entry, op.field, None) or existing
+    held = _names.recorded(entry, op.field)
+    pair = _names.assign(existing, incoming, conflict.languages or op.languages, held)
+    _names.set_names(entry, op.section, op.field, pair, getattr(updated, op.section))
+    for wording in _names.left_out(pair, existing, incoming, *held.values()):  # ruling T-2
+        _aliases.add_alias(entry, op.field, op.section, wording, siblings=getattr(updated, op.section))
+    _close_conflict(updated, op.conflict_id)
+    _take_incoming_education(conflict, updated, changes)
+    changes.append(FieldChange(
+        section=op.section, field=op.field, action="updated",
+        old_value=existing, new_value=dict(pair),
+        rationale=f"The same {op.field} in two languages: each document uses its own wording.",
+        rationale_key="names_two_languages", entity_id=conflict.entity_id,
+    ))
+    return updated
+
+
+def _apply_swap_name_languages(op, profile: MasterProfileData, changes: list[FieldChange]) -> None:
+    entry = next((e for e in getattr(profile, op.section, None) or [] if e.id == op.entry_id), None)
+    before = _names.recorded(entry, op.field) if entry is not None else {}
+    if entry is None or not _names.swap(entry, op.field):
+        logger.info("apply_ops: swap_name_languages refused — no two recorded wordings")
+        return
+    changes.append(FieldChange(
+        section=op.section, field=op.field, action="updated",
+        old_value=before, new_value=_names.recorded(entry, op.field),
+        rationale=f"Swapped which wording of {op.field} belongs to which language.",
+        rationale_key="names_swapped", entity_id=op.entry_id,
+    ))
+
+
+def _apply_set_name_wordings(op: SetNameWordings, profile: MasterProfileData, changes: list[FieldChange]) -> bool:
+    """The pair as given; a wording it replaces goes, with the alias it left. True when
+    the entry holds the pair afterwards."""
+    entries = getattr(profile, op.section)
+    entry = next((e for e in entries if e.id == op.entry_id), None)
+    if entry is None:
+        logger.info("apply_ops: set_name_wordings refused — no such entry")
+        return False
+    before = _names.recorded(entry, op.field)
+    back = [a for a in op.aliases if _aliases.norm(a) not in {_aliases.norm(v) for v in op.pair.values()}]
+    back = [a for a in back if _aliases.add_alias(entry, op.field, op.section, a, siblings=entries)]
+    if back:
+        changes.append(FieldChange(
+            section=op.section, field=_aliases.ALIAS_FIELDS[op.section][op.field], action="added",
+            old_value=None, new_value=back, rationale="Names that came back with the old entry.",
+            rationale_key="names_back", entity_id=op.entry_id,
+        ))
+    if op.pair and before != op.pair:
+        held = _aliases.ALIAS_FIELDS.get(op.section, {}).get(op.field)
+        known = {_aliases.norm(a) for a in getattr(entry, held)} if held else set()
+        again = [new for lang, new in op.pair.items() if _aliases.norm(before.get(lang)) in known]
+        _names.remove(entry, op.section, op.field)
+        for wording in (*op.aliases, *again):  # before the pair: a recorded wording takes none
+            _aliases.add_alias(entry, op.field, op.section, wording, siblings=entries)
+        _names.set_names(entry, op.section, op.field, op.pair, entries)
+        changes.append(FieldChange(
+            section=op.section, field=op.field, action="updated" if before else "added",
+            old_value=before or None, new_value=dict(op.pair),
+            rationale=f"The wording of {op.field} for each language, set by the person.",
+            rationale_key="names_set", entity_id=op.entry_id,
+        ))
+    return bool(op.pair)
 
 
 #: RULING A1-i1 — the identity fields of a work / volunteer entry on which a
@@ -1825,6 +2037,8 @@ def _apply_resolve_field(
 #: set); kept here so the applier needs no service import.
 _ENTRY_SPLIT_SECTIONS = frozenset({"work_experience", "volunteer_activities"})
 _ENTRY_SPLIT_FIELDS = frozenset({"role", "company", "organization", "start_date", "end_date"})
+#: ADR-110 cl. 8 — "Zwei verschiedene Abschlüsse".
+_ENTRY_SPLIT_DEGREE = ("education", "degree")
 
 
 def _close_conflict(profile: MasterProfileData, conflict_id: str) -> None:
@@ -1906,19 +2120,28 @@ def _apply_resolve_both_or_merge(
     # A scalar: only "both" on an entry identity field (RULING A1-i1).
     if (
         op.resolution != "both"
-        or op.section not in _ENTRY_SPLIT_SECTIONS
-        or conflict.field not in _ENTRY_SPLIT_FIELDS
+        or not (
+            (op.section in _ENTRY_SPLIT_SECTIONS and conflict.field in _ENTRY_SPLIT_FIELDS)
+            or (op.section, conflict.field) == _ENTRY_SPLIT_DEGREE
+        )
     ):
         logger.info("apply_ops: refused resolve_field %s for %s — not offered on %s.%s",
                     label(op.resolution), label(op.conflict_id), label(op.section), label(conflict.field))
         return profile
     import uuid as _uuid
 
-    second = {
-        k: ([] if isinstance(v, list) else v)
-        for k, v in entry.items()
-        if k != "id"
-    }
+    if op.section == "education":
+        # The document's own second entry when the question came from one; else the
+        # degree at the same institution — never the first degree's dates or grade.
+        second = dict(conflict.incoming_entry or {"institution": entry.get("institution")})
+        second.pop("op", None)
+        second["field"] = second.get("field") or ""
+    else:
+        second = {
+            k: ([] if isinstance(v, list) else v)
+            for k, v in entry.items()
+            if k not in ("id", _names.KEY)
+        }
     second["id"] = str(_uuid.uuid4())
     second[conflict.field] = conflict.incoming_value
     section_data.append(second)
@@ -2027,6 +2250,13 @@ def _apply_resolve_confirmation(
     ):
         logger.info("resolve_confirmation: a denial_check answer names neither button — left open (GB-22)")
         return
+    from applire.services.profile import language_hint as _lh
+
+    if (entry.context or {}).get("kind") == _lh.KIND and not (
+        _lh.is_code_built(entry) and _lh.chosen_level(entry, op.chosen_option)
+    ):
+        logger.info("resolve_confirmation: a language_level answer names no option — left open (ADR-111)")
+        return
     metadata.pending_confirmations = [
         c
         for c in metadata.pending_confirmations
@@ -2077,6 +2307,14 @@ def _apply_resolve_confirmation(
         _apply_denial_check_answer(
             entry, op, profile, changes, denials if denials is not None else []
         )
+        return
+    # ── ADR-111 family 10 — the language level the person chose, or none ─────
+    if context.get("kind") == _lh.KIND:
+        picked = _lh.level_to_write(entry, str(_lh.chosen_level(entry, op.chosen_option)), profile)
+        if picked is not None:
+            _apply_upsert_language(
+                UpsertLanguage(language=picked[0], level=picked[1]), profile, changes, pending,
+            )
         return
     # ── #856 family 8 — "no figure for this work, shall I note that?" ───────
     # (RULINGS M-5d / M-5e.) Only the person's yes writes: one record per work
@@ -3130,13 +3368,13 @@ def _apply_escalate_denial_level(
 def _engagement_waiver(op, confirmed) -> tuple[str, str | None] | None:
     """The candidate's answer for THIS op, or None (founder ruling V-5).
 
-    One implementation for all three engagement appliers (ADR-066): the three
+    One implementation for every entity applier (ADR-066): the three engagement ones
     were already three copies of the same near-dupe block, and a resolution turn
     that landed on one of them would have been the #177 asymmetry all over
-    again. Keyed on ``ref`` so one answered confirmation waives exactly the op
+    again. Keyed on ``entity_answer.waiver_ref`` so one answered confirmation waives exactly the op
     it was about.
     """
-    if confirmed is None or confirmed.ref != getattr(op, "ref", None):
+    if confirmed is None or confirmed.ref != waiver_ref(op):
         return None
     return confirmed.decision, confirmed.target_id
 
@@ -3165,6 +3403,8 @@ def _record_merge_divergence(op, entity, section, fields, conflicts) -> None:
         existing = getattr(entity, name, None)
         if _is_empty(existing) or _norm(existing) == _norm(incoming):
             continue
+        if _names.same_recorded_name(entity, name, existing, incoming):
+            continue  # ADR-110 cl. 6
         conflicts.append(
             Conflict(
                 section=section,
@@ -3257,6 +3497,8 @@ def _record_filled_field_divergence(entity, section, fields, source, conflicts) 
         existing = getattr(entity, name, None)
         if _is_empty(existing) or _same_filled_fact(name, existing, incoming):
             continue
+        if _names.same_recorded_name(entity, name, existing, incoming):
+            continue  # ADR-110 cl. 6
         if any(
             c.section == section and c.field == name and c.entity_id == entity_id
             and _norm(c.incoming_value) == _norm(incoming)
@@ -3340,10 +3582,7 @@ def _apply_upsert_work(
         if verdict.match is not None:
             target = verdict.match
         elif verdict.ambiguous:
-            related = [
-                f"{w.role} at {w.company}" if w.role else w.company
-                for w in verdict.ambiguous
-            ]
+            related = listed_labels("work_experience", verdict.ambiguous)
             # #684 — `role` is optional since ADR-061's 2026-09-08 amendment, so
             # the incoming label must degrade to the employer alone rather than
             # rendering "' at Acme'".
@@ -3545,7 +3784,7 @@ def _apply_upsert_project(
         if verdict.match is not None:
             target = verdict.match
         elif verdict.ambiguous:
-            related = [f"{p.role} at {p.name}" for p in verdict.ambiguous]
+            related = listed_labels("projects", verdict.ambiguous)
             pending.append(entity_dupe_confirmation(
                 section="projects",
                 incoming_label=f"{op.role} at {op.name}" if op.role else op.name,
@@ -3657,7 +3896,7 @@ def _apply_upsert_volunteer(
         if verdict.match is not None:
             target = verdict.match
         elif verdict.ambiguous:
-            related = [f"{v.role} at {v.organization}" for v in verdict.ambiguous]
+            related = listed_labels("volunteer_activities", verdict.ambiguous)
             pending.append(entity_dupe_confirmation(
                 section="volunteer_activities",
                 incoming_label=f"{op.role} at {op.organization}",
@@ -3796,6 +4035,14 @@ def _apply_add_bullets(op, resolve, changes, pending, not_applied=None, *, dated
             not_applied.append(_target_unresolved("add_bullets", first))
         return
     section = _section_for(entity)
+    if isinstance(entity, EducationEntry):
+        # ADR-111 — a degree has one list; a model that addresses it by id lands there.
+        appended = _append_dedup(entity.bullets, [*op.responsibilities, *op.achievements])
+        if appended:
+            changes.append(_merged(section, "bullets", None, appended, entity=entity))
+        if op.technologies and not_applied is not None:
+            not_applied.append(_target_unresolved("add_bullets", op.technologies[0]))
+        return
     # R2-4 — the bullets written for a dated role alias recorded in THIS batch
     # go first in the entry ("its bullet first") and are named on the record.
     dated = (dated_aliases or {}).get(id(entity))
@@ -4107,8 +4354,22 @@ def _apply_demote_skill(op, profile, demotions):
         return
 
 
-def _apply_upsert_certification(op, profile, changes, pending, source="", conflicts=None):
-    verdict = classify_certification_dupe(
+def _confirmed_verdict(op, confirmed, entries) -> DupeVerdict | None:
+    """The person's answer in place of the near-dupe guard, for the entry sections
+    without a ``ref``: the entry they named, or no match at all ("different", or an
+    entry deleted since: its facts are kept as a new one). ``None``: not answered."""
+    waiver = _engagement_waiver(op, confirmed)
+    if waiver is None:
+        return None
+    decision, target_id = waiver
+    if decision != "merge":
+        return DupeVerdict()
+    return DupeVerdict(match=next((e for e in entries if e.id == target_id), None))
+
+
+def _apply_upsert_certification(op, profile, changes, pending, source="", conflicts=None, confirmed=None):
+    answered = _confirmed_verdict(op, confirmed, profile.certifications)
+    verdict = answered or classify_certification_dupe(
         name=op.name,
         issuing_organization=op.issuing_organization,
         credential_id=op.credential_id,
@@ -4117,6 +4378,12 @@ def _apply_upsert_certification(op, profile, changes, pending, source="", confli
         org_getter=lambda c: c.issuing_organization,
         credential_id_getter=lambda c: c.credential_id,
     )
+    if verdict.match is None and answered is None:
+        # ADR-110 cl. 6 — the person recorded this wording for one certificate.
+        verdict = DupeVerdict(
+            match=_names.unique_recorded_entry(profile.certifications, "name", op.name),
+            ambiguous=verdict.ambiguous,
+        )
     if verdict.match is not None:
         # #177 review: coerce raw op strings onto date-typed fields BEFORE the
         # fill-only setattr — setattr bypasses Pydantic validation, so an
@@ -4129,6 +4396,8 @@ def _apply_upsert_certification(op, profile, changes, pending, source="", confli
             "credential_id": op.credential_id,
             "credential_url": op.credential_url,
         }
+        if answered is not None:  # V-5: what differs becomes a question, never a loss
+            _record_merge_divergence(op, verdict.match, "certifications", {"name": op.name, **fields}, conflicts)
         _record_filled_field_divergence(verdict.match, "certifications", fields, source, conflicts)  # SG-16
         changed = _fill_empties(verdict.match, fields)
         # ADR-061 clause 3: a merge only ever PROMOTES to confirmed, never
@@ -4138,16 +4407,16 @@ def _apply_upsert_certification(op, profile, changes, pending, source="", confli
             changed = True
         if changed:
             changes.append(_merged("certifications", "name", None, verdict.match.name))
-        return
+        return verdict.match
     if verdict.ambiguous:
-        related = [c.name for c in verdict.ambiguous]
+        related = listed_labels("certifications", verdict.ambiguous)
         pending.append(entity_dupe_confirmation(
             section="certifications",
             incoming_label=op.name,
             existing_labels=related,
             merge_first=False,
             context={"section": "certifications", "incoming": op.model_dump(exclude={"op"}),
-                     "existing": related},
+                     "existing": related, "existing_ids": [c.id for c in verdict.ambiguous]},
         ))
         return
     profile.certifications.append(Certification(
@@ -4204,12 +4473,14 @@ def _apply_upsert_language(op, profile, changes, pending, matched=None, source="
             changed = True
         if changed:
             changes.append(_merged("languages", "language", None, verdict.match.language))
-        return
+        return verdict.match
     profile.languages.append(Language(language=op.language, level=op.level, status=op.status))
     changes.append(_added("languages", "language", op.language))
 
 
-def _apply_upsert_education(op, profile, changes, pending, matched=None, source="", conflicts=None):
+def _apply_upsert_education(
+    op, profile, changes, pending, matched=None, source="", conflicts=None, confirmed=None
+):
     # #618 (education half) — was plain classify_dupe on (institution, degree)
     # alone: no institution-alias fold, no date-range signal. A two-source
     # import naming the SAME qualification via a long-legal-form institution
@@ -4220,7 +4491,8 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None, source=
     # policy — an AMBIGUOUS verdict below still routes to the SAME
     # RequestConfirmation this function already raised for classify_dupe's
     # own ambiguous band; nothing downstream of the verdict changed.
-    verdict = classify_education_dupe(
+    answered = _confirmed_verdict(op, confirmed, profile.education)
+    verdict = answered or classify_education_dupe(
         institution=op.institution,
         degree=op.degree,
         start_date=op.start_date,
@@ -4231,7 +4503,11 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None, source=
         start_date_getter=lambda e: e.start_date,
         end_date_getter=lambda e: e.end_date,
     )
-    if verdict.match is None and not verdict.ambiguous:
+    if verdict.match is None and answered is None:
+        named = recorded_education_entry(profile.education, op)
+        if named is not None:
+            verdict = DupeVerdict(match=named)
+    if verdict.match is None and not verdict.ambiguous and answered is None:
         # ADR-046 amended 2026-10-07 (#716) — both names are recorded names of
         # exactly ONE entry (its own value or an alias, at least one an alias).
         # Ruling adv-vault-1 = B (MD2-15): never over the guard's question,
@@ -4248,25 +4524,24 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None, source=
                     "education", alias_entry, f"{op.institution} / {op.degree}", "alias",
                 ))
     if verdict.match is not None:
-        fields = {
-            "field": op.field,
-            "start_date": op.start_date,
-            "end_date": op.end_date,
-            "grade": op.grade,
-        }
-        _record_filled_field_divergence(verdict.match, "education", fields, source, conflicts)  # SG-16
-        changed = _fill_empties(verdict.match, fields)
-        if changed:
-            changes.append(_merged("education", "institution", None, verdict.match.institution))
+        if answered is not None:  # V-5: what differs becomes a question, never a loss
+            _record_merge_divergence(op, verdict.match, "education", {
+                "institution": op.institution, "degree": op.degree, "field": op.field, "grade": op.grade,
+                "start_date": op.start_date, "end_date": op.end_date, "thesis_title": op.thesis_title,
+            }, conflicts)
+        _merge_education_facts(op, verdict.match, source, conflicts, changes)
+        return verdict.match
+    if len(verdict.ambiguous) == 1 and conflicts is not None and _is_degree_question(op, verdict.ambiguous[0]):
+        _park_degree_dispute(op, verdict.ambiguous[0], source, conflicts)
         return
     if verdict.ambiguous:
-        existing = [f"{e.degree} — {e.institution}" for e in verdict.ambiguous]
+        existing = listed_labels("education", verdict.ambiguous)
         pending.append(entity_dupe_confirmation(
             section="education",
             incoming_label=f"{op.degree} — {op.institution}",
             existing_labels=existing,
             context={"section": "education", "incoming": op.model_dump(exclude={"op"}),
-                     "existing": existing},
+                     "existing": existing, "existing_ids": [e.id for e in verdict.ambiguous]},
         ))
         return
     profile.education.append(EducationEntry(
@@ -4276,14 +4551,84 @@ def _apply_upsert_education(op, profile, changes, pending, matched=None, source=
         start_date=op.start_date,
         end_date=op.end_date,
         grade=op.grade,
+        thesis_title=op.thesis_title,
+        relevant_coursework=list(op.relevant_coursework),
+        bullets=list(op.bullets),
     ))
     changes.append(_added("education", "institution", op.institution))
 
 
-def _apply_upsert_publication(op, profile, changes, pending, source="", conflicts=None):
+def _answered_degree(entry: Any, degree: Any) -> bool:
+    """The person said this wording names this degree: under a language, or (ruling
+    T-2) as a third wording beside the recorded two."""
+    return _names.is_recorded_name(entry, "degree", degree) or (
+        bool(_names.recorded(entry, "degree")) and _aliases.alias_hit(entry, "degree", "education", degree)
+    )
+
+
+def recorded_education_entry(entries: list, incoming: Any) -> Any | None:
+    """ADR-110 cl. 6 — the ONE entry at the same institution whose recorded wordings
+    hold ``incoming``'s degree, unless both state dates that exclude each other. One
+    function for the applier and the import witness (ADR-066)."""
+    hits = [
+        e for e in entries
+        if _answered_degree(e, getattr(incoming, "degree", None))
+        and (
+            education_institution_is_same(getattr(incoming, "institution", None), e.institution)
+            or _norm(getattr(incoming, "institution", None)) in _aliases.names_of(e, "institution", "education")
+        )
+        and not education_dates_exclude(incoming, e)
+    ]
+    return hits[0] if len(hits) == 1 else None
+
+
+def _merge_education_facts(op, entry, source, conflicts, changes) -> None:
+    """A second statement of one degree: empty fields filled, list items appended,
+    a differing filled field parked (SG-16)."""
+    fields = {
+        "field": op.field,
+        "start_date": op.start_date,
+        "end_date": op.end_date,
+        "grade": op.grade,
+        "thesis_title": op.thesis_title,
+    }
+    _record_filled_field_divergence(entry, "education", fields, source, conflicts)
+    if _fill_empties(entry, fields):
+        changes.append(_merged("education", "institution", None, entry.institution))
+    for name in ("bullets", "relevant_coursework"):
+        appended = _append_dedup(getattr(entry, name), getattr(op, name))
+        if appended:
+            changes.append(_merged("education", name, None, appended, entity=entry))
+
+
+def _is_degree_question(op, entry) -> bool:
+    """One stored degree at the same institution, under another degree text: the
+    question is which wording is right, not whether an entry exists twice."""
+    return (
+        bool(_norm(op.degree)) and bool(_norm(entry.degree)) and _norm(op.degree) != _norm(entry.degree)
+        and education_institution_is_same(op.institution, entry.institution)
+    )
+
+
+def _park_degree_dispute(op, entry, source, conflicts) -> None:
+    if any(
+        c.section == "education" and c.field == "degree" and c.entity_id == entry.id
+        and _norm(c.incoming_value) == _norm(op.degree)
+        for c in conflicts
+    ):
+        return
+    conflicts.append(Conflict(
+        section="education", field="degree", entity_id=entry.id,
+        existing_value=entry.degree, incoming_value=op.degree, source=source,
+        incoming_entry=op.model_dump(exclude={"op"}, exclude_none=True),
+    ))
+
+
+def _apply_upsert_publication(op, profile, changes, pending, source="", conflicts=None, confirmed=None):
     # #177: publications had NO reconciler op at all — they rode the import slice
     # group but were silently un-mergeable. Same three-band policy as education.
-    verdict = classify_dupe(
+    answered = _confirmed_verdict(op, confirmed, profile.publications)
+    verdict = answered or classify_dupe(
         {"title": op.title}, profile.publications, {"title": lambda p: p.title}
     )
     if verdict.match is not None:
@@ -4291,19 +4636,23 @@ def _apply_upsert_publication(op, profile, changes, pending, source="", conflict
             "venue": op.venue, "published_date": normalise_partial_date(op.published_date),
             "doi": op.doi, "url": op.url, "patent_number": op.patent_number,
         }
+        if answered is not None:  # V-5: what differs becomes a question, never a loss
+            _record_merge_divergence(op, verdict.match, "publications", {"title": op.title, **fields}, conflicts)
         _record_filled_field_divergence(verdict.match, "publications", fields, source, conflicts)  # SG-16
         changed = _fill_empties(verdict.match, fields)
+        if answered is not None and _append_dedup(verdict.match.co_authors, op.co_authors):
+            changed = True
         if changed:
             changes.append(_merged("publications", "title", None, verdict.match.title))
-        return
+        return verdict.match
     if verdict.ambiguous:
-        related = [p.title for p in verdict.ambiguous]
+        related = listed_labels("publications", verdict.ambiguous)
         pending.append(entity_dupe_confirmation(
             section="publications",
             incoming_label=op.title,
             existing_labels=related,
             context={"section": "publications", "incoming": op.model_dump(exclude={"op"}),
-                     "existing": related},
+                     "existing": related, "existing_ids": [p.id for p in verdict.ambiguous]},
         ))
         return
     profile.publications.append(Publication(
@@ -4348,7 +4697,7 @@ def _apply_upsert_story(op, profile, resolve, source, changes):
             changes.append(_merged(
                 "signature_stories", match.title, None, match.model_dump(mode="json"),
             ))
-        return
+        return match
     story = SignatureStory(
         title=op.title, challenge=op.challenge, mechanism=op.mechanism,
         outcome=op.outcome, benchmark=op.benchmark,
@@ -4375,7 +4724,7 @@ def _match_receipt(section: str, entity: Any, incoming: str, basis: str = "model
     )
 
 
-def _apply_match_existing(op, resolve, matched, skills=()):
+def _apply_match_existing(op, resolve, matched, skills=(), not_applied=None):
     """#707 (ADR-046 amended 2026-09-16, clause 3) — record the model's binding
     of an incoming entry to an existing entity; write nothing.
 
@@ -4396,6 +4745,8 @@ def _apply_match_existing(op, resolve, matched, skills=()):
             "reconcile: match_existing target %r resolves to no entity — "
             "binding for %r recorded nowhere (#707)", op.target, op.incoming,
         )
+        if not_applied is not None:
+            not_applied.append(_target_unresolved("match_existing", op.incoming))
         return
     section = _section_for(entity)
     if section == "skills":
@@ -4415,6 +4766,8 @@ def _apply_match_existing(op, resolve, matched, skills=()):
                 "reconcile: match_existing %r -> %r refused (%s); no receipt (#801)",
                 op.incoming, getattr(entity, "name", None), reason,
             )
+            if not_applied is not None:
+                not_applied.append(_op_receipt.receipt(section, "", op.incoming, "op_rejected"))
             return
     receipt = _match_receipt(section, entity, op.incoming)
     receipt.entity_id = str(op.target)
@@ -4727,18 +5080,40 @@ def _apply_set_field(op, resolve, changes, not_applied=None, *, source=None, con
         if not_applied is not None:
             not_applied.append(_target_unresolved("set_field", f"{op.field} = {op.value}"))
         return
+    if _is_empty(op.value):
+        return  # nothing stated
+    section = _section_for(entity)
+
+    def lost(reason: str) -> None:  # RULING T-4 (b)
+        if not_applied is not None:
+            not_applied.append(_op_receipt.receipt(
+                section, _op_receipt.entry_label(section, entity), f"{op.field} = {op.value}", reason,
+            ))
+
     if not hasattr(entity, op.field):
+        lost("op_rejected")
         return
     current = getattr(entity, op.field)
+    value = _coerce_to_field_type(entity, op.field, op.value)
+    if op.field in TEXT_LIST_FIELDS and value is not _SKIP:
+        # RULING T-4 (a) — a list of text grows, whatever it already holds.
+        appended = _append_dedup(current, value)
+        if appended:
+            changes.append(_merged(section, op.field, None, appended, entity=entity))
+        return
     if not _is_empty(current):
         # A real change goes through FlagConflict, not SetField — except that
         # the person's own differing statement of a disputed field is parked
         # as that dispute here rather than lost (F-11).
+        if _op_receipt.holds(entity, section, op.field, op.value, _same_filled_fact):
+            return
         _park_stated_dispute(entity, op.field, op.value, source, conflicts)
+        if not _same_dispute_parked(conflicts or [], entity, op.field, op.value):
+            lost("field_populated")
         return
-    value = _coerce_to_field_type(entity, op.field, op.value)
     if value is _SKIP:
-        return  # uncoercible — never setattr a type the schema would reject
+        lost("op_rejected")  # uncoercible — never setattr a type the schema would reject
+        return
     setattr(entity, op.field, value)
     changes.append(
         _updated(_section_for(entity), op.field, current, value, entity=entity)
@@ -4950,7 +5325,7 @@ def _restore_leadership_kind(before, after, changes, not_applied, answered, merg
     return after, kept
 
 
-def _apply_set_personal_info(op, profile, source, changes, conflicts):
+def _apply_set_personal_info(op, profile, source, changes, conflicts, not_applied=None):
     # #602/#620 — mirrors _apply_set_summary's exact mechanism (ADR-066: one
     # implementation per capability): an already-populated field that a
     # second write contradicts used to be dropped with NO trace at all (no
@@ -4958,7 +5333,13 @@ def _apply_set_personal_info(op, profile, source, changes, conflicts):
     # receipt either way — a real update when the slot was empty, a `Conflict`
     # parked for the candidate when it was not, never silence.
     pi = profile.personal_info
+
+    def lost() -> None:  # RULING T-4 (b)
+        if not_applied is not None and not _is_empty(op.value):
+            not_applied.append(_op_receipt.receipt("personal_info", "", f"{op.field} = {op.value}", "op_rejected"))
+
     if not hasattr(pi, op.field):
+        lost()
         return
     # MD-30 (adv-own-1, 2026-10-05): the owned-field check runs BEFORE the
     # empty-slot branch. It used to sit inside `if not _is_empty(current)`, so
@@ -4985,7 +5366,8 @@ def _apply_set_personal_info(op, profile, source, changes, conflicts):
         return
     value = _coerce_to_field_type(pi, op.field, op.value)
     if value is _SKIP:
-        return  # uncoercible — never setattr a type the schema would reject
+        lost()  # uncoercible — never setattr a type the schema would reject
+        return
     setattr(pi, op.field, value)
     changes.append(_updated("personal_info", op.field, current, value))
 
@@ -5169,6 +5551,20 @@ def unreadable_size_message(value: Any) -> str:
     )
 
 
+def _receipt_unraised(op, entity, not_applied) -> None:
+    """RULING T-4 (b) — a dispute that is not raised still says what it carried,
+    unless the entry holds that value already."""
+    section = _section_for(entity) if entity is not None else ""
+    if not_applied is None or _is_empty(op.incoming) or (
+        entity is not None and _op_receipt.holds(entity, section, op.field, op.incoming, _same_filled_fact)
+    ):
+        return
+    not_applied.append(_op_receipt.receipt(
+        section, _op_receipt.entry_label(section, entity) if entity is not None else "",
+        f"{op.field} = {op.incoming}", "op_rejected",
+    ))
+
+
 def _apply_flag_conflict(op, resolve, source, conflicts, changes=None, not_applied=None):
     existing_value, incoming_value = op.existing, op.incoming
     entity = resolve(op.target)
@@ -5219,6 +5615,7 @@ def _apply_flag_conflict(op, resolve, source, conflicts, changes=None, not_appli
                 "boolean" if op.field in BOOL_CONFLICT_FIELDS else "date",
                 op.existing, op.incoming,
             )
+            _receipt_unraised(op, entity, not_applied)
             return
         section = _section_for(entity) if entity is not None else ""
         if section in DATED_ENTRY_SECTIONS:
@@ -5238,9 +5635,12 @@ def _apply_flag_conflict(op, resolve, source, conflicts, changes=None, not_appli
     # not disputed. This is the deterministic guard against false-positive
     # conflicts like ``team_size: '6' vs 'None'``.
     if _is_empty(existing_value) or _is_empty(incoming_value):
+        _receipt_unraised(op, entity, not_applied)
         return
     if _norm(existing_value) == _norm(incoming_value):
         return
+    if entity is not None and _names.same_recorded_name(entity, op.field, existing_value, incoming_value):
+        return  # ADR-110 cl. 6 — answered: one name in two languages
     if (
         op.field in _STATEMENT_DISPUTED_SET_FIELDS and entity is not None
         and _same_dispute_parked(conflicts, entity, op.field, incoming_value)
@@ -5331,17 +5731,26 @@ def size_dispute_is_stale(profile: MasterProfileData, conflict: Conflict) -> boo
     (existing re-read from the profile) and the V-5 merge divergence — writes
     the STORED value as ``existing_value``, so a difference means a later write
     moved the field. Other fields' ``flag_conflict.existing`` is the model's
-    reading (collector line) and is not compared."""
-    if conflict.field not in _STATEMENT_DISPUTED_SET_FIELDS:
+    reading (collector line) and is not compared.
+
+    A name field (``names.NAME_FIELDS``) is held to the same rule since #889, so its
+    question always shows the stored name. Case, spaces and hyphens do not count."""
+    is_name = _names.is_name_field(conflict.section, conflict.field)
+    if conflict.field not in _STATEMENT_DISPUTED_SET_FIELDS and not is_name:
         return False
     entry = _disputed_entry(profile, conflict)
     if entry is None:
         return False
-    return _norm(getattr(entry, conflict.field, None)) != _norm(conflict.existing_value)
+    current = getattr(entry, conflict.field, None)
+    if is_name:
+        return not _names.same_spelling(current, conflict.existing_value)
+    return _norm(current) != _norm(conflict.existing_value)
 
 
-def settle_stale_size_disputes(profile: MasterProfileData, conflicts: list[Conflict]) -> None:
-    """NF-9 (adv/vault re-probe 2) — every open size dispute (new in
+def settle_stale_size_disputes(
+    profile: MasterProfileData, conflicts: list[Conflict], changes: list[FieldChange]
+) -> None:
+    """NF-9 (adv/vault re-probe 2) — every open size or name dispute (new in
     ``conflicts`` or stored) is held against the stored size after the batch:
 
     * its entry is gone (deleted; a merge re-points it first, see
@@ -5361,9 +5770,28 @@ def settle_stale_size_disputes(profile: MasterProfileData, conflicts: list[Confl
     dropped: set[str] = set()
     rebased: dict[str, Conflict] = {}
     for c in [*conflicts, *stored]:
-        if c.resolved or c.field not in _STATEMENT_DISPUTED_SET_FIELDS or c.conflict_id in dropped:
+        is_name = _names.is_name_field(c.section, c.field)
+        if c.resolved or c.conflict_id in dropped or (
+            c.field not in _STATEMENT_DISPUTED_SET_FIELDS and not is_name
+        ):
             continue
         entry = _disputed_entry(profile, c)
+        if is_name:
+            current = getattr(entry, c.field, None)
+            if _is_empty(current) or not size_dispute_is_stale(profile, c):
+                continue
+            if _names.same_spelling(current, c.incoming_value):
+                # The person typed the other wording: answered, and what its
+                # document said about the degree is taken as in any other answer.
+                dropped.add(c.conflict_id)
+                _take_incoming_education(c, profile, changes)
+                continue
+            # The tag of the old wording says nothing about the new one.
+            rebased[c.conflict_id] = c.model_copy(update={
+                "conflict_id": str(uuid.uuid4()), "existing_value": current,
+                "languages": {"existing": None, "incoming": (c.languages or {}).get("incoming")},
+            })
+            continue
         if entry is None:
             if c.entity_id:
                 dropped.add(c.conflict_id)
@@ -5378,7 +5806,7 @@ def settle_stale_size_disputes(profile: MasterProfileData, conflicts: list[Confl
     if not (dropped or rebased):
         return
     logger.info(
-        "apply_ops: %d size dispute(s) settled, %d re-based on the stored size (NF-9)",
+        "apply_ops: %d dispute(s) settled, %d re-based on the stored value (NF-9)",
         len(dropped), len(rebased),
     )
 
@@ -5451,6 +5879,37 @@ def fill_empty_scalars(target: Any, source: Any, *, skip: tuple[str, ...] = ()) 
             setattr(target, name, new)
             filled.append(name)
     return filled
+
+
+#: What a merge decides elsewhere: the dates in the dialog, the kind of leadership from
+#: the person's answers, a name with an alias list by that list, a project's name and a
+#: volunteer role as the preview's further name.
+_MERGE_DECIDED = frozenset({*_ENTRY_DATE_FIELDS, "leadership_kind", "leadership_kind_record"})
+
+
+def differing_scalars(target: Any, source: Any) -> list[tuple[str, Any, Any]]:
+    """``(field, target's value, source's value)`` where both entries state something
+    and one field cannot keep both. The merge asks the person about each (#895); the
+    preview names them, from this one function. A fact, never a judgement."""
+    section = _section_for(target)
+    decided = set(_MERGE_DECIDED | _ENTRY_ID_FIELD_SKIP | set(_ENTRY_ALIAS_OWN_VALUE.values()))
+    if section == "projects":
+        decided.add("name")
+        decided.discard("role")
+    if any(getattr(getattr(e, "leadership_kind_record", None), "team_size", None) for e in (target, source)):
+        decided.add("team_size")  # an answered size wins (``carry_answered_size``)
+    out = []
+    for name in type(target).model_fields:
+        kept, other = getattr(target, name, None), getattr(source, name, None)
+        if name in decided or any(_is_empty(v) or isinstance(v, (list, dict, BaseModel)) for v in (kept, other)):
+            continue
+        # "Lagerstandorte" and "Lagerstandorte in Bremen" differ here: a merge drops the
+        # second value, so the one that says more is asked about. Only a grade has forms.
+        same = _same_filled_fact(name, kept, other) if name == "grade" else _norm(kept) == _norm(other)
+        if same or _names.same_recorded_name(target, name, kept, other):
+            continue
+        out.append((name, kept, other))
+    return out
 
 
 #: List fields a merge never unions: the extraction's completeness hint
@@ -5572,16 +6031,20 @@ def _repoint_entry_references(profile: MasterProfileData, old: str, new: str) ->
         pairs[:] = kept
 
 
-def _apply_entry_ops(op, profile: MasterProfileData, changes: list[FieldChange]) -> None:
+def _apply_entry_ops(
+    op, profile: MasterProfileData, changes: list[FieldChange], conflicts: list[Conflict]
+) -> None:
     if isinstance(op, MergeEntries):
-        _apply_merge_entries(op, profile, changes)
+        _apply_merge_entries(op, profile, changes, conflicts)
     elif isinstance(op, KeepEntriesSeparate):
         _apply_keep_entries_separate(op, profile, changes)
     else:
         _apply_record_entry_identity_verdicts(op, profile)
 
 
-def _apply_merge_entries(op, profile: MasterProfileData, changes: list[FieldChange]) -> None:
+def _apply_merge_entries(
+    op, profile: MasterProfileData, changes: list[FieldChange], conflicts: list[Conflict]
+) -> None:
     """U-11 — see :class:`MergeEntries`."""
     entries = getattr(profile, op.section)
     target = next((e for e in entries if e.id == op.target_id), None)
@@ -5621,6 +6084,12 @@ def _apply_merge_entries(op, profile: MasterProfileData, changes: list[FieldChan
     # ADV-5 — every other candidate-authored list of the source survives (the
     # bullet lists the door decided are not touched again).
     union_source_lists(target, source, skip=set(op.bullets) | {"dated_role_aliases"})
+    _names.carry_merged(target, source, op.section)
+    for name, kept, other in differing_scalars(target, source):
+        conflicts.append(Conflict(
+            section=op.section, field=name, entity_id=target.id,
+            existing_value=kept, incoming_value=other, source="manual_edit",
+        ))
     fill_empty_scalars(target, source, skip=_ENTRY_DATE_FIELDS if op.dates is not None else ())
     for name, value in (op.dates or {}).items():
         if name in _ENTRY_DATE_FIELDS and hasattr(target, name):

@@ -37,6 +37,11 @@ SELF_SCOPED: dict[tuple[str, str], str] = {
 #: create_task sites and the unscoped reason each one declares (cl. 7/8).
 DECLARED_CREATE_TASK: dict[tuple[str, str], str] = {
     ("services/ops/aggregate.py", "_refresh_loop"): "ops-aggregate",  # 1c sets it
+    # ADR-109: the loop reads WHO has a pending comparison under this reason; every
+    # run (``_run_due``, ``_one``) then sets its own owner in an empty context.
+    ("main.py", "run_comparison_loop"): "comparison-queue",
+    ("services/comparisons.py", "_run_due"): "owner-set-inside",
+    ("services/comparisons.py", "_one"): "owner-set-inside",
     # fix-admin ADM-5: the dashboard's single-flight provider check, set inside.
     ("services/ops/probes.py", "_kicked_provider_probe"): "ops-aggregate",
     # The live consent registry re-reads the consent columns of ``users`` (an

@@ -134,6 +134,25 @@ test.describe("Gaps page", () => {
     expect(await catBDot.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(229, 168, 50)");
   });
 
+  test("names requirements rated lower than before, until the note is closed (R2-8)", async ({ page }) => {
+    await setupGapsPageMocks(page);
+    await page.route(`**/api/job/${JOB_ID}/gaps`, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ ...MOCK_GAP_ANALYSIS, regraded_requirements: ["Kubernetes", "SAP IS-H"] }),
+      })
+    );
+    await page.goto(`/flow/${FLOW_ID}/gaps`);
+    const note = page.getByTestId("gaps-regraded-note");
+    await expect(note).toContainText("Rated lower than before: Kubernetes, SAP IS-H.", { timeout: 10000 });
+    await page.getByTestId("gaps-regraded-close").click();
+    await expect(note).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId("gap-analysis-page")).toBeVisible({ timeout: 10000 });
+    await expect(note).toHaveCount(0);
+  });
+
   test("shows correct gap counts in badges", async ({ page }) => {
     await setupGapsPageMocks(page);
     await page.goto(`/flow/${FLOW_ID}/gaps`);

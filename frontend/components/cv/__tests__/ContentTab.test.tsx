@@ -109,7 +109,7 @@ describe("ContentTab", () => {
       json: () => Promise.resolve({ sections: positionSections, general_gaps: [] }),
     } as Response);
     render(withIntl(<ContentTab {...BASE_PROPS} />, "de"));
-    await waitFor(() => expect(screen.getByText("Senior Engineer — SAP")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Senior Engineer, SAP")).toBeTruthy());
   });
 
   it("Browse mode: clicking section transitions to Edit mode", async () => {

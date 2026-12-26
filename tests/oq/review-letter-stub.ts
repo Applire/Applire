@@ -63,9 +63,9 @@ export const SETTINGS = {
 export async function stubLetter(page: Page) {
   const server = { override: null as string | null, patches: [] as string[] };
   const letterHtml = () =>
-    `<html><body>${(server.override ? server.override.split('\n\n') : RAW_BODY)
+    `<html><body><div data-applire-section="body">${(server.override ? server.override.split('\n\n') : RAW_BODY)
       .map((p) => `<p>${p}</p>`)
-      .join('')}</body></html>`;
+      .join('')}</div></body></html>`;
   const report = () =>
     server.override
       ? atsReport(['Settlement'], { Settlement: [{ form: 'settlement', stem: false }] })
@@ -102,7 +102,7 @@ export async function stubLetter(page: Page) {
       signature_available: false,
     }),
   );
-  await page.route(`**/api/cover-letter/${CL_ID}/html`, (r) =>
+  await page.route(`**/api/cover-letter/${CL_ID}/html*`, (r) =>
     r.fulfill({ status: 200, contentType: 'text/html', body: letterHtml() }),
   );
   await page.route(`**/api/cover-letter/${CL_ID}/ats-report`, (r) =>

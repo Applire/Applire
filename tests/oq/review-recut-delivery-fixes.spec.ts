@@ -81,7 +81,7 @@ test.describe('ADR-090 delivery fixes — the CV (D-1)', () => {
       }),
     );
     await page.route('**/api/flow/*/advance', (r) => json(r, {}));
-    await page.route(`**/api/cv/${CV_ID}/html`, (r) =>
+    await page.route(`**/api/cv/${CV_ID}/html*`, (r) =>
       r.fulfill({ status: 200, contentType: 'text/html', body: `<html><body><p>${BEFORE}</p></body></html>` }),
     );
     await page.route(`**/api/cv/${CV_ID}/status`, (r) =>
@@ -130,7 +130,7 @@ test.describe('ADR-090 delivery fixes — the CV (D-1)', () => {
     await page.goto(`/flow/${FLOW_ID}/cv`);
     await page.getByTestId('review-action-takeout').first().click();
     const change = page.getByTestId('review-takeout-change');
-    await expect(change).toContainText('Senior Backend Engineer — Cargonaut Logistics GmbH');
+    await expect(change).toContainText('Senior Backend Engineer, Cargonaut Logistics GmbH');
     await expect(change).not.toContainText('position::');
     await expect(page.getByTestId('review-takeout-before')).toHaveText(['Served ~40,000 customers.']);
     await expect(change).not.toContainText('shipment-tracking');

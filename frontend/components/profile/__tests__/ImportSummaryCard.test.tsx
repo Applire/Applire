@@ -54,6 +54,14 @@ describe("ImportSummaryCard", () => {
     expect(screen.getByTestId("the-log")).toBeInTheDocument();
   });
 
+  it("tells the names it kept from the CV in the other language (#889)", async () => {
+    respond({ ...SUMMARY, second_names: [{
+      section: "education", entry_id: "e1", field: "degree", entry_label: "Diplom", de: "Diplom", en: "Diploma", added: "en", came_from: "en",
+    }] });
+    render(withIntl(<ImportSummaryCard><div /></ImportSummaryCard>, "de"));
+    expect(await screen.findByTestId("second-names-en")).toHaveTextContent("Diploma");
+  });
+
   it("without an import in the trail the log renders as before", async () => {
     respond({ ...SUMMARY, record_id: null });
     render(withIntl(<ImportSummaryCard><div data-testid="the-log">log</div></ImportSummaryCard>, "de"));

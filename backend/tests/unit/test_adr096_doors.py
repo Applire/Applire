@@ -611,7 +611,7 @@ async def test_gap_job_start_is_refused_with_409_not_a_failed_job(async_db, user
 
     app.dependency_overrides[get_db] = _db
     app.dependency_overrides[get_auth_provider] = _provider
-    with patch.object(job_router, "create_gap_job", AsyncMock(side_effect=AssertionError("job"))):
+    with patch.object(job_router, "ask_for_comparison", AsyncMock(side_effect=AssertionError("job"))):
         async with client_for(app) as client:
             r = await client.post(f"/api/job/{uuid.uuid4()}/gap-jobs", headers=ORIGIN)
     assert r.status_code == 409 and r.json()["detail"]["error_code"] == "provider_key_required"

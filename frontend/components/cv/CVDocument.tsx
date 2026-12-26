@@ -18,12 +18,11 @@
 // frontend/components/cv/CVDocument.tsx
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { useTranslations } from "next-intl";
-import { paginatePreview } from "@/components/document/previewPages";
+import { DocumentPreviewFrame } from "@/components/document/DocumentPreviewFrame";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "development" ? "http://localhost:8001" : "");
-const CV_WIDTH = 794; // A4 at 96 dpi
 
 export interface CVDocumentHandle {
   refresh: () => void;
@@ -34,17 +33,18 @@ interface CVDocumentProps {
   className?: string;
   /** Fires each time the preview document (re)loads — ADR-090 cl. 2 marks do not survive a reload. */
   onPreviewLoad?: () => void;
+  /** #892: the edit button of a section on the page. */
+  onEditSection?: (sectionId: string) => void;
+  activeSectionId?: string | null;
+  revealNonce?: number;
+  overview?: boolean;
 }
 
 export const CVDocument = forwardRef<CVDocumentHandle, CVDocumentProps>(
-  function CVDocument({ cvId, className, onPreviewLoad }, ref) {
+  function CVDocument({ cvId, className, onPreviewLoad, onEditSection, activeSectionId, revealNonce, overview }, ref) {
     const t = useTranslations("cv");
-    const tDelivery = useTranslations("documentReview.delivery");
-    const containerRef = useRef<HTMLDivElement>(null);
     const [htmlContent, setHtmlContent] = useState<string | null>(null);
     const [error, setError] = useState(false);
-    const [containerWidth, setContainerWidth] = useState(0);
-    const [containerHeight, setContainerHeight] = useState(0);
     const [retryToken, setRetryToken] = useState(0);
 
     useImperativeHandle(ref, () => ({
@@ -52,22 +52,11 @@ export const CVDocument = forwardRef<CVDocumentHandle, CVDocumentProps>(
     }));
 
     useEffect(() => {
-      const el = containerRef.current;
-      if (!el) return;
-      const ro = new ResizeObserver(([entry]) => {
-        setContainerWidth(entry.contentRect.width);
-        setContainerHeight(entry.contentRect.height);
-      });
-      ro.observe(el);
-      return () => ro.disconnect();
-    }, []);
-
-    useEffect(() => {
       let cancelled = false;
       setHtmlContent(null);
       setError(false);
 
-      fetch(`${API_BASE}/api/cv/${cvId}/html`)
+      fetch(`${API_BASE}/api/cv/${cvId}/html?edit_targets=true`)
         .then((r) => {
           if (!r.ok) throw new Error("Failed to load preview");
           return r.text();
@@ -84,33 +73,8 @@ export const CVDocument = forwardRef<CVDocumentHandle, CVDocumentProps>(
       };
     }, [cvId, retryToken]);
 
-    const scale =
-      containerWidth > 0 ? Math.min(1, containerWidth / CV_WIDTH) : 1;
-
-    // U-6 (UAT-2): draw the PDF's page breaks into the preview, then tell the
-    // page the preview (re)loaded — marks are placed on the paginated document.
-    const handleLoad = (e: React.SyntheticEvent<HTMLIFrameElement>) => {
-      const doc = e.currentTarget.contentDocument;
-      const done = () => onPreviewLoad?.();
-      if (!doc) return done();
-      const run = () => {
-        try {
-          paginatePreview(doc, (page, total) => tDelivery("pageBand", { page, total }));
-        } catch {
-          // A preview aid only — never block the preview on it.
-        }
-        done();
-      };
-      const fonts = (doc as Document & { fonts?: FontFaceSet }).fonts;
-      if (fonts?.ready) void fonts.ready.then(run, run);
-      else run();
-    };
-
     return (
-      <div
-        ref={containerRef}
-        className={`relative bg-white overflow-hidden ${className ?? ""}`}
-      >
+      <div className={`relative overflow-hidden ${className ?? ""}`}>
         {error ? (
           <div className="flex flex-col items-center justify-center h-full gap-3">
             <p className="text-sm text-gray-500">
@@ -132,37 +96,16 @@ export const CVDocument = forwardRef<CVDocumentHandle, CVDocumentProps>(
             className="w-full h-full animate-pulse bg-gray-100 rounded"
             data-testid="cv-loading"
           />
-        ) : scale < 1 ? (
-          <iframe
-            srcDoc={htmlContent}
-            sandbox="allow-same-origin"
-            title={t("iframeTitle")}
-            style={{
-              width: CV_WIDTH,
-              height: containerHeight > 0 ? containerHeight / scale : "100%",
-              transform: `scale(${scale})`,
-              transformOrigin: "top left",
-              border: "none",
-              display: "block",
-            }}
-            data-testid="cv-iframe"
-            onLoad={handleLoad}
-          />
         ) : (
-          // Container is wider than A4 — render at natural width, centred
-          <iframe
-            srcDoc={htmlContent}
-            sandbox="allow-same-origin"
+          <DocumentPreviewFrame
+            html={htmlContent}
             title={t("iframeTitle")}
-            style={{
-              width: CV_WIDTH,
-              height: "100%",
-              border: "none",
-              display: "block",
-              margin: "0 auto",
-            }}
-            data-testid="cv-iframe"
-            onLoad={handleLoad}
+            iframeTestId="cv-iframe"
+            onReady={onPreviewLoad}
+            onEdit={onEditSection}
+            activeSectionId={activeSectionId}
+            revealNonce={revealNonce}
+            overview={overview}
           />
         )}
       </div>

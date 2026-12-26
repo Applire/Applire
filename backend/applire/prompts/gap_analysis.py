@@ -538,9 +538,11 @@ def _interview_statements(profile: dict) -> list[dict]:
     history = meta.get("enrichment_history") or []
     if not isinstance(history, list):
         return []
+    from applire.services.profile.declined_names import evidence_trail
+
     return [
         {"changes": record.get("changes") or []}
-        for record in history
+        for record in evidence_trail(history)
         if isinstance(record, dict) and record.get("source") in _INTERVIEW_SOURCES
     ]
 

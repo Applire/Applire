@@ -20,7 +20,6 @@
 
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { Download } from "lucide-react";
 
 /**
  * F-4b (founder ruling, 2026-09-11): the per-document signature override —
@@ -60,14 +59,11 @@ interface DocumentExportFooterProps {
   onDownloadDocx?: () => void;
   downloadDisabled?: boolean;
   /**
-   * ADR-107 (DL-3, shape a): the lasting notice above the buttons that names the open
-   * points (`OpenPointsInlineNotice`). The buttons are never disabled for a review
+   * ADR-107 (shape a, amended 2026-12-25): the one line above the buttons that says how
+   * many points are open (`OpenPointsInlineNotice`). The buttons are never disabled for a review
    * reason — a download is never refused; the person is informed.
    */
   pointsNotice?: ReactNode;
-  /** F-4b: the per-document signature override control. Omitted — e.g.
-   * before the document's status has loaded — renders nothing extra. */
-  signature?: DocumentSignatureControlProps;
 }
 
 interface SignatureOverrideOption {
@@ -94,100 +90,81 @@ function signatureOverrideOptions(
   ];
 }
 
+/** F-4b: the per-document signature override (on *Aktionen*, `DocumentInfoBlock`). */
+export function DocumentSignatureControl(signature: DocumentSignatureControlProps) {
+  const t = useTranslations("document");
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="signature-override-section">
+      <span className="text-on-surface-variant">{t("signatureControlLabel")}</span>
+      <div
+        role="group"
+        aria-label={t("signatureControlLabel")}
+        className="inline-flex overflow-hidden rounded-full border border-outline-variant"
+        data-testid="signature-override-control"
+      >
+        {signatureOverrideOptions(signature.kindDefaultOn, t).map((option) => {
+          const selected = signature.override === option.value;
+          return (
+            <button
+              key={option.testId}
+              type="button"
+              data-testid={option.testId}
+              aria-pressed={selected}
+              disabled={signature.saving}
+              onClick={() => signature.onChange(option.value)}
+              className={`min-h-8 px-2.5 py-1 transition disabled:opacity-50 disabled:pointer-events-none ${
+                selected ? "bg-primary text-white" : "bg-surface-bright text-on-surface-variant hover:bg-surface-container-high"
+              }`}
+            >
+              {option.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /**
- * The workspace panel's PINNED FOOTER: the exports.
+ * The panel's pinned footer: the exports, in every tab (ADR-081 cl. 1). One line
+ * about open points, then the two files.
  *
- * E058/US299, ADR-081 clause 1 — the second half of the dissolved
- * `DocumentTopBar`. It sits at the bottom of the panel in every tab and in
- * every review mode, so the export is never behind a tab; the test ids
- * (`document-download-btn`, `document-download-docx-btn`) are carried over
- * unchanged, because the OQ and PQ specs that drive the download are testing
- * the same action in a new place.
- *
- * ADR-040 clause 4 is untouched: this component raises the caller's handler,
- * and the pre-download notice still stands between that handler and every file.
+ * ADR-040 clause 4 is untouched: this component raises the caller's handler, and
+ * the pre-download notice still stands between that handler and every file.
  */
 export function DocumentExportFooter({
   onDownloadPdf,
   onDownloadDocx,
   downloadDisabled = false,
   pointsNotice,
-  signature,
 }: DocumentExportFooterProps) {
   const t = useTranslations("document");
-  const disabled = downloadDisabled;
-
   return (
     <div className="flex flex-col gap-2" data-testid="document-export-footer">
-      {/* ADR-099 cl. 9 / RULING C-1 (3): no signature on file → nothing here; the
-          letter's review list carries the counted card, the CV never shows it. */}
-      {signature?.available && (
-        <div className="flex items-center gap-2 text-xs" data-testid="signature-override-section">
-          {signature.available ? (
-            <>
-              <span className="text-on-surface-variant">{t("signatureControlLabel")}</span>
-              <div
-                role="group"
-                aria-label={t("signatureControlLabel")}
-                className="inline-flex overflow-hidden rounded-full border border-outline-variant"
-                data-testid="signature-override-control"
-              >
-                {signatureOverrideOptions(signature.kindDefaultOn, t).map((option) => {
-                  const selected = signature.override === option.value;
-                  return (
-                    <button
-                      key={option.testId}
-                      type="button"
-                      data-testid={option.testId}
-                      aria-pressed={selected}
-                      disabled={signature.saving}
-                      onClick={() => signature.onChange(option.value)}
-                      className={`px-2.5 py-1 transition disabled:opacity-50 disabled:pointer-events-none ${
-                        selected
-                          ? "bg-primary text-white"
-                          : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : null}
-        </div>
-      )}
       {pointsNotice}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2.5">
         <button
           type="button"
           onClick={onDownloadPdf}
-          disabled={disabled}
+          disabled={downloadDisabled}
           data-testid="document-download-btn"
-          className="btn-pill-primary inline-flex flex-1 items-center justify-center gap-2 hover:shadow-md active:scale-95 transition disabled:opacity-50 disabled:pointer-events-none"
+          className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-xl bg-teal px-5 text-sm font-semibold text-white transition hover:bg-primary disabled:pointer-events-none disabled:opacity-50"
         >
-          <Download className="w-4 h-4" aria-hidden="true" />
           {t("downloadPdf")}
         </button>
-
-        {/* US298: the office (.docx) export — secondary style (.btn-glass) so the
-            PDF stays the one visually primary action. */}
         {onDownloadDocx && (
           <button
             type="button"
             onClick={onDownloadDocx}
-            disabled={disabled}
+            disabled={downloadDisabled}
             data-testid="document-download-docx-btn"
-            className="btn-glass inline-flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none"
+            className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-xl border border-outline-variant bg-surface-bright px-5 text-sm font-semibold text-on-surface transition hover:bg-surface-container disabled:pointer-events-none disabled:opacity-50"
           >
-            <Download className="w-4 h-4" aria-hidden="true" />
             {t("downloadDocx")}
           </button>
         )}
       </div>
-      {/* #789 / F2-1: the pre-download notice now shows once per document set
-          per session, so the .docx export-scope line (ADR-079 cl. 6) also sits
-          here, on every export. */}
+      {/* ADR-079 cl. 6: the export-scope line stands at every Word export. */}
       {onDownloadDocx && (
         <p data-testid="document-docx-scope" className="text-[11px] leading-snug text-on-surface-variant">
           {t("docxScopeCaption")}

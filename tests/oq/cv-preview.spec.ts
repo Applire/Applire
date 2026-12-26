@@ -44,7 +44,7 @@ test.describe('CV View — 70/30 layout rendering', () => {
       });
     });
 
-    await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (route) => {
+    await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'text/html',

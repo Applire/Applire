@@ -599,3 +599,118 @@ async def test_a_closed_door_answers_exactly_like_a_missing_route(db, monkeypatc
         missing = await c.post("/no-such-route-xyz", content=_rpc("tools/list"), headers=HEADERS)
     assert door.status_code == missing.status_code == 404
     assert door.content == missing.content
+
+
+# ---------------------------------------------------------------------------
+# What the "connect an agent" dialog may offer (cl. 16-18, #893)
+# ---------------------------------------------------------------------------
+
+
+@contextlib.asynccontextmanager
+async def _signed_in(user):
+    """The real app with ``user`` signed in (session) on the /api/me routes."""
+    from applire.auth.deps import require_session_user
+    from applire.main import app
+
+    app.dependency_overrides[require_session_user] = lambda: user
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE) as c:
+            yield c
+    finally:
+        app.dependency_overrides.pop(require_session_user, None)
+
+
+@pytest.mark.asyncio
+async def test_the_dialog_gets_the_configured_address_while_the_door_serves(client, db):
+    async with _signed_in(await _person(db)) as c:
+        r = await c.get("/api/me/agent-door")
+    assert r.status_code == 200
+    assert r.json() == {"remote": True, "url": f"{BASE}/mcp"}
+
+
+@pytest.mark.asyncio
+async def test_the_address_never_comes_from_a_request_header(client, db):
+    """A person pastes this address beside their token: a forged Host must not
+    be able to choose it (cl. 17)."""
+    forged = {
+        "host": "evil.example",
+        "origin": "https://evil.example",
+        "x-forwarded-host": "evil.example",
+        "x-forwarded-proto": "http",
+        "forwarded": "host=evil.example;proto=http",
+        "x-original-host": "evil.example",
+    }
+    async with _signed_in(await _person(db)) as c:
+        r = await c.get("/api/me/agent-door", headers=forged)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"remote": True, "url": f"{BASE}/mcp"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "enabled,base", [(False, BASE), (True, "http://localhost"), (True, "http://nas.local"), (True, "")]
+)
+async def test_no_address_while_the_door_is_off_or_refused(db, monkeypatch, enabled, base):
+    _configure(monkeypatch, enabled=enabled, base=base)
+    async with _served() as current:
+        assert current.state != "on"
+        async with _signed_in(await _person(db)) as c:
+            r = await c.get("/api/me/agent-door")
+    # One answer for off and refused: the reason is the operator's.
+    assert r.json() == {"remote": False, "url": None}
+
+
+@pytest.mark.asyncio
+async def test_no_address_when_the_process_does_not_serve_the_door(db, monkeypatch):
+    """Switched on in the settings, but this process never opened the door."""
+    _configure(monkeypatch)
+    assert door_http.evaluate().state == "on"
+    assert door_http.public_address() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "base,ok",
+    [
+        ("https://applire.example.org", True),
+        ("https://applire.example.org:8443", True),
+        ("http://localhost:8034", True),
+        ("https://[2001:db8::1]:8443", True),
+        ("https://example.org/applire", True),
+        ("https://user:pw@example.org", False),
+        ("https://example.org;curl evil", False),
+        ("https://example.org/$(id)", False),
+        ("https://example.org/`id`", False),
+        ("https://example.org/a b", False),
+        ('https://example.org/"x', False),
+        ("https://example.org/a\nid", False),
+        ("https://example.org?x=1", False),
+        ("https://bewerbung-müller.example", False),
+    ],
+)
+async def test_only_an_address_that_is_safe_to_paste_is_offered(monkeypatch, base, ok):
+    _configure(monkeypatch, base=base)
+    monkeypatch.setattr(door_http, "_state", door_http.DoorState("on"))
+    assert door_http.public_address() == (f"{base}/mcp" if ok else None)
+
+
+@pytest.mark.asyncio
+async def test_the_check_sees_only_the_token_that_connected(client, db):
+    """"Verbindung prüfen" reads ``last_used_at`` of one token (cl. 18): set by
+    its own accepted request, not by another token's, not by a refused one."""
+    from applire.auth.tokens import list_tokens
+
+    user = await _person(db)
+    first, raw_first = await _token(db, user)
+    second, raw_second = await _token(db, user)
+
+    async def used() -> dict:
+        async with db() as s:
+            rows = await list_tokens(s, user_id=user.id, scopes=["agent"])
+        return {r.id: r.last_used_at is not None for r in rows}
+
+    wrong = raw_first[:-1] + ("A" if raw_first[-1] != "A" else "B")
+    assert (await client.post("/mcp", content=_rpc("tools/list"), headers=_auth(wrong))).status_code == 401
+    assert await used() == {first: False, second: False}
+    assert (await client.post("/mcp", content=_rpc("tools/list"), headers=_auth(raw_second))).status_code == 200
+    assert await used() == {first: False, second: True}

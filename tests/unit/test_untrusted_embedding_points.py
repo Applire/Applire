@@ -370,6 +370,14 @@ def _p32_statement_reason() -> str:
     return build_statement_reason_prompt(reason=f"The job context says {CANARY}.", language="German")
 
 
+def _p33_new_evidence() -> str:
+    # ADR-048 amended 2026-12-25 (ADR-084 point 33): the open requirements are posting text.
+    from applire.prompts.new_evidence import build_new_evidence_prompt
+
+    return build_new_evidence_prompt(
+        entries=[{"id": "N1", "kind": "listed skill", "text": "Python"}], requirements=[f"Python {CANARY}"])
+
+
 #: The registry. Keys are stable ids used in failure messages; ADR-084 clause 8
 #: and arc42 §5.3.30's matrix carry the same list in prose.
 #:
@@ -421,6 +429,7 @@ EMBEDDING_POINTS: dict[str, Callable[[], str]] = {
     "30_statement_check_job_context": _p30_statement_check_job_context,
     "31_statement_part": _p31_statement_part,
     "32_statement_reason": _p32_statement_reason,
+    "33_new_evidence": _p33_new_evidence,
 }
 
 
@@ -600,6 +609,10 @@ def test_point_32_the_reason_language_call_fences_the_reason():
     _assert_covered("32_statement_reason")
 
 
+def test_point_33_the_new_evidence_call_fences_the_requirements():
+    _assert_covered("33_new_evidence")
+
+
 # ---------------------------------------------------------------------------
 # 2. The registry-driven structural test (ADR-084 clause 5)
 # ---------------------------------------------------------------------------
@@ -644,8 +657,9 @@ def test_the_registry_covers_every_point_the_adr_lists():
     ADR-048 amended 2026-11-30), 34 from SG-20's point 30 (the statement check's job
     context, ADR-084 amended 2026-12-01), 35 from MD-SG12's point 31 (the employer-part
     call's sentence and reason), 36 from MD-SG20's point 32 (the reason-language call's
-    reason); this assertion must move with the registry or it stops proving anything."""
-    assert len(EMBEDDING_POINTS) == 36
+    reason), 37 from ADR-048's point 33 (the new-evidence call's open requirements,
+    amended 2026-12-25); this assertion must move with the registry or it stops proving anything."""
+    assert len(EMBEDDING_POINTS) == 37
     named = {
         name.split("test_point_")[1].split("_")[0]
         for name in globals()

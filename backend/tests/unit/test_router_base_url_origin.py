@@ -209,7 +209,10 @@ def test_flow_create_uses_configured_base_url(configured_base_url):
         current_step="jd_analysis",
         available_actions={},
     )
-    with patch.object(flow_router_module, "create_flow", AsyncMock(return_value=fake_result)) as mock_create:
+    with (
+        patch.object(flow_router_module, "create_flow", AsyncMock(return_value=fake_result)) as mock_create,
+        patch.object(flow_router_module, "start_comparison", AsyncMock()),
+    ):
         resp = client.post("/api/flow", json={"job_id": str(uuid.uuid4())})
     assert resp.status_code == 201
     called_base_url = mock_create.call_args.kwargs["base_url"]

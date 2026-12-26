@@ -16,7 +16,7 @@ from __future__ import annotations
 import copy
 import json
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -157,7 +157,7 @@ async def test_a_ticked_term_becomes_a_skill_with_its_confirmation_and_the_rest_
     skill = _skill(await _profile(db), "Observability")
     assert skill["status"] == "confirmed"
     (conf,) = skill["confirmations"]
-    assert conf["via"] == "person" and conf["on"] == date.today().isoformat()
+    assert conf["via"] == "person" and conf["on"] == datetime.now(timezone.utc).date().isoformat()
     assert conf["posting"] == "Lieferkette GmbH" and conf["job_id"] == str(job.id)
     assert state.terms == [] and state.declined == ["Event-driven architecture"]
     assert state.confirmed == ["Observability"]

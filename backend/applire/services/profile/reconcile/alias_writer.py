@@ -49,6 +49,7 @@ from applire.services.profile.reconcile.import_witness import (
     match_existing_bindings,
 )
 from applire.services.profile.reconcile.ops import UpsertVolunteer, UpsertWork
+from applire.services.profile.reconcile.second_wording import refused_wording
 from applire.services.prompt_view import prompt_incoming_view
 
 _SECTIONS: tuple[str, ...] = (
@@ -103,7 +104,9 @@ def record_bound_aliases(
                 continue
             for field, alias_field in alias_map.items():
                 value = getattr(entry, field, None)
-                if isinstance(value, str) and _aliases.add_alias(
+                if isinstance(value, str) and not refused_wording(
+                    merged, target.id, field, value
+                ) and _aliases.add_alias(
                     target, field, section, value, siblings=getattr(merged, section)
                 ):
                     changes.append(_merged(section, alias_field, None, value.strip()))
@@ -168,7 +171,9 @@ def _record_targeted_upsert_aliases(
         if len(hits) != 1:
             continue
         value = getattr(hits[0], org_field, None)
-        if isinstance(value, str) and _aliases.add_alias(
+        if isinstance(value, str) and not refused_wording(
+            merged, target.id, org_field, value
+        ) and _aliases.add_alias(
             target, org_field, section, value, siblings=getattr(merged, section)
         ):
             changes.append(_merged(section, _aliases.ALIAS_FIELDS[section][org_field], None, value.strip()))

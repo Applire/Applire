@@ -206,7 +206,7 @@ Return a JSON object with these keys (use [] / null when absent — never omit a
                     "date_of_birth","linkedin_url","xing_url","website_url"},
   "professional_summary": {"de": "German summary or null", "en": "English summary or null"},
   "education": [{"institution","degree","field","start_date","end_date","grade",
-                 "thesis_title","relevant_coursework"}],
+                 "thesis_title","relevant_coursework","bullets"}],
   "certifications": [{"name","issuing_organization","date_obtained","expiry_date",
                       "credential_id","credential_url"}],
   "skills": [{"name","category":"technical|soft|language|domain",
@@ -222,6 +222,10 @@ Return a JSON object with these keys (use [] / null when absent — never omit a
 
 Rules:
 - Extract everything stated or clearly implied; do not invent data. Ausbildung → education.
+- EDUCATION BULLETS (#895): "bullets" is a list of what the document states about a degree and no
+  other field carries: a focus, a semester abroad, an honour, a thesis line that says more than the
+  title. One line per statement, in the document's words. Never repeat a plain title already in
+  "thesis_title"; [] when there is none. A thesis written in a language is not an entry in "languages".
 - EDUCATION FIELD (#548): "field" names a specialisation the "degree" string does NOT already
   state — never repeat a word from "degree" in "field". Many German titles already carry the
   specialisation as part of the title itself (e.g. "Industriemeister Metall", "Fachinformatiker

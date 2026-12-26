@@ -279,6 +279,9 @@ _INTERNAL_FIELDS: dict[str, frozenset[str] | None] = {
     # import bridge from a reconcile BINDING to an existing vault entry; an
     # extraction never sees the vault, so no extraction door may ask for them.
     "aliases": frozenset({"skills", "languages"}),
+    # ADR-110 (#889) — one wording per document language is the person's answer to a
+    # dispute (a certificate's English name: its editor), never read off a document.
+    "names_by_language": None,
     "company_aliases": frozenset({"work_experience"}),
     "organization_aliases": frozenset({"volunteer_activities"}),
     "institution_aliases": frozenset({"education"}),

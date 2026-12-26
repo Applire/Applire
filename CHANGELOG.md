@@ -6,6 +6,109 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### The document page: edit where you read (Sorbet; ADR-050, ADR-081 and ADR-107 amended 2026-12-25; #892)
+- **Each section of the preview has an edit button.** It opens the editor on that section and works with mouse, keyboard and touch. The buttons are not part of the document: PDF, Word file and ATS text are unchanged. API: `GET /api/cv/{id}/html` and `GET /api/cover-letter/{id}/html` take `edit_targets=true`, which marks the editable sections; the default is unchanged.
+- **CV and cover letter are two tabs of one view.** The panel stays as you left it when you switch. If there is no letter yet, the tab says so and offers to create one.
+- **Open points come one after the other**, "Point 1 of 2", each with its place marked in the document. The box above the download says how many are open; the notice you see when you download still names every one.
+- **An unsaved change is asked about** before you open another section, tab or document, and before a PDF or Word download: save and download, download without the change, or go back.
+- **With the keyboard, opening a section puts you in its first field.** Closing it puts you back on its edit button. The question about an unsaved change takes the focus too; Escape means "back".
+- On the phone the same page replaces the command bar and its sheets.
+- Profile match, storage date and the signature switch are now under *Actions*.
+
+### A first start with one step at a time (Sorbet; ADR-109; #887)
+- **A new account sees one thing to do per screen:** upload your CV, add the job posting, watch your files being read. The menu comes after that. "Continue later" leads to the dashboard, which names the next step, and you come back to the screen you left, on any device.
+- No job posting yet, or no CV at hand: both have their own way on.
+- The posting you typed or pasted is still there after a reload or "Continue later", until you send it. Files you chose and did not upload cannot be kept; Applire asks before you leave.
+- **Without a readable file you are not stuck.** If no profile came out of your files, the application card says so and leads to the page where you upload another CV or answer a few questions instead. The questions open for the job posting you have already added. If you begin the questions and upload a CV after all, the comparison starts once the file is read, and your open question stays. API: comparison state `no_profile`, `waiting_postings` in the import status, and 409 `profile_required` instead of a comparison that can only fail.
+- If you already have a profile, you see none of this. Step 1 of an application is now called "Files" („Unterlagen“).
+
+### The import goes on without you, and so does the comparison (Sorbet; ADR-109; #888)
+- **Applire compares your profile with the job as soon as every file is read, also when the page is closed.** Before, the browser started the comparison, so closing the page left it undone. A job you add while files are being read is compared with the complete profile.
+- **The import card names every file with its state** on the dashboard, on the profile page and in the first start, and updates by itself. When everything is read, it shows the finished comparison and contradictions between your files.
+- **A file that could not be read is named with the reason.** You choose another file or go on without it.
+- **Applire asks about a file that is no CV or has another person's name in it.** You add it anyway or leave it out; the other files go on meanwhile, and the comparison waits for your answer.
+- If Applire is restarted during an import, the unread files are shown as not read and a comparison that was under way starts again.
+- A slow comparison no longer replaces the result of a newer one.
+- API: `GET /api/profile/import-status`, `POST /api/profile/import-jobs/{id}/settle` and `/answer`, `POST /api/job/analyze` with `start_workflow`, `comparison` on applications. MCP: `get_import_status`, `settle_import_file`.
+
+### The match with the job on every application card (Sorbet; ADR-035 amended 2026-12-26; #891)
+- **Each card on the dashboard shows how far your profile matches the job**, the same number as the gaps page, from the same stored comparison. If your profile has changed since then, the card says so.
+- **Without a comparison there is no number.** The card says so and "Start comparison" starts it. You stay on the dashboard, and the card shows the result when it is there. If a consent, a key or a limit stops it, the card names that.
+- The progress bar on the card is gone: it stood at fixed values and would have read as a second match value.
+- "Open" also works on applications your agent added without starting a workflow.
+- API and MCP: `match_score`, `match_inputs_changed` and `comparison_error` on applications (`GET /api/applications`, `list_applications`, `get_application`).
+
+### The follow-up questions start with the first question (Sorbet; #890)
+- **The page before the first question is gone.** One line above the question says how long it usually takes and that you can stop at any time. "More about this" says what is asked, where your answers are stored and what happens to a no. You can open it at every question.
+- The question, your answer and the buttons now stand in one card, and the header counts the topics: "Topic 1 of 4".
+- **Two buttons beside "Send answer".** "Does not apply" records a no for the requirements the question names. The next screen lists them, and you can take each one back on its own, also after a reload or when the interview is over. If your profile already shows one of them, Applire asks first. A no in your own words can be about more than the question, or rule out more than one requirement. The next screen now lists every no it recorded, with the requirements it closes, and you can take each one back there. Those requirements are closed right away, and the following questions no longer ask about them. The summary at the end counts only what your profile still holds. "Skip" records nothing: the requirement stays open and a later interview may ask again. Typing "skip" still ends the interview.
+- "Does not apply" is missing where Applire cannot tell what the no would cover, for example when a question about several requirements names none of them, and on questions about a figure.
+- The column with the match value and the list of topics is gone from this page. Both are on the gaps page, one click away in the top bar. "I'm done" is in the top bar now.
+- API: `closed_answer` (`does_not_apply`, `skip`) and `question` on `POST /api/session/{id}/message`; `closed_answers`, `closed_answer_concepts` and `closed_answer_recorded` in the results; `POST /api/session/{id}/take-back-no`. MCP: `send_message(closed_answer=…)`.
+
+### Connecting an agent (Sorbet; ADR-106 amended 2026-12-25; #893)
+- **Settings → Tokens → Connect an agent shows only what works on your instance.** If the remote door is on, you get one command to paste into your terminal for Claude Code, or address and header for another program. If it is off, Applire says so; the way for an Applire on your own computer is behind a link. Before, the dialog always showed the Docker entry.
+- **"Check connection" tells you whether your agent has used the new token.** Once it has, the token disappears from the screen. Until then only the button closes the dialog: a click beside it or Escape no longer loses a token that is shown only once.
+- The address in the command comes from `APPLIRE_BASE_URL`. API: `GET /api/me/agent-door`.
+
+### New entries in your profile are read, not searched for words (ADR-048 and ADR-062 amended 2026-12-25; #859)
+- **A requirement no longer counts as met because its word appears in your profile.** This could still happen when you generated a CV or a cover letter or started the follow-up questions. Applire now has the model read what you added or changed since the comparison and decide whether it shows the experience.
+- The model is asked only when there is something new to read, and once per text. That is one extra call of a few seconds. If it fails, your document is still written and nothing is raised.
+- The match score is updated together with the requirements when the follow-up questions start. Before, it could lag behind.
+- For a comparison made with an earlier version, additions made since then count after you check the gaps again. The gap view tells you when your profile has changed.
+- **An interview answer counts for what it says, not for the words in it** (ADR-089 and ADR-100 amended 2026-12-26). An answer such as "I only took the figures from SAP" no longer meets the requirement "SAP". An answer can now also meet a requirement of another topic, or lift one that was partly met. The score is stored after each answer, also when you leave the interview.
+- If your answer only names a point, the interview may ask once what you did with it. If you already said how far your part went, that counts as an answer. The number of questions has the same limits as before.
+- **Ratings from earlier versions that rested on a word alone are checked once** when you check the gaps again. If neither the new comparison nor a second look at the entry finds the experience, the requirement is rated lower and the score can drop. The gap view names these requirements and says why. A rating is lowered only when both agree. API and MCP: `regraded_requirements` on the gap analysis.
+
+### One name, two languages (Sorbet; ADR-110; #889)
+- **"The same thing in two languages" is a new answer** when two CVs name a degree, a job title, an employer or a certificate differently. Applire keeps both wordings, uses the German one in German documents and the English one in English documents, and does not ask again when you upload one of the CVs a second time. It is never offered for dates or figures.
+- **When your second CV is in the other language, Applire keeps its names by itself.** It does so only when the entry is clearly the same one, by its dates and its employer, school or issuer, and the name is a plain translation. After the import it tells you which names it took from which CV, and you can swap or remove each one there or on the entry. What you remove is not added again. In every other case it asks, or lists the name as not added. A name you recorded yourself is never replaced, and undoing the import takes these names back too.
+- **A higher title from the second CV is no longer taken over silently.** "Head Nurse" for "Stellvertretende Stationsleitung" used to be stored as another name of the position and could appear in the English CV. Now Applire asks which one is right, once: your answer also holds when you upload the same CV again. This covers imported CVs. A title you mention in an answer to a follow-up question can still be stored as another name without a question.
+- **The title of your thesis is a name too.** Applire keeps the German and the English title and quotes the one that fits the document. With only one title recorded, the CV prints it as it is where the line clearly gives the title. A line that may say something else about your thesis stays as written, so there a title can still be translated.
+- A title you said no to counts nowhere as part of your profile, also not when Applire checks a document.
+- A question about a name goes away for good when a later import answers it.
+- You can swap the two wordings or undo the answer right after giving it.
+- A second role you held in the same position reaches the CV and the letter also when its main title is recorded in two languages.
+- If you change a name while a question about it is still open, no answer writes over your change. Applire asks again with the current name.
+- If you say "the same" to a third wording, it never takes the place of the other language's name. Applire saves it as a further name where the entry can hold one, and tells you what it saved.
+- **Two degrees at the same school are now one question with four answers.** "Two different degrees" adds the second one with its dates. Before, that question could be answered without the second degree being added.
+- You can enter the English name of a certificate in your profile. When you change a name, the wording recorded for the old name goes with it, so no document prints it any more. The certificate editor tells you before you save and lets you keep it with one click. API and MCP: `keep_names` on the entry.
+- **A certificate or degree you change in a CV and also save to your profile is saved whole.** If you type another certificate over one, with its issuer and date, the profile holds the new one. Before, an entry with two names kept its old name beside the new issuer and date. Details of the old entry that are not in your text go too, such as its grade, thesis, bullet points or credential ID, and the editor names them. If you change only the name, the name in the CV's language is corrected and the other one stays. Typing the old text again brings everything back, as long as the entry was not changed elsewhere in the meantime. If it was, only what you type is saved, and the editor names the fields that stay as they are in your profile.
+- The editor tells you when something was saved in the CV only, for example because the entry is no longer in your profile. API: `profile_save`, `profile_removed` and `profile_kept` in the reply to `PATCH /api/cv/{id}/sections/{section_id}`.
+- API and MCP: the `choices` of such a question list the same answers as its `outcomes`, in the same order. Before, two of up to four were named. A client that picked an answer by its position in `choices` must send `outcome` now.
+- API and MCP: `same_two_languages` as an answer to a dispute, `send_message(outcome=…)`, the new tool `swap_name_languages`, `POST /api/profile/names/swap` and `/names/remove`, `second_names` in the reply to an import, and `names_by_language` on profile entries.
+
+### Your CV shows the certificates that count for the job (Sorbet; ADR-112; #894)
+- **Applire chooses which of your certificates go into a CV.** What the job posting asks for stays, also under another name ("Staplerschein" for "forklift licence"), and so does what you pinned. With three certificates or fewer, all of them stay. If the choice can't be made, none is left out.
+- **The review tab lists what is in, why, and what was left out.** "Add" puts a certificate into this CV and pins it for this application, so later versions keep it. You can take that back.
+- **Applire never translates a certificate's name.** An English CV uses the English name from your profile. If it is missing, the list says so and you can enter it there.
+- **The list says when a certificate has expired by the date in your profile.** It stays in: whether it still counts is your decision. The list also says when one is no longer in your profile, and gives no reason for a name you typed yourself in the editor.
+- Shortening a CV no longer removes a certificate the job posting asks for or you pinned.
+- A pinned certificate stays pinned when you rename it.
+- CVs you already have stay as they are.
+- API: `GET /api/cv/{id}/certificates`, `POST /api/cv/{id}/certificates/{certificate_id}`, `PUT /api/cv/{id}/certificates/{certificate_id}/name`. MCP: `certificates` in `get_cv_status`, `change_cv_certificate`. Migration 0100.
+
+### Bullets for your education (Sorbet; ADR-111; #895)
+- **Education entries can have bullets**, for example a thesis, a focus or a semester abroad. You add them in the profile; imports, interview answers and agents add them too. The CV uses up to three per degree when they help for the job, and checks them against your profile like the bullets of a position.
+- **A thesis in a foreign language leads to a question about your level.** Applire records only the level you choose.
+- When a CV is too long, bullets under a degree are cut before a degree is.
+- **Applire says when it could not store part of an import or answer.** Up to 0.47.4, a value that did not fit its field, or met a field that already said something else, could disappear while the import read as complete. It now stands in the list of what was not added. A single line sent for a list, such as achievements, courses or these bullets, is added to the list. In MCP and API, `not_applied` gains the reason `field_populated`, and `submit_testimony` gains `not_written`.
+
+### An answer to "Is it the same one?" is no longer lost (Sorbet; ADR-063 amended 2026-12-25)
+- **Up to 0.47.4, a degree, certificate or publication could be lost at this question.** When an import, an interview answer or an agent brought an entry that looked like one you already had, Applire asked whether it was the same. For degrees, certificates and publications both answers, "Same" and "Different, keep both", closed the question without storing anything, and nothing told you. Positions, projects and volunteering were stored in the follow-up questions, but not when the answer came through the API route `POST /api/profile/confirmations/resolve`; skill questions had the same gap on that route.
+- **Now every answer is stored, or the question stays open and says so.** "Different" adds the entry. "Same" completes the stored entry, and where the two disagree, Applire asks which is right.
+- The same holds when you merge two entries in your profile: the preview names each field where they differ, for example the thesis or the grade, and Applire asks about it after the merge. Before, the second value disappeared.
+- If the question lists several entries, there is one "Same" button per entry. Before, a single "Same" put a position into the first one listed.
+- **Only a button decides.** On questions stored without fixed answer keys, Applire used to search your own words: "not the same" contains "same" and merged the two entries, and a reply it did not recognise added a new one. Now it asks again.
+- **What was lost earlier does not come back by itself.** Upload the document again: Applire asks again and stores your answer.
+- API and MCP: `option_keys` can hold `merge:<entry id>`; `409 answer_not_saved` when nothing was written.
+
+### No empty bullet in a CV (Sorbet)
+- The model sometimes returned a bullet without text, and the CV showed a gap. Applire drops it now, also in CVs you already have.
+
+### The budget under a job says that it is one (Sorbet)
+- The line under a position in the CV reads "Budget ca. 6 Mio. €". Before, it showed only the figure. CVs you already have show it the next time they are rendered.
+
 ## [0.47.4-beta] – 2026-12-24 (Sorbet, interim release)
 
 ### A change you save during an import is no longer lost (Sorbet; ADR-063 amended 2026-12-23)

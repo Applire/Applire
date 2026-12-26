@@ -25,6 +25,8 @@ vi.mock("@/lib/api/document-review", async (orig) => {
   };
 });
 
+import { normQuote } from "@/lib/norm-quote";
+
 type Verdict = NonNullable<TruthfulnessReport>["claims"][number]["verdict"];
 type Check = NonNullable<ATSReport>["checks"][number];
 
@@ -53,7 +55,7 @@ function ats(): ATSReport {
   const open = {
     id: "terminal-review", status: "fail", details_key: "terminal-review-open", details_params: { count: 1 },
     delivery_class: "A", resolver: "decide_open",
-    notes: [{ kind: "code", key: "oracle.unbacked", subjects: [STATEMENT], text: STATEMENT, point: true }],
+    notes: [{ kind: "code", key: "oracle.unbacked", subjects: [STATEMENT], text: STATEMENT, point: true, finding_key: `oracle:${normQuote(STATEMENT)}` }],
     open_points_hash: "aaaabbbbccccdddd",
   } as unknown as Check;
   return {

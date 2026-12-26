@@ -234,25 +234,30 @@ def test_a_merge_whose_target_was_edited_away_creates_rather_than_loses():
 # ── the door seam: both Statement doors reach the same resolution ────────────
 
 
-@pytest.mark.parametrize("option_key,expected", [("merge", "merge"), ("distinct", "distinct")])
-def test_the_decision_resolves_on_the_stable_key_not_on_the_rendered_text(option_key, expected):
+@pytest.mark.parametrize("key,texts", [
+    ("merge", ["Dieselbe Position — zusammenführen", "Same position — merge them"]),
+    ("distinct", ["Unterschiedlich — beide behalten", "Different — keep both"]),
+])
+def test_the_decision_resolves_on_the_stable_key_not_on_the_rendered_text(key, texts):
     """#669's property, inherited: a German render and an English render of the
     same option must reach the same decision."""
-    from applire.services.session import _engagement_decision
+    from applire.services.profile.reconcile.confirmations import entity_dupe_confirmation, resolve_entity_decision
 
-    assert _engagement_decision("Dieselbe Position — zusammenführen", option_key) == expected
-    assert _engagement_decision("Same position — merge them", option_key) == expected
+    ask = entity_dupe_confirmation(
+        section="work_experience", incoming_label="x", existing_labels=["y"], context={}).model_dump()
+    assert [resolve_entity_decision(ask, t) for t in texts] == [key, key]
 
 
-def test_without_a_key_the_fallback_fails_toward_creating_not_merging():
-    """Back-compat for a confirmation persisted before #669. Merging two real
-    positions into one is unrecoverable; a duplicate is not."""
-    from applire.services.session import _engagement_decision
+def test_without_a_key_only_an_offered_option_decides_and_nothing_is_a_default():
+    """ADR-063 am. 2026-12-25 — a confirmation persisted before #669. Until then the
+    raw answer was searched for words and everything else created the entry."""
+    from applire.services.profile.reconcile.confirmations import resolve_entity_decision
 
-    assert _engagement_decision("Same position — merge them", None) == "merge"
-    assert _engagement_decision("Dieselbe Position — zusammenführen", None) == "merge"
-    assert _engagement_decision("something the matcher has never seen", None) == "distinct"
-    assert _engagement_decision("", None) == "distinct"
+    ask = {"options": ["Same position — merge them", "Different — keep both"]}
+    assert resolve_entity_decision(ask, " same position — MERGE them ") == "merge"
+    assert resolve_entity_decision(ask, "Different — keep both") == "distinct"
+    for text in ("Dieselbe Position — zusammenführen", "not the same", "something never seen", ""):
+        assert resolve_entity_decision(ask, text) is None
 
 
 @pytest.mark.parametrize("section", list(FAMILIES))
@@ -266,8 +271,9 @@ def test_a_context_from_an_older_release_is_refused_rather_than_guessed(section)
 
     applied = asyncio.run(
         _apply_engagement_confirmation(
-            None, None, {"section": section, "incoming": {"nonsense": True}}, "x",
-            session_id="s1", option_key="distinct",
+            None, None, {"context": {"section": section, "incoming": {"nonsense": True}},
+                         "options": ["Different — keep both"]}, "Different — keep both",
+            session_id="s1",
         )
     )
     assert applied is False
@@ -281,5 +287,5 @@ def test_a_non_engagement_section_is_not_claimed_by_this_arm():
 
     for ctx in ({"section": "personal_info", "incoming": {}}, {"incoming_skill": "SAP PP"}, {}):
         assert asyncio.run(
-            _apply_engagement_confirmation(None, None, ctx, "x", session_id="s1")
+            _apply_engagement_confirmation(None, None, {"context": ctx}, "x", session_id="s1")
         ) is False

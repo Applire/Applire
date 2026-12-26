@@ -113,7 +113,9 @@ class NotApplied(BaseModel):
     #: covers all three sources now.
     #: `op_rejected` — a raw op the model emitted failed schema validation at
     #: `engine._parse_ops` and was dropped before ever reaching the applier.
-    reason: Literal["figure_not_in_any_op", "op_rejected"]
+    #: `not_written` — an op passed the parser, and the profile took none of it;
+    #: `span` names the entry and the text.
+    reason: Literal["figure_not_in_any_op", "op_rejected", "not_written"]
 
 
 class TestimonyResult(BaseModel):

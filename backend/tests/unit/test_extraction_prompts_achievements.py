@@ -60,7 +60,15 @@ def test_profile_extraction_prompt_has_no_flat_bullets_field():
     Leaving ``"bullets"`` in the schema hands the model two competing places to
     put the same content, which is how the split silently stayed empty.
     """
-    assert '"bullets"' not in profile_extraction.SYSTEM_PROMPT
+    import re
+
+    # The JSON schema's own fields; the only one is the education entry's (#895): a
+    # degree has one list and no split, so nothing competes with it there.
+    prompt = profile_extraction.SYSTEM_PROMPT
+    fields = [m.start() for m in re.finditer(r'^\s+"bullets": \[', prompt, re.M)]
+    assert len(fields) == 1
+    sections = re.findall(r'^  "(\w+)": \[', prompt[:fields[0]], re.M)
+    assert sections[-1] == "education"
 
 
 def test_profile_extraction_prompt_carries_classification_rules():

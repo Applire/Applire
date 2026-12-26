@@ -133,6 +133,16 @@ def carry_v2_fields(new: Any, previous: Any) -> Any:
     prev_by_id = {
         str(w.get("id") or ""): w for w in previous.get("work") or [] if isinstance(w, dict)
     }
+    if isinstance(out.get("education"), list):
+        prev_edu = {
+            str(e.get("id") or ""): e for e in previous.get("education") or [] if isinstance(e, dict)
+        }
+        out["education"] = [
+            {**e, "bullets": copy.deepcopy(prev_edu[str(e.get("id") or "")]["bullets"])}
+            if isinstance(e, dict) and "bullets" not in e
+            and "bullets" in prev_edu.get(str(e.get("id") or ""), {}) else e
+            for e in out["education"]
+        ]
     if isinstance(out.get("work"), list):
         work = []
         for w in out["work"]:
@@ -394,6 +404,23 @@ def product_module_joins(skills: Sequence[str] | None) -> list[str]:
     return out
 
 
+#: ADR-111 — an education entry prints at most this many bullets (the writer's rule
+#: states the same number).
+MAX_EDUCATION_BULLETS = 3
+
+
+def education_material(entry: dict) -> list[str]:
+    """What an education entry states beyond its degree: thesis title, bullets,
+    courses — the only text its CV bullets may rest on."""
+    thesis = str(entry.get("thesis_title") or "").strip()
+    out = [f"Thesis: {thesis}"] if thesis else []
+    out += [str(b).strip() for b in entry.get("bullets") or [] if str(b or "").strip()]
+    courses = [str(c).strip() for c in entry.get("relevant_coursework") or [] if str(c or "").strip()]
+    if courses:
+        out.append("Courses: " + ", ".join(courses))
+    return out
+
+
 def compose_v2(
     prose: dict,
     profile_json: dict,
@@ -499,6 +526,9 @@ def compose_v2(
                 )
         work.append(entry.model_copy(update=update))
 
+    from applire.services.profile.names import is_document_wording
+    from applire.services.thesis_line import quote_thesis_title
+
     vault_edu = [e for e in profile_json.get("education") or [] if isinstance(e, dict)]
     prose_edu = _by_id(prose.get("education"))
     education = []
@@ -521,7 +551,9 @@ def compose_v2(
                      str(e_vault.get(fld) or ""),
                      recorded_names(e_vault.get(fld), e_vault.get(alias_key)))
                 )
-        if e_vault.get("field"):
+        if e_vault.get("field") and is_document_wording(profile_json, e_vault.get("id"), "field"):
+            update["field"] = str(e_vault["field"])
+        elif e_vault.get("field"):
             fld_val = p.get("field")
             if isinstance(fld_val, str) and fld_val.strip():
                 update["field"] = fld_val.strip()
@@ -529,6 +561,12 @@ def compose_v2(
                 notes.rows_not_returned.append(
                     (f"education {e_vault.get('id')} field", "the field of study, in the document language")
                 )
+        if education_material(e_vault):
+            # ADR-111: the writer's choice for THIS entry; an entry that states nothing
+            # beyond its degree has nothing a bullet could rest on.
+            update["bullets"] = quote_thesis_title(
+                [b.strip() for b in p.get("bullets") or [] if isinstance(b, str) and b.strip()], e_vault, document_language
+            )[:MAX_EDUCATION_BULLETS]
         education.append(e_out.model_copy(update=update))
 
     vault_lang = _dedup_languages(
@@ -677,6 +715,8 @@ def _cv_texts(composed: "TailoredCVData") -> list[str]:
     for p in composed.projects:
         texts.append(p.name)
         texts.extend(p.bullets)
+    for e in composed.education:
+        texts.extend(e.bullets)
     return texts
 
 
@@ -1540,6 +1580,10 @@ def role_title_is_translated(entry: dict, profile_json: dict | None = None,
     language is read from a title or from prose (MD-Q9 R2 removed that reader:
     a German title in English prose read as English, "Head of Controlling /
     Leiter Controlling" as one English string)."""
+    from applire.services.profile.names import is_document_wording
+
+    if is_document_wording(profile_json, entry.get("id"), "role"):
+        return False  # ADR-110: the person recorded the wording for this language
     return len(recorded_names(entry.get("role"), entry.get("role_aliases"))) == 1
 
 

@@ -55,6 +55,8 @@ OFF_JOB_SKILLS = "off_job_skills"
 REPEATED_INDUSTRY = "repeated_industry"
 OLDEST_CERTIFICATION = "oldest_certification"
 OLDEST_EDUCATION = "oldest_education"
+#: ADR-111 — a degree's bullets go before any degree does, oldest degree first.
+EDUCATION_BULLETS = "education_bullets"
 OLD_ROLE_BULLETS = "old_role_bullets"
 
 #: U-6: a role that ended MORE than this many years ago is "old" (rung 6).
@@ -133,6 +135,7 @@ def ladder_steps(
     skill_floor: int = 0,
     cert_keep: int = 0,
     cert_protected: Callable[[str], bool] | None = None,
+    cert_rank: Callable[[dict], int | None] | None = None,
 ) -> Iterator[LadderStep]:
     """Yield the ladder's steps in order, each applied on top of the previous one.
 
@@ -154,6 +157,11 @@ def ladder_steps(
     year; on a tie the later list entry counts as newer) nor one
     ``cert_protected(name)`` holds — the automatic ladder passes "the posting names
     it" (the #192 rank below tier 3). The person's proposal passes neither.
+
+    ``cert_rank`` (ADR-112 cl. 5, both ladders): how firmly the CV holds a certificate.
+    ``None`` = never cut (pinned, asked for, proof of a requirement); of the others the
+    lower rank goes first and the older one within a rank, and ``cert_keep`` keeps the
+    best ones by the same order instead of the newest.
     """
     current = copy.deepcopy(data)
     is_pinned = pinned or (lambda _s: False)
@@ -194,23 +202,28 @@ def ladder_steps(
     is_protected = cert_protected or (lambda _s: False)
     while True:
         certs = current.get("certifications") or []
+        ranks = [cert_rank(c) if cert_rank is not None else 0 for c in certs]
+        firm = {i for i, r in enumerate(ranks) if r is None}
         newest = {
             i for i, _c in sorted(
                 enumerate(certs),
-                key=lambda ic: (_year_key(ic[1].get("date_obtained")), ic[0]),
+                key=lambda ic: (
+                    ic[0] in firm, ranks[ic[0]] or 0, _year_key(ic[1].get("date_obtained")), ic[0]
+                ),
                 reverse=True,
             )[: max(0, cert_keep)]
         }
         candidates = [
             (i, c) for i, c in enumerate(certs)
-            if i not in newest
+            if i not in newest and i not in firm
             and not is_pinned(str(c.get("name") or ""))
             and not is_protected(str(c.get("name") or ""))
         ]
         if not candidates:
             break
         i, oldest = min(
-            candidates, key=lambda ic: (_year_key(ic[1].get("date_obtained")), -ic[0])
+            candidates,
+            key=lambda ic: (ranks[ic[0]], _year_key(ic[1].get("date_obtained")), -ic[0]),
         )
         current["certifications"] = [c for j, c in enumerate(certs) if j != i]
         yield LadderStep(
@@ -218,7 +231,22 @@ def ladder_steps(
             LadderCut(OLDEST_CERTIFICATION, (str(oldest.get("name") or ""),)),
         )
 
-    # 5. the oldest education entry beyond the two most recent, one at a time
+    # 5a. the bullets of the education entries, oldest entry first (a pinned one stays)
+    for i, _e in sorted(
+        enumerate(current.get("education") or []),
+        key=lambda ie: (_year_key(ie[1].get("end_date"), ie[1].get("start_date")), -ie[0]),
+    ):
+        bullets = list(current["education"][i].get("bullets") or [])
+        kept = [b for b in bullets if is_pinned(str(b))]
+        if len(kept) == len(bullets):
+            continue
+        current["education"][i] = {**current["education"][i], "bullets": kept}
+        yield LadderStep(
+            copy.deepcopy(current),
+            LadderCut(EDUCATION_BULLETS, tuple(str(b) for b in bullets if b not in kept)),
+        )
+
+    # 5b. the oldest education entry beyond the two most recent, one at a time
     while len(current.get("education") or []) > _KEEP_EDUCATION:
         edu = current["education"]
         i, oldest = min(
@@ -450,6 +478,17 @@ def reinsert_cuts(
         )
         if merged or section in data:
             data[section] = merged
+
+    # Rung 5a: a degree's cut bullets go back to it when it is still there and the
+    # person has not written others into it since.
+    cut_edu = {_edu_key(e): e for e in cut.get("education") or []}
+    for e in full.get("education") or []:
+        shortened = cut_edu.get(_edu_key(e))
+        if shortened is None or not e.get("bullets"):
+            continue
+        for row in data.get("education") or []:
+            if _edu_key(row) == _edu_key(e) and (row.get("bullets") or []) == (shortened.get("bullets") or []):
+                row["bullets"] = list(e["bullets"])
 
     cut_roles = cut.get("work_history") or []
     # U-6 rung 6: an old role's bullets/projects go back to that role when it is

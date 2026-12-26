@@ -111,6 +111,10 @@ def names_of(entry: Any, field: str, section: str) -> set[str]:
     alias_field = ALIAS_FIELDS.get(section, {}).get(field)
     if alias_field:
         names |= {norm(a) for a in (getattr(entry, alias_field, None) or []) if isinstance(a, str)}
+    # ADR-110 — a wording the person recorded for one document language is a name too.
+    by_field = getattr(entry, "names_by_language", None)
+    if isinstance(by_field, dict):
+        names |= {norm(v) for v in (by_field.get(field) or {}).values()}
     names.discard("")
     return names
 

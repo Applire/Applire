@@ -78,7 +78,7 @@ describe("ContentTab — #737 Edit tab", () => {
   it("lists sections without gap counts and marks the edited one", async () => {
     fetchSpy();
     renderTab();
-    await screen.findByText("Produktionsleiter — Weberit");
+    await screen.findByText("Produktionsleiter, Weberit");
     // No count badge for the two gaps of the edited section…
     expect(screen.queryByText("2")).toBeNull();
     // …but an "edited" tag on exactly that section.
@@ -90,12 +90,12 @@ describe("ContentTab — #737 Edit tab", () => {
   it("opens a section without the 'related gaps' cards and with its heading once", async () => {
     fetchSpy();
     renderTab();
-    fireEvent.click(await screen.findByText("Produktionsleiter — Weberit"));
+    fireEvent.click(await screen.findByText("Produktionsleiter, Weberit"));
     await screen.findByTestId("section-textarea");
     expect(screen.queryByText("Verwandte Lücken")).toBeNull();
     expect(screen.queryByTestId("write-myself-btn")).toBeNull();
     expect(screen.queryByTestId("honest-gap-tag")).toBeNull();
-    expect(screen.getAllByText("Produktionsleiter — Weberit")).toHaveLength(1);
+    expect(screen.getAllByText("Produktionsleiter, Weberit")).toHaveLength(1);
   });
 
   it("names the static sections in the UI language inside the editor (no raw 'Introduction')", async () => {
@@ -109,15 +109,15 @@ describe("ContentTab — #737 Edit tab", () => {
   it("reports the draft with the open section's label", async () => {
     fetchSpy();
     const { onUnsavedChange } = renderTab();
-    fireEvent.click(await screen.findByText("Produktionsleiter — Weberit"));
+    fireEvent.click(await screen.findByText("Produktionsleiter, Weberit"));
     fireEvent.change(await screen.findByTestId("section-textarea"), { target: { value: "- Led 40 people" } });
-    expect(onUnsavedChange).toHaveBeenLastCalledWith(true, "Produktionsleiter — Weberit");
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(true, "Produktionsleiter, Weberit");
   });
 
   it("saveOpenSection saves the draft to THIS CV when no scope was remembered", async () => {
     const spy = fetchSpy();
     const { ref, onUnsavedChange } = renderTab();
-    fireEvent.click(await screen.findByText("Produktionsleiter — Weberit"));
+    fireEvent.click(await screen.findByText("Produktionsleiter, Weberit"));
     fireEvent.change(await screen.findByTestId("section-textarea"), { target: { value: "- Led 40 people" } });
     let ok = false;
     await act(async () => {
@@ -129,14 +129,14 @@ describe("ContentTab — #737 Edit tab", () => {
     expect(JSON.parse(String(patch[1]!.body))).toEqual({ content: "- Led 40 people", save_to_profile: false });
     // No scope dialog was put in the way.
     expect(screen.queryByText(/Im Master-Profil speichern/)).toBeNull();
-    expect(onUnsavedChange).toHaveBeenLastCalledWith(false, "Produktionsleiter — Weberit");
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(false, "Produktionsleiter, Weberit");
   });
 
   it("saveOpenSection honours a remembered 'profile' scope", async () => {
     sessionStorage.setItem(saveScopeStorageKey(), "profile");
     const spy = fetchSpy();
     const { ref } = renderTab();
-    fireEvent.click(await screen.findByText("Produktionsleiter — Weberit"));
+    fireEvent.click(await screen.findByText("Produktionsleiter, Weberit"));
     fireEvent.change(await screen.findByTestId("section-textarea"), { target: { value: "x" } });
     await act(async () => {
       await ref.current!.saveOpenSection();
@@ -154,7 +154,7 @@ describe("ContentTab — #737 Edit tab", () => {
       ),
     );
     const { ref } = renderTab();
-    fireEvent.click(await screen.findByText("Produktionsleiter — Weberit"));
+    fireEvent.click(await screen.findByText("Produktionsleiter, Weberit"));
     fireEvent.change(await screen.findByTestId("section-textarea"), { target: { value: "x" } });
     let ok = true;
     await act(async () => {
@@ -166,7 +166,7 @@ describe("ContentTab — #737 Edit tab", () => {
   it("discardOpenSection drops the draft and returns to the list", async () => {
     fetchSpy();
     const { ref, onUnsavedChange } = renderTab();
-    fireEvent.click(await screen.findByText("Produktionsleiter — Weberit"));
+    fireEvent.click(await screen.findByText("Produktionsleiter, Weberit"));
     fireEvent.change(await screen.findByTestId("section-textarea"), { target: { value: "x" } });
     act(() => ref.current!.discardOpenSection());
     await waitFor(() => expect(screen.queryByTestId("section-textarea")).toBeNull());
@@ -176,7 +176,7 @@ describe("ContentTab — #737 Edit tab", () => {
   it("variant 'full' (other callers) keeps its gap counts", async () => {
     fetchSpy();
     renderTab({ variant: "full" }, "en");
-    await screen.findByText("Produktionsleiter — Weberit");
+    await screen.findByText("Produktionsleiter, Weberit");
     expect(screen.getByText("2")).toBeTruthy();
   });
 });

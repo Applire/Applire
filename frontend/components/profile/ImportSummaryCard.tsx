@@ -17,6 +17,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Card } from "@/components/ui/card";
 import { RecognisedMatches } from "@/components/profile/RecognisedMatches";
 import { RestatedBullets } from "@/components/profile/RestatedBullets";
+import { SecondNames } from "@/components/profile/SecondNames";
 import { fetchImportSummary, type ImportSummary } from "@/lib/api/importSummary";
 
 export const IMPORT_SUMMARY_ANCHOR = "import-summary";
@@ -143,6 +144,7 @@ export function ImportSummaryCard({
         </p>
       )}
 
+      <SecondNames names={summary.second_names ?? []} onChanged={changed} />
       <RecognisedMatches
         matched={
           hubPairKeys && hubPairKeys.size > 0

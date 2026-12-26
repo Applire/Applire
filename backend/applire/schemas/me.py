@@ -4,6 +4,7 @@
 
 Routes (all ``require_session_user`` — an ``api`` bearer is refused here):
 ``GET/POST /api/me/tokens`` · ``DELETE /api/me/tokens/{token_id}`` ·
+``GET /api/me/agent-door`` ·
 ``DELETE /api/me/account`` · ``POST /api/me/oidc/link`` · ``POST /api/me/reauth/start`` (1d).
 """
 
@@ -53,6 +54,15 @@ class TokenCreatedResponse(TokenItem):
 
 class TokenListResponse(BaseModel):
     tokens: list[TokenItem]
+
+
+class AgentDoorResponse(BaseModel):
+    """``GET /api/me/agent-door``: can an agent connect to this instance over the
+    network, and where (ADR-106 cl. 16). Why not is the operator's business."""
+
+    remote: bool
+    #: ``<APPLIRE_BASE_URL>/mcp`` while the door is served, else ``null``.
+    url: str | None = None
 
 
 class AccountDeleteRequest(_Strict):

@@ -59,7 +59,10 @@ class ProfileReviewRequest(BaseModel):
 
 #: ADR-099 cl. 11 — the structured answers to a dispute. ``merge_confirm``
 #: carries ``merged_text`` (the proposal as confirmed or edited).
-ConflictOutcome = Literal["keep_current", "take_new", "keep_both", "merge_confirm"]
+ConflictOutcome = Literal["keep_current", "take_new", "keep_both", "merge_confirm", "same_two_languages"]
+
+
+ClosedAnswer = Literal["does_not_apply", "skip"]
 
 
 class SessionMessageRequest(BaseModel):
@@ -70,6 +73,27 @@ class SessionMessageRequest(BaseModel):
     # #856 RULING M-5a (ADR-095: additive, optional) — the "Dazu habe ich keine
     # Kennzahl" switch under a gap question; refused on any other turn.
     no_figure: bool = False
+    # ADR-089 am. 2026-12-26 (additive, optional) — "Trifft nicht zu" /
+    # "Überspringen" as an action of their own; ``message`` stays empty.
+    # ``question`` = the question being answered; a mismatch is refused (409), so
+    # a repeated click never answers the next question.
+    closed_answer: ClosedAnswer | None = None
+    question: str | None = Field(default=None, max_length=8000)
+
+
+class TakeBackNoRequest(BaseModel):
+    concept: str = Field(min_length=1, max_length=500)
+
+
+class TakeBackNoResponse(BaseModel):
+    """ADR-089 am. 2026-12-26 — one clicked "does not apply" taken back.
+    ``remaining`` = the requirements of that click still recorded;
+    ``asked_again`` = its question comes back later in this interview."""
+
+    concept: str
+    remaining: list[str] = Field(default_factory=list)
+    asked_again: bool = False
+    profile_updated_at: datetime | None = None
 
 
 class MergeProposalRequest(BaseModel):
@@ -120,6 +144,36 @@ class CurrentConflict(BaseModel):
     existing_value_display: str | None = None
     incoming_value_display: str | None = None
     incoming_source: str | None = None
+    #: ADR-110 (#889, additive) — the language each side is written in, on a name
+    #: dispute; null when it could not be told.
+    existing_language: Literal["de", "en"] | None = None
+    incoming_language: Literal["de", "en"] | None = None
+
+
+class SavedNames(BaseModel):
+    """ADR-110 (#889) — one name in two languages, as stored after
+    ``same_two_languages``; ``POST /api/profile/names/swap`` takes the three keys."""
+
+    section: str
+    entry_id: str
+    field: str
+    de: str
+    en: str
+    #: A wording of this answer or an earlier one that stands under neither language;
+    #: ``other_kept``: the entry holds it as a further name.
+    other: str | None = None
+    other_kept: bool = False
+
+
+class ReviewItem(BaseModel):
+    """ADR-111 (#895) — profile review only: the code-built question asked now when it
+    has a form of its own. ``language_level``: ``option_keys`` pair with ``choices``."""
+
+    kind: Literal["language_level"]
+    entry_label: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    option_keys: list[str] = Field(default_factory=list)
 
 
 class InterpretedAnswer(BaseModel):
@@ -131,7 +185,11 @@ class InterpretedAnswer(BaseModel):
     written for a typed correction. ``follow_up`` = the ONE follow-up asked
     instead (nothing written). ``verifier`` = for a merge only."""
 
-    outcome: Literal["keep_current", "take_new", "keep_both", "merge", "manual"] | None = None
+    outcome: Literal[
+        "keep_current", "take_new", "keep_both", "merge", "manual", "same_two_languages"
+    ] | None = None
+    #: ADR-110 — set with ``same_two_languages`` only.
+    saved_names: SavedNames | None = None
     corrected_value: str | None = None
     follow_up: str | None = None
     verifier: Literal["passed", "failed"] | None = None
@@ -173,6 +231,15 @@ class SessionCreateResponse(BaseModel):
     # #856 RULING M-5a (ADR-095: additive) — the first question is a gap
     # question: the "no figure" switch belongs under it.
     no_figure_allowed: bool | None = None
+    # ADR-089 am. 2026-12-26 (additive) — see SessionMessageResponse.
+    closed_answers: list[ClosedAnswer] | None = None
+    closed_answer_concepts: list[str] | None = None
+    # The requirements of the last clicked "does not apply" that can still be
+    # taken back, so the receipt is there again after a reload.
+    closed_no_open: list[str] = Field(default_factory=list)
+    # RULING F-3 — per no of ``closed_no_open`` the requirements it closed, where
+    # they are more or other than its own name.
+    closed_no_requirements: dict[str, list[str]] = Field(default_factory=dict)
     # #856 delivery finding 9 (ADR-095: additive) — a session resumed while it
     # waits on a confirmation carries that confirmation, so a reload shows the
     # confirmation card again instead of its options as editable answer ideas.
@@ -236,6 +303,7 @@ class SessionCreateResponse(BaseModel):
     # R2-8 (7) (Hazelnut build 4) — profile review only: the vault section of
     # the conflict/confirmation item this question is about (None otherwise).
     review_section: str | None = None
+    review_item: ReviewItem | None = None  # ADR-111
     # ADR-099 cl. 11 — profile review only: the dispute asked now (None when the
     # current item is a confirmation or there is none).
     current_conflict: CurrentConflict | None = None
@@ -315,6 +383,15 @@ class NoFigureRecorded(BaseModel):
     reason: str | None = None
 
 
+class ClosedAnswerRecorded(BaseModel):
+    """ADR-089 am. 2026-12-26 — what this turn's closed answer did. ``concepts``
+    = the requirements recorded as "does not apply"; empty for a skip, and for an
+    item the profile holds (then the turn asks about it first)."""
+
+    answer: ClosedAnswer
+    concepts: list[str] = Field(default_factory=list)
+
+
 class SessionMessageResponse(BaseModel):
     #: ADV-8 — the profile's ``updated_at`` right after a dispute answer
     #: wrote (a merge, or any outcome): the basis the drawer's Undo sends as
@@ -381,6 +458,7 @@ class SessionMessageResponse(BaseModel):
     addressed_gap_ids: list[str] | None = None
     # R2-8 (7) — see SessionCreateResponse.review_section.
     review_section: str | None = None
+    review_item: ReviewItem | None = None  # ADR-111
     # ADR-099 cl. 11 — see SessionCreateResponse.current_conflict; and what the
     # answer just given was read as (profile review dispute turns only).
     current_conflict: CurrentConflict | None = None
@@ -401,6 +479,16 @@ class SessionMessageResponse(BaseModel):
     # ``no_figure``, what was noted.
     no_figure_allowed: bool | None = None
     no_figure_recorded: NoFigureRecorded | None = None
+    # ADR-089 am. 2026-12-26 (additive, optional) — the closed answers the next
+    # question offers, what "does not apply" would record for it, and what this
+    # turn's closed answer did.
+    closed_answers: list[ClosedAnswer] | None = None
+    closed_answer_concepts: list[str] | None = None
+    closed_answer_recorded: ClosedAnswerRecorded | None = None
+    # RULING F-3 (additive) — a typed no that closed requirements in this turn:
+    # the same receipt as after a click, each can be taken back.
+    closed_no_open: list[str] = Field(default_factory=list)
+    closed_no_requirements: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class SessionStateResponse(BaseModel):
@@ -416,6 +504,9 @@ class SessionStateResponse(BaseModel):
     # TF-9 — the position ``current_question`` is about (agent recovery).
     current_position: QuestionPosition | None = None
     gaps_remaining: int
+    # ADR-089 am. 2026-12-26 (additive) — see SessionCreateResponse; also when complete.
+    closed_no_open: list[str] = Field(default_factory=list)
+    closed_no_requirements: dict[str, list[str]] = Field(default_factory=dict)
     completeness_score: float
     created_at: datetime
     updated_at: datetime

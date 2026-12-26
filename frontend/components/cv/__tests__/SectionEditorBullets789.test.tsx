@@ -109,6 +109,19 @@ describe("SectionEditor — position bullets (789:265)", () => {
     expect(onDiscarded).toHaveBeenCalledTimes(1);
   });
 
+  // #892: the document prints its own bullet.
+  it("a bullet marker in the text is not shown, is no unsaved change, and is not saved", async () => {
+    const { fetchMock, onUnsavedChange } = setup({ ...POSITION, content: "- Led 38 people\n• Cut scrap by 12 %\n-20 % scrap" });
+    const value = (i: number) => (screen.getByTestId(`section-bullet-${i}`) as HTMLTextAreaElement).value;
+    expect([value(0), value(1), value(2)]).toEqual(["Led 38 people", "Cut scrap by 12 %", "-20 % scrap"]);
+    expect((screen.getByTestId("section-save") as HTMLButtonElement).disabled).toBe(true);
+    expect(onUnsavedChange).not.toHaveBeenCalledWith(true);
+    fireEvent.change(screen.getByTestId("section-bullet-0"), { target: { value: "- Led 40 people" } });
+    fireEvent.click(screen.getByTestId("section-save"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(patchBody(fetchMock).content).toBe("Led 40 people\nCut scrap by 12 %\n-20 % scrap");
+  });
+
   it("introduction keeps the single textarea", () => {
     setup({ ...POSITION, section_id: "introduction", content: "Hello\nWorld" });
     expect(screen.getByTestId("section-textarea")).toBeTruthy();

@@ -31,7 +31,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, Uuid, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Uuid, text
+from sqlalchemy import false as sa_false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from applire.db.session import Base
@@ -104,6 +105,15 @@ class GapAnalysisJob(Base):
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Pointer to the produced gap_analyses row, populated when status == ready.
     result_gap_analysis_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(), nullable=True)
+    # ADR-109 cl. 1: stored by the server for a started application (true) or
+    # asked for through POST /gap-jobs (false). An automatic job is dropped once
+    # the flow has moved past the comparison.
+    automatic: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=sa_false()
+    )
+    # ADR-109 cl. 5: how often a process started it; bounds the restart recovery.
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

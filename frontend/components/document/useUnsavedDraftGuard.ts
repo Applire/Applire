@@ -30,6 +30,9 @@ import { useRouter } from "next/navigation";
 
 export type GuardedNav = { kind: "href"; href: string } | { kind: "back" };
 
+/** Sorbet release 2, F-4 — the file holds the saved text: a download asks like a way out. */
+export type DownloadNav = { kind: "download"; format: "pdf" | "docx" };
+
 const GUARD_MARK = "applireDraftGuard";
 
 /** An internal, same-tab navigation to ANOTHER page — the only clicks the guard takes. */

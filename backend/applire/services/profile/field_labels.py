@@ -35,6 +35,7 @@ FIELD_LABELS: dict[str, dict[str, str]] = {
     "degree": {"de": "Abschluss", "en": "Degree"},
     "field": {"de": "Studienfach", "en": "Field of study"},
     "grade": {"de": "Note", "en": "Grade"},
+    "bullets": {"de": "Stichpunkte", "en": "Bullets"},
     "thesis_title": {"de": "Titel der Abschlussarbeit", "en": "Thesis title"},
     "language": {"de": "Sprache", "en": "Language"},
     "level": {"de": "Niveau", "en": "Level"},

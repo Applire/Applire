@@ -22,6 +22,7 @@ export type PageOverflowCutKind =
   | "off_job_skills"
   | "repeated_industry"
   | "oldest_certification"
+  | "education_bullets"
   | "oldest_education"
   // U-6: an old role (ended > 15 years ago) keeps title/company/dates only.
   | "old_role_bullets";
@@ -77,6 +78,7 @@ const KIND_KEYS: Record<PageOverflowCutKind, string> = {
   off_job_skills: "pageOverflowKindOffJobSkills",
   repeated_industry: "pageOverflowKindRepeatedIndustry",
   oldest_certification: "pageOverflowKindOldestCertification",
+  education_bullets: "pageOverflowKindEducationBullets",
   oldest_education: "pageOverflowKindOldestEducation",
   old_role_bullets: "pageOverflowKindOldRoleBullets",
 };

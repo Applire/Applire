@@ -45,11 +45,11 @@ describe("R2-5 — the final-check card in the user's words", () => {
     expect(text).toContain("Unsere Schlussprüfung hatte 2 Hinweise, die wir nach der letzten Änderung nicht erneut prüfen konnten");
     expect(text).toContain("Weberit Kunststofftechnik GmbH: Das MES-Projekt steht doppelt.");
     expect(text).toContain("Im fertigen Lebenslauf außerdem offen:");
-    expect(text).toContain("„Supply Chain“ belegt Dein Profil, im Lebenslauf fehlt es.");
+    expect(text).toContain("„Supply Chain“ belegt dein Profil, im Lebenslauf fehlt es.");
     // 790:73: the instrument knows "not a skill in the profile", never "not backed" —
     // the Oracle grounds Marcus's "Verpackungsindustrie" on a responsibility line.
     expect(text).toContain(
-      "„Verpackungsindustrie“ steht in der Skill-Liste, ist in Deinem Profil aber keine Fähigkeit. Belegt Dein Profil es, gehört es in den Stichpunkt mit dem Beleg.",
+      "„Verpackungsindustrie“ steht in der Skill-Liste, ist in deinem Profil aber keine Fähigkeit. Belegt dein Profil es, gehört es in den Stichpunkt mit dem Beleg.",
     );
     expect(text).not.toContain("belegt es aber nicht");
     expect(text).toContain("Bei Weberit Kunststofftechnik GmbH stehen mehr Stichpunkte als vorgesehen.");

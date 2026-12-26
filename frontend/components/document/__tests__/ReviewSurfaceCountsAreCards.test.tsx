@@ -9,7 +9,7 @@
  * that never said WHAT was missing (Felix, Priya). Now the card names it.
  */
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactElement } from "react";
 import en from "@/messages/en.json";
@@ -27,6 +27,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 
 import { ReviewSurface, type ReviewSurfaceProps } from "../ReviewSurface";
 import type { ATSReport } from "@/lib/ats-report";
+import { stepKindsInOrder } from "./review-steps-helpers";
 
 function withIntl(ui: ReactElement, locale: "en" | "de" = "en") {
   return <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>{ui}</NextIntlClientProvider>;
@@ -57,20 +58,30 @@ describe("789:259 — the card position and the headline are one number", () => 
   it("one question + one counted page card: 2 points, and the card says 1 OF 2", () => {
     render(withIntl(<ReviewSurface {...BASE} extraCards={[{ key: "signature", counted: true, node: <div>sig</div> }]} />));
     expect(verdictCount()).toBe(2);
-    expect(screen.getByTestId("review-card-position").textContent).toMatch(/^1 OF 2/);
+    // #892: no "1 OF 2" any more — the two counted cards are two steps, the page's card the second.
+    expect(screen.queryByTestId("review-card-position")).toBeNull();
+    expect(stepKindsInOrder()).toEqual(["question", "extra"]);
+    expect(screen.getByTestId("review-extra-signature").hidden).toBe(true);
+    fireEvent.click(screen.getByTestId("review-step-next"));
+    expect(screen.getByTestId("review-extra-signature").hidden).toBe(false);
+    expect(screen.getByTestId("review-extra-signature").dataset.counted).toBe("true");
   });
 
   it("an uncounted page card adds to neither", () => {
     render(withIntl(<ReviewSurface {...BASE} extraCards={[{ key: "info", counted: false, node: <div>i</div> }]} />));
     expect(verdictCount()).toBe(1);
-    expect(screen.getByTestId("review-card-position").textContent).toMatch(/^1 OF 1/);
+    // One step only (the uncounted card is no step): nothing to walk to, and it is shown beside it.
+    expect(screen.queryByTestId("review-step-next")).toBeNull();
+    expect(screen.getByTestId("review-extra-info").dataset.counted).toBe("false");
+    expect(screen.getByTestId("review-extra-info").hidden).toBe(false);
   });
 
   it("an employer-sentence row (#803, uncounted) shows no position", () => {
     const report = { ...ats(["Verbundverpackungen"]) } as ATSReport;
     (report.keywords as Record<string, unknown>).present_unsupported_employer_sentence = ["Verbundverpackungen"];
     render(withIntl(<ReviewSurface {...BASE} atsReport={report} />));
-    expect(screen.getByTestId("review-card-position").textContent).not.toMatch(/OF/);
+    expect(screen.queryByTestId("review-card-position")).toBeNull();
+    expect(screen.getByTestId("review-verdict").textContent ?? "").not.toMatch(/\d|von|of/i);
   });
 });
 

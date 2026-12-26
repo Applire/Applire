@@ -530,11 +530,21 @@ def build_vault_index(profile: MasterProfileData | dict[str, Any]) -> VaultIndex
         span = " – ".join(x for x in (e.start_date, e.end_date) if x)
         if span:
             _add(f"education[{i}].dates", span)
+        # ADR-111 — what the entry states beyond its degree is evidence like a
+        # position's bullet; ADR-110 — so is each recorded wording of its names.
+        _add(f"education[{i}].thesis_title", e.thesis_title)
+        for j, b in enumerate(e.bullets):
+            _add(f"education[{i}].bullets[{j}]", b)
+        for name, pair in e.names_by_language.items():
+            for lang, wording in pair.items():
+                _add(f"education[{i}].names_by_language.{name}.{lang}", wording)
 
     for i, c in enumerate(p.certifications):
         _add(f"certifications[{i}]", " ".join(x for x in (c.name, c.issuing_organization or "") if x))
         if c.date_obtained:
             _add(f"certifications[{i}].dates", str(c.date_obtained))
+        for lang, wording in (c.names_by_language.get("name") or {}).items():
+            _add(f"certifications[{i}].names_by_language.name.{lang}", wording)
 
     for i, lang in enumerate(p.languages):
         _add(f"languages[{i}]", f"{lang.language} {lang.level or ''}")
@@ -652,9 +662,13 @@ def build_vault_index(profile: MasterProfileData | dict[str, Any]) -> VaultIndex
     for i, c in enumerate(p.certifications):
         if (c.name or "").strip():
             credential_entries.append((f"certifications[{i}].name", c.name.strip()))
+        for lang, wording in (c.names_by_language.get("name") or {}).items():
+            credential_entries.append((f"certifications[{i}].names_by_language.name.{lang}", wording))
     for i, e in enumerate(p.education):
         if (e.degree or "").strip():
             credential_entries.append((f"education[{i}].degree", e.degree.strip()))
+        for lang, wording in (e.names_by_language.get("degree") or {}).items():
+            credential_entries.append((f"education[{i}].names_by_language.degree.{lang}", wording))
         for j, alias in enumerate(e.degree_aliases or []):
             if isinstance(alias, str) and alias.strip():
                 credential_entries.append((f"education[{i}].degree_aliases[{j}]", alias.strip()))

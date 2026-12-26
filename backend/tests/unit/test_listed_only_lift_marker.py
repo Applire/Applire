@@ -3,6 +3,10 @@
 
 """787:L11 — founder ruling V-1 = B (Hazelnut build 2, 2026-10-20).
 
+Since 2026-12-25 (issue 859) the re-check lifts only on a LISTED item (a skill or its
+second name, a certificate, a technology) equal to the requirement; a word in a sentence
+lifts nothing.
+
 A bare skills-list entry still lifts an open gap to claimable (the gap counts the
 user sees do not change), but the lifted row carries what backs it:
 ``narrative_backed`` is re-stamped at the lift seam, and the writers' KEYWORD
@@ -95,12 +99,13 @@ def test_a_pre_260_row_without_the_key_gets_no_marker():
     assert LISTED_ONLY_MARKER not in render_ledger_prompt_block([row])
 
 
-def test_a_lift_on_a_summary_sentence_is_not_listed_only():
-    """The summary is excluded from #260's narrative corpus, but it IS a sentence
-    of the candidate's — the row is not a bare list entry (V-1b)."""
+def test_a_summary_sentence_naming_the_term_lifts_nothing():
+    """The summary is a sentence of the candidate's, not a list entry. Before 2026-12-25
+    (issue 859) it lifted the row and the row was not listed-only (V-1b). Now no sentence
+    lifts a row: the lift is the identity of a listed item with the requirement, so a
+    summary alone leaves the row a gap and nothing is marked."""
     vault = {"professional_summary": {"de": "Erfahrene Plattform-Ingenieurin mit Kubernetes im Tagesbetrieb."}}
     out, changed = reevaluate_gap_ledger_against_vault([_gap("Kubernetes")], vault)
-    assert changed and out[0]["claimable"] is True
-    assert out[0]["narrative_backed"] is False
-    assert out[0]["listed_only"] is False
+    assert not changed
+    assert out[0]["claimable"] is False and out[0]["status"] == "gap"
     assert LISTED_ONLY_MARKER not in render_ledger_prompt_block(out)

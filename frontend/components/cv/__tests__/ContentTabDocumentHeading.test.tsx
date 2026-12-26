@@ -85,7 +85,7 @@ describe("ContentTab — the section is named as the document names it (TF-9)", 
     const t = (key: string, values?: Record<string, string>) => `${key}:${values?.name ?? ""}`;
     expect(
       sectionDisplayLabel({ section_id: "position::1", label: "Lead — Weberit", heading: "Profile" }, t),
-    ).toBe("Lead — Weberit");
+    ).toBe("Lead, Weberit");
     expect(sectionDisplayLabel({ section_id: "introduction", label: "Introduction", heading: "Profile" }, t)).toBe(
       "Profile",
     );

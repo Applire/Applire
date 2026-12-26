@@ -188,7 +188,12 @@ def _evidence_norm(profile: dict[str, Any]) -> str:
             parts.append(str(entry["name"]))
     for entry in profile.get("education") or []:
         if isinstance(entry, dict):
-            parts.extend(str(v) for v in (entry.get("degree"), entry.get("field")) if v)
+            parts.extend(
+                str(v) for v in (
+                    entry.get("degree"), entry.get("field"), entry.get("thesis_title"),
+                    *(entry.get("bullets") or []),
+                ) if v
+            )
     return _norm("\n".join(parts))
 
 

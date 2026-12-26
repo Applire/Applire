@@ -62,8 +62,9 @@ from applire.providers.llm.base import LLMProvider
 # longer imported here: the interview's last three hand-rolled vault writes (the
 # skill confirmation, the probe flag, the denial escalation) are typed acts
 # through `commit_ops` now, and the trail is invariant 3's, not this module's.
-from applire.schemas.profile import MasterProfileData, render_localized_confirmation
+from applire.schemas.profile import MasterProfileData, MasterProfileResponse, render_localized_confirmation
 from applire.schemas.session import (
+    ClosedAnswerRecorded,
     ClusterCoverage,
     ConfirmationPrompt,
     ConflictSummary,
@@ -72,6 +73,8 @@ from applire.schemas.session import (
     OtherFactsResponse,
     InterviewState,
     QuestionPosition,
+    ReviewItem,
+    SavedNames,
     SessionCreateRequest,
     SessionCreateResponse,
     NoFigureRecorded,
@@ -86,6 +89,7 @@ from applire.services.gap_coverage import AnswerScope
 from applire.services.interview import no_example as no_example_follow_up
 from applire.services.interview import refusal_reask
 from applire.services.profile.reconcile import no_figure as no_figure_items
+from applire.services.interview import closed_answer_undo, closed_answers
 from applire.services.interview.budget import answered_question_count, derive_hard_ceiling
 from applire.services.interview.question_position import (
     bound_position,
@@ -93,10 +97,6 @@ from applire.services.interview.question_position import (
     written_entity_ids,
 )
 from applire.services.interview.signals import is_termination_signal
-from applire.services.profile.reconcile.stance import (
-    denial_release_corpus,
-    is_denied_concept,
-)
 from applire.services.choice_grounding import (
     answer_is_offered_opening,
     choice_presentation,
@@ -112,7 +112,6 @@ from applire.services.interview.sufficiency import (
 )
 from applire.services.keyword_ledger import (
     assert_claimable_backed,
-    reevaluate_gap_ledger_against_vault,
     upgrade_ledger_for_concepts,
 )
 from applire.services.interview.scope_question import (
@@ -141,6 +140,7 @@ from applire.services.interview_graph import (
     gap_detector_mode_b,
     gap_display_label,
     interpret_conflict_answer,
+    outcome_of_choice,
     interpret_gate_answer,
     is_confirmation_cluster,
     is_conflict_cluster,
@@ -234,6 +234,7 @@ def _profile_source_text(profile: dict | None) -> str:
     for e in p.get("education") or []:
         if isinstance(e, dict):
             parts.extend(str(e.get(k) or "") for k in ("degree", "field_of_study", "description"))
+            parts.extend(str(x) for x in (e.get("bullets") or []) if x)
     for pr in p.get("projects") or []:
         if isinstance(pr, dict):
             parts.append(str(pr.get("description") or ""))
@@ -345,7 +346,7 @@ async def _ask_or_complete_at(
 ) -> SessionMessageResponse:
     """Position the session at ``next_index`` and emit its question (gate-aware)
     or complete when no gaps remain. Used after a gate is resolved."""
-    skipped = set(state.get("skipped_gaps", []))
+    skipped = closed_answer_undo.not_asked(state)
     next_index = _next_valid_index(state["critical_gaps"], next_index, skipped)
     state["current_gap_index"] = next_index
     gaps_remaining = _count_remaining(state["critical_gaps"], next_index, skipped)
@@ -397,6 +398,7 @@ async def _ask_or_complete_at(
         current_gap_id=_current_gap_id(state),
         addressed_gap_ids=list(state.get("addressed_gaps", [])),
         review_section=_review_item_section(state, _current_gap_id(state)),
+        review_item=_review_item(state, _current_gap_id(state)),
     )
 
 
@@ -426,7 +428,7 @@ async def _handle_gate_answer(
         record.updated_at = datetime.now(timezone.utc)
         await db.commit()
         gaps_remaining = _count_remaining(
-            state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+            state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
         )
         return SessionMessageResponse(
             complete=False, question=question, gaps_remaining=gaps_remaining, choices=choices,
@@ -504,6 +506,26 @@ def _current_conflict(state: InterviewState) -> CurrentConflict | None:
         existing_value_display=entry.get("existing_value_display"),
         incoming_value_display=entry.get("incoming_value_display"),
         incoming_source=entry.get("source"),
+        existing_language=(entry.get("languages") or {}).get("existing"),
+        incoming_language=(entry.get("languages") or {}).get("incoming"),
+    )
+
+
+def _review_item(state: InterviewState, cluster_id: str | None) -> ReviewItem | None:
+    """ADR-111 — which code-built question the review asks now, for a reader that
+    renders it in its own form; only the kinds that have one."""
+    from applire.services.profile import language_hint
+
+    entry = _confirmation_entry(state, cluster_id) if cluster_id else None
+    if entry is None or not language_hint.is_code_built(entry):
+        return None
+    context = entry.get("context") or {}
+    return ReviewItem(
+        kind=language_hint.KIND,
+        entry_label=context.get("entry_label"),
+        start_date=context.get("start_date"),
+        end_date=context.get("end_date"),
+        option_keys=list(entry.get("option_keys") or []),
     )
 
 
@@ -553,11 +575,28 @@ def _is_denial_check(entry: dict) -> bool:
     )
 
 
+def _names_no_closed_option(entry: dict, chosen: str) -> bool:
+    """A question whose buttons alone answer it (GB-22 family 9, ADR-111 family 10),
+    answered with something else."""
+    from applire.services.profile import language_hint
+
+    if language_hint.is_code_built(entry):
+        return language_hint.chosen_level(entry, chosen) is None
+    return _is_denial_check(entry) and (
+        resolve_option_key(entry, chosen) not in _denial_check.OPTION_KEYS
+    )
+
+
 def _denial_check_spends_reask(entry: dict) -> bool:
     """True once a denial check was re-asked already (the second non-button
     answer leaves it open); marks the entry re-asked otherwise. Only family 9
     has the one-re-ask bound; every other family keeps #730's re-ask."""
-    if not _is_denial_check(entry):
+    from applire.services.profile import language_hint
+
+    if (
+        not _is_denial_check(entry) and not language_hint.is_code_built(entry)
+        and not _entity_answer.is_entity_ask(entry)
+    ):
         return False
     if entry.get("reasked"):
         return True
@@ -581,11 +620,37 @@ async def _resolve_confirmation_safely(
     from applire.services.profile import resolve_confirmation  # lazy: avoid cycle
 
     try:
-        await resolve_confirmation(confirmation_id, chosen_option, db, user_id=user_id)
+        await resolve_confirmation(confirmation_id, chosen_option, db, user_id=user_id, written=True)
     except LookupError:
         # Idempotent on resume: the confirmation is already gone from pending, so
         # advancing past it is correct.
         pass
+
+
+async def answer_parked_confirmation(
+    confirmation_id: str, chosen: str, db: AsyncSession, *, user_id: uuid.UUID
+) -> MasterProfileResponse:
+    """The profile page's door: the same write as in the review, then the close.
+
+    Raises ``LookupError`` (no such open question) and ``ConfirmationAnswerUnmatched``
+    (nothing written, the question stays open)."""
+    from applire.services.profile import _get_latest, resolve_confirmation  # lazy: avoid cycle
+
+    profile_record = await _get_latest(db, user_id)
+    entry = next(
+        (c for c in (await _open_confirmations(profile_record) if profile_record else [])
+         if c["confirmation_id"] == confirmation_id), None,
+    )
+    if entry is None:
+        raise LookupError(f"Confirmation '{confirmation_id}' not found")
+    context = entry.get("context") or {}
+    if context.get("incoming_skill") or _entity_answer.is_entity_ask(entry):
+        await _apply_interview_confirmation(
+            db, profile_record, context, chosen, session_id=f"profile-page:{confirmation_id}",
+            option_key=resolve_option_key(entry, chosen),
+            keyed=bool(entry.get("option_keys")), pending_conf=entry,
+        )
+    return await resolve_confirmation(confirmation_id, chosen, db, user_id=user_id, written=True)
 
 
 async def _merge_placement_answer(
@@ -659,13 +724,14 @@ async def _handle_confirmation_answer(
         record.updated_at = datetime.now(timezone.utc)
         await db.commit()
         gaps_remaining = _count_remaining(
-            state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+            state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
         )
         return SessionMessageResponse(
             complete=False, question=question, gaps_remaining=gaps_remaining, choices=options,
             current_gap_id=_current_gap_id(state),
             addressed_gap_ids=list(state.get("addressed_gaps", [])),
             review_section=_review_item_section(state, _current_gap_id(state)),
+            review_item=_review_item(state, _current_gap_id(state)),
         )
 
     # Adversarial finding (2026-09-09, WP-adv-vault) — founder ruling V-5's
@@ -686,9 +752,7 @@ async def _handle_confirmation_answer(
     # (`_open_confirmations` / `build_confirmation_clusters`, fixed alongside
     # this), so the same deterministic turn V-5 built can run here too.
     context = confirmation_entry.get("context") or {}
-    if _is_denial_check(confirmation_entry) and (
-        resolve_option_key(confirmation_entry, chosen) not in _denial_check.OPTION_KEYS
-    ):
+    if _names_no_closed_option(confirmation_entry, chosen):
         # GB-22 (closed-forms rule) — neither button: re-asked once; a second
         # such answer leaves the question open (the resolve writes nothing for
         # it) and the review moves on.
@@ -704,17 +768,29 @@ async def _handle_confirmation_answer(
     review_merge_lang = await get_conversation_language(
         db, job_id=state.get("job_id"), user_id=record.user_id
     )
+    left_open = False
     if await _merge_placement_answer(
         db, record, state, provider, confirmation_entry, chosen, review_merge_lang
     ) is not None:
         pass  # MD-SG15 — the placement ask's reply was merged; the resolve records it.
-    elif context.get("section") in _ENGAGEMENT_OPS:
+    elif _entity_answer.is_entity_ask(confirmation_entry):
         profile_record = await _load_profile(state["profile_id"], db)
-        await _apply_engagement_confirmation(
-            db, profile_record, context, chosen,
-            session_id=str(record.id),
-            option_key=resolve_option_key(confirmation_entry, chosen),
-        )
+        try:
+            await _apply_interview_confirmation(
+                db, profile_record, context, chosen,
+                session_id=str(record.id),
+                option_key=resolve_option_key(confirmation_entry, chosen),
+                keyed=bool(confirmation_entry.get("option_keys")),
+                pending_conf=confirmation_entry,
+            )
+        except ConfirmationAnswerUnmatched as exc:
+            if not _denial_check_spends_reask(confirmation_entry):
+                review_q, review_options = render_confirmation(confirmation_entry, review_merge_lang)
+                return await _re_ask_unmatched_confirmation(
+                    record, state, db, current_idx, confirmation_entry,
+                    review_q, review_options, review_merge_lang, not_saved=isinstance(exc, ConfirmationNotWritten),
+                )
+            left_open = True  # asked twice: it stays on the profile card
     elif context.get("incoming_skill") and resolve_skill_decision(
         confirmation_entry, chosen
     ) is not None:
@@ -760,9 +836,10 @@ async def _handle_confirmation_answer(
     ),
         )
 
-    await _resolve_confirmation_safely(
-        db, confirmation_entry["confirmation_id"], chosen, user_id=record.user_id
-    )
+    if not left_open:
+        await _resolve_confirmation_safely(
+            db, confirmation_entry["confirmation_id"], chosen, user_id=record.user_id
+        )
 
     current_gap = state["critical_gaps"][current_idx]
     state["addressed_gaps"] = state.get("addressed_gaps", []) + [current_gap]
@@ -783,7 +860,9 @@ async def _handle_confirmation_answer(
 from applire.services.profile.reconcile.confirmations import (  # noqa: E402
     SKILL_OPTION_KEYS as _SKILL_OPTION_KEYS,
     match_skill_decision_text as match_skill_decision_text,
+    render_answer_not_saved_hint as render_answer_not_saved_hint,
     render_unmatched_answer_hint as render_unmatched_answer_hint,
+    resolve_entity_decision as resolve_entity_decision,
     resolve_option_key as resolve_option_key,
     resolve_skill_decision as resolve_skill_decision,
 )
@@ -852,24 +931,21 @@ def _skill_confirmation_decision(
     return match_skill_decision_text(chosen)
 
 
-#: The three engagement families whose near-dupe confirmation the candidate can
-#: now resolve deterministically (founder ruling V-5). Keyed by the `section`
-#: the builders put on the confirmation's context.
-_ENGAGEMENT_OPS = {
-    "work_experience": "UpsertWork",
-    "projects": "UpsertProject",
-    "volunteer_activities": "UpsertVolunteer",
-}
+from applire.services.profile.reconcile import entity_answer as _entity_answer  # noqa: E402
+
+
+class ConfirmationNotWritten(ConfirmationAnswerUnmatched):
+    """An offered answer that could not be written (ADR-063 am. 2026-12-25). Raised
+    before any write: the question stays open and the person is told."""
 
 
 async def _apply_engagement_confirmation(
     db: AsyncSession,
     profile_record: MasterProfile,
-    context: dict,
+    pending_conf: dict,
     chosen: str,
     *,
     session_id: str,
-    option_key: str | None = None,
 ) -> bool:
     """Write the entity the candidate just confirmed (founder ruling V-5).
 
@@ -890,23 +966,37 @@ async def _apply_engagement_confirmation(
     ref, so they land on whichever entity results. That is what the carrier was
     written for in the first place; it just never had a reader.
 
-    Returns whether anything was applied. `grounding=None`: the candidate
+    Returns whether anything was applied; raises ``ConfirmationAnswerUnmatched``,
+    before any write, when the answer is none of the offered options.
+    `grounding=None`: the candidate
     answering their own question is a direct act (§7.4). **Flush, not commit** —
     the caller owns the transaction.
     """
+    context = pending_conf.get("context") or {}
     section = context.get("section")
     incoming = context.get("incoming")
-    if section not in _ENGAGEMENT_OPS or not isinstance(incoming, dict):
+    if not _entity_answer.is_entity_ask(pending_conf):
         return False
+    option_key = resolve_entity_decision(pending_conf, chosen)
+    if option_key is None:
+        raise ConfirmationAnswerUnmatched(section)
 
     from applire.services.profile.commit import CommitProvenance, commit_ops
     from applire.services.profile.reconcile.apply import UserConfirmedEngagement
     from applire.services.profile.reconcile import ops as _ops
 
-    op_cls = getattr(_ops, _ENGAGEMENT_OPS[section])
+    op_cls = _entity_answer.EXECUTORS[section].op_cls
+    carried = context.get("pending_bullets") or {}
+    if not isinstance(carried, dict):
+        carried = {}
     payload = {k: v for k, v in incoming.items() if k != "op"}
-    ref = str(payload.get("ref") or "confirmed-1")
-    payload["ref"] = ref
+    if section in _entity_answer.REF_SECTIONS:
+        payload["ref"] = str(payload.get("ref") or "confirmed-1")
+    elif section == "education":  # one list, no split; the op carries it itself
+        payload["bullets"] = [
+            *(payload.get("bullets") or []),
+            *(b for f in ("responsibilities", "achievements") for b in carried.get(f) or []),
+        ]
     try:
         entity_op = op_cls(**payload)
     except Exception:  # noqa: BLE001 — a parked op from an older release
@@ -916,13 +1006,21 @@ async def _apply_engagement_confirmation(
         )
         return False
 
-    decision = "merge" if _engagement_decision(chosen, option_key) == "merge" else "distinct"
-    existing_ids = [i for i in (context.get("existing_ids") or []) if i]
-    target_id = existing_ids[0] if (decision == "merge" and existing_ids) else None
+    decision, target_id = "merge" if _entity_answer.is_merge(option_key) else "distinct", None
+    if decision == "merge":
+        determined, target_id = _entity_answer.merge_target(
+            context, option_key, MasterProfileData.model_validate(profile_record.profile_json)
+        )
+        if not determined:
+            logger.warning(
+                "interview: a merge answer over several listed %s entries names none of "
+                "them; not applied, the question stays open", label(section),
+            )
+            return False
+    ref = _entity_answer.waiver_ref(entity_op)
 
     batch: list = [entity_op]
-    carried = context.get("pending_bullets") or {}
-    if isinstance(carried, dict) and any(carried.values()):
+    if section in _entity_answer.REF_SECTIONS and any(carried.values()):
         batch.append(
             _ops.AddBullets(
                 target=ref,
@@ -950,23 +1048,6 @@ async def _apply_engagement_confirmation(
         ),
     )
     return True
-
-
-def _engagement_decision(chosen: str, option_key: str | None) -> str:
-    """`"merge"` or `"distinct"` for an engagement confirmation (#669 + V-5).
-
-    The stable key decides when present — the whole point of #669. The English
-    substring fallback is the same back-compat path the skill arm keeps, for
-    confirmations persisted before the key existed, and it fails toward
-    `"distinct"`: creating a duplicate the candidate can merge later is
-    recoverable; folding two real positions into one is not.
-    """
-    if option_key in ("merge", "distinct"):
-        return option_key
-    c = (chosen or "").strip().lower()
-    if "same" in c or "merge" in c or "zusammen" in c or "dieselbe" in c or "dasselbe" in c:
-        return "merge"
-    return "distinct"
 
 
 async def _apply_interview_confirmation(
@@ -1041,16 +1122,15 @@ async def _apply_interview_confirmation(
         # was recorded, and the station, the project or the volunteering — plus
         # any bullets carried onto `context["pending_bullets"]` — were never
         # written. Reproduced in `test_confirmation_carried_bullets_are_lost`.
-        applied = await _apply_engagement_confirmation(
-            db, profile_record, context, chosen,
-            session_id=session_id, option_key=option_key,
-        )
-        if applied:
+        ask = pending_conf or {"context": context}
+        if not _entity_answer.is_entity_ask(ask):
+            # A model-asked question that carries no entry: nothing to write.
+            return False
+        if await _apply_engagement_confirmation(
+            db, profile_record, ask, chosen, session_id=session_id,
+        ):
             return True
-        # Still unresolvable (a shape with no `incoming`, a section outside the
-        # three engagement families): advancing remains the honest exit, and the
-        # applier's WARNING is what makes it diagnosable.
-        return False
+        raise ConfirmationNotWritten(context.get("section"))
 
     decision = _skill_confirmation_decision(
         chosen, option_key, keyed=keyed, pending_conf=pending_conf
@@ -1160,7 +1240,7 @@ async def _ask_queued_confirmation(
     record.updated_at = datetime.now(timezone.utc)
     await db.commit()
     gaps_remaining = _count_remaining(
-        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+        state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
     )
     return SessionMessageResponse(
         complete=False,
@@ -1259,6 +1339,8 @@ async def _re_ask_unmatched_confirmation(
     question: str,
     options: list[str],
     lang: str,
+    *,
+    not_saved: bool = False,
 ) -> SessionMessageResponse:
     """Re-ask a confirmation whose answer named none of its options (#730,
     ADR-063 amended 2026-09-20). Shared by BOTH resolution doors.
@@ -1276,7 +1358,7 @@ async def _re_ask_unmatched_confirmation(
     agent with rendered strings only, which is the shape #730's answer came out
     of (ADR-063 door parity).
     """
-    hint = render_unmatched_answer_hint(lang)
+    hint = render_answer_not_saved_hint(lang) if not_saved else render_unmatched_answer_hint(lang)
     prompt = f"{hint}\n\n{question}"
     state["current_question"] = prompt
     state["current_choices"] = list(options)
@@ -1285,7 +1367,7 @@ async def _re_ask_unmatched_confirmation(
     record.updated_at = datetime.now(timezone.utc)
     await db.commit()
     gaps_remaining = _count_remaining(
-        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+        state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
     )
     return SessionMessageResponse(
         complete=False,
@@ -1303,6 +1385,15 @@ async def _re_ask_unmatched_confirmation(
         current_gap_id=_current_gap_id(state),
         addressed_gap_ids=list(state.get("addressed_gaps", [])),
     )
+
+
+def _denied_names(profile_record: MasterProfile) -> dict[str, str]:
+    """The recorded nos, normalised name -> name as stored."""
+    meta = (profile_record.profile_json or {}).get("metadata") or {}
+    return {
+        ats_norm(str(d["concept"])): str(d["concept"])
+        for d in meta.get("denied_concepts") or [] if isinstance(d, dict) and d.get("concept")
+    }
 
 
 async def _handle_interview_confirmation_answer(
@@ -1333,7 +1424,7 @@ async def _handle_interview_confirmation_answer(
         record.updated_at = datetime.now(timezone.utc)
         await db.commit()
         gaps_remaining = _count_remaining(
-            state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+            state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
         )
         return SessionMessageResponse(
             complete=False, question=question, gaps_remaining=gaps_remaining,
@@ -1343,6 +1434,8 @@ async def _handle_interview_confirmation_answer(
         )
 
     profile_record = await _load_profile(state["profile_id"], db)
+    noted_before = _denied_names(profile_record)
+    ledger_before = await closed_answer_undo.ledger_now(db, state)
     try:
         applied = await _apply_interview_confirmation(
             db, profile_record, context, chosen, session_id=str(record.id),
@@ -1350,7 +1443,7 @@ async def _handle_interview_confirmation_answer(
             keyed=bool(pending_conf.get("option_keys")),
             pending_conf=pending_conf,
         )
-    except ConfirmationAnswerUnmatched:
+    except ConfirmationAnswerUnmatched as exc:
         # #730 — nothing was written and the ask is NOT spent: the park stays
         # open, `questions_asked` does not advance (a re-ask is not a new
         # question, exactly as on the empty-answer path above) and the same
@@ -1360,7 +1453,8 @@ async def _handle_interview_confirmation_answer(
         # card) and the interview moves on.
         if not _denial_check_spends_reask(pending_conf):
             return await _re_ask_unmatched_confirmation(
-                record, state, db, current_idx, pending_conf, question, options, lang
+                record, state, db, current_idx, pending_conf, question, options, lang,
+                not_saved=isinstance(exc, ConfirmationNotWritten),
             )
         applied = False
         left_open = True
@@ -1395,6 +1489,20 @@ async def _handle_interview_confirmation_answer(
     confirmation_id = pending_conf.get("confirmation_id")
     if confirmation_id and not left_open:
         await _resolve_confirmation_safely(db, confirmation_id, chosen, user_id=record.user_id)
+
+    # RULING RP-1: a no this answer stored ("Nein, trifft nicht zu" to a denial check)
+    # closes what it names now and stands in the receipt, like any other no.
+    profile_record = await _load_profile(state["profile_id"], db)
+    new_nos = [c for k, c in _denied_names(profile_record).items() if k not in noted_before]
+    if new_nos:
+        asked = state["critical_gaps"][current_idx]
+        await closed_answer_undo.remember(
+            db, record, state, gap=asked, concepts=new_nos, question="", typed=True,
+            ledger=ledger_before)
+        await _record_denials_on_ledger(state, asked, chosen, db, new_nos=new_nos)
+        await closed_answer_undo.settle_topics(
+            db, state, gap=asked, profile_json=profile_record.profile_json)
+        _TYPED_NO.set(True)
 
     # Consume the pending confirmation AND the one-shot flag — the loop is closed.
     state.pop("pending_interview_confirmation", None)
@@ -1578,6 +1686,7 @@ async def _resolve_conflict_safely(
     value: object = None,
     *,
     user_id: uuid.UUID | None = None,
+    languages: dict | None = None,
 ) -> str | None:
     """Apply the user's correction, tolerating an already-resolved conflict.
     Returns the resolution actually written, None when the dispute was
@@ -1585,7 +1694,9 @@ async def _resolve_conflict_safely(
     from applire.services.profile import last_applied_resolution, resolve_conflict  # lazy: avoid import cycle
 
     try:
-        await resolve_conflict(conflict_id, resolution, value, db, user_id=user_id)
+        await resolve_conflict(
+            conflict_id, resolution, value, db, user_id=user_id, languages=languages
+        )
     except LookupError:
         # Idempotent on resume: the conflict is already gone from pending, so
         # advancing past it is correct.
@@ -1603,6 +1714,13 @@ _OUTCOME_FOR_RESOLUTION = {
     "both": "keep_both",
     "merge": "merge",
     "manual": "manual",
+    "same": "same_two_languages",
+}
+
+
+#: "merge" is absent: it needs a sentence the person confirms.
+_RESOLUTION_FOR_OUTCOME = {
+    "keep_current": "existing", "take_new": "incoming", "keep_both": "both", "same_two_languages": "same",
 }
 
 
@@ -1649,7 +1767,7 @@ async def _handle_conflict_answer(
                 raise OutcomeNotOffered()
             resolution, value = "merge", merged_text.strip()  # type: ignore[union-attr]
         elif outcome in outcomes:
-            resolution = {"keep_current": "existing", "take_new": "incoming", "keep_both": "both"}[outcome]
+            resolution = _RESOLUTION_FOR_OUTCOME[outcome]
         else:
             raise OutcomeNotOffered()
     else:
@@ -1659,6 +1777,8 @@ async def _handle_conflict_answer(
         # person's correction, ``manual``); anything else is the one re-ask,
         # nothing written; a second such reply → ``outcome_required``.
         size_dispute = conflict_entry.get("field") in _NUMBER_DECIDES_FIELDS
+        # K-1 — the offered text of any outcome is that outcome, no model.
+        picked = outcome_of_choice(message, conflict_entry.get("choices"), outcomes)
         decision, typed = "unclear", None
         if size_dispute:
             from applire.services.interview_graph import read_size_reply
@@ -1681,7 +1801,9 @@ async def _handle_conflict_answer(
                 choices=conflict_entry.get("choices"),
                 field=conflict_entry.get("field"),
             )
-        if decision in ("existing", "incoming"):
+        if picked in _RESOLUTION_FOR_OUTCOME:
+            resolution = _RESOLUTION_FOR_OUTCOME[picked]
+        elif decision in ("existing", "incoming"):
             resolution = decision
         elif decision == "manual":
             resolution, value = "manual", typed
@@ -1697,7 +1819,7 @@ async def _handle_conflict_answer(
 
             # MD-G22 — no model reads a size reply (it wrote the stale or the
             # negated number: NF-17); the re-ask is the existing follow-up.
-            reading = ReplyReading() if size_dispute else await interpret_reply(
+            reading = ReplyReading() if size_dispute or picked == "merge" else await interpret_reply(
                 provider,
                 reply=message,
                 entry_label=conflict_entry.get("entity_label"),
@@ -1708,10 +1830,7 @@ async def _handle_conflict_answer(
                 lang=lang,
             )
             if reading.outcome is not None:
-                resolution = {
-                    "keep_current": "existing", "take_new": "incoming",
-                    "keep_both": "both", "merge": None,
-                }.get(reading.outcome)
+                resolution = _RESOLUTION_FOR_OUTCOME.get(reading.outcome)
                 if resolution is None:
                     # "combine them" typed: a merge needs a sentence the
                     # candidate confirms — ask through the follow-up.
@@ -1738,7 +1857,7 @@ async def _handle_conflict_answer(
                 record.updated_at = datetime.now(timezone.utc)
                 await db.commit()
                 gaps_remaining = _count_remaining(
-                    state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+                    state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
                 )
                 return SessionMessageResponse(
                     complete=False, question=question, gaps_remaining=gaps_remaining,
@@ -1746,11 +1865,14 @@ async def _handle_conflict_answer(
                     current_gap_id=_current_gap_id(state),
                     addressed_gap_ids=list(state.get("addressed_gaps", [])),
                     review_section=_review_item_section(state, _current_gap_id(state)),
+                    review_item=_review_item(state, _current_gap_id(state)),
                     interpreted=InterpretedAnswer(follow_up=follow_up),
                 )
 
+    before = await _conflict_wordings(db, record, conflict_entry) if resolution == "same" else []
     applied = await _resolve_conflict_safely(
-        db, conflict_id, resolution, value, user_id=record.user_id
+        db, conflict_id, resolution, value, user_id=record.user_id,
+        languages=conflict_entry.get("languages") if resolution == "same" else None,
     )
     if applied is None:
         # NF-9 — the dispute this question showed was re-based on a size a
@@ -1777,6 +1899,10 @@ async def _handle_conflict_answer(
 
         written = await _get_latest(db, record.user_id)
         profile_updated_at = written.updated_at if written is not None else None
+        if applied == "same" and written is not None:
+            interpreted = interpreted.model_copy(
+                update={"saved_names": _saved_names(written.profile_json, conflict_entry, before)}
+            )
         # TF-6 (ADR-099 cl. 11 am. 2026-12-23) — a resolved dispute replaces
         # any older offer. The facts are held HERE, server-side: the confirm
         # door (`answer_other_facts`) reads them from this state only, never
@@ -1804,6 +1930,37 @@ async def _handle_conflict_answer(
     response = await _ask_or_complete_at(record, state, db, provider, current_idx + 1, lang)
     return response.model_copy(
         update={"interpreted": interpreted, "profile_updated_at": profile_updated_at}
+    )
+
+
+async def _conflict_wordings(db: AsyncSession, record: InterviewSession, entry: dict) -> list[str]:
+    """The two wordings the question showed and those recorded before the answer."""
+    from applire.services.profile import _get_latest, names  # lazy: avoid import cycle
+
+    row = await _get_latest(db, record.user_id)
+    held = next((e for e in (row.profile_json if row else {}).get(entry.get("section") or "") or []
+                 if e.get("id") == entry.get("entity_id")), {})
+    shown = [v for v in (entry.get("incoming_value"), entry.get("existing_value")) if isinstance(v, str)]
+    return [*shown, *names.recorded(held, str(entry.get("field") or "")).values()]
+
+
+def _saved_names(profile_json: dict, entry: dict, before: list[str]) -> SavedNames | None:
+    """ADR-110 — the two recorded wordings as stored, for the saved card, and the one
+    that found no language (ruling T-2)."""
+    from applire.services.profile import names
+    from applire.services.profile.reconcile import aliases
+
+    section, field = str(entry.get("section") or ""), str(entry.get("field") or "")
+    row = next(
+        (e for e in profile_json.get(section) or [] if e.get("id") == entry.get("entity_id")), None
+    )
+    pair = names.recorded(row, field) if row is not None else {}
+    if len(pair) != 2:
+        return None
+    other = next(iter(names.left_out(pair, *before)), None)
+    return SavedNames(
+        section=section, entry_id=str(entry["entity_id"]), field=field, de=pair["de"], en=pair["en"],
+        other=other, other_kept=other is not None and other in (row.get(aliases.ALIAS_FIELDS.get(section, {}).get(field)) or []),
     )
 
 
@@ -1860,12 +2017,13 @@ async def _reask_changed_conflict(
     return SessionMessageResponse(
         complete=False, question=entry["question"],
         gaps_remaining=_count_remaining(
-            state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+            state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
         ),
         choices=entry["choices"],
         current_gap_id=_current_gap_id(state),
         addressed_gap_ids=list(state.get("addressed_gaps", [])),
         review_section=_review_item_section(state, _current_gap_id(state)),
+        review_item=_review_item(state, _current_gap_id(state)),
     )
 
 
@@ -1944,7 +2102,7 @@ async def _ask_confirmation(
     record.updated_at = datetime.now(timezone.utc)
     await db.commit()
     gaps_remaining = _count_remaining(
-        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+        state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
     )
     return SessionMessageResponse(
         complete=False,
@@ -2015,6 +2173,8 @@ async def _open_conflicts(profile_record: MasterProfile) -> list[dict]:
             # but "an import suggested" — for an INTERVIEW answer, on the
             # founder's own install (2026-09-06).
             "source": c.source,
+            # ADR-110 — the language each side is written in (a tag, or none).
+            "languages": c.languages,
         }
         for c in profile_data.metadata.pending_conflicts
         if not c.resolved
@@ -2053,7 +2213,7 @@ async def _open_confirmations(profile_record: MasterProfile) -> list[dict]:
     if profile_data.metadata is None:
         return []
     return [
-        {
+        _entity_answer.with_named_candidates({
             "confirmation_id": c.confirmation_id,
             "question": c.question,
             "options": list(c.options),
@@ -2061,10 +2221,33 @@ async def _open_confirmations(profile_record: MasterProfile) -> list[dict]:
             "question_i18n": dict(c.question_i18n) if c.question_i18n else None,
             "options_i18n": [dict(o) for o in c.options_i18n] if c.options_i18n else None,
             "option_keys": list(c.option_keys),
-        }
+        }, profile_data)
         for c in profile_data.metadata.pending_confirmations
         if not c.resolved
     ]
+
+
+async def _tag_name_disputes(conflicts: list[dict], provider: LLMProvider) -> None:
+    """ADR-110 cl. 4 — a name dispute parked by a door that makes no language call (an
+    interview answer, a question from before this field) is tagged when the review
+    opens: one small call, only when one is untagged. The tags live on the review's
+    own descriptors; the answer carries them (``ResolveField.languages``)."""
+    from applire.schemas.profile import Conflict
+    from applire.services.profile import names
+
+    asked = [
+        Conflict(
+            conflict_id=c["conflict_id"], section=c["section"], field=c["field"],
+            entity_id=c.get("entity_id"), existing_value=c["existing_value"],
+            incoming_value=c["incoming_value"], source=c.get("source") or "",
+            languages=c.get("languages"),
+        )
+        for c in conflicts
+    ]
+    await names.propose_languages(provider, asked)
+    tags = {c.conflict_id: c.languages for c in asked}
+    for c in conflicts:
+        c["languages"] = tags.get(c["conflict_id"])
 
 
 async def create_profile_review_session(
@@ -2109,6 +2292,7 @@ async def create_profile_review_session(
         await db.flush()
 
     conflicts = await _open_conflicts(profile_record)
+    await _tag_name_disputes(conflicts, provider)
     conflict_ids, conflict_categories, conflict_by_id = build_conflict_clusters(
         conflicts, lang
     )
@@ -2213,6 +2397,7 @@ async def create_profile_review_session(
         choices=first_choices,
         current_gap_id=review_ids[0],
         review_section=_review_item_section(state, review_ids[0]),
+        review_item=_review_item(state, review_ids[0]),
         current_conflict=_current_conflict(state),
         follow_up_used=False,
     )
@@ -2857,7 +3042,7 @@ def _members_named_by(
     """The members ``answer`` literally names — ``surface_present`` (THE shared
     presence predicate, #122) over each matching ledger row's surface forms, or
     the member string itself. The same fact the #188 seam's eligibility check
-    (``_upgrade_ledger_for_addressed_gap._evidenced``) computes."""
+    used until 2026-12-26."""
     from applire.services.keyword_ledger import _matches, _norm
 
     answer_norm = ats_norm(answer or "")
@@ -2876,6 +3061,19 @@ def _members_named_by(
         if any(surface_present(f, answer_norm) for f in forms if f):
             named.add(member)
     return named
+
+
+def _only_mentioned(member: str, keyword_ledger: list[dict], judged: dict[str, str] | None) -> bool:
+    """Did this turn's call say of every open row of *member* that the answer only mentions
+    it, or shows something else? (``judged``: folded requirement -> kind.)"""
+    from applire.prompts.new_evidence import fold
+
+    kinds = [
+        (judged or {}).get(fold(r.get("concept")))
+        for r in gap_coverage._deciding_rows(member, gap_coverage._rows_for(member, keyword_ledger))
+        if r.get("status") != "direct"
+    ]
+    return bool(kinds) and all(k in ("mention", "other") for k in kinds)
 
 
 def _with_coverage(
@@ -2902,7 +3100,7 @@ def _record_members(row: GapAnalysis, cluster: dict, current_gap: str) -> list[s
     return members
 
 
-async def _rejudge_cluster_coverage(
+async def _judge_turn(
     state: InterviewState,
     db: AsyncSession,
     provider: LLMProvider,
@@ -2910,57 +3108,85 @@ async def _rejudge_cluster_coverage(
     current_gap: str,
     updated_profile: dict,
     session_id: str,
-) -> list[str]:
-    """ADR-100 cl. 9 / ADR-089 cl. 2 amended 2026-11-04 (WP4, Interview #787):
-    after an answered turn that changed the vault, re-judge the cluster's
-    still-open members with the gap classifier
-    (:func:`applire.services.interview.coverage_judge.rejudge_open_members` —
-    upward only, on a verified quote) and write the lifted rows onto the
-    session's ledger, so the per-gap record that follows reads the answer.
+    denial_recorded: bool,
+    new_nos: list[str] | None = None,
+) -> dict[str, str]:
+    """What this answer changes on the comparison's requirements, before the per-gap record
+    reads them (ADR-089 cl. 2 / ADR-100 cl. 9, amended 2026-12-26, ruling R2-5).
 
-    The #188 seam lifts only a ``gap`` row the answer names literally and never
-    a claimable ``partial``; the 11-04 E2E tier kept LIMS / ERP / API strategy /
-    Integration governance open after the answer that stated them, and MES open
-    after the Fertigungsleitsystem answer. Targeted sessions only (the record
-    exists only there); a no-op without a ledger. Returns the lifted concepts."""
+    1. A typed no (never a clicked one, F-3): the open members of the topic it rules out are closed
+       (``coverage_judge.close_ruled_out_members``, 787:167). Raises nothing. The same call
+       reads the open members of the other topics; what one of this turn's own nos
+       (``new_nos``) rules out there is closed too (RULING RP-1).
+    2. The profile entries the comparison has not read, against EVERY open and partly met
+       requirement (``keyword_ledger.judge_turn_evidence``). One small call, none when the
+       answer added no text. Raises only; rows and score are stored in this turn's commit.
+
+    Until 2026-12-26 a requirement was met here when the answer contained its name, also in
+    "I only pulled the list from it". Targeted sessions only. Returns what step 2 said per
+    requirement (folded text: done, less, other, mention, none)."""
     gap_analysis_id = state.get("gap_analysis_id")
     if not gap_analysis_id or state.get("mode") != "targeted":
-        return []
-    cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap)
-    if not isinstance(cluster, dict) or not cluster:
-        return []
+        return {}
     row = (
         await db.execute(
             select(GapAnalysis).where(GapAnalysis.id == uuid.UUID(str(gap_analysis_id)))
         )
     ).scalar_one_or_none()
     if row is None or not row.keyword_ledger:
-        return []
+        return {}
+    from applire.services.keyword_ledger import judge_turn_evidence
+
+    if denial_recorded:
+        await _close_what_the_no_rules_out(
+            state, row, db, provider, current_gap=current_gap, updated_profile=updated_profile,
+            new_nos=new_nos or [],
+        )
+    return await judge_turn_evidence(row, updated_profile or {}, db, provider, session_id=session_id)
+
+
+async def _close_what_the_no_rules_out(
+    state: InterviewState, row: GapAnalysis, db: AsyncSession, provider: LLMProvider,
+    *, current_gap: str, updated_profile: dict, new_nos: list[str],
+) -> None:
+    cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap)
+    if not isinstance(cluster, dict) or not cluster:
+        return
     members = _record_members(row, cluster, current_gap)
-    if not members:
-        return []
+    elsewhere = [
+        str(m) for c in row.gap_clusters or []
+        if new_nos and isinstance(c, dict) and c.get("id") != current_gap and not c.get("kind")
+        for m in c.get("gaps") or []
+    ]
     job = (
         await db.execute(select(JobAnalysis).where(JobAnalysis.id == row.job_analysis_id))
     ).scalar_one_or_none()
-    if job is None:
-        return []
+    if not (members or elsewhere) or job is None:
+        return
     from applire.services.gap import _job_inputs
-    from applire.services.interview.coverage_judge import rejudge_open_members
+    from applire.services.interview.coverage_judge import close_ruled_out_members
 
-    new_ledger, lifted = await rejudge_open_members(
+    new_ledger, closed = await close_ruled_out_members(
         row.keyword_ledger, members,
         job_inputs=_job_inputs(job), profile_json=updated_profile or {}, provider=provider,
-        session_id=session_id,
+        elsewhere=elsewhere, by=new_nos,
     )
-    if lifted:
-        # Same seam discipline as #188: the affirmative invariant at the
-        # persist point, and a WHOLE-attribute reassign (plain JSON column).
-        new_ledger, _violations = assert_claimable_backed(
-            new_ledger, updated_profile, seam="interview coverage re-judge"
-        )
-        row.keyword_ledger = new_ledger
+    if closed:
+        if new_nos:
+            closed_answer_undo.keep_rows(
+                state, [r for r in row.keyword_ledger or [] if r.get("concept") in set(closed)])
+        # Issue 859: a document generated while the call above ran may have raised other
+        # rows on this ledger. Read it again under the lock and put only the rows this
+        # turn moved onto it.
         await db.flush()
-    return lifted
+        await db.refresh(row, attribute_names=["keyword_ledger"], with_for_update=True)
+        moved = {r.get("concept"): r for r in new_ledger if r.get("concept") in set(closed)}
+        # ADR-061: every seam that stores a ledger checks the affirmative invariant.
+        row.keyword_ledger, _violations = assert_claimable_backed(
+            [moved.get(r.get("concept"), r) for r in row.keyword_ledger or []],
+            updated_profile, seam="interview denial check",
+        )
+        await db.flush()
 
 
 async def _record_cluster_turn(
@@ -2974,8 +3200,9 @@ async def _record_cluster_turn(
     recorded_limits: list[str] | None = None,
     scope_answer: str | None = None,
     charge: bool = True,
+    judged: dict[str, str] | None = None,
 ) -> tuple[dict | None, list[str]]:
-    """ADR-089 clauses 2 and 3 — after this turn's #188 seam: classify the
+    """ADR-089 clauses 2 and 3 — after this turn's ledger seams: classify the
     cluster's open members against the session row's ledger and write the
     outcome onto the per-gap record, in the turn's own transaction
     (``record_turn_outcome`` flushes, never commits; ``send_message``'s one
@@ -3068,8 +3295,16 @@ async def _record_cluster_turn(
     # every member reads `open` by absence, which is no reason to ask again —
     # such a turn is charged and indexed, but never earns a partial-coverage
     # follow-up (the pre-ledger behaviour: advance).
+    #
+    # R2-5 (2026-12-26): a member the answer names AND the turn's call judged a mere mention
+    # or something else is a candidate too: the name no longer meets it, so it may get the
+    # topic's one follow-up. Whether the answer already said how far it went is the drafting
+    # call's judgement (`_COVERED_IN_OTHER_WORDS_RULE`). Without a judgement B-4 stands.
     if row.keyword_ledger:
-        named = _members_named_by(answer, members, row.keyword_ledger)
+        named = {
+            m for m in _members_named_by(answer, members, row.keyword_ledger)
+            if not _only_mentioned(m, row.keyword_ledger, judged)
+        }
         # R2-9 (Hazelnut build 4, felix Q7): a posting term the match does not
         # count (`requirement: false`, a ledger fact — G's
         # `member_is_requirement`) never earns a follow-up of its own. Round 2
@@ -3152,7 +3387,23 @@ async def create_session(
         _with_question_position(response, dict(record.state or {}))
         # #856 RULING M-5a — whether the switch belongs under the first question.
         response.no_figure_allowed = record.status != "complete" and _no_figure_allowed(record.state)
+        _with_closed_answers(response, record)
+        if (record.state or {}).get(closed_answer_undo.STATE_KEY):
+            profile = await _load_profile(record.state["profile_id"], db)
+            response.closed_no_open, response.closed_no_requirements = (
+                await closed_answer_undo.open_receipt(db, record, profile.profile_json)
+            )
     return response
+
+
+def _with_closed_answers(response, record: InterviewSession) -> None:
+    """ADR-089 am. 2026-12-26 — which closed answers belong under the question
+    on screen, and what "does not apply" would record."""
+    live = record.status != "complete"
+    response.closed_answers, response.closed_answer_concepts = closed_answers.offered(
+        record.state, gap_question=live and _no_figure_allowed(record.state),
+        any_question=live and _interview_question(record.state),
+    )
 
 
 async def _create_session(
@@ -3298,6 +3549,7 @@ def _resumed_response(
         current_gap_id=_current_gap_id(state),
         addressed_gap_ids=list(state.get("addressed_gaps", [])),
         review_section=_review_item_section(state, _current_gap_id(state)),
+        review_item=_review_item(state, _current_gap_id(state)),
         current_conflict=_current_conflict(state),
         follow_up_used=_follow_up_used(state),
         # #259 run-4 finding 9 — the real server-tracked count, so a page
@@ -3607,7 +3859,8 @@ async def _replan_leadership_kind(
     ids = list(state.get("critical_gaps") or [])
     by_id = dict(state.get("gap_clusters_by_id") or {})
     cats = dict(state.get("gap_categories") or {})
-    asked = {*(state.get(KIND_ASKED_STATE_KEY) or []), *await _kind_asked_keys(db, user_id)}
+    asked = {*(state.get(KIND_ASKED_STATE_KEY) or []), *await _kind_asked_keys(db, user_id),
+             *(state.get(closed_answers.KIND_SKIPPED_KEY) or [])}
     new_ids, new_cats, new_by_id = plan_leadership_kind(
         ids, cats, by_id, profile_json, already_asked=asked
     )
@@ -3657,26 +3910,17 @@ async def _create_targeted_session(
         )
         gap_analysis = ga_result2.scalar_one()
 
-    # #274/#284/#273 (PO reframing 2026-07-26) — before building the question
-    # plan, re-check every still-open ledger entry against the CURRENT vault:
-    # evidence may have arrived through a door other than THIS turn (CV
-    # import, testimony intake, an earlier session, submit_claims) and #188's
-    # addressed-gate only ever fires for the turn that wrote it. Deterministic,
-    # no LLM call; reassign the whole attribute (plain _JSON column, not a
-    # MutableList — mirrors the #188 JSONB-tracking gotcha at line ~1371).
-    new_ledger, ledger_changed = reevaluate_gap_ledger_against_vault(
-        gap_analysis.keyword_ledger, profile_record.profile_json
+    # #274/#284/#273, amended 2026-12-25 (issue 859, ADR-048): before the question plan is
+    # built, the ledger is brought up to the CURRENT profile. Entries written since the
+    # comparison, through whatever door, are judged once by a small model call; a word
+    # found in the profile raises nothing. The same function as the document seams, so the
+    # score is stored with the ledger. ADR-061's invariant runs inside it.
+    from applire.services.keyword_ledger import refresh_persist_and_rescore
+
+    await refresh_persist_and_rescore(
+        gap_analysis, profile_record.profile_json, db,
+        seam="interview start", provider=provider, job=job,
     )
-    # #318 / ADR-061 — the affirmative invariant on the row actually written.
-    # This seam is the widest net in the system (it runs at every session
-    # start, over the whole ledger, whatever door wrote it), so it is also
-    # where a row corrupted by an EARLIER build is caught: `violations` alone
-    # is enough to make the write worth doing.
-    new_ledger, ledger_violations = assert_claimable_backed(
-        new_ledger, profile_record.profile_json, seam="interview vault re-evaluation"
-    )
-    if ledger_changed or ledger_violations:
-        gap_analysis.keyword_ledger = new_ledger
 
     # #259 — pass the profile so gap_detector can promote a JD-required
     # keyword-only/unquantified concept ahead of nice-to-have breadth within
@@ -3687,7 +3931,7 @@ async def _create_targeted_session(
 
     # #273/#284 — gap_analysis.gap_clusters is a clustering-LLM snapshot that
     # is never recomputed when the ledger is later upgraded (through the
-    # reevaluation just above, THIS session's own #188 write path on a
+    # judgement of new text just above, THIS session's own #188 write path on a
     # resumed session, or submit_claims). Drop/narrow any cluster whose
     # concepts the ledger now shows as genuinely "direct" — never re-ask a
     # requirement the vault already answers.
@@ -4461,9 +4705,9 @@ async def _select_denial_probe_concept(
 
     Returns ``None`` (never probe) when the session has no ledger at all
     (guided / Mode-B — ``gap_analysis_id`` is unset, mirroring
-    ``_upgrade_ledger_for_addressed_gap``'s own guard), the current cluster
+    ``_record_denials_on_ledger``'s own guard), the current cluster
     has no constituent concepts (same conservative no-op as
-    ``_upgrade_ledger_for_addressed_gap``), or no denied concept qualifies.
+    ``_record_denials_on_ledger``), or no denied concept qualifies.
     Deciding WHETHER to probe is this function; deciding HOW to phrase it is
     the model's, via the existing follow-up generation path
     (``_ask_denial_probe`` below) — never the reverse.
@@ -4564,7 +4808,7 @@ async def _ask_no_example_follow_up(
     logger.info("interview: no-example follow-up asked (#853 shape 2, session=%s)", record.id)
     clog.debug("interview: no-example follow-up asked about %r (session=%s)", item, record.id)
     gaps_remaining = _count_remaining(
-        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", [])),
+        state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state),
     )
     return SessionMessageResponse(
         complete=False,
@@ -4676,7 +4920,7 @@ async def _ask_denial_probe(
     await db.commit()
 
     gaps_remaining = _count_remaining(
-        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", [])),
+        state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state),
     )
     return SessionMessageResponse(
         complete=False,
@@ -4695,148 +4939,68 @@ async def _ask_denial_probe(
     )
 
 
-async def _upgrade_ledger_for_addressed_gap(
+async def _record_denials_on_ledger(
     state: InterviewState,
     current_gap: str,
     answer: str,
     db: AsyncSession,
     *,
-    upgrade: bool = True,
+    new_nos: list[str] | None = None,
 ) -> None:
-    """When an interview turn ADDRESSED a gap, upgrade the matching keyword_ledger
-    entries on the persisted GapAnalysis row IN PLACE (#188) — no LLM re-run.
+    """Write the person's recorded denials onto the current topic's rows of the persisted
+    ledger, IN PLACE and without a model call (ADR-059 cl. 3, #352): a requirement an earlier
+    turn or comparison met is reversed when the person now says no. Covers every interview
+    channel, since each of them goes through ``send_message``.
 
-    The ledger is built ONCE during gap analysis and persisted on
-    ``GapAnalysis.keyword_ledger``; BOTH the CV and cover-letter generators read
-    that same row. A strength the candidate has now CONFIRMED in the interview
-    otherwise stays classed as an honest gap, so the cover letter hedges it as a
-    growth area — contradicting the CV. Flipping the matched entry to claimable
-    (with the answer text as evidence) fixes both documents from the one row.
+    It raises NOTHING (ruling R2-5, issue 859). Until 2026-12-26 it was also #188's raise: an
+    open requirement became met when the answer contained its name, with the answer as its
+    evidence. Stored test data held "I once attended the monthly S&OP meeting as a listener"
+    as proof of S&OP. What an answer shows is judged in :func:`_judge_turn`.
 
-    This is the single backend seam that covers ALL interview channels — the full
-    ``/interview`` flow, the inline micro-session, and the MCP ``run_interview`` —
-    since every one of them funnels through ``send_message``.
+    ``new_nos`` (RULING RP-1): the nos THIS turn stored close the requirements they name in
+    every topic, now, by the same string match, instead of at the end of the interview.
 
-    Conservative (truthfulness): only the CURRENT cluster's concepts are eligible,
-    and only honest-gap entries that normalize-match them are touched. NO-OP (never
-    fabricate) when the session has no ledger (guided / Mode B — ``gap_analysis_id``
-    is None), the cluster has no concepts, the row has no ledger, or nothing matches.
-
-    ``upgrade=False`` (#352) runs the ADR-059 polarity floor and NOTHING else:
-    the caller's turn applied no ops, so it confirmed nothing and may not
-    upgrade — but a denial-only turn is still a real answer that must be able to
-    REVERSE an upgrade an earlier turn committed. Before #352 the whole seam was
-    called only ``if addressed:`` (``bool(applied.changes)``), so the one turn
-    shape that is a retraction was the one shape the floor never saw.
-    """
+    No-op without a ledger (guided / Mode B), without concepts, or without a denial."""
     gap_analysis_id = state.get("gap_analysis_id")
-    if not gap_analysis_id:
-        return  # guided / Mode B sessions have no ledger — never fabricate one
-
     cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap)
-    if not cluster:
+    concepts = [c for c in ((cluster or {}).get("gaps") or []) if c]
+    if not gap_analysis_id or not (concepts or new_nos):
         return
-    concepts = [c for c in (cluster.get("gaps") or []) if c]
-    if not concepts:
-        return
-
-    result = await db.execute(
-        select(GapAnalysis).where(GapAnalysis.id == uuid.UUID(str(gap_analysis_id)))
-    )
-    gap = result.scalar_one_or_none()
+    gap = (
+        await db.execute(select(GapAnalysis).where(GapAnalysis.id == uuid.UUID(str(gap_analysis_id))))
+    ).scalar_one_or_none()
     if gap is None or not gap.keyword_ledger:
         return
-
-    # --- Polarity + per-concept evidence (ADR-059 amended 2026-07-27) ---------
-    # `addressed` is bool(applied.changes) — it says the turn CHANGED the vault,
-    # not that it confirmed any particular concept of the cluster. Charter run #7
-    # showed both ways that fails on a MIXED turn (a denial plus real positive
-    # content, which is the normal shape of an honest answer):
-    #   * the answer denied PSD2/BaFin while supplying genuine security content,
-    #     so `addressed` was True and every concept of the "Security and
-    #     Compliance" cluster flipped to direct+claimable — with the denial
-    #     sentence itself stored as the backing evidence;
-    #   * the payments answer closed its cluster and dragged
-    #     "Crypto/blockchain settlement rails" — a concept it never mentions and
-    #     the interview never asked about — to claimable along with it.
-    # So: denials are passed down (a denial is a real answer and must move the
-    # requirement's status), and a concept is only eligible to be UPGRADED when
-    # the answer literally evidences it, judged by `surface_present` — THE shared
-    # presence predicate (#122), never a second matcher that could disagree with
-    # the ATS panel. Conservative by construction: an answer that confirms a
-    # concept without naming it simply does not upgrade here, and the ordinary
-    # vault re-evaluation picks it up once the testimony lands.
     profile_record = await _load_profile(state["profile_id"], db)
     profile_json = (profile_record.profile_json if profile_record else None) or {}
-    # ADR-064/#486 — the RECORDS, not just the concept strings: the in-place
-    # seam asserts the durable denial's own `denial_level`, exactly as a
-    # rebuild through `_enforce_denial_stance` does. The bare concept list is
-    # what the local eligibility check needs.
+    # ADR-064/#486 — the RECORDS, not just the concept strings: the row takes the durable
+    # denial's own `denial_level`, exactly as a rebuild does.
     denied_records = [
         d
         for d in (profile_json.get("metadata") or {}).get("denied_concepts") or []
         if isinstance(d, dict) and d.get("concept")
     ]
-    denied_concepts = [d["concept"] for d in denied_records]
-    # #351 — the vault's own attestations, so the containment branch of the
-    # denial predicate can be judged against real evidence instead of
-    # fail-closing. Same instrument and same input `_enforce_denial_stance` and
-    # `reevaluate_gap_ledger_against_vault` already use; this door was the third
-    # of ADR-064's "all three places" and the only one that passed nothing.
-    # #480 §7.5(a) / ADR-059 amended 2026-08-09 — site 4 of the five that feed
-    # the release predicate. The corpus narrows to ATTESTED ENTITY LABELS: an
-    # `unconfirmed` entry backs nothing (ADR-061 clause 3, step 1), and neither
-    # does a sentence the candidate typed into a document (step 2).
-    vault_corpus = denial_release_corpus(profile_json)
-
-    answer_norm = ats_norm(answer or "")
-    by_concept = {
-        str(e.get("concept", "")): (e.get("surface_forms") or [e.get("concept", "")])
-        for e in gap.keyword_ledger
-        if e.get("concept")
-    }
-
-    def _evidenced(concept: str) -> bool:
-        forms = by_concept.get(concept) or [concept]
-        return any(surface_present(f, answer_norm) for f in forms if f)
-
-    eligible = [c for c in concepts if _evidenced(c)]
-    # A denied concept stays in the list even when unevidenced: the point is to
-    # RECORD the denial on the requirement, not to upgrade it.
-    if denied_concepts:
-        eligible += [
-            c
-            for c in concepts
-            if c not in eligible and is_denied_concept(c, denied_concepts)
-        ]
-    if not eligible:
+    if not denied_records:
         return
-
     new_ledger, changed = upgrade_ledger_for_concepts(
-        gap.keyword_ledger,
-        eligible,
-        answer,
-        denied_concepts=denied_records,
-        upgrade=upgrade,
-        vault_corpus=vault_corpus,
+        gap.keyword_ledger, concepts, answer, denied_concepts=denied_records, upgrade=False,
     )
-    # #318 / ADR-061 — the affirmative invariant, at the seam that produced the
-    # measured divergence. `_evidenced` above only proves the ANSWER names the
-    # concept; charter run #7 case 2 upgraded `MES`/`OEE` on exactly that
-    # evidence while the same turn's skill ops were dropped by the stance
-    # guard, so the vault ended the turn with neither. `profile_json` is read
-    # AFTER this turn's ops were applied, so a turn whose testimony genuinely
-    # landed still upgrades — the two seams either both accept the turn or
-    # neither does, which is the reconciliation #318 exists for.
-    new_ledger, violations = assert_claimable_backed(
-        new_ledger, profile_json, seam="interview #188 upgrade"
-    )
+    if new_nos:
+        from applire.services.denial_contradiction import writer_denials
+
+        said = {ats_norm(c) for c in new_nos}
+        new_ledger, elsewhere = upgrade_ledger_for_concepts(
+            new_ledger, [str(r.get("concept") or "") for r in new_ledger if isinstance(r, dict)], answer,
+            denied_concepts=[
+                d for d in writer_denials(profile_json)
+                if isinstance(d, dict) and ats_norm(str(d.get("concept") or "")) in said
+            ],
+            upgrade=False,
+        )
+        changed = changed or elsewhere
+    new_ledger, violations = assert_claimable_backed(new_ledger, profile_json, seam="interview denial")
     if changed or violations:
-        # JSONB tracking gotcha: keyword_ledger is a plain _JSON column, NOT a
-        # MutableList — mutating a dict inside the list in place would not be
-        # flagged dirty. Reassign the WHOLE attribute (a freshly built list) so
-        # SQLAlchemy persists it. Entry values are JSON-native (str/bool/float/
-        # list), so no model_dump(mode="json") coercion is needed here.
+        # JSONB tracking gotcha: a plain _JSON column — reassign the WHOLE list.
         gap.keyword_ledger = new_ledger
 
 
@@ -4847,6 +5011,19 @@ class NoFigureNotOffered(ValueError):
 
     def __init__(self) -> None:
         super().__init__("no_figure applies to a gap question only")
+
+
+async def take_back_closed_no(
+    session_id: uuid.UUID, concept: str, db: AsyncSession, *, user_id: uuid.UUID | None = None
+) -> dict:
+    """ADR-089 am. 2026-12-26 — take back ONE requirement of a clicked
+    "Trifft nicht zu" (:mod:`applire.services.interview.closed_answer_undo`)."""
+    uid = resolve_user_id(user_id, site="session.take_back_closed_no")
+    record = await owned_row(db, InterviewSession, session_id, uid)
+    if record is None:
+        raise LookupError(f"Session {session_id} not found")
+    profile = await _load_profile(record.state["profile_id"], db)
+    return await closed_answer_undo.take_back(db, record, profile, concept)
 
 
 #: #856 — the switch's receipt for this turn, read by :func:`send_message`.
@@ -4862,9 +5039,21 @@ _SAVED_TO: contextvars.ContextVar[list | None] = contextvars.ContextVar(
 )
 
 
-def _no_figure_allowed(state: dict | None) -> bool:
-    """#856 RULING M-5a — whether the turn now on screen is a gap question,
-    the only turn the "Dazu habe ich keine Kennzahl" switch is offered on."""
+#: ADR-089 am. 2026-12-26 — the concepts this turn's clicked no recorded, read by
+#: :func:`send_message`.
+_CLOSED_NO: contextvars.ContextVar[list | None] = contextvars.ContextVar(
+    "closed_no_recorded", default=None
+)
+
+
+#: RULING F-3 — this turn's words recorded a new no, read by :func:`send_message`.
+_TYPED_NO: contextvars.ContextVar[bool] = contextvars.ContextVar("typed_no_recorded", default=False)
+
+
+def _interview_question(state: dict | None) -> bool:
+    """Whether the turn on screen is a question of the interview's own plan:
+    not a dispute, a gate, a confirmation or a profile review. ADR-089 am.
+    2026-12-26: "Überspringen" is offered on every one of them."""
     state = state or {}
     if state.get("entry") == "profile_review" or not state.get("critical_gaps"):
         return False
@@ -4877,6 +5066,16 @@ def _no_figure_allowed(state: dict | None) -> bool:
         or _confirmation_entry(state, current_gap) is not None  # type: ignore[arg-type]
     ):
         return False
+    return True
+
+
+def _no_figure_allowed(state: dict | None) -> bool:
+    """#856 RULING M-5a — whether the turn now on screen is a gap question,
+    the only turn the "Dazu habe ich keine Kennzahl" switch is offered on."""
+    if not _interview_question(state):
+        return False
+    state = state or {}
+    current_gap = _current_gap_id(state)  # type: ignore[arg-type]
     cluster = (state.get("gap_clusters_by_id") or {}).get(current_gap) or {}
     return not (
         is_bullet_replace_cluster(cluster) or is_size_bullet_cluster(cluster)
@@ -4895,6 +5094,8 @@ async def send_message(
     merged_text: str | None = None,
     no_figure: bool = False,
     door: str = "interview",
+    closed_answer: str | None = None,
+    question: str | None = None,
 ) -> SessionMessageResponse:
     """One interview turn. Every response carries the session's
     ``questions_asked`` (RULING 787:L7 — gap elicitation only), so the header
@@ -4909,8 +5110,24 @@ async def send_message(
     "Dazu habe ich keine Kennzahl" (:class:`NoFigureNotOffered` on any other
     turn); the response says what was noted (``no_figure_recorded``) and every
     response says whether the switch belongs under the next question
-    (``no_figure_allowed``). ``door`` = ``agent`` on the MCP door."""
+    (``no_figure_allowed``). ``door`` = ``agent`` on the MCP door.
+
+    ADR-089 am. 2026-12-26 — ``closed_answer`` (``does_not_apply`` | ``skip``)
+    answers the question on screen without a text
+    (:mod:`applire.services.interview.closed_answers`); ``question`` is the
+    question the caller answers, refused when it is no longer on screen."""
     uid = resolve_user_id(user_id, site="session.send_message")
+    closed: tuple[str, list[str]] | None = None
+    if closed_answer is not None:
+        if message.strip() or outcome is not None or no_figure:
+            raise closed_answers.ClosedAnswerTakesNoText()
+        before = await owned_row(db, InterviewSession, session_id, uid)
+        if before is not None and before.status != "complete":
+            closed = (closed_answer, closed_answers.require(
+                before.state, closed_answer,
+                gap_question=_no_figure_allowed(before.state),
+                any_question=_interview_question(before.state), question=question,
+            ))
     if no_figure:
         before = await owned_row(db, InterviewSession, session_id, uid)
         if before is not None and before.status != "complete" and not _no_figure_allowed(before.state):
@@ -4918,17 +5135,27 @@ async def send_message(
     token = _NO_FIGURE_RECEIPT.set({"door": door} if no_figure else None)
     switch_token = no_figure_items.SWITCH_TURN.set(no_figure)
     saved_token = _SAVED_TO.set(None)
+    closed_token = _CLOSED_NO.set(None)
+    typed_token = _TYPED_NO.set(False)
     try:
         response = await _send_message_turn(
             session_id, message, db, provider, user_id=user_id,
-            outcome=outcome, merged_text=merged_text,
+            outcome=outcome, merged_text=merged_text, closed=closed,
         )
         receipt = _NO_FIGURE_RECEIPT.get()
         saved_to = _SAVED_TO.get()
+        closed_no = _CLOSED_NO.get()
+        typed_no = _TYPED_NO.get()
     finally:
         no_figure_items.SWITCH_TURN.reset(switch_token)
         _NO_FIGURE_RECEIPT.reset(token)
         _SAVED_TO.reset(saved_token)
+        _CLOSED_NO.reset(closed_token)
+        _TYPED_NO.reset(typed_token)
+    if closed_no is not None:
+        response.closed_answer_recorded = ClosedAnswerRecorded(
+            answer=closed_answers.DOES_NOT_APPLY, concepts=closed_no
+        )
     # TF-9 — the receipt of an answer to a question about a position: where it
     # was saved, read from the committed changes.
     response.saved_to = [QuestionPosition(**p) for p in saved_to] if saved_to else None
@@ -4940,8 +5167,16 @@ async def send_message(
             reason=None if receipt.get("works") else str(receipt.get("reason") or "no_work_in_answer"),
         )
     record = await owned_row(db, InterviewSession, session_id, uid)
+    if record is not None and dict(record.state or {}).get("entry") != "profile_review":
+        # ADR-111 — an answer can name a thesis in a foreign language. Never in the
+        # profile review: its "Rückgängig" is bound to the write it just made.
+        from applire.services.profile.language_hint import raise_after_write
+
+        if await raise_after_write(db, provider, uid):
+            record = await owned_row(db, InterviewSession, session_id, uid)
     if record is not None:
         response.no_figure_allowed = (not response.complete) and _no_figure_allowed(record.state)
+        _with_closed_answers(response, record)
         if response.questions_asked is None:
             response.questions_asked = record.questions_asked
         state = dict(record.state or {})
@@ -4950,6 +5185,20 @@ async def send_message(
         if state.get("entry") == "profile_review" and not response.complete:
             response.current_conflict = _current_conflict(state)
             response.follow_up_used = _follow_up_used(state)
+        if typed_no:
+            profile = await _load_profile(state["profile_id"], db)
+            response.closed_no_open, response.closed_no_requirements = (
+                await closed_answer_undo.open_receipt(db, record, profile.profile_json)
+            )
+        if response.complete:
+            try:
+                await closed_answer_undo.note_end_row(db, record)
+            except Exception as _exc:
+                # The interview is complete; without the note a later take-back
+                # leaves the grading to the next read.
+                logger.warning(
+                    "Noting the end row failed for session %s (%s)", session_id, type(_exc).__name__
+                )
     return response
 
 
@@ -4962,6 +5211,7 @@ async def _send_message_turn(
     user_id: uuid.UUID | None = None,
     outcome: str | None = None,
     merged_text: str | None = None,
+    closed: tuple[str, list[str]] | None = None,
 ) -> SessionMessageResponse:
     # Load the caller's session (foreign id = missing id, S-10)
     uid = resolve_user_id(user_id, site="session.send_message")
@@ -4975,6 +5225,11 @@ async def _send_message_turn(
     lang = await get_conversation_language(
         db, job_id=record.job_analysis_id, user_id=record.user_id
     )
+
+    # ADR-089 am. 2026-12-26 — a closed answer has no text of the person's; the
+    # transcript keeps the button's label and what it was about.
+    if closed is not None:
+        message = closed_answers.transcript_text(*closed, lang)
 
     # WP-Q4 (g), ADR-064 amended 2026-11-15 — an offered BRIDGE opening sent
     # unchanged states nothing the candidate said: refuse it before anything is
@@ -5001,7 +5256,7 @@ async def _send_message_turn(
     state.pop("follow_up_concepts", None)
 
     # --- Done-signal check (pre-LLM, deterministic) ---
-    if outcome is None and is_termination_signal(message):
+    if outcome is None and closed is None and is_termination_signal(message):
         return await _complete_session(record, state, db, "user_ended", provider)
 
     current_idx = state["current_gap_index"]
@@ -5024,6 +5279,16 @@ async def _send_message_turn(
         )
         if newly:
             state["skipped_gaps"] = skipped_now + newly
+
+    # --- ADR-089 am. 2026-12-26: a skip leaves the topic. It returns before the
+    # reconcile, the ledger seam and the per-gap record: nothing is written and
+    # nothing is charged. ---
+    if closed is not None and closed[0] == closed_answers.SKIP:
+        closed_answers.leave_topic(state, current_gap)
+        record.questions_asked = state["questions_asked"]
+        response = await _ask_or_complete_at(record, state, db, provider, current_idx + 1, lang)
+        response.closed_answer_recorded = ClosedAnswerRecorded(answer=closed_answers.SKIP)
+        return response
 
     # --- US163: a deferred Tier-1 gate is resolved deterministically (no LLM),
     # never run through the gap response parser / profile updater. ---
@@ -5065,7 +5330,7 @@ async def _send_message_turn(
             record, state, db, provider, current_idx, pending_conf, message, lang
         )
 
-    skipped_set = set(state.get("skipped_gaps", []))
+    skipped_set = closed_answer_undo.not_asked(state)
     addressed_set = set(state.get("addressed_gaps", []))
     clusters_by_id = state.get("gap_clusters_by_id") or {}
     current_cluster = clusters_by_id.get(current_gap, {"label": current_gap})
@@ -5105,12 +5370,24 @@ async def _send_message_turn(
     # and never commits, so the vault write and the `session.state` writes below
     # stay ONE unit — and this function's own `db.commit()` is load-bearing:
     # dropping it is a silent no-write.
+    new_nos: list[str] = []
     try:
         turn = (
             _kind_option_turn(profile_record)
             if kind_option not in (None, "own_words") or size_decision is not None
             or replace_decision is not None else None
         )
+        if closed is not None:
+            turn = await closed_answers.record_no(
+                db, profile_record, closed[1], statement=message, question=current_question,
+                gap=cluster_label, session_id=record.id,
+            )
+            _CLOSED_NO.set(list(turn.denied_concepts))
+            await closed_answer_undo.remember(
+                db, record, state, gap=current_gap, concepts=turn.denied_concepts,
+                question=current_question,
+            )
+            new_nos = list(turn.denied_concepts)
         turn = turn or await reconcile_interview_turn(
             db,
             profile_record=profile_record,
@@ -5310,25 +5587,11 @@ async def _send_message_turn(
     # CONFIRMED strength / trigger the ledger UPGRADE below), but that turn
     # still resolves the gap for advance purposes — it just falls into a
     # separate OR branch instead of widening `addressed` itself, so the F8
-    # ledger-upgrade guard is untouched by this. #352 keeps that separation
-    # exactly: the seam below runs on `addressed or denial_recorded`, and
-    # `addressed` alone is what it passes as `upgrade=`.
+    # ledger-upgrade guard is untouched by this.
     denial_recorded = turn.denial_recorded
 
-    # --- #188 / #352: the ledger polarity seam. A turn that ADDRESSED the
-    # current gap deterministically upgrades the matching keyword_ledger entry
-    # on the persisted GapAnalysis row IN PLACE, so a confirmed strength stops
-    # reading as an honest gap in the CV and cover letter (both read that one
-    # row). `addressed` is exactly `bool(applied.changes)` (interview_bridge)
-    # and still gates the UPGRADE — passed as `upgrade=`, so a turn that
-    # touched no field still cannot promote anything.
-    #
-    # #352 widened WHEN the seam runs, not what it may write. Calling it only
-    # `if addressed:` also gated the ADR-059 denial floor, and a retraction
-    # ("correction — I never actually owned that") is precisely the turn that
-    # produces no ops. So the floor could stop an upgrade in flight and never
-    # reverse one, and a stale `claimable` row outlived the candidate taking
-    # the claim back. ADR-059 clause 3: polarity at EVERY ledger write seam.
+    # --- #352 / ADR-059 clause 3: the ledger polarity seam. A recorded denial reverses the
+    # matching requirement on the persisted row. It raises nothing (R2-5, issue 859).
     #
     # ADR-089 clause 2: the seam runs BEFORE the hard-ceiling check now. Before
     # it, the ceiling returned first — so a Gap-Click turn (hard_ceiling=1)
@@ -5342,31 +5605,33 @@ async def _send_message_turn(
     # A no-op for guided/Mode-B (no ledger) and for clusters whose concepts
     # don't normalize-match any ledger entry. The same turn's single commit
     # persists it. ---
-    if addressed or denial_recorded:
-        await _upgrade_ledger_for_addressed_gap(
-            state, current_gap, message, db, upgrade=addressed
+    if denial_recorded and closed is None:
+        # RULING F-3: what a typed no closes is shown and can be taken back too.
+        new_nos = [
+            str(c.new_value) for c in turn.changes
+            if c.section == "metadata" and c.field == "denied_concepts" and c.action == "added"
+        ]
+        await closed_answer_undo.remember(
+            db, record, state, gap=current_gap, concepts=new_nos,
+            question=current_question, typed=True,
         )
-    # ADR-100 cl. 9 / ADR-089 cl. 2 amended 2026-11-04 (WP4): a turn that
-    # changed the vault gets its cluster's still-open members re-judged by the
-    # classifier (one call, upward only, verified quote) BEFORE the per-gap
-    # record classifies them — so `open_concepts` follows the answer instead of
-    # waiting for the completion recompute. Two triggers, both facts the turn
-    # already carries: the turn wrote (`addressed`), or the reconciler held the
-    # answer back as already in the vault (`no_write_already_known`, #763) —
-    # the 11-04 E2E shape: the integration-testing bullet was written by the
-    # ARCHITECTURE turn, so the testing turn wrote nothing and its member stayed
-    # open on an evidenced vault. 787:167 (D12, ADR-089 cl. 2 amended
-    # 2026-11-07): a turn that recorded a denial is judged too — the classifier
-    # binds the open members the candidate's "no" rules out (`denied_by`), so a
-    # stated no is not asked again under the posting's other name for it.
-    if (
+        _TYPED_NO.set(bool(new_nos))
+    if addressed or denial_recorded:
+        await _record_denials_on_ledger(state, current_gap, message, db, new_nos=new_nos)
+    # ADR-089 cl. 2 / ADR-100 cl. 9 amended 2026-12-26 (R2-5): what the answer shows is
+    # judged BEFORE the per-gap record reads the ledger, so `open_concepts` follows the
+    # answer. `no_write_already_known` (#763): an earlier turn wrote the text; it was judged
+    # then against every requirement, and is judged now only if that call had failed.
+    judged: dict[str, str] = {}
+    # RULING F-3: a click says only what it names. Nothing is judged after it.
+    if closed is None and (
         addressed
         or denial_recorded
         or getattr(turn, "no_write_receipt", None) == "no_write_already_known"
     ):
-        await _rejudge_cluster_coverage(
+        judged = await _judge_turn(
             state, db, provider, current_gap=current_gap, updated_profile=updated_profile,
-            session_id=str(record.id),
+            session_id=str(record.id), denial_recorded=denial_recorded, new_nos=new_nos,
         )
 
     # --- ADR-089 clauses 2/3: the per-gap record. Classify the cluster's open
@@ -5395,7 +5660,13 @@ async def _send_message_turn(
             else None
         ),
         charge=no_example_reply_item is None,
+        judged=judged,
     )
+    if new_nos:
+        # RULING RP-1: the other topics' records follow in the same turn, before the
+        # next question is chosen.
+        await closed_answer_undo.settle_topics(
+            db, state, gap=current_gap, profile_json=updated_profile)
     cluster_coverage = _coverage_of(recorded_cluster)
     # Ruling K-1 — the candidate left this gap open while its question was on
     # screen (another window, the gaps page mid-interview): the answer is
@@ -5653,7 +5924,7 @@ async def _send_message_turn(
             excluded=left_open_now or scope_turn or bool((reask_cluster or {}).get("kind")),
         ):
             refusal_reask.queue(state, current_gap, state.get("current_question"))
-        skipped_set_updated = set(state.get("skipped_gaps", []))
+        skipped_set_updated = closed_answer_undo.not_asked(state)
         next_index = _next_valid_index(
             state["critical_gaps"], current_idx + 1, skipped_set_updated
         )
@@ -5774,7 +6045,7 @@ async def _send_message_turn(
         gaps_remaining = _count_remaining(
             state["critical_gaps"],
             current_idx,
-            set(state.get("skipped_gaps", [])),
+            closed_answer_undo.not_asked(state),
         )
 
         return SessionMessageResponse(
@@ -5896,7 +6167,7 @@ async def _ask_no_change_retry(
         complete=False,
         question=question,
         gaps_remaining=_count_remaining(
-            state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+            state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
         ),
         pending_conflicts=conflict_summaries if conflict_summaries else None,
         choices=None,
@@ -6010,7 +6281,7 @@ async def _ask_partial_coverage_follow_up(
     await db.commit()  # ONE commit per turn (#179)
 
     gaps_remaining = _count_remaining(
-        state["critical_gaps"], current_idx, set(state.get("skipped_gaps", []))
+        state["critical_gaps"], current_idx, closed_answer_undo.not_asked(state)
     )
     return SessionMessageResponse(
         complete=False,
@@ -6057,7 +6328,7 @@ async def get_session_state(
     if record.status == "active":
         current_question = state.get("current_question") or None
         idx = state.get("current_gap_index", 0)
-        skipped = set(state.get("skipped_gaps", []))
+        skipped = closed_answer_undo.not_asked(state)
         gaps_remaining = _count_remaining(
             state.get("critical_gaps", []),
             idx,
@@ -6076,6 +6347,9 @@ async def get_session_state(
     ):
         status_str = "expired"
 
+    closed_no_open, closed_no_requirements = await closed_answer_undo.open_receipt(
+        db, record, profile_record.profile_json
+    )
     return SessionStateResponse(
         session_id=record.id,
         job_id=record.job_analysis_id,
@@ -6086,6 +6360,8 @@ async def get_session_state(
         current_question=current_question,
         current_position=_position_model(bound_position(state, current_question)),
         gaps_remaining=gaps_remaining,
+        closed_no_open=closed_no_open,
+        closed_no_requirements=closed_no_requirements,
         completeness_score=completeness,
         created_at=record.created_at,
         updated_at=record.updated_at,
@@ -6263,7 +6539,7 @@ async def _complete_session(
     addressed = state.get("addressed_gaps", [])
     all_gaps = state.get("critical_gaps", [])
     idx = state.get("current_gap_index", 0)
-    skipped = set(state.get("skipped_gaps", []))
+    skipped = closed_answer_undo.not_asked(state)
     addressed_set = set(addressed)
     unresolved = (
         [g for g in all_gaps[idx:] if g not in skipped and g not in addressed_set]
@@ -6276,7 +6552,9 @@ async def _complete_session(
         reason=reason,
         # u29: the end screen labels this "Questions answered"; the live counter is
         # one past the answered questions once the last answer has moved it.
-        questions_asked=answered_question_count(state.get("questions_asked", fallback_questions_asked)),
+        questions_asked=max(0, answered_question_count(
+            state.get("questions_asked", fallback_questions_asked)
+        ) - int(state.get(closed_answers.SKIPPED_COUNT_KEY) or 0)),
         gaps_resolved=len(addressed),
         gaps_unresolved=unresolved,
         completeness_score=completeness,

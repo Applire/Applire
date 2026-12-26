@@ -163,7 +163,7 @@ describe("CVActionsTab — #737 'Neue Fassung erstellen' (RULING E-1 = A)", () =
   it("names the edited sections that a new version will not carry", () => {
     render(withIntl(<CVActionsTab {...BASE} editedSections={["Einleitung"]} />, "de"));
     expect(screen.getByTestId("cv-new-version-loss").textContent).toBe(
-      "Nicht übernommen wird Deine Bearbeitung in: Einleitung.",
+      "Nicht übernommen wird deine Bearbeitung in: Einleitung.",
     );
   });
 

@@ -104,8 +104,21 @@ function noChange(key: string, label: string, extra: { action?: "no_change" | "a
   };
 }
 
-/** A lower-case "dein…" is the profile catalog's voice; the review card speaks "Dein…" (U-13 r5). */
-const LOWER_DEIN = /(^|[^.!?–—]\s)dein(e[mnrs]?)?\b/;
+/**
+ * #892: the German pages write du/dein in lower case INSIDE a sentence (a capital one starts a
+ * sentence only). This pins the old ruling's opposite: a capital Du/Dein… after a lower-case word
+ * or a comma is a defect. (Was LOWER_DEIN, which demanded the capital.)
+ */
+const CAPITAL_DU_INSIDE = /(?<=[a-zäöüß,;)]\s)(Du|Dein\w*|Dir|Dich|Euch|Euer\w*)\b/;
+
+describe("the capital-Du check fires (positive control)", () => {
+  it("flags a capital Dein inside a sentence, not at its start", () => {
+    expect("Öffnet Dein Profil – trag es ein").toMatch(CAPITAL_DU_INSIDE);
+    expect("Das geht, wenn Du willst").toMatch(CAPITAL_DU_INSIDE);
+    expect("Dein Profil nennt das nicht. Dein Dokument sagt es").not.toMatch(CAPITAL_DU_INSIDE);
+    expect("Öffnet dein Profil – trag es ein").not.toMatch(CAPITAL_DU_INSIDE);
+  });
+});
 
 function props(over: Partial<ReviewSurfaceProps>): ReviewSurfaceProps {
   return {
@@ -175,12 +188,12 @@ describe("U-13 (delivery run 5) — the card states ONE true state after the ans
     expect(why).not.toContain(`„${TERM}“ nicht`);
     expect(within(card).queryByTestId("review-testimony-result")).toBeNull();
     expect(card.textContent).not.toContain("Nichts Neues gefunden");
-    expect(card.textContent ?? "").not.toMatch(LOWER_DEIN);
+    expect(card.textContent ?? "").not.toMatch(CAPITAL_DU_INSIDE);
     // main's copy ruling (r5): truthful and neutral — never "copy the posting's words".
     const exit = within(card).getByTestId("review-nochange-profile").textContent ?? "";
     expect(exit).toContain(`trag „${TERM}“ unter Kenntnisse ein, wenn es stimmt`);
     // ruling T-2 = B: the exit says it leaves the review; the machine sentence is gone.
-    expect(exit).toContain("Öffnet Dein Profil");
+    expect(exit).toContain("Öffnet dein Profil");
     expect(exit).toContain("prüf danach neu");
     expect(why).not.toContain("Prüfung erkennt");
     expect(card.textContent).not.toMatch(/im Dokument steht/);
@@ -216,7 +229,7 @@ describe("U-13 (delivery run 5) — the card states ONE true state after the ans
     const why = within(card).getByTestId("review-card-why").textContent ?? "";
     expect(why).toContain(expected);
     expect(why).not.toContain(expected === "mit anderen Worten" ? `„${TERM}“ nicht` : "mit anderen Worten");
-    expect(card.textContent ?? "").not.toMatch(LOWER_DEIN);
+    expect(card.textContent ?? "").not.toMatch(CAPITAL_DU_INSIDE);
   });
 
   it("fact kinds: the same two states", () => {

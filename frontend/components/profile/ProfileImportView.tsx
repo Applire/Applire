@@ -24,6 +24,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { announceLogConsentRefusal, isLogConsentRefusalCode } from "@/lib/log-consent";
 import { formatUiDate } from "@/lib/format-date";
+import { NoCvInFlow } from "@/components/onboarding/NoCv";
 import { cn } from "@/lib/utils";
 import { AppTopbar } from "@/components/shell/AppTopbar";
 import {
@@ -46,8 +47,12 @@ import {
   type MatchReceiptItem,
   type RestatedReceiptItem,
   type KeptSeparateItem,
+  notAppliedLabel,
 } from "@/lib/import-cv";
 import { RecognisedMatches } from "@/components/profile/RecognisedMatches";
+import { SecondNames } from "@/components/profile/SecondNames";
+import { fetchImportSummary } from "@/lib/api/importSummary";
+import type { SecondName } from "@/lib/api/secondNames";
 import { RestatedBullets } from "@/components/profile/RestatedBullets";
 import { analyzeGapsAsync } from "@/lib/gap-analysis";
 import { STEP_ROUTE } from "@/lib/flow-routing";
@@ -153,6 +158,7 @@ export function ProfileImportView({ flowId, hideTopbar, onImported }: ProfileImp
   const [matched, setMatched] = useState<MatchReceiptItem[]>([]);
   const [restated, setRestated] = useState<RestatedReceiptItem[]>([]);
   // FS-6 — bindings the import kept apart (#801 refusals).
+  const [secondNames, setSecondNames] = useState<SecondName[]>([]);
   const [keptSeparate, setKeptSeparate] = useState<KeptSeparateItem[]>([]);
   const [history, setHistory] = useState<UploadHistoryItem[]>([]);
   // MD-Q7 F8 — when this flow started; the resume strip reads only uploads since.
@@ -303,6 +309,13 @@ export function ProfileImportView({ flowId, hideTopbar, onImported }: ProfileImp
     }
   }
 
+  /** What the import just kept; without the summary the profile page still tells it. */
+  function loadSecondNames() {
+    fetchImportSummary()
+      .then((s) => setSecondNames(s.second_names ?? []))
+      .catch(() => setSecondNames([]));
+  }
+
   /** Shared post-merge path: surface the success strip, refresh history, advance. */
   async function proceedAfterUpdate(
     completeness: number | null,
@@ -318,6 +331,7 @@ export function ProfileImportView({ flowId, hideTopbar, onImported }: ProfileImp
     setMatched(matchedItems ?? []);
     setRestated(restatedItems ?? []);
     setKeptSeparate(keptSeparateItems ?? []);
+    loadSecondNames();
     setUploadSuccess(true);
     refreshHistory();
     onImported?.();
@@ -526,6 +540,8 @@ export function ProfileImportView({ flowId, hideTopbar, onImported }: ProfileImp
             <span aria-hidden="true" className="material-symbols-outlined text-outline-variant text-[20px]">chevron_right</span>
           </button>
 
+          {flowId && <NoCvInFlow flowId={flowId} disabled={loading} />}
+
           {/* Stepped progress while the update runs (#114 / US177) — the widget
               names the actual phase; the heartbeat keeps a long LLM merge from
               reading as a hang. */}
@@ -619,7 +635,7 @@ export function ProfileImportView({ flowId, hideTopbar, onImported }: ProfileImp
                 labels:
                   notApplied
                     .slice(0, 3)
-                    .map((item) => item.label)
+                    .map(notAppliedLabel)
                     .join(", ") +
                   (notApplied.length > 3
                     ? " " + tproc("notAppliedMore", { count: notApplied.length - 3 })
@@ -639,6 +655,10 @@ export function ProfileImportView({ flowId, hideTopbar, onImported }: ProfileImp
             </p>
           )}
 
+          {/* #889 (R2-12) — names kept from a CV in the other language. */}
+          {uploadSuccess && !error && (
+            <SecondNames names={secondNames} onChanged={() => { loadSecondNames(); onImported?.(); }} />
+          )}
           {/* #717 — entries recognised as already in the profile, with undo. */}
           {uploadSuccess && !error && (matched.length > 0 || keptSeparate.length > 0) && (
             <RecognisedMatches matched={matched} keptSeparate={keptSeparate} onSeparated={() => onImported?.()} />

@@ -17,7 +17,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from applire.auth.deps import require_user
@@ -30,6 +30,7 @@ from applire.schemas.flow import (
     CreateFlowResponse,
     FlowStateResponse,
 )
+from applire.services.comparisons import start_comparison
 from applire.services.flow.orchestrator import (
     ArtifactNotFoundError,
     ArtifactRequiredError,
@@ -56,6 +57,7 @@ def _base_url(request: Request) -> str:
 async def create_flow_session(
     body: CreateFlowRequest,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_user),
 ) -> CreateFlowResponse:
@@ -66,7 +68,10 @@ async def create_flow_session(
     """
     user = current_user
     try:
-        return await create_flow(body, user.id, db, base_url=_base_url(request))
+        flow = await create_flow(body, user.id, db, base_url=_base_url(request))
+        if body.job_id is not None:
+            await start_comparison(db, background_tasks, user_id=user.id, job_id=body.job_id)
+        return flow
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
 

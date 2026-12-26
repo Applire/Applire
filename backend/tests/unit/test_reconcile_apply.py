@@ -722,7 +722,15 @@ def test_upsert_education_ambiguous_asks_instead_of_appending():
     ops = [UpsertEducation(institution="Universität Talheim", degree="Diplom")]
     result = apply_ops(profile, ops, source="test")
     assert len(result.profile.education) == 1                    # not appended
-    assert len(result.pending_confirmations) == 1
+    # ADR-110 cl. 8 (#889): one candidate at this school — asked as a degree dispute.
+    assert [(c.section, c.field, c.incoming_value) for c in result.conflicts] == [("education", "degree", "Diplom")]
+
+
+def test_upsert_education_with_two_candidates_asks_which_one():
+    profile = _profile_with_education("Universität Talheim", "Diplom Informatik")
+    profile.education.append(EducationEntry(institution="Universität Talheim", degree="Master Informatik"))
+    result = apply_ops(profile, [UpsertEducation(institution="Universität Talheim", degree="Zertifikat")], source="test")
+    assert len(result.profile.education) == 2 and result.conflicts == []
     assert result.pending_confirmations[0].context["section"] == "education"
 
 

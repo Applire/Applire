@@ -32,6 +32,7 @@ import { JobEchoCard } from "@/components/gaps/JobEchoCard";
 import { DocumentLanguageControl } from "@/components/gaps/DocumentLanguageControl";
 import { CancelApplicationButton } from "@/components/flow/CancelApplicationButton";
 import { PinnedFactsPanel } from "@/components/pins/PinnedFactsPanel";
+import { markRegradedNoteSeen, regradedNoteSeen } from "@/lib/gap-regraded-seen";
 import { cn } from "@/lib/utils";
 import { GapClusterCard } from "@/components/gaps/GapClusterCard";
 import { CvParseBanner } from "@/components/gaps/CvParseBanner";
@@ -78,6 +79,9 @@ interface GapAnalysis {
   // ADR-090 clause 8 — derived server-side on the read: the profile's
   // gap-relevant part changed after this analysis was computed.
   inputs_changed?: boolean;
+  // R2-8 — requirements this comparison rates lower because their earlier
+  // rating came from a word match that nothing backed.
+  regraded_requirements?: string[];
 }
 
 interface FlowState {
@@ -597,6 +601,9 @@ export default function GapsPage({
   // for the re-check.
   const [rechecking, setRechecking] = useState(false);
   const [recheckError, setRecheckError] = useState("");
+  // R2-8 — the analysis whose "rated lower" note was closed here; a new
+  // comparison has a new id (and, normally, nothing left to say).
+  const [regradedSeenHere, setRegradedSeenHere] = useState<string | null>(null);
   // Animated match score (refreshed after gap resolution)
   const [matchScore, setMatchScore] = useState(0);
   // Parsed-JD echo for the pre-interview review surface (US158, FMEA 4.3/4.4)
@@ -1519,6 +1526,31 @@ export default function GapsPage({
             onClick={recheckGaps}
           >
             {rechecking ? t("recheckingGaps") : t("recheckGaps")}
+          </Button>
+        </div>
+      )}
+
+      {/* R2-8 — why the score went down although nothing got worse. Closed by the
+          person, or gone with the next comparison. */}
+      {hasJob && gaps && (gaps.regraded_requirements?.length ?? 0) > 0 &&
+        regradedSeenHere !== gaps.id && !regradedNoteSeen(gaps.id) && (
+        <div
+          data-testid="gaps-regraded-note"
+          role="status"
+          className="mb-8 rounded-lg border border-outline-variant bg-surface-container p-4 flex flex-col sm:flex-row sm:items-center gap-3"
+        >
+          <p className="flex-1 text-sm text-on-surface">
+            {t("regradedNote", { items: gaps.regraded_requirements!.join(", ") })}
+          </p>
+          <Button
+            data-testid="gaps-regraded-close"
+            variant="outline"
+            onClick={() => {
+              markRegradedNoteSeen(gaps.id);
+              setRegradedSeenHere(gaps.id);
+            }}
+          >
+            {t("regradedClose")}
           </Button>
         </div>
       )}

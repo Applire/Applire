@@ -1165,6 +1165,8 @@ def extract_claims_from_tailored(tailored_data: dict[str, Any]) -> list[Claim]:
         degree = edu.get("degree") if isinstance(edu, dict) else None
         if isinstance(degree, str) and degree.strip():
             claims.append(Claim(text=degree.strip(), location=f"education[{ei}]", kind="entry"))
+        if isinstance(edu, dict):  # ADR-111 — a claim of its own, like a position's bullet
+            claims += _bullet_claims(edu.get("bullets"), f"education[{ei}].bullets")
 
     return claims
 

@@ -18,6 +18,8 @@ export type EditContext =
   | { kind: "finding"; label: string; form: string }
   | { kind: "unreviewed"; label: string }
   | { kind: "gap"; label: string }
+  /** #892: an open point of the final check, in the card's own words. */
+  | { kind: "point"; label: string; text: string }
   | { kind: "letter"; facts: string[] };
 
 export type SaveReceipt =
@@ -74,7 +76,9 @@ export function EditContextStrip({ context, receipt, onBack, onDismiss }: EditCo
           <p className="text-[13px] leading-snug text-on-surface">
             {context.kind === "finding"
               ? t("fromFindingBody", { form: context.form })
-              : context.kind === "unreviewed"
+              : context.kind === "point"
+                ? context.text
+                : context.kind === "unreviewed"
                 ? t("fromUnreviewedBody")
                 : context.kind === "gap"
                   ? t("fromGapBody", { label: context.label })

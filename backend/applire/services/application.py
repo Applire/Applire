@@ -29,6 +29,7 @@ Manages the Application entity lifecycle:
 """
 
 import uuid
+from collections.abc import Collection
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -46,9 +47,9 @@ from applire.models.application import (
 from applire.models.cover_letter import GeneratedCoverLetter
 from applire.models.cv import GeneratedCV
 from applire.models.flow import FlowSession
-from applire.models.gap import GapAnalysis
 from applire.models.gap_job import GapAnalysisJob, GapJobStatus
 from applire.models.job import JobAnalysis
+from applire.models.profile import MasterProfile
 from applire.models.session import InterviewSession
 from applire.schemas.application import (
     ApplicationListResponse,
@@ -65,10 +66,12 @@ from applire.schemas.profile import MasterProfileData
 # Import flow helpers — these are pure functions with no import of application.py.
 # The orchestrator imports sync_workflow_status lazily (inside advance_flow body)
 # to avoid a circular import at module level.
+from applire.services.current_comparison import current_analyses, set_match_scores
 from applire.services.flow.orchestrator import _compute_actions, _resolve_user_type
 from applire.services.owner_resolution import resolve_user_id as _resolve_user_id
 from applire.services.profile_freshness import CV_FEEDING_SECTIONS
 from applire.services.profile_freshness import is_new_limit as _is_new_limit
+from applire.services.profile_freshness import limits_moved_since
 
 
 class ConflictError(Exception):
@@ -241,9 +244,7 @@ async def list_applications(
             if flow is not None:
                 data.flow_current_step = flow.current_step
         items.append(data)
-    await _enrich_submitted_cv_meta(items, db, user_id)
-    await _enrich_stale_cv(items, db, user_id)
-    await _enrich_workflow_from_artifacts(items, db, user_id)
+    await _enrich(items, db, user_id)
     if workflow_status is not None:
         items = [i for i in items if i.workflow_status == workflow_status]
     return ApplicationListResponse(items=items, total=len(items))
@@ -258,9 +259,7 @@ async def get_application(
         flow = await db.get(FlowSession, app.flow_session_id)
         if flow is not None and flow.user_id == user_id:
             data.flow_current_step = flow.current_step
-    await _enrich_submitted_cv_meta([data], db, user_id)
-    await _enrich_stale_cv([data], db, user_id)
-    await _enrich_workflow_from_artifacts([data], db, user_id)
+    await _enrich([data], db, user_id)
     return data
 
 
@@ -334,9 +333,7 @@ async def patch_application(
     await db.commit()
     await db.refresh(app)
     data = ApplicationResponse.model_validate(app)
-    await _enrich_submitted_cv_meta([data], db, user_id)
-    await _enrich_stale_cv([data], db, user_id)
-    await _enrich_workflow_from_artifacts([data], db, user_id)
+    await _enrich([data], db, user_id)
     return data
 
 
@@ -477,12 +474,63 @@ def _served_workflow_status(
     return stored
 
 
-async def _enrich_workflow_from_artifacts(
+#: While an automatic comparison is still wanted (ADR-109).
+_BEFORE_THE_QUESTIONS = (WorkflowStatus.none, WorkflowStatus.analyzing)
+
+
+async def _enrich(
     items: list[ApplicationResponse], db: AsyncSession, user_id: uuid.UUID
 ) -> None:
+    """Everything an application is served with beyond its own row. The number of
+    queries does not depend on the number of applications."""
+    from applire.services.profile import get_profile_for_user, has_content  # lazy: import cycle
+    from applire.services.profile.import_jobs import has_open_import_files
+
+    if not items:
+        return
+    # ADR-092 cl. 2: the OWNER's vault (F6 read path), not "the newest live row".
+    profile = await get_profile_for_user(db, user_id)
+    await _enrich_submitted_cv_meta(items, db, user_id)
+    await _enrich_stale_cv(items, db, user_id, profile)
+    analyses = await current_analyses(db, {i.job_analysis_id for i in items}, user_id)
+    await _enrich_workflow_from_artifacts(items, db, user_id, analyses)
+    if not has_content(profile) and not await has_open_import_files(db, user_id=user_id):
+        for item in items:
+            if item.comparison not in ("running", "ready") and item.workflow_status in (
+                *_BEFORE_THE_QUESTIONS, WorkflowStatus.interviewing
+            ):
+                item.comparison, item.comparison_error = "no_profile", None
+    await set_match_scores(items, analyses, profile, db)
+
+
+async def _no_longer_wanted(
+    db: AsyncSession, user_id: uuid.UUID, job_ids: set[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Of these postings with a pending automatic comparison, those whose application
+    has moved on without needing it (the queue's own rule)."""
+    if not job_ids:
+        return set()
+    from applire.services.guided_start import wants_comparison
+    from applire.services.profile.import_jobs import current_batch  # lazy: import cycle
+
+    states = [state for _, state in await current_batch(db, user_id=user_id)]
+    flows = await db.execute(
+        select(FlowSession).where(
+            FlowSession.user_id == user_id,
+            FlowSession.job_id.in_(job_ids),
+            FlowSession.deleted_at.is_(None),
+        )
+    )
+    return {f.job_id for f in flows.scalars() if not wants_comparison(f, states)}
+
+
+async def _enrich_workflow_from_artifacts(
+    items: list[ApplicationResponse], db: AsyncSession, user_id: uuid.UUID, gap_jobs: Collection[uuid.UUID]
+) -> None:
     """Fill the served `workflow_status`, `cover_letter_ready` and
-    `workflow_running` for a page of applications — five batched, owner-keyed
-    queries for the whole page (no N+1), live rows only."""
+    `workflow_running` for a page of applications — four batched, owner-keyed
+    queries for the whole page (no N+1), live rows only. ``gap_jobs``: the postings
+    that have an analysis."""
     job_ids = {i.job_analysis_id for i in items}
     if not job_ids:
         return
@@ -490,27 +538,27 @@ async def _enrich_workflow_from_artifacts(
     async def _rows(stmt):
         return (await db.execute(stmt)).all()
 
-    gap_jobs = {
-        r[0]
-        for r in await _rows(
-            select(GapAnalysis.job_analysis_id).where(
-                GapAnalysis.user_id == user_id,
-                GapAnalysis.job_analysis_id.in_(job_ids),
-                GapAnalysis.deleted_at.is_(None),
-            )
+    gap_job_status: dict[uuid.UUID, str] = {}
+    gap_job_error: dict[uuid.UUID, str | None] = {}
+    automatic: set[uuid.UUID] = set()
+    for job_id, st, error_code, by_server in await _rows(
+        select(
+            GapAnalysisJob.job_analysis_id,
+            GapAnalysisJob.status,
+            GapAnalysisJob.error_code,
+            GapAnalysisJob.automatic,
         )
-    }
-    gap_running = {
-        r[0]
-        for r in await _rows(
-            select(GapAnalysisJob.job_analysis_id).where(
-                GapAnalysisJob.user_id == user_id,
-                GapAnalysisJob.job_analysis_id.in_(job_ids),
-                GapAnalysisJob.status.in_(_GAP_JOB_RUNNING),
-                GapAnalysisJob.deleted_at.is_(None),
-            )
+        .where(
+            GapAnalysisJob.user_id == user_id,
+            GapAnalysisJob.job_analysis_id.in_(job_ids),
+            GapAnalysisJob.deleted_at.is_(None),
         )
-    }
+        .order_by(GapAnalysisJob.created_at.asc())
+    ):
+        gap_job_status[job_id] = st  # the newest one stands
+        gap_job_error[job_id] = error_code
+        (automatic.add if by_server else automatic.discard)(job_id)
+    gap_running = {j for j, st in gap_job_status.items() if st in _GAP_JOB_RUNNING}
     interview_jobs = {
         r[0]
         for r in await _rows(
@@ -540,6 +588,9 @@ async def _enrich_workflow_from_artifacts(
     ):
         letter_status.setdefault(job_id, set()).add(st)
 
+    dropped = await _no_longer_wanted(
+        db, user_id, {j for j in automatic if gap_job_status[j] == GapJobStatus.pending.value}
+    )
     for item in items:
         jid = item.job_analysis_id
         cvs = cv_status.get(jid, set())
@@ -553,6 +604,17 @@ async def _enrich_workflow_from_artifacts(
             )
         )
         item.cover_letter_ready = "ready" in letters
+        # ADR-109: a live job first, then the analysis, then a failed job.
+        gap_status = gap_job_status.get(jid)
+        if jid in dropped:
+            gap_status = None  # nobody needs it any more: the queue drops it
+        if gap_status in _GAP_JOB_RUNNING:
+            item.comparison = "running" if gap_status == GapJobStatus.processing.value else "waiting"
+        elif jid in gap_jobs:
+            item.comparison = "ready"
+        elif gap_status == GapJobStatus.failed.value:
+            item.comparison = "failed"
+            item.comparison_error = gap_job_error[jid]
         item.workflow_running = bool(
             jid in gap_running or (cvs & _DOC_RUNNING) or (letters & _DOC_RUNNING)
         )
@@ -759,7 +821,7 @@ def _parse_trail_timestamp(value) -> datetime | None:
 
 
 async def _enrich_stale_cv(
-    items: list[ApplicationResponse], db: AsyncSession, user_id: uuid.UUID
+    items: list[ApplicationResponse], db: AsyncSession, user_id: uuid.UUID, profile_row: MasterProfile | None
 ) -> None:
     """Fill the stale_cv read model (E039/US221, journey Branch H).
 
@@ -768,7 +830,7 @@ async def _enrich_stale_cv(
     The `gained` delta aggregates the enrichment changes newer than that CV so
     the nudge can explain WHAT grew. Dismissal (stale_cv_dismissed_at) mutes
     the hint until an even newer enrichment lands. Batched for the dashboard:
-    one profile read + one CV query for the whole page.
+    one CV query for the whole page.
     """
     candidates = [
         i for i in items if i.user_status not in _STALE_CV_TERMINAL_STATUSES
@@ -776,15 +838,11 @@ async def _enrich_stale_cv(
     if not candidates:
         return
 
-    # ADR-092 cl. 2: the OWNER's vault (F6 read path), not "the newest live row".
-    from applire.services.profile import get_profile_for_user  # lazy: import cycle
-
-    profile_row = await get_profile_for_user(db, user_id)
     profile_json = profile_row.profile_json if profile_row is not None else None
     if not profile_json:
         return
     trail = (profile_json.get("metadata") or {}).get("enrichment_history") or []
-    records: list[tuple[datetime, list[dict], int, str | None, datetime | None]] = []
+    records: list[tuple[datetime, list[dict], list[dict], str | None, datetime | None]] = []
     for rec in trail:
         ts = _parse_trail_timestamp(rec.get("timestamp"))
         if ts is None:
@@ -794,7 +852,7 @@ async def _enrich_stale_cv(
         # them (a notice period saved from the letter form) is not growth.
         changes = [c for c in raw if c.get("section") in CV_FEEDING_SECTIONS]
         # B3-12: a newly recorded limit arms its own hint.
-        limits = sum(1 for c in raw if _is_new_limit(c))
+        limits = [c for c in raw if _is_new_limit(c)]
         if changes or limits:
             # A-5 (MD7-10): the document whose own surface made this write.
             origin = rec.get("document_id")
@@ -837,9 +895,12 @@ async def _enrich_stale_cv(
         cv_created_at = _as_utc(latest.created_at)
         # A-5: a write this CV's own surface made (review card, section assist,
         # section edit → profile) is already in it — never "the profile grew".
+        # RULING F-2: a limit taken back since is no news for this CV.
+        moved = limits_moved_since(trail, cv_created_at)
         relevant = [
-            r for r in records
-            if r[3] != str(latest.id) and not (r[4] is not None and cv_created_at < r[4])
+            (r[0], r[1], [c for c in r[2] if moved(c)], r[3], r[4]) for r in records
+            if (r[1] or r[0] <= cv_created_at or any(moved(c) for c in r[2]))
+            and r[3] != str(latest.id) and not (r[4] is not None and cv_created_at < r[4])
         ]
         if not relevant:
             continue
@@ -855,7 +916,7 @@ async def _enrich_stale_cv(
         for ts, changes, limits, _, _ in relevant:
             if ts <= cv_created_at:
                 continue
-            new_limits += limits
+            new_limits += len(limits)
             for change in changes:
                 section = change["section"]
                 section_counts[section] = section_counts.get(section, 0) + 1

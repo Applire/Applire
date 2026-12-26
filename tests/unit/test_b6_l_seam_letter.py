@@ -149,7 +149,7 @@ async def _run(db, ledger, jd, monkeypatch) -> dict:
         captured["testimony"].append(list(gaps))
         return real_testimony(gaps, stories)
 
-    async def fake_refresh(gap, profile_json, db_, seam=None):
+    async def fake_refresh(gap, profile_json, db_, seam=None, **_kw):
         return ledger
 
     provider = MagicMock()

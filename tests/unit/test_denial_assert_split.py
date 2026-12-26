@@ -540,9 +540,9 @@ def test_seam_vault_reevaluation_may_heal_a_released_gap_row():
     from applire.services.keyword_ledger import reevaluate_gap_ledger_against_vault
 
     profile = _production_vault()
-    profile["work_experience"][0]["responsibilities"] = [
-        "Leitung der Produktion an zwei Standorten."
-    ]
+    # Since 2026-12-25 (issue 859) the re-evaluation reads LISTED items only: the entry's
+    # own surface form "Fertigung" is listed as a skill. A bullet would lift nothing.
+    profile["skills"].append({"name": "Fertigung", "category": "technical"})
     row = _entry(
         BARE_CONCEPT,
         status="gap",
@@ -558,14 +558,12 @@ def test_seam_vault_reevaluation_may_heal_a_released_gap_row():
 def test_seam_vault_reevaluation_still_skips_an_unreleased_containment_match():
     """G-1 (#821): the re-evaluation skips only a row a denial NAMES; a row
     merely contained in "direkte Produktion für Lebensmittelkunden" is lifted
-    on the vault bullet that names it (the re-evaluation's corpus excludes the
-    denial statements themselves)."""
+    on the listed skill that is one of its names (the re-evaluation reads listed
+    items, never the denial statements)."""
     from applire.services.keyword_ledger import reevaluate_gap_ledger_against_vault
 
     profile = _production_vault(role="Qualitätsmanager")
-    profile["work_experience"][0]["responsibilities"] = [
-        "Leitung der Produktion an zwei Standorten."
-    ]
+    profile["skills"].append({"name": "Fertigung", "category": "technical"})
     row = _entry(
         BARE_CONCEPT,
         status="gap",
@@ -578,8 +576,8 @@ def test_seam_vault_reevaluation_still_skips_an_unreleased_containment_match():
     assert healed[0]["claimable"] is True
     # ...and a row the denial NAMES stays skipped however the vault reads.
     named = _entry("direkte Produktion für Lebensmittelkunden", status="gap")
-    profile["work_experience"][0]["responsibilities"].append(
-        "Direkte Produktion für Lebensmittelkunden geplant."
+    profile["skills"].append(
+        {"name": "Direkte Produktion für Lebensmittelkunden", "category": "technical"}
     )
     healed, changed = reevaluate_gap_ledger_against_vault([named], profile)
     assert changed is False and healed[0]["claimable"] is False

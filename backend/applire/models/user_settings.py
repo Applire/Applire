@@ -121,6 +121,10 @@ class UserSettings(Base):
     signature_in_cv: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false", default=False
     )
+    # ADR-109 cl. 10: where the person is in the guided start: "job",
+    # "job_without_cv", "reading", "done"; NULL = never started. Read through
+    # services.guided_start only.
+    guided_start: Mapped[str | None] = mapped_column(String(24), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

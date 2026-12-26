@@ -135,6 +135,27 @@ _PROFILE_MAX_CHARS = 16_000
 _SAID_MAX_CHARS = 800
 
 
+def education_lines(e: Mapping[str, Any]) -> list[str]:
+    """What a degree states beyond its name (ADR-111) and its other recorded wordings
+    (ADR-110) — nothing for an entry without either, so the view is unchanged there."""
+    from applire.services.profile.names import NAME_FIELDS, recorded
+
+    out: list[str] = []
+    other = [
+        v for f in NAME_FIELDS["education"] for v in recorded(e, f).values()
+        if _txt(v).casefold() != _txt(e.get(f)).casefold()
+    ]
+    if other:
+        out.append("  - Also recorded as: " + "; ".join(_txt(v) for v in other))
+    if _txt(e.get("thesis_title")):
+        out.append("  - Thesis: " + _txt(e.get("thesis_title")))
+    out += [f"  - {_txt(x)}" for x in e.get("bullets") or [] if _txt(x)]
+    courses = [_txt(x) for x in e.get("relevant_coursework") or [] if _txt(x)]
+    if courses:
+        out.append("  - Courses: " + ", ".join(courses))
+    return out
+
+
 def render_statement_check_profile(profile: Mapping[str, Any] | None) -> str:
     """What the profile RECORDS, one item per line, as data: roles (employer, title,
     dates, team size, budget, every responsibility and achievement, the technologies
@@ -190,6 +211,7 @@ def render_statement_check_profile(profile: Mapping[str, Any] | None) -> str:
     for e in profile.get("education") or []:
         if isinstance(e, Mapping):
             lines.append(f"Degree: {_txt(e.get('degree'))} {_txt(e.get('field'))}, {_txt(e.get('institution'))}, {_txt(e.get('start_date'))} to {_txt(e.get('end_date'))}")
+            lines += education_lines(e)
     for c in profile.get("certifications") or []:
         if isinstance(c, Mapping):
             lines.append("Certification: " + ", ".join(x for x in (_txt(c.get("name")), _txt(c.get("issuing_organization")), _txt(c.get("date_obtained"))) if x))

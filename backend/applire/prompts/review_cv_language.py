@@ -280,7 +280,13 @@ def _v2_field_lines(draft: dict) -> str:
         f"{l.get('language') or ''} · {l.get('level') or ''}".strip(" ·")
         for l in draft.get("languages") or [] if isinstance(l, dict)
     ]
+    edu_bullets = [
+        b for e in draft.get("education") or [] if isinstance(e, dict)
+        for b in e.get("bullets") or [] if isinstance(b, str) and b.strip()
+    ]
     out = ""
+    if edu_bullets:
+        out += f"education bullets: {json.dumps(edu_bullets, ensure_ascii=False)}\n"
     if fields:
         out += f"education fields of study: {json.dumps(fields, ensure_ascii=False)}\n"
     if langs:
@@ -289,7 +295,7 @@ def _v2_field_lines(draft: dict) -> str:
 
 
 _V2_REFINE_NOTE = (
-    " Also translate each `education[].field` and each `languages[]` name and level "
+    " Also translate each `education[].field`, each line of `education[].bullets` and each `languages[]` name and level "
     "(translate the words only: keep every level code and qualifier the row states, never "
     "add one it does not state); keep every `role`, `company`, `degree` and `institution` exactly "
     "as it is."

@@ -497,6 +497,11 @@ _V2_FACTS_PARAGRAPH = (
     "level (translate its words; every code and qualifier the profile states stays, and never "
     "add a level code the profile does not state — \"Fluent\" is \"Fließend\", not "
     "\"Fließend (C1)\"; \"Basic (A1, A2 course started)\" is \"Grundkenntnisse (A1, A2-Kurs begonnen)\"). "
+    "An education row's `bullets` are yours to choose from what the VAULT FIELDS block lists for "
+    "that row, in the OUTPUT LANGUAGE: 0 to 3 lines, only the ones that count for THIS job (a "
+    "thesis or focus on its subject, evidence for a language or market it asks for), [] when none "
+    "does. A line states no more than its source: a thesis written in English is that, never "
+    "\"fluent English\". "
     "Each work-history entry is addressed by the "
     "id given in ROLE BULLET BUDGETS. Return it under that id, exactly as given. Never invent an "
     "id and never omit one."
@@ -530,7 +535,7 @@ _V2_SCHEMA = """{
   ],
   "projects": [{"name": string, "bullets": [string]}],
   "skills": [string],
-  "education": [{"id": string, "degree": string, "institution": string, "field": string}],
+  "education": [{"id": string, "degree": string, "institution": string, "field": string, "bullets": [string]}],
   "languages": [{"id": string, "language": string, "level": string}]
 }"""
 
@@ -668,7 +673,7 @@ V2_WRITER_JSON_SCHEMA: dict = {
         "projects": {"type": "array", "items": _PROJECT},
         "skills": _STR_LIST,
         "education": {"type": "array", "items": _obj(
-            {"id": _STR, "degree": _STR, "institution": _STR, "field": _STR}
+            {"id": _STR, "degree": _STR, "institution": _STR, "field": _STR, "bullets": _STR_LIST}
         )},
         "languages": {"type": "array", "items": _obj(
             {"id": _STR, "language": _STR, "level": _STR}
@@ -682,6 +687,17 @@ def _names(stored: object, aliases: object) -> str:
 
     names = recorded_names(stored, aliases)
     return " | ".join(f'"{n}"' for n in names) if names else '""'
+
+
+def _education_material_note(entry: dict) -> str:
+    """ADR-111 — what this row's ``bullets`` may be chosen from; ``[]`` is stated for a
+    row that has nothing, so the writer does not look elsewhere for it."""
+    from applire.services.cv_v2 import education_material
+
+    material = education_material(entry)
+    if not material:
+        return "; bullets — [] (the profile states nothing more)"
+    return "; bullets — choose 0 to 3 from: " + " | ".join(f'"{m}"' for m in material)
 
 
 def build_v2_fields_block(
@@ -739,6 +755,7 @@ def build_v2_fields_block(
             f"  - education [{e['id']}]: degree — recorded names {_names(e.get('degree'), e.get('degree_aliases'))}; "
             f"institution — recorded names {_names(e.get('institution'), e.get('institution_aliases'))}; "
             f"field — \"{e.get('field') or ''}\" (translate)"
+            + _education_material_note(e)
         )
     for lg in profile.get("languages") or []:
         if not isinstance(lg, dict) or not lg.get("id"):
@@ -784,7 +801,7 @@ V2_REQUIRED_SKILLS_REVIEW_NOTE = (
 V2_REFINEMENT_ADDENDUM = """
 - CV PIPELINE v2: your JSON also carries `role`, `company` and `industry_context` per work
   entry and the `education` and `languages` rows (see the VAULT FIELDS block in the
-  CANDIDATE PROFILE). Keep them in your output. Names (company, degree, institution) are
+  CANDIDATE PROFILE). Keep them in your output, an education row's `bullets` included. Names (company, degree, institution) are
   one of the RECORDED NAMES listed there, never a translation you make up; a role title is
   a recorded name in the document language or else its established equivalent there (never
   upgraded); descriptions (industry line, field of study, language level) are in the

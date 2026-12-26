@@ -28,4 +28,4 @@ export {
   type CurrentUserStatus,
   type CurrentUserValue,
 } from "./current-user";
-export { clearUserBrowserState, getStorageUserId, setStorageUserId, userScopedKey } from "./storage";
+export { clearOtherUsersBrowserState, clearUserBrowserState, getStorageUserId, setStorageUserId, userScopedKey } from "./storage";

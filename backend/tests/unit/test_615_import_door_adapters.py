@@ -402,6 +402,9 @@ def test_mcp_profile_summary_reports_merge_status_and_not_applied():
         # #861 (F-7): what waits and how to answer it (pinned in
         # tests/unit/test_sg2_f_import_conflicts_waiting.py)
         "merge_conflicts_waiting", "merge_conflicts_next_step",
+        # #889 (R2-12): names kept from a CV in the other language (pinned in
+        # tests/unit/test_r2_second_wording_t5.py)
+        "second_names",
     }
     assert summary["merge_status"] == "partial"
     assert summary["not_applied"] == [

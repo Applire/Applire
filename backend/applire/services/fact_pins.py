@@ -55,7 +55,7 @@ _SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "skill": ("skills", ("name",)),
     "certification": ("certifications", ("name",)),
-    "education": ("education", ("institution", "degree", "field", "thesis_title")),
+    "education": ("education", ("institution", "degree", "field", "thesis_title", "bullets")),
     "language": ("languages", ("language", "level")),
     "publication": ("publications", ("title",)),
 }
@@ -116,7 +116,9 @@ def pin_resolves(pin: FactPin, profile: MasterProfileData, *, user_id: uuid.UUID
     return (
         entry is not None
         and entry_is_claimable(entry)
-        and quote_resolves_in_entry(pin.quote, entry, pin.entry_type)
+        # ADR-077 amended 2026-12-26: a certificate is pinned as an entry, not as a
+        # spelling. Its new name after a rename is still the pinned certificate.
+        and (pin.entry_type == "certification" or quote_resolves_in_entry(pin.quote, entry, pin.entry_type))
     )
 
 
@@ -235,3 +237,45 @@ async def remove_fact_pin(
     app.pinned_facts = [p.model_dump(mode="json") for p in remaining]
     _touch(app)
     await db.commit()
+
+
+def set_certificate_pin(application, entry_id: str, name: str, *, user_id: uuid.UUID | None = None) -> None:
+    """Pin one certificate for the CV of this application (ADR-112 cl. 9). The caller owns
+    the transaction and has checked the entry. A pin that so far reached only the letter
+    gains the CV. ``ValueError`` at the cap."""
+    from applire.services.application import _touch
+
+    pins = load_pins(application)
+    held = [p for p in pins if p.entry_type == "certification" and p.entry_id == entry_id]
+    if held:
+        pins = [
+            p.model_copy(update={"targets": list(dict.fromkeys([*p.targets, "cv"]))}) if p is held[0] else p
+            for p in pins
+        ]
+    elif len(pins) >= MAX_FACT_PINS:
+        raise ValueError(f"At most {MAX_FACT_PINS} fact pins per application (MAX_FACT_PINS).")
+    else:
+        pins = [*pins, FactPin(entry_type="certification", entry_id=entry_id, quote=name, targets=["cv"])]
+    application.pinned_facts = [p.model_dump(mode="json") for p in pins]
+    _touch(application)
+
+
+def drop_certificate_pin(application, entry_id: str, *, user_id: uuid.UUID | None = None) -> bool:
+    """The certificate's pin no longer reaches the CV; a pin that also reaches the letter
+    keeps that. True when there was one."""
+    from applire.services.application import _touch
+
+    out: list[FactPin] = []
+    changed = False
+    for p in load_pins(application):
+        if p.entry_type != "certification" or p.entry_id != entry_id or "cv" not in p.targets:
+            out.append(p)
+            continue
+        changed = True
+        rest = [t for t in p.targets if t != "cv"]
+        if rest:
+            out.append(p.model_copy(update={"targets": rest}))
+    if changed:
+        application.pinned_facts = [p.model_dump(mode="json") for p in out]
+        _touch(application)
+    return changed

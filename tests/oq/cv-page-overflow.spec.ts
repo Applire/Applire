@@ -5,11 +5,43 @@
 // card (in the review list since ADR-099 cl. 7), names what would go, and cut/keep are remembered
 // and switchable. page.route() mocks — no backend.
 import { test, expect } from "../support/auth-fixture";
-import { setupPageOverflowMocks, PO_FLOW_ID } from "../support/cv-page-overflow-mocks";
+import type { Page } from "@playwright/test";
+import { setupPageOverflowMocks, PO_FLOW_ID, PO_CV_ID } from "../support/cv-page-overflow-mocks";
+
+/**
+ * #892: the preview is fetched as `/html?edit_targets=true`, which the shared mock's exact `/html`
+ * glob no longer matches. The review reads three reports the shared mock leaves unrouted; a report
+ * that is not served is a counted "not checked" step of its own (ADR-099 cl. 2) and would stand in
+ * front of the page-length card. Serve them clean, so the card is the one step under test.
+ */
+async function stubPreviewAndReports(page: Page) {
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route(`**/api/cv/${PO_CV_ID}/html*`, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<html><body><h1>Jörg Müller</h1></body></html>" }),
+  );
+  await page.route(`**/api/cv/${PO_CV_ID}/ats-report`, (route) =>
+    route.fulfill(
+      json({
+        report: {
+          checks: [{ id: "contact-0", status: "pass" }],
+          keywords: { present: [], missing: [], missing_claimable: [], missing_honest_gap: [], present_unsupported: [], claimable_concepts: [] },
+        },
+        review_state: {},
+      }),
+    ),
+  );
+  await page.route(`**/api/cv/${PO_CV_ID}/truthfulness-report`, (route) =>
+    route.fulfill(json({ report: { version: "2", document_kind: "cv", claims: [], counts: {}, stated_limit: "" } })),
+  );
+  await page.route(`**/api/cv/${PO_CV_ID}/critic-report`, (route) =>
+    route.fulfill(json({ report: { ran: true, mount: "cv", advisories: [], dropped_citations: 0 } })),
+  );
+}
 
 test.describe("CV x+1 card (desktop)", () => {
   test("card in the review list; cut names what went; switch back", async ({ page }, testInfo) => {
     const { posts } = await setupPageOverflowMocks(page);
+    await stubPreviewAndReports(page);
     await page.goto(`/flow/${PO_FLOW_ID}/cv`);
 
     const card = page.getByTestId("cv-page-overflow-card");
@@ -45,6 +77,7 @@ test.describe("CV x+1 card (desktop)", () => {
   // R-1: nothing left for Applire to cut on its own — the person picks the roles.
   test("nothing to cut: pick two roles, preview says 2 pages, apply, done line, undo", async ({ page }) => {
     const { posts, previews } = await setupPageOverflowMocks(page, { scenario: "nothing-to-cut" });
+    await stubPreviewAndReports(page);
     await page.goto(`/flow/${PO_FLOW_ID}/cv`);
 
     const card = page.getByTestId("cv-page-overflow-card");

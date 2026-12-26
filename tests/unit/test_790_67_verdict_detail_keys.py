@@ -7,6 +7,7 @@ unkeyed ones were `unverifiable` grounding (22), cross-language (9), triage
 `not_applicable` (23), grounded figures (46). The rule is enumerated over the
 source, so a new verdict without a key fails here rather than in a German UI."""
 import ast
+import re
 import json
 import pathlib
 
@@ -47,5 +48,6 @@ def test_every_triage_class_has_a_key():
 
 def test_the_de_values_are_german_and_say_du():
     for key in ("noCloseEvidence", "triageLetterForm", "crossLanguageUnconfirmed", "figuresTrace"):
-        assert "Dein" in CATALOGS["de"][key] or "Dich" in CATALOGS["de"][key] or "Du " in CATALOGS["de"][key]
+        # any case: a sentence may start with it; inside one it is lower-case (#892, copy of release 2)
+        assert re.search(r"\b(dein\w*|dich|dir|du)\b", CATALOGS["de"][key], re.IGNORECASE), key
         assert CATALOGS["de"][key] != CATALOGS["en"][key]

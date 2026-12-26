@@ -211,10 +211,10 @@ def test_a_bullet_naming_the_denied_concept_does_not_release_the_denial():
 def test_the_vault_re_evaluation_thread_refuses_the_same_bullet():
     """The strip thread (`reevaluate_gap_ledger_against_vault`) is a second,
     independent path: it skips a row a recorded denial NAMES, however the vault
-    reads — and since G-1 (#821) only such a row."""
-    vault = _declared_vault(
-        responsibilities=["Ran the Kubernetes rollout for the platform group."]
-    )
+    reads — and since G-1 (#821) only such a row. Since 2026-12-25 (issue 859) it reads
+    listed items, so the vault here LISTS Kubernetes as a confirmed skill."""
+    listed = [{"name": "Kubernetes", "category": "technical", "status": "confirmed"}]
+    vault = _declared_vault(skills=listed)
     row = {
         "concept": CONCEPT,
         "surface_forms": [CONCEPT],
@@ -226,8 +226,8 @@ def test_the_vault_re_evaluation_thread_refuses_the_same_bullet():
     }
     out, _changed = reevaluate_gap_ledger_against_vault([row], vault)
     assert (out[0]["status"], bool(out[0]["claimable"])) == ("gap", False)
-    # the narrow denial does not name it: the same bullet lifts the row
-    narrow = _vault(responsibilities=["Ran the Kubernetes rollout for the platform group."])
+    # the narrow denial does not name it: the same listed skill lifts the row
+    narrow = _vault(skills=listed)
     out, changed = reevaluate_gap_ledger_against_vault([dict(row)], narrow)
     assert changed and out[0]["claimable"] is True
 
@@ -331,13 +331,11 @@ def test_the_floored_row_is_floored_and_never_asserted_as_testimony():
 
 
 def test_the_strip_threads_coverage_half_still_reads_the_whole_vault():
-    """`reevaluate_gap_ledger_against_vault` builds ONE corpus that fed two
-    predicates — the denial floor (release) and `surface_present` (coverage).
-    Only the release half narrows: an un-denied concept named in a bullet must
-    still heal its gap row, which is the whole point of that function."""
-    vault = _vault(
-        responsibilities=["Owned the Terraform estate for the platform group."]
-    )
+    """`reevaluate_gap_ledger_against_vault` once built ONE corpus that fed two
+    predicates — the denial floor (release) and `surface_present` (coverage). Since
+    2026-12-25 (issue 859) the coverage half is the identity of a LISTED item with the
+    requirement. Only the denial half narrows: an un-denied concept listed as a skill
+    must still heal its gap row, and a bullet that names it must not."""
     row = {
         "concept": "Terraform",
         "surface_forms": ["Terraform"],
@@ -347,7 +345,11 @@ def test_the_strip_threads_coverage_half_still_reads_the_whole_vault():
         "evidence": "",
         "claimable": False,
     }
-    out, changed = reevaluate_gap_ledger_against_vault([row], vault)
+    prose = _vault(responsibilities=["Owned the Terraform estate for the platform group."])
+    out, changed = reevaluate_gap_ledger_against_vault([dict(row)], prose)
+    assert changed is False and out[0]["claimable"] is False
+    listed = _vault(skills=[{"name": "Terraform", "category": "technical", "status": "confirmed"}])
+    out, changed = reevaluate_gap_ledger_against_vault([row], listed)
     assert changed is True
     assert out[0]["claimable"] is True
     assert "Terraform" in out[0]["evidence"]

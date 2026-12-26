@@ -80,7 +80,9 @@ VALID_TRANSITIONS: dict[str, list[str]] = {
     # amended) — a user with a job but no CV skips cv_import + gap_analysis and the
     # guided interview builds the Master Profile from scratch.
     "jd_analysis":   ["cv_import", "gap_analysis", "interview"],
-    "cv_import":     ["gap_analysis"],
+    # The questions are the other way to a profile, also for a person who has already
+    # seen the files step (ADR-016 amended 2026-12-26).
+    "cv_import":     ["gap_analysis", "interview"],
     "gap_analysis":  ["interview", "cv_generation"],   # returning users may skip interview
     "interview":     ["cv_generation"],
     # R2-3 (ADR-016 amended 2026-10-24): the only back-edges, both INTO the
@@ -100,7 +102,7 @@ REOPEN_STEPS: frozenset[str] = frozenset(
     step
     for step, targets in VALID_TRANSITIONS.items()
     if "interview" in targets
-    and step not in ("jd_analysis", "gap_analysis")
+    and step not in ("jd_analysis", "cv_import", "gap_analysis")
 )
 
 # Steps that RECORD an artifact_id when advanced into — field name on FlowSession.

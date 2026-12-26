@@ -1,87 +1,68 @@
+// Copyright (C) 2026 Tobias Rosenbaum
+// SPDX-License-Identifier: AGPL-3.0-or-later
 "use client";
 
-// Copyright (C) 2024-2026 Tobias Rosenbaum
-//
-// This file is part of Applire.
-//
-// Applire is free software: you can redistribute it and/or modify
-// it under the terms of the GNU Affero General Public License as published
-// by the Free Software Foundation, either version 3 of the License, or
-// (at your option) any later version.
-//
-// Applire is distributed in the hope that it will be useful,
-// but WITHOUT ANY WARRANTY; without even the implied warranty of
-// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-// GNU Affero General Public License for more details.
-//
-// You should have received a copy of the GNU Affero General Public License
-// along with Applire. If not, see <https://www.gnu.org/licenses/>.
-
 import type { ReactNode } from "react";
+import { DOCUMENT_FRAME_ID } from "@/components/document/DocumentIdentityBar";
 
 interface DocumentWorkspaceProps {
-  /** Rendered document (iframe preview). Owns the left column's height. */
+  /** Which document tab this frame shows — names the frame for a screen reader. */
+  activeDoc: "cv" | "cover-letter";
+  /** The two document tabs and the language (`DocumentIdentityBar`). */
+  identityBar: ReactNode;
+  /** The document, or what stands in its place (no letter yet, being written, failed). */
   preview: ReactNode;
-  /** The one document-scope chrome region (ADR-081 cl. 1). Hidden below `md`. */
-  sidebar: ReactNode;
-  /**
-   * Mobile-only floating command bar (E040 / US226). Rendered as a
-   * `flex-shrink-0` child at the bottom of the fixed-height column below `md`;
-   * the component itself is responsible for its `md:hidden` visibility.
-   */
-  commandBar?: ReactNode;
+  /** The panel (`RefinementSidebar`): its tabs, the active tab, the exports. */
+  panel: ReactNode;
+  /** The panel is folded: the preview takes its room. */
+  folded?: boolean;
+  /** A view of the panel takes the whole screen on the phone. The preview stays laid
+   *  out (its height is measured) and is only not shown. */
+  panelFocus?: boolean;
 }
 
 /**
- * The layout shell both result screens render through (E038 / US206, rebuilt by
- * E058 / US299).
+ * The one frame of the CV and the letter (ADR-081 cl. 1, amended 2026-12-25).
  *
- * **The #625 mechanism, and why the fix is structural.** This component used to
- * put the preview and the findings stack in ONE `overflow-y-auto` column with
- * the preview as `flex-1 min-h-0`. Inside a scroll container `flex-1` does not
- * mean *take the remaining height* — it means *take whatever the tall sibling
- * leaves*, and `min-h-0` permits near-zero. So the document got smallest exactly
- * when the system had found the most: ~45 px of preview against ~600 px of
- * findings on the reporter's screenshot. Shortening the panels would have moved
- * the symptom; ADR-081 clause 1 closes the mechanism instead — **the preview
- * column takes the height unconditionally**, because it has no sibling in that
- * column any more and the column is no longer a scroll container.
+ * From `md` up: the document on the left, the panel with its navy header on the
+ * right. Below: one column, document tabs, preview, panel. It is ONE tree for
+ * both sizes; nothing is mounted twice, so a draft exists once.
  *
- * The findings moved into the workspace panel, which is now the ONE
- * document-scope chrome region: `DocumentTopBar` is dissolved (the document
- * switch and the ADR-038 language badge into the panel header, the PDF and
- * `.docx` exports into its pinned footer — `DocumentIdentityBar` /
- * `DocumentExportFooter`), and `AppSidebar` collapses to a rail on document
- * routes. Six chrome regions became three.
- *
- * Flow-scope chrome (`AppTopbar`, the cancel row, `resolveFlowRedirect`) is
- * untouched: it belongs to the flow layout.
+ * #625 stays closed by construction: the preview's room never depends on how
+ * much the panel holds. Beside it, the panel scrolls inside itself; above it on
+ * the phone, the preview has a fixed share of the height. (86px = the top bar
+ * and the flow layout's cancel strip, which stands above the frame below `md`.)
  */
-export function DocumentWorkspace({ preview, sidebar, commandBar }: DocumentWorkspaceProps) {
+export function DocumentWorkspace({ activeDoc, identityBar, preview, panel, folded = false, panelFocus = false }: DocumentWorkspaceProps) {
   return (
     <div
-      className="flex flex-col h-[calc(100vh-56px)] bg-surface-dim"
+      id={DOCUMENT_FRAME_ID}
+      role="tabpanel"
+      aria-labelledby={`document-tab-${activeDoc}`}
+      className={`grid h-[calc(100dvh-86px)] md:h-[calc(100dvh-56px)] grid-cols-[minmax(0,1fr)] bg-surface-dim md:grid-rows-[auto_minmax(0,1fr)] ${
+        panelFocus
+          ? "grid-rows-[0_0_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_400px]"
+          : folded
+          ? "grid-rows-[auto_minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_56px]"
+          : "grid-rows-[auto_minmax(150px,30%)_minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_400px]"
+      }`}
       data-testid="document-workspace"
     >
-      <div className="flex flex-1 min-h-0">
-        {/* Left column: the document, and nothing else. It is NOT an
-            `overflow-y-auto` container and the preview is its only child, so no
-            sibling's growth can take height from it — that is #625's mechanism
-            closed by construction rather than by shortening anything. */}
-        <div
-          className="flex-1 min-w-0 flex flex-col px-3 py-2 md:px-4 md:py-3"
-          data-testid="document-preview-column"
-        >
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{preview}</div>
-        </div>
-        {/* Right column: the workspace panel — desktop only (E040 / US226).
-            `hidden md:contents` keeps the aside a direct flex child at md+
-            (preserving its width / flex-shrink) while dropping it below md. */}
-        {sidebar && <div className="hidden md:contents">{sidebar}</div>}
+      <div
+        className={`px-4 pt-3 pb-2 md:col-start-2 md:row-start-1 md:bg-primary md:px-4 md:py-3 ${folded ? "md:hidden" : ""} ${panelFocus ? "max-md:invisible max-md:overflow-hidden max-md:py-0" : ""}`}
+        data-testid="document-frame-header"
+      >
+        {identityBar}
       </div>
-      {/* Mobile-only command bar — a flex-shrink-0 row pinned to the bottom of
-          the fixed-height container (no position:fixed, no measured spacer). */}
-      {commandBar}
+      <div
+        className={`flex min-h-0 min-w-0 flex-col px-4 md:col-start-1 md:row-start-1 md:row-span-2 md:px-6 md:py-4 ${panelFocus ? "max-md:invisible max-md:overflow-hidden" : ""}`}
+        data-testid="document-preview-column"
+      >
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{preview}</div>
+      </div>
+      <div className={`flex min-h-0 min-w-0 flex-col md:col-start-2 ${folded ? "md:row-start-1 md:row-span-2" : "md:row-start-2"}`}>
+        {panel}
+      </div>
     </div>
   );
 }

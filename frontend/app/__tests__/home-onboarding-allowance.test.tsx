@@ -14,15 +14,13 @@ import { CurrentUserProvider } from "@/lib/auth";
 import { withIntl } from "@/lib/test-utils/with-intl";
 import { ALLOWANCE_REFUSED_EVENT } from "@/components/plan/events";
 import { ME, community, mockApi } from "@/components/plan/__tests__/fixtures";
+import { importStatus } from "@/lib/test-utils/import-status";
 import Home from "../page";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/",
 }));
-vi.mock("@/components/onboarding/FirstRunScreen", () => ({ FirstRunScreen: () => <div data-testid="first-run" /> }));
-vi.mock("@/components/shell/AppSidebar", () => ({ AppSidebar: () => null }));
-vi.mock("@/components/shell/AppTopbar", () => ({ AppTopbar: () => null }));
 
 let api: ReturnType<typeof mockApi> | null = null;
 afterEach(() => {
@@ -30,12 +28,12 @@ afterEach(() => {
   api = null;
 });
 
-describe("onboarding on / (in the shell frame)", () => {
+describe("the guided start on /", () => {
   it("shows the imports dialog when the first import is refused by the allowance", async () => {
     api = mockApi({ current: community({ imports: { limit: 3, used: 3, remaining: 0, purchased_remaining: 0 } }) });
     const inner = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith("/api/profile/exists")) return new Response(JSON.stringify({ exists: false }), { status: 200 });
+      if (String(input).endsWith("/api/profile/import-status")) return new Response(JSON.stringify(importStatus([], { guided_step: "files" })), { status: 200 });
       return inner(input, init);
     }) as typeof fetch;
     render(
@@ -46,7 +44,7 @@ describe("onboarding on / (in the shell frame)", () => {
         "de",
       ),
     );
-    await screen.findByTestId("onboarding-in-shell");
+    await screen.findByTestId("start-files");
     // The listener is added in an effect, which can run after the frame is
     // visible: repeat the event until it is heard (a busy machine lost it).
     const dlg = await waitFor(() => {
@@ -64,11 +62,11 @@ describe("onboarding on / (in the shell frame)", () => {
 });
 
 describe("onboarding on / shows the operator's legal links (ADR-097 am. 2026-12-11)", () => {
-  it("links imprint and privacy notice in the shell frame", async () => {
+  it("links imprint and privacy notice on the first screen", async () => {
     api = mockApi({ current: community({}) });
     const inner = globalThis.fetch;
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input).endsWith("/api/profile/exists")) return new Response(JSON.stringify({ exists: false }), { status: 200 });
+      if (String(input).endsWith("/api/profile/import-status")) return new Response(JSON.stringify(importStatus([], { guided_step: "files" })), { status: 200 });
       return inner(input, init);
     }) as typeof fetch;
     const authState = {
@@ -84,7 +82,7 @@ describe("onboarding on / shows the operator's legal links (ADR-097 am. 2026-12-
         "de",
       ),
     );
-    await screen.findByTestId("onboarding-in-shell");
+    await screen.findByTestId("start-files");
     expect(screen.getByTestId("legal-imprint-link").getAttribute("href")).toBe("https://example.org/imprint");
     expect(screen.getByTestId("legal-privacy-link").getAttribute("href")).toBe("https://example.org/privacy");
   });

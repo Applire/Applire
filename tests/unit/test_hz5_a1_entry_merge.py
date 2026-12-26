@@ -538,7 +538,7 @@ def test_merge_keeps_the_sources_not_yet_reached_answers():
     target.not_yet_reached = ["Cut delivery delays by 20%"]
     source.not_yet_reached = ["Introduced a shift handover checklist", "Cut delivery delays by 20%"]
     _apply_merge_entries(
-        MergeEntries(section="work_experience", target_id="wa", source_id="wb"), profile, [],
+        MergeEntries(section="work_experience", target_id="wa", source_id="wb"), profile, [], [],
     )
     assert [e.id for e in profile.work_experience] == ["wa", "wc"]
     assert target.not_yet_reached == ["Cut delivery delays by 20%", "Introduced a shift handover checklist"]
@@ -602,7 +602,7 @@ def test_a_merge_loses_no_list_field_of_the_source(section):
     target = model.model_validate({**required, "id": "ta", **_filled(model, "A")})
     source = model.model_validate({**required, "id": "tb", **_filled(model, "B")})
     profile = MasterProfileData.model_validate({section: [target.model_dump(), source.model_dump()]})
-    _apply_merge_entries(MergeEntries(section=section, target_id="ta", source_id="tb"), profile, [])
+    _apply_merge_entries(MergeEntries(section=section, target_id="ta", source_id="tb"), profile, [], [])
     (merged,) = getattr(profile, section)
     for name, (value,) in _filled(model, "B").items():
         if name == "expected_fields":
@@ -640,7 +640,7 @@ def test_merge_repoints_the_aspiration_records_and_does_not_re_ask():
     _apply_merge_entries(MergeEntries(
         section="work_experience", target_id="wa", source_id="wb",
         bullets={"responsibilities": ["Lead the AI platform team", goal]},
-    ), p, [])
+    ), p, [], [])
     assert p.work_experience[0].not_yet_reached == [goal]
     assert [t for *_x, t in unjudged_bullets(p) if t == goal] == []
     assert open_aspirations(p) == []

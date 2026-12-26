@@ -49,7 +49,7 @@ def _row(concept, status, evidence="", **extra):
     return row
 
 
-def _vault(bullets, denials):
+def _vault(bullets, denials, skills=()):
     return {
         "personal_info": {"name": "Robin Testperson"},
         "work_experience": [{
@@ -57,7 +57,7 @@ def _vault(bullets, denials):
             "start_date": "2019-01", "is_current": True,
             "responsibilities": list(bullets), "achievements": [], "technologies": [],
         }],
-        "skills": [],
+        "skills": [{"name": n, "category": "technical", "status": "confirmed"} for n in skills],
         "metadata": {"denied_concepts": list(denials), "enrichment_history": []},
     }
 
@@ -143,16 +143,29 @@ def test_the_turn_seam_denies_a_named_concept_with_its_wording():
 # ── the vault re-evaluation and the persist heal ─────────────────────────────
 
 
-def test_reevaluation_lifts_a_contained_term_on_a_real_bullet():
-    vault = _vault([_ECMO_BULLET], [_denial("ECMO certification")])
-    ledger, changed = reevaluate_gap_ledger_against_vault([_row("ECMO", "gap")], vault)
+def test_reevaluation_lifts_a_contained_term_on_a_listed_skill():
+    """A scoped denial ("ECMO certification") does not name bare ECMO, so a listed skill
+    "ECMO" lifts the row. A bullet that only uses the word lifts nothing (issue 859)."""
+    denials = [_denial("ECMO certification")]
+    ledger, changed = reevaluate_gap_ledger_against_vault(
+        [_row("ECMO", "gap")], _vault([_ECMO_BULLET], denials, skills=["ECMO"])
+    )
     assert changed and ledger[0]["claimable"] is True
+    ledger, changed = reevaluate_gap_ledger_against_vault(
+        [_row("ECMO", "gap")], _vault([_ECMO_BULLET], denials)
+    )
+    assert not changed and ledger[0]["claimable"] is False
 
 
 def test_reevaluation_still_skips_a_named_denial():
-    vault = _vault(["Worked with Azure DevOps pipelines."], [_denial("Azure")])
+    vault = _vault(["Worked with Azure DevOps pipelines."], [_denial("Azure")], skills=["Azure"])
     ledger, changed = reevaluate_gap_ledger_against_vault([_row("Azure", "gap")], vault)
     assert not changed and ledger[0]["claimable"] is False
+    # positive control: the same listed skill, no denial, lifts the row
+    ledger, changed = reevaluate_gap_ledger_against_vault(
+        [_row("Azure", "gap")], _vault(["Worked with Azure DevOps pipelines."], [], skills=["Azure"])
+    )
+    assert changed and ledger[0]["claimable"] is True
 
 
 def test_the_persist_heal_keeps_a_backed_claim_beside_a_scoped_denial():
@@ -241,14 +254,14 @@ class _Provider:
 
 
 @pytest.mark.asyncio
-async def test_the_rejudge_closes_an_open_member_the_classifier_binds_to_a_recorded_denial():
+async def test_the_denial_check_closes_an_open_member_the_classifier_binds_to_a_recorded_denial():
     vault = _vault(["Integrated a card checkout."], [_denial("BaFin supervision")])
     ledger = [_row("BaFin-regulated environments", "gap"), _row("Python", "direct", "x")]
     prov = _Provider([{"requirement": "BaFin-regulated environments", "status": "gap",
                        "reason": "ruled out", "denied_by": "BaFin supervision"}])
-    out, moved = await cj.rejudge_open_members(
+    out, moved = await cj.close_ruled_out_members(
         ledger, ["BaFin-regulated environments"], job_inputs=_JOB, profile_json=vault,
-        provider=prov, session_id="s-1",
+        provider=prov,
     )
     assert "RECORDED DENIALS" in prov.calls[0] and "BaFin supervision" in prov.calls[0]
     row = out[0]
@@ -260,14 +273,14 @@ async def test_the_rejudge_closes_an_open_member_the_classifier_binds_to_a_recor
 
 
 @pytest.mark.asyncio
-async def test_the_rejudge_ignores_a_binding_to_an_id_that_is_no_live_record():
+async def test_the_denial_check_ignores_a_binding_to_an_id_that_is_no_live_record():
     vault = _vault(["Integrated a card checkout."], [_denial("BaFin supervision")])
     ledger = [_row("BaFin-regulated environments", "gap")]
     prov = _Provider([{"requirement": "BaFin-regulated environments", "status": "gap",
                        "reason": "x", "denied_by": "invented record"}])
-    out, moved = await cj.rejudge_open_members(
+    out, moved = await cj.close_ruled_out_members(
         ledger, ["BaFin-regulated environments"], job_inputs=_JOB, profile_json=vault,
-        provider=prov, session_id="s-1",
+        provider=prov,
     )
     assert moved == [] and out[0]["status"] == "gap"
 

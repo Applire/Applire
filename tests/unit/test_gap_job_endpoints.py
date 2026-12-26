@@ -39,17 +39,23 @@ async def db_session():
     from applire.models.gap import GapAnalysis
     from applire.models.application import Application
     from applire.models.gap_job import GapAnalysisJob
+    from applire.models.import_job import CVImportJob
+    from applire.models.flow import FlowSession
     from applire.models.job import JobAnalysis
+    from applire.models.profile import MasterProfile
+    from applire.models.uploads import UploadRecord
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)
     async with engine.begin() as conn:
         await conn.run_sync(
             lambda c: Base.metadata.create_all(
                 c, tables=[
+                    CVImportJob.__table__, UploadRecord.__table__,
                     GapAnalysisJob.__table__,
                     GapAnalysis.__table__,
                     JobAnalysis.__table__,  # ADR-092: the posting + the user's link
                     Application.__table__,
+                    MasterProfile.__table__, FlowSession.__table__,
                 ]
             )
         )
@@ -78,6 +84,16 @@ async def client(db_session):
         yield ac
 
 
+async def _with_profile(db_session) -> None:
+    from applire.models.profile import MasterProfile, authorized_profile_write
+
+    with authorized_profile_write():
+        db_session.add(
+            MasterProfile(user_id=TEST_USER_ID, profile_json={"personal_info": {"name": "A"}})
+        )
+    await db_session.commit()
+
+
 async def _linked_posting(db_session) -> uuid.UUID:
     """A shared posting plus TEST_USER_ID's link to it (ADR-092: the job routes
     resolve the caller's link before anything else)."""
@@ -96,9 +112,10 @@ async def _linked_posting(db_session) -> uuid.UUID:
 
 @pytest.mark.asyncio
 async def test_post_gap_jobs_returns_202_and_handle(client, db_session):
+    await _with_profile(db_session)
     job_id = await _linked_posting(db_session)
-    # Patch the background task so no real analyze_gaps runs after the response.
-    with patch("applire.routers.job.run_gap_job_background", new=AsyncMock()):
+    # Patch the background task so no comparison runs after the response.
+    with patch("applire.routers.job.run_due_comparisons", new=AsyncMock()):
         resp = await client.post(f"/api/job/{job_id}/gap-jobs")
     assert resp.status_code == 202
     body = resp.json()
@@ -108,8 +125,9 @@ async def test_post_gap_jobs_returns_202_and_handle(client, db_session):
 
 @pytest.mark.asyncio
 async def test_get_gap_job_poll_pending(client, db_session):
+    await _with_profile(db_session)
     job_id = await _linked_posting(db_session)
-    with patch("applire.routers.job.run_gap_job_background", new=AsyncMock()):
+    with patch("applire.routers.job.run_due_comparisons", new=AsyncMock()):
         start = await client.post(f"/api/job/{job_id}/gap-jobs")
     gap_job_id = start.json()["gap_job_id"]
 

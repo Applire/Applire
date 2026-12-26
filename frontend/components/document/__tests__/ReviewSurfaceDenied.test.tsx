@@ -27,6 +27,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import { withIntl } from "@/lib/test-utils/with-intl";
 import { ReviewSurface, type ReviewSurfaceProps } from "../ReviewSurface";
+import { goToFinding } from "./review-steps-helpers";
 import type { ATSReport } from "@/lib/ats-report";
 import type { OutcomeCriticReport } from "@/components/cv/CriticAdvisoryPanel";
 
@@ -74,11 +75,12 @@ describe("F2 — a term a recorded denial covers", () => {
     expect(card.getAttribute("data-finding-key")).toBe("ats:lebensmittelkunden");
     expect(within(card).queryByTestId("review-action-add")).toBeNull();
     expect(within(card).getByTestId("review-card-why").textContent).toBe(
-      "Dazu hast Du selbst eine Einschränkung genannt: „direkte Produktion für Lebensmittelkunden“. " +
-        "Deshalb bietet Applire nicht an, es in Dein Profil aufzunehmen. Nimm es heraus oder bearbeite die Stelle.",
+      "Dazu hast du selbst eine Einschränkung genannt: „direkte Produktion für Lebensmittelkunden“. " +
+        "Deshalb bietet Applire nicht an, es in dein Profil aufzunehmen. Nimm es heraus oder bearbeite die Stelle.",
     );
     expect(within(card).getByTestId("review-action-takeout")).toBeTruthy();
-    expect(within(card).queryByTestId("review-action-edit")).toBeNull();
+    // #892: the editor handle on the card is "Selbst bearbeiten" (only when the page wires an editor in).
+    expect(within(card).queryByTestId("review-answer-edit")).toBeNull();
   });
 
   it("says the same in English", () => {
@@ -91,8 +93,7 @@ describe("F2 — a term a recorded denial covers", () => {
 
   it("keeps the add handle on a term no denial covers", () => {
     render(withIntl(<ReviewSurface {...props(ats({ Lebensmittelkunden: [DENIAL] }))} />, "en"));
-    const rows = document.querySelectorAll('[data-testid^="review-item-g1-"][data-status="open"]');
-    fireEvent.click(rows[1]);
+    goToFinding("ats:payments platform");
     const card = screen.getByTestId("review-card");
     expect(card.getAttribute("data-finding-key")).toBe("ats:payments platform");
     expect(within(card).getByTestId("review-action-add")).toBeTruthy();

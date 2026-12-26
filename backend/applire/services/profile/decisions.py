@@ -20,25 +20,32 @@ from typing import Any, Literal
 
 from applire.prompts.profile_decisions import (
     ASPIRATION_SYSTEM,
+    LANGUAGE_HINT_SYSTEM,
+    NAME_LANGUAGES_SYSTEM,
+    SECOND_WORDING_SYSTEM,
     PRESENT_SYSTEM,
     DUPLICATES_SYSTEM,
     IDENTITY_SYSTEM,
     MERGE_SYSTEM,
     REPLY_SYSTEM,
     build_aspiration_prompt,
+    build_language_hint_prompt,
+    build_name_languages_prompt,
+    build_second_wording_prompt,
     build_present_prompt,
     build_duplicates_prompt,
     build_identity_prompt,
     build_merge_prompt,
     build_reply_prompt,
 )
+from applire.services.profile.names import LANGS, is_name_field
 from applire.services.profile.merge_values import value_in, values_differ
 from applire.content_log import content_logger
 
 logger = logging.getLogger(__name__)
 clog = content_logger(__name__)
 
-Outcome = Literal["keep_current", "take_new", "keep_both", "merge"]
+Outcome = Literal["keep_current", "take_new", "keep_both", "merge", "same_two_languages"]
 
 #: The bullet lists a ``flag_conflict`` may name (prompt rule 13 / the
 #: ``flag_conflict`` vocabulary). A dispute on one of them is a LIST conflict.
@@ -57,6 +64,7 @@ RESOLUTION_FOR_OUTCOME: dict[str, str] = {
     "take_new": "incoming",
     "keep_both": "both",
     "merge": "merge",
+    "same_two_languages": "same",
 }
 
 
@@ -64,9 +72,17 @@ def conflict_shape(section: str | None, field: str | None, entity_id: str | None
     """``("list" | "scalar", allowed outcomes)`` for one dispute (ADR-099 cl. 11)."""
     if (field or "") in LIST_FIELDS:
         return "list", ["keep_current", "take_new", "keep_both", "merge"]
-    if (section or "") in ENTRY_SECTIONS and entity_id and (field or "") in ENTRY_IDENTITY_FIELDS:
-        return "scalar", ["keep_current", "take_new", "keep_both"]
-    return "scalar", ["keep_current", "take_new"]
+    outcomes = ["keep_current", "take_new"]
+    if entity_id and is_name_field(section, field):
+        # ADR-110 (#889) — a name, a title or a degree can be the same thing in two
+        # languages; a date, a figure or a level never is.
+        outcomes.insert(0, "same_two_languages")
+    if entity_id and (
+        ((section or "") in ENTRY_SECTIONS and (field or "") in ENTRY_IDENTITY_FIELDS)
+        or (section, field) == ("education", "degree")
+    ):
+        outcomes.append("keep_both")
+    return "scalar", outcomes
 
 
 def _norm(text: Any) -> str:
@@ -298,6 +314,125 @@ async def interpret_reply(
     if isinstance(follow, str) and follow.strip():
         return ReplyReading(follow_up=follow.strip(), other_facts=facts)
     return ReplyReading(follow_up=default_follow_up(lang), other_facts=facts)
+
+
+# ── ADR-110 (#889): the language of each side of a name dispute ───────────────
+
+
+async def judge_name_languages(
+    provider, pairs: list[tuple[str, str, str]]
+) -> dict[str, dict[str, str | None]]:
+    """ONE model call: ``{conflict id: {"existing": lang, "incoming": lang}}``. A side
+    that is neither German nor English, or cannot be told, is ``None``. ``{}`` on any
+    failure — the card then shows no tag and the person can swap."""
+    if not pairs:
+        return {}
+    try:
+        with _stage("profile_name_languages"):
+            data = await provider.aparse_json(
+                build_name_languages_prompt([(a, b) for _id, a, b in pairs]),
+                system=NAME_LANGUAGES_SYSTEM,
+                temperature=0.0,
+                max_tokens=200 + 40 * len(pairs),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("judge_name_languages: model call failed; no language shown: %s", type(exc).__name__)
+        clog.debug("judge_name_languages: model call failed; no language shown", exc_info=True)
+        return {}
+    out: dict[str, dict[str, str | None]] = {}
+    for row in (data.get("pairs") if isinstance(data, dict) else None) or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            i = int(row.get("pair")) - 1
+        except (TypeError, ValueError):
+            continue
+        if 0 <= i < len(pairs):
+            out[pairs[i][0]] = {
+                side: (row.get(key) if row.get(key) in LANGS else None)
+                for side, key in (("existing", "a"), ("incoming", "b"))
+            }
+    return out
+
+
+#: What a name field is called in the call below.
+_NAME_KINDS = {
+    ("certifications", "name"): "certificate", ("education", "degree"): "degree",
+    ("education", "field"): "field of study", ("education", "institution"): "school",
+    ("education", "thesis_title"): "thesis title",
+}
+_PAIRS_PER_CALL = 7
+
+
+async def judge_second_wordings(
+    provider, wordings: list[tuple[str, str, str, str]]
+) -> dict[int, dict[str, Any]]:
+    """RULING R2-12 — ``{index: {"same": bool, "a": lang, "b": lang}}`` for
+    ``(section, field, stored, incoming)``. A pair a failed call or a malformed reply
+    leaves out is missing: the caller stores nothing for it."""
+    out: dict[int, dict[str, Any]] = {}
+    for start in range(0, len(wordings), _PAIRS_PER_CALL):
+        part = wordings[start:start + _PAIRS_PER_CALL]
+        kinds = [
+            _NAME_KINDS.get((s, f)) or ("job title" if f == "role" else "organisation") for s, f, _a, _b in part
+        ]
+        try:
+            with _stage("profile_second_wording"):
+                data = await provider.aparse_json(
+                    build_second_wording_prompt([(k, a, b) for k, (_s, _f, a, b) in zip(kinds, part)]),
+                    system=SECOND_WORDING_SYSTEM, temperature=0.0, max_tokens=200 + 60 * len(part),
+                )
+        except Exception as exc:  # noqa: BLE001 — never fail the import
+            logger.warning("judge_second_wordings: model call failed; nothing kept: %s", type(exc).__name__)
+            clog.debug("judge_second_wordings: model call failed", exc_info=True)
+            continue
+        rows = data.get("pairs") if isinstance(data, dict) else None
+        for row in rows if isinstance(rows, list) else []:
+            number = row.get("pair") if isinstance(row, dict) else None
+            if type(number) is int and 1 <= number <= len(part) and type(row.get("same")) is bool:
+                out[start + number - 1] = {k: row.get(k) for k in ("same", "a", "b")}
+    return out
+
+
+# ── ADR-111 (#895): a foreign language an education text names ────────────────
+
+
+async def judge_language_hints(
+    provider, texts: list[str]
+) -> list[tuple[int, str, Literal["thesis", "study", "other"], str]] | None:
+    """ONE model call: ``(text index, language, kind, quote)`` per text that says it was
+    written or studied in a foreign language. ``None`` on any failure. The caller
+    checks the quote; a level is never part of the reply."""
+    if not texts:
+        return []
+    try:
+        with _stage("profile_language_hints"):
+            data = await provider.aparse_json(
+                build_language_hint_prompt(texts),
+                system=LANGUAGE_HINT_SYSTEM,
+                temperature=0.0,
+                max_tokens=200 + 60 * len(texts),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("judge_language_hints: model call failed; nothing asked: %s", type(exc).__name__)
+        clog.debug("judge_language_hints: model call failed; nothing asked", exc_info=True)
+        return None
+    if not isinstance(data, dict) or not isinstance(data.get("hints"), list):
+        return None
+    out: list[tuple[int, str, Literal["thesis", "study", "other"], str]] = []
+    for row in data["hints"]:
+        if not isinstance(row, dict):
+            continue
+        try:
+            i = int(row.get("text")) - 1
+        except (TypeError, ValueError):
+            continue
+        language, quote = row.get("language"), row.get("quote")
+        if not (0 <= i < len(texts) and isinstance(language, str) and isinstance(quote, str)):
+            continue
+        kind = row.get("kind") if row.get("kind") in ("thesis", "study") else "other"
+        out.append((i, language.strip(), kind, quote.strip()))
+    return out
 
 
 # ── U-9: the same position under two names ───────────────────────────────────

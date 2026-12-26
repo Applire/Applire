@@ -152,9 +152,16 @@ def test_seam_build_keyword_ledger_stamps_the_owner():
 
 
 def test_seam_reevaluate_against_vault_stamps_the_owner():
+    # Since 2026-12-25 (issue 859) the re-evaluation raises on a LISTED item: SAP MM is a
+    # technology of the Weberit position.
+    import copy
+
+    vault = copy.deepcopy(_VAULT)
+    vault["work_experience"][0]["technologies"] = ["SAP MM"]
     stale = [_entry("SAP MM", status="gap", evidence="", claimable=False)]
-    out, changed = reevaluate_gap_ledger_against_vault(stale, _VAULT)
+    out, changed = reevaluate_gap_ledger_against_vault(stale, vault)
     assert changed is True
+    assert out[0]["claimable"] is True
     assert out[0]["evidence_owners"] == ["Weberit Kunststofftechnik GmbH"]
 
 

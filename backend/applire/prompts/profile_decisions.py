@@ -133,6 +133,8 @@ _OUTCOME_MEANING = {
     "take_new": "replace it with the NEW value",
     "keep_both": "keep both — they are two different things",
     "merge": "combine both into one",
+    "same_two_languages": "both name ONE and the same thing, written in two languages — keep both "
+    "wordings (\"both are right\" alone does not say whether it is one thing or two: ask)",
 }
 
 
@@ -287,3 +289,85 @@ def build_present_prompt(items: list[dict[str, Any]], existing: dict[str, list[d
         + json.dumps(items, ensure_ascii=False, indent=1)
         + "\nAnswer with the JSON object now."
     )
+
+
+# ADR-110 (#889) — which language each wording of a name dispute is written in.
+NAME_LANGUAGES_SYSTEM = """A person's CV profile holds one name (a job title, a degree, a field of study, a
+school, a certificate) and a second document writes it differently. For each pair,
+say which language side A and side B are written in: "de" (German), "en" (English),
+or null.
+
+- Judge the words themselves, not what the other side is. "Diplom-Kauffrau" is de,
+  "Business Administration" is en.
+- A wording used in both languages ("Marketing", "Bachelor of Science", an
+  abbreviation, a proper name) takes the language the OTHER side is not in, when
+  the other side is clearly one of the two. Otherwise null.
+- Another language, or no way to tell: null.
+
+Output ONLY this JSON object: {"pairs": [{"pair": <number>, "a": "de"|"en"|null, "b": "de"|"en"|null}]}"""
+
+
+def build_name_languages_prompt(pairs: list[tuple[str, str]]) -> str:
+    lines = "\n".join(
+        f"{i + 1}: A = {json.dumps(a, ensure_ascii=False)}, B = {json.dumps(b, ensure_ascii=False)}"
+        for i, (a, b) in enumerate(pairs)
+    )
+    return f"Pairs:\n{lines}\nAnswer with the JSON object now."
+
+
+# RULING R2-12 (#889) — code found the two entries to be one; may the second wording be
+# kept as this name in the other language? "No" and "not sure" cost a question or a
+# receipt, a wrong "yes" prints a name the person does not hold.
+SECOND_WORDING_SYSTEM = """A person's CV profile holds an entry. A second CV of the same person describes the
+same entry and writes one of its names differently. For each pair say whether B is the
+SAME name as A in the other language, one side German and the other English.
+
+- "same": true only when a careful translator would give one for the other: everything A
+  says is in B, and B adds nothing. The usual English form of a German name counts, also
+  when another word would be possible, and so does the long form of a degree at the same
+  level ("Master" / "Master of Science").
+- Not the same: another subject, job, school or certificate; a higher or lower level
+  ("Bachelor" / "Master", "Techniker" / "Engineer", "Entwickler" / "Senior Engineer",
+  "Stellvertretende Leitung" / "Head"); one side says more than the other; both sides in
+  one language; only another spelling or abbreviation.
+- Not sure: false.
+- "a" and "b": the language of each side, "de" or "en", or null.
+
+Output ONLY this JSON object: {"pairs": [{"pair": <number>, "same": true|false, "a": "de"|"en"|null, "b": "de"|"en"|null}]}"""
+
+
+def build_second_wording_prompt(pairs: list[tuple[str, str, str]]) -> str:
+    """``(kind of name, stored wording, the second CV's wording)`` per pair."""
+    lines = "\n".join(
+        f"{i + 1}: {kind}, A = {json.dumps(a, ensure_ascii=False)}, B = {json.dumps(b, ensure_ascii=False)}"
+        for i, (kind, a, b) in enumerate(pairs)
+    )
+    return f"Pairs:\n{lines}\nAnswer with the JSON object now."
+
+
+# ADR-111 (#895) — a foreign language an education text names. Never a level: the
+# reply has no field for one, and only the person's click writes one.
+LANGUAGE_HINT_SYSTEM = """You read short texts from the education section of a person's CV profile (thesis
+titles and notes on a degree). Find the texts that SAY the person wrote or studied
+in a language that is foreign to the rest of these studies.
+
+- kind "thesis": the text says a thesis, dissertation or paper was written in that
+  language ("Diplomarbeit auf Englisch über …", "thesis written in French").
+- kind "study": the text says the studies, a course or a semester were held in that
+  language, or names a stay at a school abroad ("Studiengang komplett auf
+  Englisch", "Auslandssemester in Madrid"). A stay abroad counts with the main
+  language of that country.
+- quote: the words of the text that say so, copied exactly.
+
+NOT a hint: a title that is merely written in some language ("Consensus at
+scale"), a subject about a country or a market ("Lagerstandorte in Nordeuropa"),
+a language that is itself the subject of the degree without saying it was the
+language of study, a stay inside the country of the degree.
+Never state or guess how well the person speaks the language.
+
+Output ONLY this JSON object: {"hints": [{"text": <number>, "language": "<English name of the language>", "kind": "thesis"|"study", "quote": "<words>"}]} (an empty list when none)"""
+
+
+def build_language_hint_prompt(texts: list[str]) -> str:
+    lines = "\n".join(f"{i + 1}: {t}" for i, t in enumerate(texts))
+    return f"Texts:\n{lines}\nAnswer with the JSON object now."

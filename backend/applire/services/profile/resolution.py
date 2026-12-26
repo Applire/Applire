@@ -39,7 +39,7 @@ from applire.services.profile.reconcile.ops import ResolveConfirmation, ResolveF
 #: The three ways a dispute can be answered, as the doors have always spelled
 #: them. `existing` keeps the stored value, `incoming` accepts the disputed
 #: one, `manual` writes the candidate's own text.
-VALID_RESOLUTIONS = ("existing", "incoming", "manual", "both", "merge")
+VALID_RESOLUTIONS = ("existing", "incoming", "manual", "both", "merge", "same")
 
 #: ADR-099 cl. 11 — the outcome keys the hub and the profile review send
 #: (``keep_current`` …) and the resolution each writes. The resolution names
@@ -49,6 +49,7 @@ OUTCOME_ALIASES: dict[str, str] = {
     "take_new": "incoming",
     "keep_both": "both",
     "merge_confirm": "merge",
+    "same_two_languages": "same",
 }
 
 
@@ -57,7 +58,8 @@ def normalise_resolution(resolution: str) -> str:
 
 
 def build_resolve_field_op(
-    conflict: Conflict, *, resolution: str, value: Any = None
+    conflict: Conflict, *, resolution: str, value: Any = None,
+    languages: dict[str, str | None] | None = None,
 ) -> ResolveField:
     """Turn an answered dispute into the typed act the committer applies.
 
@@ -79,7 +81,7 @@ def build_resolve_field_op(
     if resolution not in VALID_RESOLUTIONS:
         raise ValueError(
             f"Invalid resolution '{resolution}'. Must be existing, incoming, manual, "
-            "keep_both or merge."
+            "keep_both, merge or same_two_languages."
         )
     return ResolveField(
         conflict_id=conflict.conflict_id,
@@ -88,6 +90,7 @@ def build_resolve_field_op(
         field=conflict.field,
         value=value if resolution in ("manual", "merge") else None,
         resolution=resolution,  # type: ignore[arg-type]
+        languages=languages if resolution == "same" else None,
     )
 
 

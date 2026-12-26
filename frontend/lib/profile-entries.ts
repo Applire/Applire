@@ -71,6 +71,9 @@ export interface WorkEntry {
   [key: string]: unknown;
 }
 
+/** ADR-110 — per name field, the wording used in documents of each language. */
+export type NamesByLanguage = Record<string, { de?: string; en?: string }>;
+
 export interface EducationEntry {
   /** Absent on a NEW entry — the backend mints the id (H1.1). */
   id?: string;
@@ -82,6 +85,10 @@ export interface EducationEntry {
   grade?: string | null;
   thesis_title?: string | null;
   relevant_coursework?: string[];
+  /** ADR-111 (#895) — absent while empty. */
+  bullets?: string[];
+  /** ADR-110 (#889) — set by the person's answer to a dispute; read-only here. */
+  names_by_language?: NamesByLanguage;
   /** ADR-046 am. 2026-10-07 (#716) — absent while empty; removable only. */
   institution_aliases?: string[];
   degree_aliases?: string[];
@@ -157,6 +164,10 @@ export interface Certification {
   expiry_date?: string | null;
   credential_id?: string | null;
   credential_url?: string | null;
+  /** ADR-110 — absent while empty; the editor writes `name.en`. */
+  names_by_language?: NamesByLanguage;
+  /** Payload only: the recorded wording stays although the name changes. */
+  keep_names?: string[];
   /** Read-only badge — never a form control (H2.1). Certifications are never "denied". */
   status?: "confirmed" | "unconfirmed";
   [key: string]: unknown;

@@ -51,6 +51,7 @@ English matcher, exactly as it did before this change.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from applire.services.profile.reconcile.ops import RequestConfirmation
@@ -58,6 +59,60 @@ from applire.services.profile.reconcile.ops import RequestConfirmation
 
 def _join(items: list[str], sep: str = "; ") -> str:
     return sep.join(items)
+
+
+def entity_options(
+    section: str, labels: list[str], ids: list[Any], merge_first: bool = True
+) -> list[tuple[dict[str, str], str]]:
+    """The answers of family 1 with their keys. "Same" over a list of several entries
+    says nothing about WHICH one, so it is offered once per entry."""
+    from applire.services.profile.reconcile.entity_answer import merge_key
+
+    noun = _SECTION_NOUN[section]
+    if len(ids) > 1 and all(ids) and len(ids) == len(labels):
+        merges = [
+            ({
+                "en": f"Same {noun['en']} as '{label}' — merge them",
+                "de": f"{noun['same_de']} wie „{label}“ — zusammenführen",
+            }, merge_key(str(entry_id)))
+            for label, entry_id in zip(labels, ids)
+        ]
+    else:
+        merges = [({
+            "en": f"Same {noun['en']} — merge them",
+            "de": f"{noun['same_de']} — zusammenführen",
+        }, "merge")]
+    distinct = ({"en": "Different — keep both", "de": "Unterschiedlich — beide behalten"}, "distinct")
+    return [*merges, distinct] if merge_first else [distinct, *merges]
+
+
+#: Family 1's answers as records without ``option_keys`` spell them: the wordings from
+#: before #669, today's, and the two tokens the merge prompt has the model offer
+#: (rule 7). Whole options, never words inside one: "Not the same" holds "same", and a
+#: certificate's own name can hold anything.
+_KEYLESS_ENTITY_OPTION = (
+    ("distinct", re.compile(
+        r"add_separate|distinct|Different — keep both|Unterschiedlich — beide behalten"
+        r"|Add '.*' as a separate certification", re.I | re.S)),
+    ("merge", re.compile(
+        r"merge|Same [\w ]+ — merge(?: them)?|(?:Dieselbe|Dasselbe) \w+ — zusammenführen", re.I)),
+)
+
+
+def entity_option_meaning(option: str) -> str | None:
+    """``merge`` / ``distinct`` for one OFFERED option of a keyless record, or ``None``."""
+    text = (option or "").strip()
+    return next((key for key, form in _KEYLESS_ENTITY_OPTION if form.fullmatch(text)), None)
+
+
+def resolve_entity_decision(pending_conf: dict, chosen: str) -> str | None:
+    """THE reading of an answer to family 1: the key of the option the person picked, or
+    ``None``, and the caller asks again. Same rule as :func:`resolve_skill_decision`: only
+    an offered option is an answer, and only the option is ever read for its meaning."""
+    if pending_conf.get("option_keys"):
+        return resolve_option_key(pending_conf, chosen)
+    option = _match_answer_to_rendered_option(pending_conf, chosen)
+    return entity_option_meaning(option) if option is not None else None
 
 
 def entity_dupe_confirmation(
@@ -74,7 +129,8 @@ def entity_dupe_confirmation(
     certification. The two options are always the same DECISION — merge into
     the existing entry, or keep both as distinct entries — so they share one
     key pair (``merge`` / ``distinct``) even though six English wordings
-    existed. ``merge_first`` preserves each site's option ORDER, because the
+    existed. A question that lists several entries offers "same" once per entry
+    (``merge:<id>``). ``merge_first`` preserves each site's option ORDER, because the
     order is what the answer buttons render and a reordered dialog is a UX
     change this build is not making.
     """
@@ -88,17 +144,7 @@ def entity_dupe_confirmation(
         f"„{incoming_label}“ ähnelt {noun['dative_de']} "
         f"{noun['de']} in deinem Profil ({joined}). Ist es dasselbe?"
     )
-    merge = {
-        "en": f"Same {noun['en']} — merge them",
-        "de": f"{noun['same_de']} — zusammenführen",
-    }
-    distinct = {
-        "en": "Different — keep both",
-        "de": "Unterschiedlich — beide behalten",
-    }
-    pairs = [(merge, "merge"), (distinct, "distinct")]
-    if not merge_first:
-        pairs.reverse()
+    pairs = entity_options(section, existing_labels, context.get("existing_ids") or [], merge_first)
     return _build(question_de, question_en, pairs, context)
 
 
@@ -512,6 +558,18 @@ UNMATCHED_ANSWER_HINT: dict[str, str] = {
         "geändert. Bitte wähle eine davon."
     ),
 }
+
+
+#: An offered answer that could not be written (ADR-063 am. 2026-12-25): the question
+#: stays open and says so.
+ANSWER_NOT_SAVED_HINT: dict[str, str] = {
+    "en": "Your answer could not be saved, so nothing was changed. The question stays open.",
+    "de": "Deine Antwort konnte nicht gespeichert werden, deshalb wurde nichts geändert. Die Frage bleibt offen.",
+}
+
+
+def render_answer_not_saved_hint(lang: str) -> str:
+    return ANSWER_NOT_SAVED_HINT.get(lang) or ANSWER_NOT_SAVED_HINT["de"]
 
 
 def render_unmatched_answer_hint(lang: str) -> str:

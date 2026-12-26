@@ -51,6 +51,7 @@ from applire.services.profile.commit import (
 )
 from applire.services.profile.entity_label import label_for
 from applire.services.profile.reconcile.engine import reconcile
+from applire.services.profile.reconcile.op_receipt import OP_RECEIPT_REASONS
 from applire.services.profile.reconcile.placement import (
     PLACEMENT_KEY,
     stamp_turn,
@@ -124,7 +125,7 @@ class InterviewTurnResult:
 NO_WRITE_REASONS = frozenset({"no_write", "no_write_already_known", "no_write_question_only"})
 
 
-def no_write_receipt_of(not_applied) -> str | None:
+def no_write_receipt_of(not_applied, *, nothing_else: bool = False) -> str | None:
     """The turn's no-write receipt reason, or None (#763).
 
     Reads the committed record's `not_applied`, never recomputes it: the Health
@@ -134,6 +135,10 @@ def no_write_receipt_of(not_applied) -> str | None:
     for item in not_applied or ():
         if item.reason in NO_WRITE_REASONS:
             return item.reason
+    # RULING T-4 (b) — an op the profile took nothing of has its own receipt, and a
+    # turn with nothing else to show is still told that nothing was recorded.
+    if nothing_else and any(i.reason in OP_RECEIPT_REASONS for i in not_applied or ()):
+        return "no_write"
     return None
 
 
@@ -367,7 +372,13 @@ async def reconcile_interview_turn(
         pending_confirmations=committed.pending_confirmations,
         denial_recorded=bool(committed.denials),
         denied_concepts=[d.strip() for d in result.denials if d and d.strip()],
-        no_write_receipt=no_write_receipt_of(committed.enrichment_record.not_applied),
+        no_write_receipt=no_write_receipt_of(
+            committed.enrichment_record.not_applied,
+            nothing_else=not (
+                committed.changes or committed.conflicts or committed.pending_confirmations
+                or committed.denials
+            ),
+        ),
         replace_proposals=proposals,
         refused_denials=list(getattr(result, "refused_denials", None) or ()),
         no_example=list(getattr(result, "no_example", None) or ()),

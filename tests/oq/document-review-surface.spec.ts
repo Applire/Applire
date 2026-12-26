@@ -24,7 +24,7 @@
 // Every backend call is stubbed with `page.route`, so this spec neither needs
 // nor spends a provider call.
 import { test, expect } from '../support/auth-fixture';
-import { type Page } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 const FLOW_ID = 'e058e058-e058-e058-e058-e058e058e058';
 const CV_ID = 'c058c058-c058-c058-c058-c058c058c058';
@@ -120,7 +120,7 @@ async function stubBackend(page: Page, opts: StubOptions = {}) {
 
   await page.route(`**/api/flow/${FLOW_ID}/state`, (r) => json(r, FLOW_STATE));
   await page.route('**/api/flow/*/advance', (r) => json(r, {}));
-  await page.route(`**/api/cv/${CV_ID}/html`, (r) =>
+  await page.route(`**/api/cv/${CV_ID}/html*`, (r) =>
     r.fulfill({ status: 200, contentType: 'text/html', body: CV_HTML }),
   );
   await page.route(`**/api/cv/${CV_ID}/status`, (r) =>
@@ -183,6 +183,42 @@ async function previewHeight(page: Page): Promise<number> {
   return Math.round(box!.height);
 }
 
+/**
+ * #892: the review shows ONE step at a time. Steps forward until `target` is on
+ * screen (only the current step is in the DOM; counted extra cards are `hidden`).
+ */
+async function stepTo(page: Page, target: Locator, max = 25) {
+  const next = page.getByTestId('review-step-next');
+  const nextFinding = page.getByTestId('review-action-next');
+  // The steps exist once the reports are read; before that there is no arrow to follow.
+  await expect(page.getByTestId('review-steps')).toBeVisible();
+  await expect(page.getByTestId('review-loading')).toHaveCount(0);
+  for (let i = 0; i < max; i++) {
+    if ((await target.count()) > 0 && (await target.first().isVisible())) return;
+    // A row just decided stays on screen with its result until the person moves on.
+    if (await nextFinding.isVisible()) await nextFinding.click();
+    else if ((await next.count()) > 0 && (await next.isEnabled())) await next.click();
+    else break;
+  }
+  await expect(target.first()).toBeVisible();
+}
+
+/** How many steps the review has: from the first one, forward until the arrow is disabled. */
+async function countSteps(page: Page): Promise<number> {
+  // One step alone has no arrows.
+  if ((await page.getByTestId('review-step-next').count()) === 0) return page.getByTestId('review-step').count();
+  const prev = page.getByTestId('review-step-prev');
+  while (await prev.isEnabled()) await prev.click();
+  let n = 1;
+  const next = page.getByTestId('review-step-next');
+  while (await next.isEnabled()) {
+    await next.click();
+    n += 1;
+    if (n > 60) throw new Error('more than 60 steps');
+  }
+  return n;
+}
+
 test.describe('E058 — the preview takes the height unconditionally (#625)', () => {
   test('a findings payload long enough to scroll does not shrink the preview', async ({ page }) => {
     // Short payload first.
@@ -203,7 +239,7 @@ test.describe('E058 — the preview takes the height unconditionally (#625)', ()
     expect(long).toBe(short);
   });
 
-  test('the document-scope chrome is ONE region: no top bar, switch and exports in the panel', async ({
+  test('the document-scope chrome: the two documents in the frame header, the exports in the panel, the rest on Actions', async ({
     page,
   }) => {
     await stubBackend(page);
@@ -211,10 +247,17 @@ test.describe('E058 — the preview takes the height unconditionally (#625)', ()
     await expect(page.getByTestId('refinement-sidebar')).toBeVisible({ timeout: 15_000 });
 
     await expect(page.locator('[data-testid="document-topbar"]')).toHaveCount(0);
-    const header = page.getByTestId('sidebar-status-header');
+    // #892: the header holds the two documents and the language — no match ring, no validity, no draft badge.
+    const header = page.getByTestId('document-frame-header');
     await expect(header.getByTestId('document-nav-cv')).toBeVisible();
+    await expect(header.getByTestId('document-nav-cover-letter')).toBeVisible();
     await expect(header.getByTestId('document-language-badge')).toBeVisible();
+    await expect(page.getByTestId('document-match-score')).toHaveCount(0);
+    await expect(page.getByTestId('document-draft-badge')).toHaveCount(0);
     await expect(page.getByTestId('sidebar-pinned-footer').getByTestId('document-download-btn')).toBeVisible();
+    // The match moved to the Actions tab (`document-info`).
+    await page.getByTestId('sidebar-tab-actions').click();
+    await expect(page.getByTestId('document-info').getByTestId('document-match-score')).toContainText('71');
   });
 
   test('the app nav is a rail on the document route and the full sidebar elsewhere', async ({ page }) => {
@@ -231,10 +274,15 @@ test.describe('E058/ADR-090 cl. 1 — ONE layout, no mode switch', () => {
     await stubBackend(page, { ats: ATS_LONG });
     await page.goto(CV_PAGE_URL);
     await expect(page.getByTestId('review-surface')).toBeVisible({ timeout: 15_000 });
-    // Group 1 has no `review-group-count-*` badge in the recut (ADR-090 cl. 1
-    // replaced it with the card + list); its own non-zero signal is the list
-    // itself, rendered without any click.
-    await expect(page.locator('[data-testid^="review-item-g1-"]')).toHaveCount(10, { timeout: 15_000 });
+    // #892: no list of open rows — ONE step at a time, with its position line, rendered without any click.
+    await expect(page.getByTestId('review-steps')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('review-step')).toHaveCount(1);
+    // The 10 unsupported terms plus the rows the failed checks add: at least the 10 questions.
+    await expect
+      .poll(async () => Number(await page.getByTestId('review-verdict').getAttribute('data-count')))
+      .toBeGreaterThanOrEqual(10);
+    await expect(page.locator('[data-testid^="review-item-g1-"]')).toHaveCount(0);
+    await expect(page.getByTestId('review-open-points')).toHaveCount(0);
     // ADR-099 cl. 8: groups 2 and 4 left the surface; no group toggle renders.
     for (const id of [2, 4]) await expect(page.getByTestId(`review-group-toggle-${id}`)).toHaveCount(0);
     // ADR-090 cl. 1: the overview/guided pair and its switch are retired.
@@ -243,21 +291,20 @@ test.describe('E058/ADR-090 cl. 1 — ONE layout, no mode switch', () => {
     await expect(page.getByTestId('review-guided')).toHaveCount(0);
   });
 
-  test('the verdict sentence counts the group-1 rows it renders', async ({ page }) => {
+  test('the position line counts the steps the arrows walk through', async ({ page }) => {
     await stubBackend(page, { ats: ATS_LONG });
     await page.goto(CV_PAGE_URL);
     // The verdict renders immediately, before the reports arrive — wait for the
-    // group-1 list to carry the loaded count, or this reads the empty-state
-    // sentence and the assertion is a race rather than a check.
-    await expect(page.locator('[data-testid^="review-item-g1-"]')).toHaveCount(10, { timeout: 15_000 });
-    // ADR-099 cl. 3: the number counts the open rows plus the counted fallback
-    // rows and unknown rows the panel renders — nothing it does not show.
+    // loaded count, or this reads the empty-state sentence and the assertion is a race.
+    await expect(page.getByTestId('review-step')).toHaveCount(1, { timeout: 15_000 });
+    await expect
+      .poll(async () => Number(await page.getByTestId('review-verdict').getAttribute('data-count')))
+      .toBeGreaterThanOrEqual(10);
+    // ADR-099 cl. 3 / #892: the number counts the rows the steps show — nothing it does not show.
     const stated = Number(await page.getByTestId('review-verdict').getAttribute('data-count'));
-    const rendered =
-      (await page.locator('[data-testid^="review-item-g1-"][data-status="open"]').count()) +
-      (await page.locator('[data-testid^="review-fallback-"][data-counted="true"]').count()) +
-      (await page.getByTestId('review-unknown').count());
-    expect(rendered).toBe(stated);
+    expect(await countSteps(page)).toBe(stated);
+    // The last step has no way on; the first has none back.
+    await expect(page.getByTestId('review-step-next')).toBeDisabled();
     // GB-20 / ADR-107: the headline's two lines (to decide / to look at) add up to it.
     const decide = Number(await page.getByTestId('review-verdict').getAttribute('data-decide'));
     const look = Number(await page.getByTestId('review-verdict').getAttribute('data-look'));
@@ -272,6 +319,7 @@ test.describe('E058 — clause 9, a producer that did not run', () => {
     await page.goto(CV_PAGE_URL);
     await expect(page.getByTestId('review-surface')).toBeVisible({ timeout: 15_000 });
     const box = page.getByTestId('review-unknown').filter({ hasText: 'Truthfulness Oracle' });
+    await stepTo(page, box);
     await expect(box).toBeVisible();
     await expect(box.getByTestId('review-unknown-recheck')).toHaveText('Check now');
   });
@@ -283,6 +331,7 @@ test.describe('E058 — clause 9, a producer that did not run', () => {
     await page.goto(CV_PAGE_URL);
     await expect(page.getByTestId('review-surface')).toBeVisible({ timeout: 15_000 });
     const box = page.getByTestId('review-unknown').filter({ hasText: 'Coherence advisory' });
+    await stepTo(page, box);
     await expect(box).toBeVisible();
     await expect(box).toHaveAttribute('data-resolver', 'regenerate');
   });
@@ -291,9 +340,10 @@ test.describe('E058 — clause 9, a producer that did not run', () => {
     const clean = { ...ATS_SHORT, keywords: { ...ATS_SHORT.keywords, present_unsupported: [] } };
     await stubBackend(page, { ats: clean, critic: { ran: true, reason: 'judgement_error', advisories: [], dropped_citations: 0 } });
     await page.goto(CV_PAGE_URL);
-    await expect(page.getByTestId('review-unknown').filter({ hasText: 'Not checked: Coherence advisory' })).toBeVisible({
-      timeout: 15_000,
-    });
+    await expect(page.getByTestId('review-verdict')).toBeVisible({ timeout: 15_000 });
+    const notChecked = page.getByTestId('review-unknown').filter({ hasText: 'Not checked: Coherence advisory' });
+    await stepTo(page, notChecked);
+    await expect(notChecked).toBeVisible();
     await expect(page.getByTestId('review-verdict')).not.toContainText('ready to send');
   });
 
@@ -369,34 +419,39 @@ test.describe('R-2 — the "changed after the last check" card', () => {
     });
 
     await page.goto(CV_PAGE_URL);
+    // #892: each changed passage is ONE step — "these 2 passages" became two steps of "this passage".
     const box = page.getByTestId('review-unknown');
     await expect(box).toBeVisible({ timeout: 15_000 });
-    await expect(box.locator('h4')).toHaveText('Please re-read these 2 passages yourself');
+    await expect(page.getByTestId('review-step')).toHaveAttribute('data-kind', 'passage');
+    await expect(box.locator('h4')).toHaveText('Please re-read this passage yourself');
     await expect(box).toContainText('The check had noted:');
     await expect(box).toContainText('The 30 % saving in the Nordwind Logistik role reads inflated.');
     await expect(box).toContainText('The Kranich Systems team size is not in the profile.');
-    await expect(box).toContainText('Changed afterwards:');
+    // The changed passage itself stands under the notes (the "Changed afterwards:" lead line is gone).
+    await expect(box.getByTestId('review-unknown-changes')).toBeVisible();
     const changes = box.getByTestId('review-unknown-changes').getByTestId('review-takeout-change');
-    await expect(changes).toHaveCount(2);
-    await expect(box.getByTestId('review-unknown-changes').getByTestId('review-takeout-hunk')).toHaveCount(2);
+    await expect(changes).toHaveCount(1);
+    await expect(box.getByTestId('review-unknown-changes').getByTestId('review-takeout-hunk')).toHaveCount(1);
     // The headings are the page's section labels, never the raw ids.
     await expect(changes.nth(0)).toContainText('Introduction');
-    await expect(changes.nth(1)).toContainText('Head of Logistics — Nordwind Logistik GmbH');
+    await page.getByTestId('review-step-next').click();
+    await expect(changes).toHaveCount(1);
+    await expect(changes.nth(0)).toContainText('Head of Logistics, Nordwind Logistik GmbH');
     await expect(box.getByTestId('review-unknown-changes')).not.toContainText('position::');
-    await expect(box.getByTestId('review-unknown-ok')).toHaveText(/Looks right/);
+    await expect(box.getByTestId('review-open-points-keep')).toBeVisible();
     await expect(box.getByTestId('review-unknown-edit')).toBeVisible();
     // The old "new version" button is gone from a card that has a delta.
     await expect(box.getByTestId('review-unknown-regenerate')).toHaveCount(0);
     await expect(page.getByTestId('review-verdict')).toHaveAttribute('data-count', '1');
 
-    await box.getByTestId('review-unknown-ok').click();
+    await box.getByTestId('review-open-points-keep').click();
     const line = page.getByTestId('review-unknown-acknowledged');
     await expect(line).toContainText('Re-read by you: 2 passages Applire changed after the last check.');
     // MD-G9 (D-9): Passt so names the delta it read.
     expect(kept).toEqual([{ finding_key: 'send:terminal-review', keep: true, basis: HASH }]);
     // The badge drops by exactly the acknowledged row; the line stays listed, its buttons are gone.
     await expect(page.getByTestId('review-verdict')).toHaveAttribute('data-count', '0');
-    await expect(page.getByTestId('review-unknown-ok')).toHaveCount(0);
+    await expect(page.getByTestId('review-open-points-keep')).toHaveCount(0);
     await expect(page.getByTestId('review-unknown-edit')).toHaveCount(0);
 
     // Remembered: the decision comes back with the report after a reload.
@@ -404,9 +459,9 @@ test.describe('R-2 — the "changed after the last check" card', () => {
     await expect(page.getByTestId('review-unknown-acknowledged')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('review-verdict')).toHaveAttribute('data-count', '0');
 
-    // Undo withdraws it: the card is back and counted again.
+    // Undo withdraws it: the step is back and counted again.
     await page.getByTestId('review-unknown-ok-undo').click();
-    await expect(page.getByTestId('review-unknown-ok')).toBeVisible();
+    await expect(page.getByTestId('review-open-points-keep')).toBeVisible();
     await expect(page.getByTestId('review-verdict')).toHaveAttribute('data-count', '1');
     expect(kept[kept.length - 1]).toEqual({ finding_key: 'send:terminal-review', keep: false });
   });
@@ -419,7 +474,7 @@ test.describe('R-2 — the "changed after the last check" card', () => {
     await expect(box).toBeVisible({ timeout: 15_000 });
     await expect(box.locator('h4')).toHaveText('Revised after the last check');
     await expect(box.getByTestId('review-unknown-changes')).toHaveCount(0);
-    await expect(box.getByTestId('review-unknown-ok')).toBeVisible();
+    await expect(box.getByTestId('review-open-points-keep')).toBeVisible();
     await expect(box.getByTestId('review-unknown-regenerate')).toBeVisible();
   });
 });
@@ -430,8 +485,12 @@ test.describe('#786 / T-2 — a review step of the writing loop that did not run
       degradation: [{ check: 'cv_language', stage: 'review', reason: 'timeout', attempt: 1, count: 2 }],
     });
     await page.goto(CV_PAGE_URL);
+    // #892: the note is a step of its own (the last one to look at), not a block above the verdict.
     const note = page.getByTestId('review-degradation');
-    await expect(note).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('review-verdict')).toBeVisible({ timeout: 15_000 });
+    await stepTo(page, note);
+    await expect(page.getByTestId('review-step')).toHaveAttribute('data-kind', 'degradation');
+    await expect(note).toBeVisible();
     await expect(note).toContainText('Language check: did not run — the AI provider did not answer in time.');
     await expect(note.getByTestId('review-degradation-regenerate')).toBeVisible();
   });
@@ -441,6 +500,7 @@ test.describe('#786 / T-2 — a review step of the writing loop that did not run
     await page.goto(CV_PAGE_URL);
     await expect(page.getByTestId('review-surface')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId('review-degradation')).toHaveCount(0);
+    expect(await countSteps(page)).toBe(Number(await page.getByTestId('review-verdict').getAttribute('data-count')));
   });
 });
 
@@ -522,7 +582,7 @@ test.describe('E058/ADR-090 — a stubbed end-to-end review flow', () => {
     await stubBackend(page, { ats: ATS_E2E_INITIAL });
     // Later registrations win (Playwright) — override the generic html/POST
     // stubs `stubBackend` set up with this flow's own fixtures.
-    await page.route(`**/api/cv/${CV_ID}/html`, (r) =>
+    await page.route(`**/api/cv/${CV_ID}/html*`, (r) =>
       r.fulfill({ status: 200, contentType: 'text/html', body: E2E_CV_HTML }),
     );
     await page.route(`**/api/cv/${CV_ID}/review/take-out`, (r) =>
@@ -602,9 +662,9 @@ test.describe('E058/ADR-090 — a stubbed end-to-end review flow', () => {
       { timeout: 15_000 },
     );
 
-    // (b) — Show me where: two marks in the preview, the stepper, and the
-    // current mark moving on Next.
-    await page.getByTestId('review-action-locate').click();
+    // (b) — the place is marked when the step shows (#892: no "Show me where" button
+    // to start): two marks in the preview, the stepper, and the current mark moving on Next.
+    await expect(page.getByTestId('review-action-locate')).toHaveCount(0);
     const frame = page.frameLocator('iframe[data-testid="cv-iframe"]');
     await expect(frame.locator('mark[data-applire-hit]')).toHaveCount(2);
     await expect(page.getByTestId('review-locate-stepper')).toHaveText('Showing place 1 of 2');
@@ -651,7 +711,7 @@ test.describe('E058/ADR-090 — a stubbed end-to-end review flow', () => {
     ).toHaveText('Added to profile');
 
     // (f) — a finding with no matches entry cannot be marked in the preview.
-    await page.getByTestId(`review-item-g1-${STAKEHOLDER_KEY}`).click();
+    await stepTo(page, page.locator(`[data-testid="review-card"][data-finding-key="${STAKEHOLDER_KEY}"]`));
     await expect(page.getByTestId('review-locate-not-found')).toHaveText(
       'This place could not be marked in the preview.',
     );
@@ -714,19 +774,25 @@ test.describe('GB-6 — a refused "Passt so" reads the card again', () => {
     });
 
     await page.goto(CV_PAGE_URL);
-    // At phone width the review lives in the command bar's sheet.
-    if ((page.viewportSize()?.width ?? 1280) < 768) await page.getByTestId('command-ats').click();
-    const card = page.locator('[data-testid="review-open-points"]:visible');
-    await expect(card).toBeVisible({ timeout: 15_000 });
-    await expect(card).not.toContainText(AFTER[2]);
-    await card.getByTestId('review-open-points-keep').click();
+    // #892: the points are steps ("Point 1 of 2"), one on screen at a time — the same
+    // DOM at every width, no command bar's sheet.
+    const verdict = page.getByTestId('review-verdict');
+    const step = page.getByTestId('review-step');
+    await expect(step).toBeVisible({ timeout: 15_000 });
+    await expect(verdict).toHaveText('Point 1 of 2');
+    await expect(page.getByTestId('review-open-points')).toHaveCount(0);
+    await step.getByTestId('review-open-points-keep').click();
 
-    await expect(card).toContainText(AFTER[2]);
-    await expect(page.getByText('The card now shows the current ones').locator('visible=true')).toBeVisible();
+    // The refusal re-read the report: the third point is a step now, and the line says so.
+    await expect(verdict).toHaveText('Point 1 of 3');
+    await expect(page.getByText('The open points have changed in the meantime').locator('visible=true')).toBeVisible();
+    await page.getByTestId('review-step-next').click();
+    await page.getByTestId('review-step-next').click();
+    await expect(step).toContainText(AFTER[2]);
     await page.screenshot({ path: test.info().outputPath('refused-passt-so-card.png') });
     expect(sent[0]).toMatchObject({ finding_key: 'send:terminal-review', keep: true, basis: OLD });
 
-    await card.getByTestId('review-open-points-keep').click();
+    await step.getByTestId('review-open-points-keep').click();
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1]).toMatchObject({ finding_key: 'send:terminal-review', keep: true, basis: NEW });
   });

@@ -38,6 +38,7 @@ _backend = Path(__file__).parent.parent.parent / "backend"
 if str(_backend) not in sys.path:
     sys.path.insert(0, str(_backend))
 
+from applire.services.ledger_new_evidence import evidence_fingerprints  # noqa: E402
 from tests.support.profile_factory import make_master_profile, retire_live_profiles  # noqa: E402
 
 _POSITIVE = "I led the migration of our billing platform to Kubernetes at Contoso in 2022."
@@ -257,9 +258,14 @@ def test_response_schema_accepts_only_the_three_reasons():
 def _provider():
     provider = MagicMock()
     provider.acomplete = AsyncMock(return_value="unused")
-    provider.aparse_json = AsyncMock(
-        return_value={"question": "Next question?", "choices": None, "approved": True}
-    )
+
+    async def _parse(prompt, **kwargs):
+        from tests.support.ledger_859 import new_evidence_reply
+
+        return new_evidence_reply(prompt, kwargs.get("system")) or {
+            "question": "Next question?", "choices": None, "approved": True}
+
+    provider.aparse_json = AsyncMock(side_effect=_parse)
     provider.__class__.__name__ = "MockProvider"
     return provider
 
@@ -402,6 +408,7 @@ async def _seed_clusters(db):
         job_analysis_id=job.id, profile_id=profile.id, match_score=0.4,
         critical_gaps=[], minor_gaps=[], strengths=["Python"], keyword_gaps=[],
         category_a=["Python"], category_b=[], category_c=["Kubernetes", "Terraform", "FastAPI"],
+        evidence_seen=evidence_fingerprints(profile.profile_json),
         keyword_ledger=[
             _row("Python", "direct", claimable=True),
             _row("Kubernetes"), _row("Terraform"), _row("FastAPI"),
@@ -447,6 +454,8 @@ def _writing_bridge(*, add_skills=(), deny=(), receipt=_RECEIPT):
         changes = []
         for name in add_skills:
             pj.setdefault("skills", []).append({"name": name, "category": "technical"})
+            # as the reconciler does: the line the answer tells, not only the bare name (#260)
+            pj["work_experience"][0].setdefault("responsibilities", []).append(f"Worked with {name} at Acme.")
             changes.append(FieldChange(section="skills", field=name, action="added", new_value=name))
         meta = pj.setdefault("metadata", {})
         for concept in deny:

@@ -5,6 +5,7 @@ import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { startFirstApplication } from "../../support/guided-start";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -42,23 +43,8 @@ async function resetBackendState(page: Page): Promise<void> {
 
 async function navigateToGapsPage(page: Page): Promise<string> {
   await resetBackendState(page);
-  await page.goto('/');
-  await page.waitForLoadState('load');
-
-  // Switch to "Paste Text" mode for JD and fill it in.
-  // Append a unique token so each test gets a fresh job_id (flow creation is idempotent per job_id).
   const uniqueJD = `${JD_TEXT}\n\n<!-- test-run: ${Date.now()} -->`;
-  await page.getByTestId('jd-mode-text').click();
-  await page.getByTestId('jd-text-input').fill(uniqueJD);
-
-  // Upload CV
-  const fileInput = page.getByTestId('file-input');
-  await fileInput.setInputFiles(CV_PATH);
-
-  // Submit
-  const submitButton = page.getByTestId('submit-button');
-  await expect(submitButton).toBeEnabled();
-  await submitButton.click();
+  await startFirstApplication(page, { cv: CV_PATH, jdText: uniqueJD });
 
   // Wait for gaps page
   await expect(page).toHaveURL(/\/flow\/.*\/gaps/, { timeout: 90000 });
@@ -92,11 +78,8 @@ test.describe('Full Interview Mode', () => {
 
     // Loading spinner should disappear
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // Interview page and first question must be visible
     await expect(page.getByTestId('interview-page')).toBeVisible();
@@ -116,11 +99,8 @@ test.describe('Full Interview Mode', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
     await expect(page.getByTestId('interview-question')).toBeVisible();
 
     const firstQuestion = await page.getByTestId('interview-question').textContent();
@@ -154,11 +134,8 @@ test.describe('Full Interview Mode', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // Click "I'm done" button
     const doneButton = page.getByTestId('done-button');
@@ -180,11 +157,8 @@ test.describe('Full Interview Mode', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // Fast-path: click "I'm done" and confirm end
     await page.getByTestId('done-button').click();
@@ -210,11 +184,8 @@ test.describe('Full Interview Mode', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // End early to reach completion screen quickly
     await page.getByTestId('done-button').click();
@@ -241,11 +212,8 @@ test.describe('Full Interview Mode', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
     await expect(page.getByTestId('interview-question')).toBeVisible();
 
     // Intercept the next message and inject a gaps_resolved completion
@@ -285,11 +253,8 @@ test.describe('Full Interview Mode', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
     await expect(page.getByTestId('interview-question')).toBeVisible();
 
     // Intercept the next message and inject a max_questions_reached completion
@@ -328,11 +293,8 @@ test.describe('Full Interview Mode', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
     await expect(page.getByTestId('interview-question')).toBeVisible();
 
     // Badge must NOT be visible on the first question (isCategoryB starts as false)
@@ -653,11 +615,8 @@ test.describe('Session Resume', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // Answer one question so the session is *genuinely* in progress. Per issue
     // #44 the resume banner is gated on real progress (questions_asked > 1), not
@@ -689,11 +648,8 @@ test.describe('Session Resume', () => {
     // Navigate back to interview
     await page.goto(`/flow/${flowId}/interview`);
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // Resume banner should appear (session has genuine in-progress work, #44).
     await expect(page.getByTestId('resume-banner')).toBeVisible({ timeout: 10000 });
@@ -723,11 +679,8 @@ test.describe('Conflict Resolution', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // Intercept the next message POST and inject a conflict
     await page.route('**/api/session/*/message', async (route) => {
@@ -789,11 +742,8 @@ test.describe('Conflict Resolution', () => {
 
     await expect(page).toHaveURL(/\/flow\/.*\/interview/, { timeout: 30000 });
     await expect(page.getByTestId('interview-loading')).not.toBeVisible({ timeout: 30000 });
-    // #789 — a fresh session opens on the intro before Q1; pass it when shown.
-    await page.getByTestId('interview-intro-start').or(page.getByTestId('interview-question')).first().waitFor({ timeout: 30000 });
-    if (await page.getByTestId('interview-intro-start').isVisible()) {
-      await page.getByTestId('interview-intro-start').click();
-    }
+    // #890: the first question stands there at once, no card before it.
+    await page.getByTestId('interview-question').waitFor({ timeout: 30000 });
 
     // Inject conflict via route interception
     await page.route('**/api/session/*/message', async (route) => {

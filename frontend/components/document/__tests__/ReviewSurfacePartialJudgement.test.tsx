@@ -50,7 +50,7 @@ describe("item 6 — a partial Oracle judgement is shown, not counted", () => {
       </NextIntlClientProvider>,
     );
     expect(Number(screen.getByTestId("review-verdict").dataset.count)).toBe(0);
-    expect(screen.getByTestId("review-verdict").textContent).toBe("Nichts braucht Dich mehr – das Dokument ist versandbereit.");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Nichts braucht dich mehr – das Dokument ist versandbereit.");
     const row = screen.getByTestId("review-unknown");
     expect(row.dataset.counted).toBe("false");
     expect(row.textContent).toContain("Wahrheits");

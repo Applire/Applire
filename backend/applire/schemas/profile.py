@@ -60,6 +60,25 @@ def _omit_empty_alias_lists(data: Any, fields: tuple[str, ...]) -> Any:
     return data
 
 
+def _coerce_names_by_language(v: object) -> dict:
+    """ADR-110 (#889) — ``{field: {"de": …, "en": …}}``; anything malformed is
+    dropped, never a rejected profile."""
+    if not isinstance(v, dict):
+        return {}
+    out: dict[str, dict[str, str]] = {}
+    for name, pair in v.items():
+        if not isinstance(name, str) or not isinstance(pair, dict):
+            continue
+        kept = {
+            lang: pair[lang].strip()
+            for lang in ("de", "en")
+            if isinstance(pair.get(lang), str) and pair[lang].strip()
+        }
+        if kept:
+            out[name] = kept
+    return out
+
+
 # ─── Section sub-models ───────────────────────────────────────────────────────
 
 class ProfessionalSummary(BaseModel):
@@ -212,6 +231,15 @@ class ExperienceBase(BaseModel):
     # time (services/profile/expectations.py); None = never annotated → scorer
     # falls back to the floor (under-ask). Stores only the role-conditional fields.
     expected_fields: list[str] | None = None
+
+    #: ADR-110 (#889) — which wording of a name belongs in which document language.
+    #: Set by the person only (``services/profile/names.py``); omitted while empty.
+    names_by_language: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+    @field_validator("names_by_language", mode="before")
+    @classmethod
+    def _coerce_names(cls, v: object) -> dict:
+        return _coerce_names_by_language(v)
 
     @field_validator("role", mode="before")
     @classmethod
@@ -442,6 +470,7 @@ class WorkEntry(ExperienceBase):
                 "replaced_bullets",
                 # Q8-6: likewise.
                 "size_corrections",
+                "names_by_language",
             )
         )
 
@@ -503,6 +532,23 @@ class EducationEntry(BaseModel):
     grade: str | None = None
     thesis_title: str | None = None
     relevant_coursework: list[str] = Field(default_factory=list)
+    #: ADR-111 (#895) — what counts from this degree in an application (a thesis,
+    #: a focus, a semester abroad), like a position's bullets. Omitted while empty.
+    bullets: list[str] = Field(default_factory=list)
+    #: ADR-110 (#889) — which wording of a name belongs in which document language.
+    #: Set by the person only (``services/profile/names.py``); omitted while empty.
+    names_by_language: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+    @field_validator("names_by_language", mode="before")
+    @classmethod
+    def _coerce_names(cls, v: object) -> dict:
+        return _coerce_names_by_language(v)
+
+    @field_validator("bullets", mode="before")
+    @classmethod
+    def _coerce_bullets(cls, v: object) -> list:
+        return _coerce_alias_list(v)
+
     # ADR-046 amended 2026-10-07 (#716) — "Diplom" for "German Diploma".
     institution_aliases: list[str] = Field(default_factory=list)
     degree_aliases: list[str] = Field(default_factory=list)
@@ -515,7 +561,7 @@ class EducationEntry(BaseModel):
     @model_serializer(mode="wrap")
     def _omit_empty_edu_aliases(self, handler: Any) -> Any:
         return _omit_empty_alias_lists(
-            handler(self), ("institution_aliases", "degree_aliases")
+            handler(self), ("institution_aliases", "degree_aliases", "bullets", "names_by_language")
         )
 
 
@@ -614,6 +660,18 @@ class Certification(BaseModel):
     # claim). Default "confirmed" preserves every non-interview write path
     # (CV import, manual edit) exactly as before.
     status: Literal["confirmed", "unconfirmed"] = "confirmed"
+    #: ADR-110 (#889) — which wording of a name belongs in which document language.
+    #: Set by the person only (``services/profile/names.py``); omitted while empty.
+    names_by_language: dict[str, dict[str, str]] = Field(default_factory=dict)
+
+    @field_validator("names_by_language", mode="before")
+    @classmethod
+    def _coerce_names(cls, v: object) -> dict:
+        return _coerce_names_by_language(v)
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_names(self, handler: Any) -> Any:
+        return _omit_empty_alias_lists(handler(self), ("names_by_language",))
 
     @field_validator("date_obtained", "expiry_date", mode="before")
     @classmethod
@@ -971,7 +1029,7 @@ class VolunteerActivity(ExperienceBase):
 
     @model_serializer(mode="wrap")
     def _omit_empty_organization_aliases(self, handler: Any) -> Any:
-        return _omit_empty_alias_lists(handler(self), ("organization_aliases",))
+        return _omit_empty_alias_lists(handler(self), ("organization_aliases", "names_by_language"))
 
     def org_label(self) -> str:
         return self.organization
@@ -993,7 +1051,7 @@ class ProjectEntry(ExperienceBase):
 
     @model_serializer(mode="wrap")
     def _omit_empty_not_yet_reached(self, handler: Any) -> Any:
-        return _omit_empty_alias_lists(handler(self), ("not_yet_reached",))
+        return _omit_empty_alias_lists(handler(self), ("not_yet_reached", "names_by_language"))
 
     def org_label(self) -> str:
         return self.name
@@ -1026,6 +1084,18 @@ class Conflict(BaseModel):
     source: str  # which CV/import caused this
     suggested_resolution: str | None = None
     resolved: bool = False
+    #: ADR-110 (#889) — the language each side is written in, as one small model
+    #: call read it: ``{"existing": "de", "incoming": "en"}``; a side it could not
+    #: tell is ``None``. ``None`` = never judged.
+    languages: dict[str, str | None] | None = None
+    #: ADR-110 cl. 5/8 — on a degree dispute raised from a second education entry:
+    #: that entry as the document stated it. "The same" fills the stored entry's
+    #: empty fields from it, "two different degrees" creates it.
+    incoming_entry: dict[str, Any] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_names(self, handler: Any) -> Any:
+        return _omit_empty_alias_lists(handler(self), ("languages", "incoming_entry"))
 
 
 # ─── Enrichment tracking ──────────────────────────────────────────────────────
@@ -1056,6 +1126,13 @@ class FieldChange(BaseModel):
     # records persisted before it existed load unchanged, and a profile-level
     # change (summary, personal_info, metadata) has no entity.
     entity_id: str | None = None
+    #: ADR-110 (#889, ruling N-1) — the wordings of a name the person decided against
+    #: in this answer; no import asks about them again while the chosen one stands.
+    rejected: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_unset_rejected(self, handler: Any) -> Any:
+        return _omit_empty_alias_lists(handler(self), ("rejected",))
 
 
 class MatchReceipt(BaseModel):
@@ -1265,6 +1342,8 @@ class ImportNotApplied(BaseModel):
     #: ``section`` is ``None`` — the target is unknown — and ``label`` carries the
     #: op type plus its first incoming text, truncated. A FACT: the handle
     #: resolved to nothing.
+    #: ``field_populated`` (ruling T-4, 2026-12-26): an op stated a value for a
+    #: field that holds another one, and nothing asked the person about it.
     reason: Literal[
         "no_op_carried_entry",
         "op_rejected",
@@ -1277,10 +1356,15 @@ class ImportNotApplied(BaseModel):
         "confirmation_unresolvable",
         "confirmation_already_present",
         "target_unresolved",
+        "field_populated",
         # MD-Q5: a write of a role's leadership kind by anything but the
         # person's answer to the kind question (``reconcile.apply._restore_leadership_kind``).
         "leadership_kind_unasked",
     ]
+    #: The STORED entry the op was aimed at, as its section names it. Its own field,
+    #: never part of ``label``: ``label`` holds what the document or answer said, and
+    #: a door that does not reveal the profile (MCP ``import_cv``) leaves this out.
+    entry_label: str | None = None
     #: UAT-3d (Hazelnut build 5) — a deterministic id for this item inside its
     #: record (``section:<hash of label>``), set where the item is a whole
     #: incoming record. ``None`` on receipts persisted before this field.
@@ -1344,6 +1428,7 @@ LOSS_REASONS: frozenset[str] = frozenset(
         "confirmation_held",
         "confirmation_unresolvable",
         "target_unresolved",
+        "field_populated",
     }
 )
 
@@ -1599,6 +1684,21 @@ class ReceiptSummary(BaseModel):
     facts: list[ReceiptFact] = Field(default_factory=list)
 
 
+class SecondName(BaseModel):
+    """RULING R2-12 (#889) — a name of an existing entry the last import brought in the
+    other language, as stored now. ``added``: the language the new wording stands under now."""
+
+    section: str
+    entry_id: str
+    field: str
+    entry_label: str
+    de: str
+    en: str
+    added: Literal["de", "en"]
+    #: The language of the CV it came from: the import's receipt, which a swap does not change.
+    came_from: Literal["de", "en"]
+
+
 class ImportReceiptSummary(BaseModel):
     """R2-8 (9) (Hazelnut build 4, ruling V-2 = A) — the last import, in the
     user's terms (``services/profile/receipts.py::summarize_last_import``):
@@ -1617,6 +1717,8 @@ class ImportReceiptSummary(BaseModel):
     matched: list[MatchReceipt] = Field(default_factory=list)
     kept_separate: list[KeptSeparateReceipt] = Field(default_factory=list)
     restated: list[RestatedReceipt] = Field(default_factory=list)
+    #: Names taken from a CV in the other language; swap or remove them.
+    second_names: list[SecondName] = Field(default_factory=list)
     not_applied_total: int = 0
     #: 783:260 (Hazelnut build 7) — the last import CREATED the profile. Its
     #: record carries one bookkeeping change ("initial import"), not one per
@@ -1675,6 +1777,11 @@ class DeniedConcept(BaseModel):
     date: str  # ISO date (YYYY-MM-DD) — the day the denial was recorded
     denial_level: Literal["direct", "partial"] = "direct"
     probe_asked: bool = False
+    #: RULING F-3 (2026-12-26) — a no the person CLICKED: it rules out exactly the
+    #: requirement it names. The classifier's reading of what else a no may rule
+    #: out (``denied_by``) binds nothing to it. A typed no on the same concept
+    #: says more and clears the mark.
+    named_only: bool = False
 
 
 class WithdrawnDenial(DeniedConcept):
@@ -1919,6 +2026,11 @@ class ProfileMetadata(BaseModel):
     # B-1 — the candidate's answers to "Ist das erreicht?"; an answered bullet
     # is never asked again.
     aspiration_answers: list["AspirationAnswer"] = Field(default_factory=list)
+    # ADR-111 (#895) — the education texts already read for a language hint, by
+    # ``language_hint.text_key`` (a text is read once, also when it held none), and
+    # the hints asked, by ``language_hint.hint_key`` (never asked twice).
+    language_hints_read: list[str] = Field(default_factory=list)
+    language_hints_asked: list[str] = Field(default_factory=list)
 
 
 class EntryPair(BaseModel):
@@ -2334,6 +2446,8 @@ class ProfileImportResponse(MasterProfileResponse):
     #: D-B3V6 (ruling V-3 = A) — second-source bullets held back as restatements.
     restated: list[RestatedReceipt] = Field(default_factory=list)
     kept_separate: list[KeptSeparateReceipt] = Field(default_factory=list)  # FS-6
+    #: R2-12 — the names this import took from a CV in the other language.
+    second_names: list[SecondName] = Field(default_factory=list)
     #: 783:L41 (ADR-021 amended 2026-10-20) — the extraction review outcome of
     #: this import; see :class:`ExtractionReview`.
     extraction_review: ExtractionReview | None = None
@@ -2368,7 +2482,8 @@ class ConflictResolutionRequest(BaseModel):
     # ADR-099 cl. 11 (Hazelnut build 5): + "keep_both" (only where the dispute
     # offers it) and "merge" (bullet lists; ``value`` = the merged sentence the
     # candidate confirmed — written as "merge", ADR-099 am. 2026-11-02, M-1e).
-    resolution: Literal["existing", "incoming", "manual", "keep_both", "merge"]
+    # ADR-110 (#889): "same_two_languages" on a name, title or degree.
+    resolution: Literal["existing", "incoming", "manual", "keep_both", "merge", "same_two_languages"]
     value: Any | None = None
 
 
@@ -2482,6 +2597,8 @@ class CVUploadResponse(BaseModel):
     #: D-B3V6 (ruling V-3 = A) — second-source bullets held back as restatements.
     restated: list[RestatedReceipt] = Field(default_factory=list)
     kept_separate: list[KeptSeparateReceipt] = Field(default_factory=list)  # FS-6
+    #: R2-12 — the names this import took from a CV in the other language.
+    second_names: list[SecondName] = Field(default_factory=list)
     #: F-7 (#674) — see `ProfileImportResponse.not_applied_loss_count`. Optional
     #: for the same reason: this class is persisted verbatim as a background
     #: import job's `result` (`CVImportStatusResponse`), and a job stored
@@ -2574,6 +2691,8 @@ class StagedResolveResponse(BaseModel):
     kept_separate: list[KeptSeparateReceipt] = Field(default_factory=list)  # FS-6
     #: F-7 (#674) — see `ProfileImportResponse.not_applied_loss_count`.
     not_applied_loss_count: int | None = None
+    #: R2-12 — the names this merge took from a CV in the other language.
+    second_names: list[SecondName] = Field(default_factory=list)
 
 
 class ResolveConfirmationRequest(BaseModel):
@@ -2644,6 +2763,19 @@ class AdoptNotAppliedRequest(BaseModel):
 
     issue_id: str = Field(min_length=1, max_length=300)
     item_key: str = Field(min_length=1, max_length=300)
+
+
+class SwapNameLanguagesRequest(BaseModel):
+    """ADR-110 (#889) — "Zuordnung vertauschen": the entry and the field whose two
+    recorded wordings change places."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    section: Literal[
+        "work_experience", "volunteer_activities", "projects", "education", "certifications"
+    ]
+    entry_id: str = Field(min_length=1)
+    field: str = Field(min_length=1, max_length=64)
 
 
 class SeparateMatchRequest(BaseModel):

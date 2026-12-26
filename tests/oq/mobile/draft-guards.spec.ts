@@ -8,6 +8,7 @@
 import { ADMIN_USER, expect, test } from '../../support/auth-fixture';
 import { ANSWER, FLOW_ID as INTERVIEW_FLOW, nextTurn, stubInterview } from '../interview-receipt-fixtures';
 import { FLOW_ID as DOC_FLOW, CL_ID, JOB_ID, json, stubDocuments } from '../edit-tab-stub';
+import { importStatus } from '../../support/guided-start';
 
 test.use({ authUser: { ...ADMIN_USER, ui_language: 'de' } });
 
@@ -20,7 +21,7 @@ test('interview: an unsent answer holds the phone nav drawer', async ({ page }) 
   await stubInterview(page, nextTurn(null));
   await page.route('**/api/profile/enrichment-history**', (r) => json(r, []));
   await page.goto(`/flow/${INTERVIEW_FLOW}/interview`);
-  await page.getByTestId('interview-intro-start').click();
+  await expect(page.getByTestId('interview-question')).toBeVisible();
   await page.getByTestId('answer-textarea').fill(ANSWER);
   await page.getByTestId('mobile-nav-hamburger').click();
   await page.getByTestId('mobile-nav-drawer').getByTestId('nav-item-dashboard').click();
@@ -32,13 +33,23 @@ test('interview: an unsent answer holds the phone nav drawer', async ({ page }) 
   await expect(page.getByTestId('answer-textarea')).toHaveValue(ANSWER);
 });
 
-test('interview: a reload after Start lands on the question (F13)', async ({ page }) => {
+test('interview: the first question and its answer field are on the first screen (#890)', async ({ page }) => {
   await stubInterview(page, nextTurn(null));
   await page.goto(`/flow/${INTERVIEW_FLOW}/interview`);
-  await page.getByTestId('interview-intro-start').click();
-  await page.reload();
-  await expect(page.getByTestId('interview-question')).toBeVisible();
-  await expect(page.getByTestId('interview-intro')).toHaveCount(0);
+  await expect(page.getByTestId('interview-question')).toBeInViewport();
+  await expect(page.getByTestId('answer-textarea')).toBeInViewport();
+  await page.getByTestId('start-notice-toggle').tap();
+  await expect(page.getByTestId('start-notice-details')).toContainText('Was mit deinen Antworten passiert');
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(sideways).toBeLessThanOrEqual(0);
+  // The next question starts on screen, below the two sticky bars.
+  await page.getByTestId('answer-textarea').fill(ANSWER);
+  await page.getByTestId('send-button').tap();
+  await expect(page.getByTestId('interview-question')).toHaveText(/streaming pipeline/);
+  await expect(page.getByTestId('interview-question')).toBeInViewport({ ratio: 1 });
+  await expect
+    .poll(() => page.evaluate(() => document.querySelector('main')!.scrollTop))
+    .toBe(0);
 });
 
 test('letter form: the checkbox and the generate button are reachable on a phone', async ({ page }) => {
@@ -71,11 +82,10 @@ test('letter form: the checkbox and the generate button are reachable on a phone
   await expect(page.getByTestId('cl-modal-generate')).toBeInViewport();
 });
 
-test('/profile/upload without a profile renders the first-run screen (A-11)', async ({ page }) => {
-  await page.route('**/api/profile/exists', (r) => json(r, { exists: false }));
-  await page.route('**/api/profile/import-jobs**', (r) => json(r, []));
+test('/profile/upload without a profile leads to the guided start (A-11)', async ({ page }) => {
+  await page.route('**/api/profile/import-status', (r) => json(r, importStatus([], { guided_step: 'files' })));
   await page.goto('/profile/upload');
-  await expect(page.getByTestId('profile-update-first-run')).toBeVisible();
+  await expect(page.getByTestId('start-files')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('Was hat sich geändert?')).toHaveCount(0);
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);

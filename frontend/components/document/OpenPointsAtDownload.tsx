@@ -66,9 +66,9 @@ export function openPointLine(tTR: TerminalReviewT, x: CheckNote): string {
 
 /**
  * ADR-107 (founder rulings DL-1, DL-3): a download is never refused; the person is
- * informed. These pieces name the open points wherever a download starts — the lasting
- * notice above the buttons (shape a) and the pre-download notice at the click (shape b).
- * One line per point, in the words the review card uses.
+ * informed. `openPointLine` is one line per point, in the words the review card uses; the
+ * pre-download notice at the click (shape b) lists them, the box above the buttons
+ * (shape a) says how many.
  */
 export function useOpenPointLine(): (x: CheckNote) => string {
   const tTR = useTranslations("ats.terminalReview");
@@ -90,62 +90,36 @@ export function OpenPointsList({ points, testid }: { points: CheckNote[]; testid
 }
 
 /**
- * Shape (a): the lasting notice above the download buttons (desktop footer and the
- * phone's command bar). Nothing renders when no point is open and no re-check runs.
+ * Shape (a), amended 2026-12-25 (founder ruling R2-2): ONE line above the download
+ * buttons — how many points are open, or that the check still runs. The points stand in
+ * the review tab; the notice at the click (shape b) names every one of them. Nothing
+ * renders when no point is open and no re-check runs.
  */
 export function OpenPointsInlineNotice({
   info,
   checking = false,
-  onShowPoints,
-  testid = "document-download-points",
 }: {
   info: DownloadPoints | null | undefined;
   checking?: boolean;
-  onShowPoints?: () => void;
-  /** The phone's copy sits in the same DOM as the desktop footer: its own test id. */
-  testid?: string;
 }) {
   const t = useTranslations("document.openPoints");
-  if (checking) {
-    return (
-      <p
-        role="status"
-        data-testid={testid}
-        data-state="checking"
-        className="rounded-[10px] border border-warning/40 bg-warning-container px-3 py-2 text-[12.5px] leading-snug text-on-surface"
-      >
-        {t("checking")}
-      </p>
-    );
-  }
-  if (!info?.open) return null;
+  if (!checking && !info?.open) return null;
   return (
-    <div
+    <p
       role="status"
-      data-testid={testid}
-      data-state="open"
-      data-count={info.count}
-      className="rounded-[10px] border border-warning/40 bg-warning-container px-3 py-2 text-[12.5px] leading-snug text-on-surface"
+      data-testid="document-download-points"
+      data-state={checking ? "checking" : "open"}
+      data-count={checking ? undefined : info?.count}
+      className="text-[13px] leading-snug text-on-surface"
     >
-      <p>
-        <strong className="font-semibold">{t("title", { count: info.count })}</strong> {t("lead")}
-      </p>
-      {info.unreviewed ? (
-        <p className="mt-0.5">{t("unreviewed")}</p>
+      {checking ? (
+        t("checking")
       ) : (
-        <OpenPointsList points={info.points} testid={`${testid}-list`} />
+        <>
+          <strong className="font-semibold">{t("boxCount", { count: info!.count })}</strong> {t("boxLead")}
+        </>
       )}
-      {onShowPoints && (
-        <button
-          type="button"
-          data-testid={`${testid}-show`}
-          onClick={onShowPoints}
-          className="font-semibold text-primary underline-offset-2 hover:underline"
-        >
-          {t("show")}
-        </button>
-      )}
-    </div>
+    </p>
   );
 }
 
@@ -172,17 +146,10 @@ export async function readOpenPointsAtClick(
   }
 }
 
-/**
- * Brings the open-points card into view after the review tab (desktop) or the review
- * sheet (phone) opened. The first VISIBLE card wins: the desktop panel and the phone
- * sheet can both be mounted, one of them hidden.
- */
+/** Brings the review tab's current point into view after "Punkte ansehen" opened the tab. */
 export function scrollToOpenPoints(): void {
   if (typeof window === "undefined") return;
   window.setTimeout(() => {
-    const firstVisible = (sel: string) =>
-      Array.from(document.querySelectorAll<HTMLElement>(sel)).find((el) => el.offsetParent !== null);
-    const target = firstVisible('[data-testid="review-open-points"]') ?? firstVisible('[data-testid="review-verdict"]');
-    target?.scrollIntoView({ block: "start", behavior: "smooth" });
+    document.querySelector<HTMLElement>('[data-testid="review-steps"]')?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   }, 80);
 }

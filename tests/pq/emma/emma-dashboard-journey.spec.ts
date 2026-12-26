@@ -5,6 +5,7 @@ import { test, expect, Page } from "@playwright/test";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
+import { startFirstApplication } from "../../support/guided-start";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -46,20 +47,8 @@ async function resetBackendState(page: Page): Promise<void> {
  */
 async function runFullOnboardingFlow(page: Page): Promise<string> {
   await resetBackendState(page);
-  await page.goto("/");
-  await page.waitForLoadState("load");
-
-  // Use Paste Text mode so we can inject a unique JD and avoid flow dedup
   const uniqueJD = `${JD_TEXT}\n\n<!-- felix-dashboard-test: ${Date.now()} -->`;
-  await page.getByTestId("jd-mode-text").click();
-  await page
-    .getByTestId('jd-text-input')
-    .fill(uniqueJD);
-
-  const fileInput = page.getByTestId("file-input");
-  await fileInput.setInputFiles(CV_PATH);
-  await expect(page.getByTestId("submit-button")).toBeEnabled();
-  await page.getByTestId("submit-button").click();
+  await startFirstApplication(page, { cv: CV_PATH, jdText: uniqueJD });
 
   // Wait for gap analysis to complete
   await expect(page).toHaveURL(/\/flow\/.*\/gaps/, { timeout: 90000 });

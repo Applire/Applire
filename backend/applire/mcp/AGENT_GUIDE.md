@@ -1,6 +1,6 @@
 # Applire Agent Guide
 
-*Revision 2026-12-23 · re-fetch anytime with `get_guide`*
+*Revision 2026-12-26 · re-fetch anytime with `get_guide`*
 
 You are driving Applire — the open-source, agent-ready job application tool —
 on behalf of a real candidate. Division of labor: **you** elicit facts,
@@ -299,7 +299,13 @@ does the application's `flow_current_step` (the resume pointer). The
 application's `workflow_status` is served from what exists — a ready CV reads
 `completed` even if the flow never moved — and `cover_letter_ready` /
 `workflow_running` say whether a letter is ready and whether Applire is still
-producing something (false = the next move is yours). `advance_flow`
+producing something (false = the next move is yours). `match_score` (0 to 1) is
+the stored score of the application's current comparison, the number the person
+sees on the card and in the gap view: read it to compare applications, no
+`analyze_gaps` needed. It is `null` while `comparison` is `waiting` or
+`running`, or when there is no comparison (`failed`: `comparison_error` says
+why). `match_inputs_changed: true` means the profile or the posting changed
+since, so call the number older when you quote it. `advance_flow`
 accepts only the next step in this order — `jd_analysis` → `cv_import` →
 `gap_analysis` → `interview` → `cv_generation` → `complete` (`cv_import` may be
 skipped by a returning user, `interview` after `gap_analysis`; a candidate with
@@ -360,6 +366,24 @@ Editing a generated letter's sections is UI-only.
   names the candidate's own documents used for the same entry, recorded when an
   import recognised it (`import_cv` reports them in `matched` — section and your own incoming label only, jobs
   included). Use the name that fits the document's language; never invent one.
+  `names_by_language` on an entry holds the German and the English wording of a
+  name, confirmed by the candidate or kept from their second CV: use the one in
+  the document's language. You cannot set it through `update_profile`, except a
+  certificate's `names_by_language.name.en` when the candidate gives you the
+  English name.
+  `second_names` in the reply of `import_cv` and `resolve_held_merge` lists the
+  names Applire kept by itself because the CV is in the other language: section,
+  field, the new wording and its language. Tell the human. If two are the wrong
+  way round, call `swap_name_languages`. If one is wrong, send that entry with
+  `names_by_language: {}` through `update_profile`: the next import does not add
+  it again. A name Applire was not sure about is asked as a dispute or stands in
+  `not_applied`: also one the merge matched to a stored entry, when it is a
+  higher title or another degree ("Head Nurse" for a deputy). Put that question
+  to the human before you write a document.
+  When you change a name, the recorded wordings of the old name are removed, also
+  when you send them back unchanged. If your user says a wording still fits (they
+  only corrected a typo), add `"keep_names": ["name"]` (the changed field) to that
+  entry in the same call.
   When you send an entry back through `update_profile`, keep its alias lists —
   an entry sent without them loses them. You may remove an alternate name;
   a new one you add there is dropped (only an import records them).
@@ -569,6 +593,22 @@ ever writes is flying blind.
     "Resolve" button starts. Each turn's `question` comes with `choices`; put
     the question to the human and relay their pick VERBATIM with
     `send_message` (the rules under *Interview confirmations* below apply).
+    A dispute turn carries `current_conflict` with its `outcomes`: the same
+    answers as `choices`, in the same order. For a dispute send `outcome`, never
+    the text from `choices`: `send_message(session_id, outcome=…)`.
+    On a name, a title or a degree one of them is `same_two_languages`:
+    both values name one thing in German and in English. Applire keeps both,
+    uses each in documents of its language, and does not ask again when the same
+    CV is imported. Offer it, never choose it: two degree names can also be two
+    degrees (`keep_both`). The reply's `interpreted.saved_names` says which
+    wording went to which language; `other` is a wording that stands under
+    neither (`other_kept`: saved as a further name). If that is the wrong way round, call
+    `swap_name_languages(section, entry_id, field)`; `undo_last_merge` brings
+    the question back.
+    A turn with `review_item.kind: "language_level"` asks how good the human's
+    language is, because their education names it (a thesis written in English).
+    Never answer it from the CV: only the human's own choice is a level, and
+    "Don't add it" is one of the choices.
     A typed answer to a dispute can state more than the disputed value
     ("…, and in parallel I was a tutor at …"). The response then lists those
     statements, word for word from the reply, in `interpreted.other_facts`;
@@ -597,6 +637,22 @@ ever writes is flying blind.
   further. If it returns `discarded_later_edits: true`, say so to your human in
   plain words — edits they made *after* that merge were dropped, and only they
   can judge whether that matters.
+
+- `get_import_status()` — the files your human uploaded in Applire and what waits
+  for them. Each file has a `state`: `waiting`, `reading`, `question` (held, see
+  `resolve_held_merge`; its `staged_id` is here too), `read` or `failed` with an
+  `error_code`. `active: true` means files are still being read: the profile
+  cannot be changed yet, and an `analyze_gaps` now would compare half a profile.
+  Applire starts the comparison itself for an application your human started in
+  the browser (`comparisons[]`), so look here before you start another one.
+  State `no_profile` (also `comparison` on applications): there is no profile
+  and no file being read, so nothing is running and nothing failed. A CV
+  (`import_cv`) or the questions (`run_interview`) come first. Your
+  own `import_cv` answers when it is done and is not listed.
+- `settle_import_file(import_id)` — go on without a file in state `failed`.
+  Applire keeps no copy of a file it could not read; the other way is that your
+  human uploads another one, or that you send the CV with `import_cv`. Which of
+  the two is their choice.
 
 - `resolve_held_merge(staged_id, decision)` — Applire holds an import before it
   commits when the document does not look like a CV (`gate: "not_a_cv"`) or when
@@ -674,7 +730,29 @@ upgrade a gap, bypass the truthfulness Oracle, or protect a claim a truth
 floor deletes (such deletions are reported visibly). Limits: max 10 pins per
 application; a pin whose vault entry changes goes `stale` (excluded from
 generation, surfaced, never auto-deleted — re-pin after the edit); an
-unconfirmed or denied entry is not pinnable.
+unconfirmed or denied entry is not pinnable. A `certification` pin stays valid
+when the certificate is renamed.
+
+## Certificates in a CV
+
+A CV prints the certificates that matter for the posting, not all of them.
+`get_cv_status.certificates` shows `in_cv` (with `reason`: `asked` = the posting
+asks for it, `fits` = it supports this application, `newest` = filled up) and
+`left_out`. Tell the human what was left out. `state: "not_judged"` means the
+selection did not run and every certificate is in: do not call that a choice.
+
+- `expired: "2019-06"`: by the profile's date it has run out. It is not left out for
+  that. Tell the human and let them decide; never call it current or valid.
+- `deleted_from_profile: true`: it is still in this CV, but no longer in the profile.
+- `certificate_id: null` in `in_cv`: the human typed this name in the editor. It has
+  no reason; the certificate it replaced is in `left_out` with `why: "by_you"`.
+- "Put it in": `change_cv_certificate(cv_id, certificate_id, action="add")`. It is
+  printed at once and pinned for this application, so later versions keep it.
+- "Take that back": `action="undo"`. With `pinned_before: true` the pin is older
+  than this CV; say that later versions of this application may leave it out.
+- `missing_wording: "en"`: the CV is English and the name is German. Ask the human
+  for the official English name and pass their words with `action="name"`. Never
+  translate it yourself: a certificate's title is official or it stays as it is.
 
 ## Review decisions on a document
 
@@ -732,7 +810,7 @@ stays the job-posting kind).
 
 **Which tools carry the `job_posting` kind:** `analyze_jd`, `analyze_gaps`, `get_cv_ats_report`,
 `get_cover_letter_ats_report`, `render_document`, `start_flow`, `advance_flow`,
-`get_flow_state`, `run_interview`, `send_message`, `resolve_gap`,
+`get_flow_state`, `get_import_status`, `run_interview`, `send_message`, `resolve_gap`,
 `submit_claims`, `create_application`, `update_application`, `get_application`,
 `list_applications`, `generate_cv` (its `needs_confirmation` result),
 `confirm_posting_terms`, and the `job://{job_id}` resource. A tool without the key
@@ -836,6 +914,11 @@ apply it.
   is how a denied skill once ended up in the vault as confirmed (Bug #730): a
   sentence like *"do not add it as a separate skill"* names the option it is
   rejecting, and only the verbatim option text is unambiguous.
+  For "is this the same entry as one you already have?", `distinct` adds it as
+  an entry of its own and `merge` completes the stored one. When several stored
+  entries are listed there is one option per entry (`merge:<entry id>`): ask your
+  user which one is meant. If an answer cannot be stored, the same question comes
+  back and says so; it stays open in the profile.
   If your user wants the concept recorded as something they do NOT have, answer
   the confirmation with the `keep` option first, then say it as a normal
   interview answer ("I have not led formal Scrum or SAFe delivery") — that is
@@ -850,6 +933,7 @@ apply it.
   already contradictory it withdraws the stored no and the skill counts again).
   Your user can restore a confirmed no on their profile page ("Wiederherstellen").
 - **No figure for a piece of work** (#856): on a gap question (`no_figure_allowed` is true), when your user says they have no number or measured result for the work they describe, send their answer as usual with `no_figure: true`. Do not write "no figure" into `message` yourself, and never set it on their behalf. Applire then never writes a figure from another statement as that work's result. `no_figure_recorded` tells you what was noted; when `recorded` is false, tell your user why (`reason`). They can take the note back on their profile page. On any other turn the field is refused (`invalid_input`). If your user only says it in passing ("eine Kennzahl dazu habe ich nicht"), Applire may ask once whether to note it, or which of the works they named they meant: it comes back as `pending_confirmations` (`option_keys` `yes`/`no`, or one `work:<i>` per work plus `all` and `none`) — relay one option verbatim, like every confirmation.
+- **Two closed answers** (`closed_answers` in every interview result): `send_message(session_id, closed_answer="does_not_apply")` when your user says none of what the question names applies to them, and `closed_answer="skip"` when they would rather not answer now. Leave `message` empty; never choose for them. `does_not_apply` records a no for exactly the requirements in `closed_answer_concepts`: read those out first when there are several, and if only some apply, send your user's own words as a normal answer instead. The result lists what was recorded (`closed_answer_recorded.concepts`); tell your user. Something their profile already shows is not recorded, it comes back as a `denial_check` confirmation. `skip` writes nothing, the requirement stays open and a later interview may ask it. An answer that is not listed in `closed_answers` is refused. The word "skip" in `message` still ends the interview. When your user takes a no back, call `send_message(session_id, take_back="<the requirement as listed>")` with nothing else, once per requirement; it also works after the interview ended. `closed_no_open` of `run_interview` lists what the last no still holds. A no in your user's own words can be about another topic or close more than it names: the result then lists every no it recorded in the same `closed_no_open`, and `closed_no_requirements` names the requirements a no closed beyond its own name. Topics it settled are not asked. Tell your user; `take_back` takes the name from `closed_no_open`. It restores the requirement, its topic and the score, which withdrawing the no on the profile page does not.
 - **Replace question** (`current_gap_id` `bullet-replace-N`): its `choices` (`Ersetzen` / `Beide behalten`, `Replace` / `Keep both`) are closed answers, not openings to complete — send one of them alone, verbatim; any other message replaces nothing and the question comes back once.
 - **Repost hint**: `analyze_jd` may return `duplicate_of` — offer to open the
   existing application (`get_application`, `list_applications`) instead of
@@ -871,8 +955,9 @@ apply it.
     `confirmation_already_present` are bookkeeping, not refusals: the vault
     already had it, nothing new was said, or the candidate chose that outcome
     themselves — never report one of these to your user as something missing.
-    `op_rejected`, `summary_populated`, `no_write`, `confirmation_held` and
-    `confirmation_unresolvable` are the honest refusals that actually drive
+    `op_rejected`, `summary_populated`, `no_write`, `confirmation_held`,
+    `target_unresolved`, `field_populated` (the field already says something else,
+    and the profile keeps it; `get_profile_health` names the entry) and `confirmation_unresolvable` are the honest refusals that actually drive
     `merge_status: partial` (a claim the vault could not ground, a conflicting
     scalar, a still-open question) — name only these to your user. None are
     transport errors; re-sending the same payload will refuse again. Fix the

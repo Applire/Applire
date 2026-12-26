@@ -33,6 +33,7 @@ import logging
 import math
 import uuid
 from collections import Counter
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import desc, select
@@ -78,6 +79,8 @@ from applire.services.keyword_ledger import (
     keyword_only_honest_gaps,
 )
 from applire.services.profile.reconcile.stance import denial_release_corpus, exclude_unconfirmed
+from applire.services.ledger_new_evidence import evidence_fingerprints
+from applire.services import ledger_regrade
 from applire.services.match_score import compute_match_score_from_ledger
 from applire.services.interview.scope_question import (
     carve_scope_clusters,
@@ -1085,6 +1088,7 @@ def _carried_row(previous_row: dict[str, Any], fresh_row: dict[str, Any]) -> dic
     (the SF-GAP.12 precedent), so the denial floor that runs next sees every
     name."""
     out = copy.deepcopy(previous_row)
+    out.pop(ledger_regrade.REGRADED_KEY, None)  # told once, at the comparison that lowered it
     out["concept"] = fresh_row.get("concept", out.get("concept", ""))
     out["sources"] = list(fresh_row.get("sources") or [])
     out["fit_weight"] = fresh_row.get("fit_weight", 0.0)
@@ -1097,12 +1101,33 @@ def _carried_row(previous_row: dict[str, Any], fresh_row: dict[str, Any]) -> dic
     return out
 
 
+def _downward_moves(
+    fresh: list[Any], previous: list[Any], jd_terms: list[str], touched_members: list[str]
+) -> list[tuple[int, int]]:
+    """``(fresh index, previous index)`` of every row the merge protects: graded lower by the
+    fresh run, not denied, outside the topics this session worked."""
+    out: list[tuple[int, int]] = []
+    for i, j in enumerate(pair_rows_by_requirement(fresh, previous, jd_terms)):
+        f = fresh[i]
+        if j is None or not isinstance(f, dict):
+            continue
+        if f.get("status") == "denied":
+            continue  # a denial always stands (ruling B-1's purpose)
+        if _rank(previous[j].get("status")) <= _rank(f.get("status")):
+            continue  # not a downward move
+        if _is_touched(_row_names(f) + _row_names(previous[j]), touched_members):
+            continue  # a cluster this session worked may move freely
+        out.append((i, j))
+    return out
+
+
 def merge_ledger_per_requirement(
     fresh: list[dict[str, Any]],
     previous: list[dict[str, Any]] | None,
     *,
     jd_terms: list[str],
     touched_members: list[str],
+    old_grades: dict[int, str] | None = None,
     user_id: uuid.UUID | None = None,
 ) -> tuple[list[dict[str, Any]], list[int]]:
     """PURE. ADR-089 clause 5's per-requirement merge, BEFORE the floors.
@@ -1114,6 +1139,10 @@ def merge_ledger_per_requirement(
     is ``denied``. Inside the touched set the fresh row stands, and so does
     every fresh row with no previous counterpart.
 
+    *old_grades* (``ledger_regrade.check_old_grades``, ruling R2-8): what the check said of a
+    previous row whose grade had no proof. ``drop`` lets the fresh row stand, ``partly``
+    keeps the old row at ``partial`` at most, ``keep`` keeps it and marks it as checked.
+
     Returns ``(merged, carried_indices)`` — the indices of the rows that now
     carry a previous row, which the caller runs the denial floor on and
     re-annotates against the current vault. The floors are NOT applied here.
@@ -1122,21 +1151,20 @@ def merge_ledger_per_requirement(
     merged = [dict(r) if isinstance(r, dict) else r for r in fresh]
     if not prev:
         return merged, []
-    pairs = pair_rows_by_requirement(fresh, prev, jd_terms)
     carried: list[int] = []
-    for i, j in enumerate(pairs):
-        f = fresh[i]
-        if j is None or not isinstance(f, dict):
-            continue
-        p = prev[j]
+    for i, j in _downward_moves(fresh, prev, jd_terms, touched_members):
+        f, p = fresh[i], prev[j]
         f_status = f.get("status")
-        if f_status == "denied":
-            continue  # a denial always stands (ruling B-1's purpose)
-        if _rank(p.get("status")) <= _rank(f_status):
-            continue  # not a downward move
-        if _is_touched(_row_names(f) + _row_names(p), touched_members):
-            continue  # a cluster this session worked may move freely
+        checked = (old_grades or {}).get(j)
+        if checked == ledger_regrade.DROP or (checked == ledger_regrade.PARTLY and _rank(f_status) >= _rank("partial")):
+            merged[i][ledger_regrade.REGRADED_KEY] = p.get("status")
+            continue
         merged[i] = _carried_row(p, f)
+        if checked is not None:
+            merged[i][ledger_regrade.CHECKED_KEY] = True
+        if checked == ledger_regrade.PARTLY and p.get("status") == "direct":
+            merged[i]["status"] = "partial"
+            merged[i][ledger_regrade.REGRADED_KEY] = "direct"
         carried.append(i)
         logger.info("gap analysis merge: kept a row at %r (fresh run said %r) — outside the "
             "requirements this session touched (ADR-089 clause 5)",
@@ -1419,6 +1447,31 @@ async def _reask_unverified_quotes(
     return {**data, "classifications": merged}
 
 
+async def _newer_than_this_run(
+    job: JobAnalysis,
+    profile_id: uuid.UUID,
+    previous: GapAnalysis | None,
+    fingerprint: str,
+    db: AsyncSession,
+    user_id: uuid.UUID | None,
+) -> GapAnalysis | None:
+    """The analysis another run stored while this one worked, when the profile
+    this one read is no longer the person's profile (ADR-109 cl. 3).
+
+    The newest row is the one every screen reads, so a slow run of an older
+    profile must not land on top of a result that is newer than its input."""
+    latest = await _latest_gap_analysis(job.id, db, user_id=user_id)
+    if latest is None or (previous is not None and latest.id == previous.id):
+        return None
+    # A column select: the loaded ``profile`` object is the state this run read.
+    now = (
+        await db.execute(select(MasterProfile.profile_json).where(MasterProfile.id == profile_id))
+    ).scalar_one_or_none()
+    if _input_fingerprint(job, SimpleNamespace(profile_json=now)) == fingerprint:
+        return None
+    return latest
+
+
 async def _run_analysis(
     job: JobAnalysis,
     profile: MasterProfile,
@@ -1442,8 +1495,31 @@ async def _run_analysis(
     from applire.services.flow.orchestrator import repoint_flow_gap_analysis
 
     fingerprint = _input_fingerprint(job, profile)
+    # Issue 859: the entries THIS run reads, taken before its model calls. An edit saved
+    # while they run is not in the list and counts as new afterwards.
+    evidence_seen = evidence_fingerprints(profile.profile_json)
     previous = await _latest_gap_analysis(job.id, db, user_id=user_id)
-    if previous is not None and previous.input_fingerprint == fingerprint:
+    # R2-8 (ADR-089 cl. 5 amended 2026-12-26): grades a word match set on the previous row.
+    # Read only when such rows can exist; a check asked for then runs once in full.
+    old_answers: dict[str, str] = {}
+    owes_check = False
+    if answer_scope is not None and previous is not None and any(
+        ledger_regrade.lacks_proof(r) for r in previous.keyword_ledger or []
+    ):
+        states = (
+            await db.execute(
+                select(InterviewSession.state).where(
+                    InterviewSession.user_id == user_id,
+                    InterviewSession.job_analysis_id == job.id,
+                    InterviewSession.deleted_at.is_(None),
+                )
+            )
+        ).scalars().all()
+        old_answers = ledger_regrade.answers_of(list(states))
+        owes_check = _jd_lists_unchanged(job, previous) and ledger_regrade.owes_a_check(
+            previous.keyword_ledger, profile.profile_json, old_answers
+        )
+    if previous is not None and previous.input_fingerprint == fingerprint and not owes_check:
         # ADR-090 clause 8 — a row from before Alembic 0069 gets its
         # gap-relevant fingerprint the first time its inputs are confirmed
         # unchanged, so its staleness check stops falling back to the noisier
@@ -1591,11 +1667,18 @@ async def _run_analysis(
             if isinstance(cluster, dict) and cluster.get("id") in set(answer_scope.cluster_ids)
             for member in all_members(cluster)
         ]
+        old_rows = list(previous.keyword_ledger or [])
+        old_grades = await ledger_regrade.check_old_grades(
+            {j: old_rows[j] for _i, j in _downward_moves(
+                keyword_ledger, old_rows, _jd_terms(job), touched_members)},
+            profile.profile_json, old_answers, provider,
+        )
         merged, carried_idx = merge_ledger_per_requirement(
             keyword_ledger,
-            previous.keyword_ledger,
+            old_rows,
             jd_terms=_jd_terms(job),
             touched_members=touched_members,
+            old_grades=old_grades,
         )
         keyword_ledger = _apply_floors_to_merged(
             merged,
@@ -1630,6 +1713,7 @@ async def _run_analysis(
         user_id=user_id,
         match_score=scored["match_score"],
         input_fingerprint=fingerprint,
+        evidence_seen=evidence_seen,
         gap_inputs_fingerprint=_gap_inputs_fingerprint(job, profile),
         embedding_similarity_score=embedding_similarity_score,
         critical_gaps=scored["critical_gaps"],
@@ -1677,6 +1761,21 @@ async def _run_analysis(
         record.gap_clusters, record.keyword_ledger, denied_concepts
     )
 
+    # ADR-109 cl. 6: the analysis quotes the profile. A person erased while the
+    # model worked must not get those quotes back.
+    from applire.services.profile.import_guard import refuse_if_erased
+
+    await refuse_if_erased(db)
+    newer = await _newer_than_this_run(job, profile.id, previous, fingerprint, db, user_id)
+    if newer is not None:
+        await repoint_flow_gap_analysis(job.id, newer.id, db, user_id=user_id)
+        return GapAnalysisResponse.model_validate(newer)
+    if owes_check and previous.input_fingerprint == fingerprint:
+        # The check ran on unchanged inputs: the row it replaces gives up its place under
+        # uq_gap_analyses_live_fingerprint, or the new one is refused and the old adopted.
+        # Flushed first: one flush would insert before it updates.
+        previous.input_fingerprint = None
+        await db.flush()
     db.add(record)
     # Captured before the commit: rollback expires ORM objects, so the recovery
     # path must not lazy-load `job.id` (sync IO inside the async session).

@@ -39,6 +39,7 @@ if str(_backend) not in sys.path:
     sys.path.insert(0, str(_backend))
 
 from tests.support.profile_factory import make_master_profile, retire_live_profiles  # noqa: E402
+from applire.services.ledger_new_evidence import evidence_fingerprints  # noqa: E402
 
 _INFRA = "cluster-infra"
 _API = "cluster-api"
@@ -127,6 +128,7 @@ async def _seed(db, *, clusters=None, ledger=None, jd_language="en"):
             _cluster(_API, "API development", ["FastAPI"]),
         ],
     )
+    row.evidence_seen = evidence_fingerprints(profile.profile_json)
     db.add(row)
     await db.commit()
     return job, profile, row
@@ -144,6 +146,8 @@ def _writing_bridge(*, add_skills=(), deny=(), addressed=None):
         changes = []
         for name in add_skills:
             pj.setdefault("skills", []).append({"name": name, "category": "technical"})
+            # as the reconciler does: the line the answer tells, not only the bare name (#260)
+            pj["work_experience"][0].setdefault("responsibilities", []).append(f"Worked with {name} at Acme.")
             changes.append(FieldChange(section="skills", field=name, action="added", new_value=name))
         if deny:
             meta = pj.setdefault("metadata", {})
@@ -183,10 +187,16 @@ def _writer(*questions):
     return mock
 
 
+async def _neutral_parse(prompt, **kwargs):
+    from tests.support.ledger_859 import new_evidence_reply
+
+    return new_evidence_reply(prompt, kwargs.get("system")) or {"approved": True}
+
+
 def _provider():
     provider = MagicMock()
     provider.acomplete = AsyncMock(return_value="unused")
-    provider.aparse_json = AsyncMock(return_value={"approved": True})
+    provider.aparse_json = AsyncMock(side_effect=_neutral_parse)
     return provider
 
 
@@ -820,7 +830,7 @@ async def test_b_cluster_follow_up_asks_only_what_the_answer_did_not_name(db):
     created = await _gap_click(db, job, _INFRA, writer)
     resp = await _answer(db, created.session_id,
                          "I built the Prometheus setup myself: RED metrics for all four services.",
-                         _writing_bridge(add_skills=["Prometheus"]), writer)
+                         _writing_bridge(add_skills=["Prometheus alerting"]), writer)
 
     assert resp.complete is False
     assert writer.calls[-1]["follow_up_focus"] == ["Grafana", "SLOs"]
@@ -927,7 +937,7 @@ async def test_a_follow_up_the_answer_covered_in_other_words_is_not_asked(db):
         db, created.session_id,
         "I built the Prometheus setup, the dashboards on top of it, and the "
         "availability targets with error budgets for all four services.",
-        _writing_bridge(add_skills=["Prometheus"]), writer,
+        _writing_bridge(add_skills=["Prometheus alerting"]), writer,
     )
 
     assert writer.calls[-1]["follow_up_focus"] == ["Grafana", "SLOs"], "the literal candidates"
@@ -960,7 +970,7 @@ async def test_a_follow_up_asks_only_what_the_model_left_open(db):
     resp = await _answer(
         db, created.session_id,
         "I built the Prometheus setup and the dashboards the on-call team reads.",
-        _writing_bridge(add_skills=["Prometheus"]), writer,
+        _writing_bridge(add_skills=["Prometheus alerting"]), writer,
     )
 
     assert resp.complete is False
@@ -1084,7 +1094,7 @@ async def test_a_resumed_follow_up_reports_what_it_asks_and_the_next_turn_clears
     created = await _gap_click(db, job, _INFRA, writer)
     await _answer(db, created.session_id,
                   "I built the Prometheus setup and the dashboards the on-call team reads.",
-                  _writing_bridge(add_skills=["Prometheus"]), writer)
+                  _writing_bridge(add_skills=["Prometheus alerting"]), writer)
 
     resumed = await _gap_click(db, job, _INFRA, writer)
     assert resumed.session_id == created.session_id and resumed.resumed is True

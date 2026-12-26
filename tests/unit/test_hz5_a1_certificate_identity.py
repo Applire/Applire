@@ -168,7 +168,7 @@ class _ImportDouble:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cert_ops", [
     [{"op": "upsert_certification", "name": ADDED}],
-    [],  # the union adds it; only the returned binding keeps the witness quiet
+    [],  # the union adds it
 ], ids=["upserted", "silent"])
 async def test_seam_an_import_of_the_translated_title_leaves_one_certificate(cert_ops):
     from applire.services.profile.reconcile.import_bridge import reconcile_import
@@ -181,5 +181,6 @@ async def test_seam_an_import_of_the_translated_title_leaves_one_certificate(cer
 
     assert [c.name for c in result.merged_profile.certifications] == [HELD]
     assert [(m.section, m.incoming) for m in result.matched] == [("certifications", ADDED)]
-    assert not [i for i in result.not_applied if i.section == "certifications"]
+    # one certificate; its other title has no clear yes, so a receipt names it (#889, N-2)
+    assert [(i.section, i.label) for i in result.not_applied] == [("certifications", ADDED)]
     assert any("you compare the certificates" in s for s in provider.systems)

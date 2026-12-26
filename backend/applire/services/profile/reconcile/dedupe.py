@@ -512,6 +512,19 @@ def _edu_date_relation(
     return _AMBIG
 
 
+def education_institution_is_same(a: str | None, b: str | None) -> bool:
+    """The institution anchor of :func:`classify_education_dupe` says SAME."""
+    return _edu_institution_relation(a, b) == _SAME
+
+
+def education_dates_exclude(a: Any, b: Any) -> bool:
+    """Both state dates and the ranges do not touch: two degrees, not one."""
+    return _edu_date_relation(
+        getattr(a, "start_date", None), getattr(a, "end_date", None),
+        getattr(b, "start_date", None), getattr(b, "end_date", None),
+    ) == _DISTINCT
+
+
 def classify_education_dupe(
     *,
     institution: str,

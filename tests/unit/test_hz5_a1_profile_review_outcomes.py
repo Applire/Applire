@@ -176,7 +176,7 @@ async def test_keep_both_on_an_entry_identity_field_creates_the_second_entry(db)
 
     rec = await _seed(db, _conflict("c1", "role", "Head of Data", "Data Engineer"))
     created = await _review(db, Stub())
-    assert created.current_conflict.outcomes == ["keep_current", "take_new", "keep_both"]
+    assert created.current_conflict.outcomes == ["same_two_languages", "keep_current", "take_new", "keep_both"]
     await send_message(created.session_id, "", db, Stub(), outcome="keep_both")
     p = await _vault(db, rec)
     roles = [(e.role, e.company, e.start_date, list(e.achievements)) for e in p.work_experience]

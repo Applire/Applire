@@ -63,7 +63,7 @@ describe("ReviewDegradationNote (#786, T-2)", () => {
       "Entwurfsprüfung: hat etwas gefunden, die Korrektur lief aber nicht.",
     );
     expect(note).toHaveTextContent(
-      "Das Dokument ist trotzdem fertig. Erstelle eine neue Fassung oder lies diesen Teil selbst gegen, bevor Du sendest.",
+      "Das Dokument ist trotzdem fertig. Erstelle eine neue Fassung oder lies diesen Teil selbst gegen, bevor du sendest.",
     );
     fireEvent.click(screen.getByTestId("review-degradation-regenerate"));
     expect(onRegenerate).toHaveBeenCalledOnce();

@@ -555,8 +555,8 @@ running Applire, over stdio:
 ```
 
 **The server needs your personal agent token.** Create one in Applire under
-**Settings → Tokens** (it is shown once: use the **Copy** button in the dialog and
-paste it straight into the `env` entry — the list afterwards shows only the first
+**Settings → Tokens → Connect an agent → Applire runs on my own computer** (it is
+shown once: use the **Copy** button in the dialog and paste it straight into the `env` entry — the list afterwards shows only the first
 characters), and the agent works on *your* data only. A complete token has the form
 `apl_<8 characters>_<43 characters>`, 56 characters in all (the 8 are lowercase
 letters or digits); a shorter one was cut off and must be replaced — a token cannot
@@ -584,7 +584,9 @@ only host name, besides `localhost`, that Applire accepts sign-ins on.
 HTTPS at `/mcp` for clients that connect over the network (a Claude Desktop or
 claude.ai custom connector, `claude mcp add --transport http`). It is off by
 default and needs `MCP_HTTP_ENABLED=true` plus an `https` `APPLIRE_BASE_URL`; the
-client sends your agent token as `Authorization: Bearer apl_…`. Read the privacy
+client sends your agent token as `Authorization: Bearer apl_…`. With the door on,
+**Settings → Tokens → Connect an agent** gives you the finished command for Claude
+Code and a check whether your agent has connected. Read the privacy
 note and the setup in [SELF-HOSTING §16](docs/SELF-HOSTING.md) first: what an
 agent reads from your Applire goes to that client's vendor.
 

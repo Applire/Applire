@@ -122,7 +122,8 @@ _SCHEMA_DESCRIPTION = """\
       "end_date": "e.g. '2018' or null",
       "grade": "Final grade or GPA as string or null",
       "thesis_title": "Thesis or dissertation title or null",
-      "relevant_coursework": ["Relevant courses if listed"]
+      "relevant_coursework": ["Relevant courses if listed"],
+      "bullets": ["Every other line the document states about this degree, as written — see EDUCATION BULLETS rule"]
     }
   ],
   "certifications": [
@@ -274,6 +275,11 @@ Rules:
 - Preserve German umlauts and special characters exactly as written.
 - Use null for missing optional fields — never omit required fields.
 - For DACH CVs: Ausbildung maps to education; Praktikum/Werkstudent map to work_experience entries.
+- EDUCATION BULLETS (#895): "bullets" holds what the document states about a degree and no other
+  field carries: a focus, a semester abroad, an honour, a thesis line that says more than the title
+  ("Diplomarbeit auf Englisch über Lagerstandorte"). One line per statement, in the document's
+  words. Never repeat a plain title that is already in "thesis_title", never invent a line; [] when
+  there is none. A thesis written in a language is not an entry in "languages".
 - EDUCATION FIELD (#548): "field" names a specialisation the "degree" string does NOT already
   state — never repeat a word from "degree" in "field". Many German titles already carry the
   specialisation as part of the title itself (e.g. "Industriemeister Metall", "Fachinformatiker

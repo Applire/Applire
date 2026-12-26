@@ -58,9 +58,14 @@ describe("served CV with a claimable chip the statement check holds", () => {
         criticReport={critic} gapClusters={[]} onRefresh={vi.fn()} />,
       "de",
     ));
-    // the surface shows one card at a time: open the chip's row from the list
-    expect(screen.queryByTestId(`review-item-g1-${WORD_KEY}`)).toBeNull();
-    fireEvent.click(screen.getByTestId(`review-item-g1-${CALL_KEY}`));
+    // the surface shows one point at a time: walk to the chip's card
+    const at = () => screen.queryByTestId("review-card")?.getAttribute("data-finding-key");
+    const seen = [at()];
+    while (at() !== CALL_KEY && !(screen.getByTestId("review-step-next") as HTMLButtonElement).disabled) {
+      fireEvent.click(screen.getByTestId("review-step-next"));
+      seen.push(at());
+    }
+    expect(seen).not.toContain(WORD_KEY);
     const card = screen.getByTestId("review-card");
     expect(card.getAttribute("data-finding-key")).toBe(CALL_KEY);
     expect(within(card).getByTestId("review-card-why").textContent).toBe(

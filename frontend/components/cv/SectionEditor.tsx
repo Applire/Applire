@@ -20,7 +20,7 @@
 
 import { useState, useEffect, useRef, forwardRef, useImperativeHandle } from "react";
 import { useTranslations } from "next-intl";
-import { Dot, X } from "lucide-react";
+import { X } from "lucide-react";
 import { GapHint } from "./GapHint";
 import { SaveScopePrompt, saveScopeStorageKey } from "./SaveScopePrompt";
 
@@ -55,10 +55,15 @@ export function isPositionSection(sectionId: string): boolean {
   return sectionId.startsWith("position::");
 }
 
+/** The document prints its own bullet: a pasted "- " or "• " is no part of the text. */
+const stripMarker = (line: string) => line.replace(/^\s*[-•*]\s+/, "");
+const editable = (section: { section_id: string; content: string }) =>
+  isPositionSection(section.section_id) ? section.content.split("\n").map(stripMarker).join("\n") : section.content;
+
 function cleanBullets(text: string): string {
   return text
     .split("\n")
-    .map((l) => l.trim())
+    .map((l) => stripMarker(l).trim())
     .filter((l) => l !== "")
     .join("\n");
 }
@@ -66,6 +71,17 @@ function cleanBullets(text: string): string {
 export function entryKindOf(sectionId: string): EntryKind | null {
   const kind = sectionId.split("::")[0];
   return kind === "certification" || kind === "education" ? kind : null;
+}
+
+/** ADR-111 — a degree's bullets follow its line, one per line. */
+function entryParts(content: string): { line: string; bullets: string } {
+  const at = content.indexOf("\n");
+  return at < 0 ? { line: content, bullets: "" } : { line: content.slice(0, at), bullets: content.slice(at + 1) };
+}
+
+/** The line break stays when the bullets are emptied: it says "none", not "unchanged". */
+function entryContent(line: string, bullets: string, hadBullets: boolean): string {
+  return bullets || hadBullets ? `${line}\n${bullets}` : line;
 }
 
 function splitEntry(kind: EntryKind, line: string): string[] {
@@ -83,6 +99,13 @@ function joinEntry(values: string[]): string {
   while (vals.length && !vals[vals.length - 1]) vals.pop();
   return vals.join(ENTRY_SEP);
 }
+
+/** RULING N-3 (d): what "also in the profile" did, when it is not simply done. */
+const PROFILE_SAVE_TOLD = ["replaced", "kept_newer", "saved_kept", "unchanged", "no_entry", "no_name", "import_running"] as const;
+const PROFILE_REMOVED = [
+  "grade", "thesis_title", "relevant_coursework", "bullets", "expiry_date", "credential_id", "credential_url", "other_names",
+] as const;
+type ProfileSaveTold = (typeof PROFILE_SAVE_TOLD)[number];
 
 interface SectionEditorProps {
   cvId: string;
@@ -138,11 +161,14 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
   const bulletRefs = useRef<Array<HTMLTextAreaElement | null>>([]);
   const focusBulletRef = useRef<number | null>(null);
   const isPosition = isPositionSection(section.section_id);
-  const [content, setContent] = useState(section.content);
-  const [savedContent, setSavedContent] = useState(section.content);
+  const [content, setContent] = useState(() => editable(section));
+  const [savedContent, setSavedContent] = useState(() => editable(section));
   const [visibleGaps, setVisibleGaps] = useState<GapHintItem[]>(section.gaps);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [profileSave, setProfileSave] = useState<ProfileSaveTold | null>(null);
+  const [profileRemoved, setProfileRemoved] = useState<(typeof PROFILE_REMOVED)[number][]>([]);
+  const [profileKept, setProfileKept] = useState<string[]>([]);
   const [showPreviewStale, setShowPreviewStale] = useState(false);
   const [showScopePrompt, setShowScopePrompt] = useState(false);
   // L-3: the line before a take-out in this session, so the entry can come back.
@@ -150,10 +176,11 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
 
   // Reset when section changes
   useEffect(() => {
-    setContent(section.content);
-    setSavedContent(section.content);
+    setContent(editable(section));
+    setSavedContent(editable(section));
     setVisibleGaps(section.gaps);
     setSaveError(null);
+    setProfileSave(null);
     setShowPreviewStale(false);
     setRemovedLine(null);
     onUnsavedChange(false);
@@ -161,6 +188,7 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
 
   function handleContentChange(value: string) {
     setContent(value);
+    setProfileSave(null);
     onUnsavedChange(value !== savedContent);
   }
 
@@ -225,6 +253,7 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
     setShowScopePrompt(false);
     setSaving(true);
     setSaveError(null);
+    setProfileSave(null);
     setShowPreviewStale(false);
 
     try {
@@ -241,8 +270,16 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
         throw new Error(`Save failed: ${res.status}`);
       }
 
-      const data: { html: string; overrides_applied: string[]; resolved_gaps: string[] } =
+      const data: { html: string; overrides_applied: string[]; resolved_gaps: string[]; profile_save?: string | null; profile_removed?: string[]; profile_kept?: string[] } =
         await res.json();
+      setProfileSave(PROFILE_SAVE_TOLD.find((s) => s === data.profile_save) ?? null);
+      setProfileRemoved(PROFILE_REMOVED.filter((f) => data.profile_removed?.includes(f)));
+      const fields = entryKind ? [...ENTRY_FIELDS[entryKind], "bullets"] : [];
+      setProfileKept(
+        fields
+          .filter((f) => data.profile_kept?.includes(f))
+          .map((f) => (f === "bullets" ? t("profileRemoved.bullets") : t(`entryField.${f}`))),
+      );
       setSavedContent(contentToSave);
       if (isPosition) setContent((c) => (c === rawContent ? contentToSave : c));
       onUnsavedChange(false);
@@ -281,6 +318,18 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
     }
   }, [content]);
   const entryKind = entryKindOf(section.section_id);
+  const keptText = profileKept.length > 0 ? t("profileSave.kept_newer", { details: profileKept.join(", ") }) : null;
+  const profileSaveText =
+    profileSave === null
+      ? null
+      : profileSave === "kept_newer"
+        ? keptText
+        : [
+            t(`profileSave.${profileSave}`, { details: profileRemoved.map((f) => t(`profileRemoved.${f}`)).join(", ") }),
+            profileSave === "replaced" ? keptText : null,
+          ]
+            .filter(Boolean)
+            .join(" ");
 
   async function handleRemoveEntry() {
     const before = savedContent;
@@ -332,7 +381,8 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
       ) : entryKind !== null ? (
         <div className="flex flex-col gap-2" data-testid="section-entry-fields">
           {ENTRY_FIELDS[entryKind].map((field, i) => {
-            const values = splitEntry(entryKind, content);
+            const { line, bullets: entryBullets } = entryParts(content);
+            const values = splitEntry(entryKind, line);
             return (
               <label key={field} className="flex flex-col gap-1 text-xs text-on-surface-variant">
                 {t(`entryField.${field}`)}
@@ -342,7 +392,7 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
                   onChange={(e) => {
                     const next = [...values];
                     next[i] = e.target.value.replace(/·/g, "-");
-                    handleContentChange(joinEntry(next));
+                    handleContentChange(entryContent(joinEntry(next), entryBullets, savedContent.includes("\n")));
                   }}
                   data-testid={`section-entry-${field}`}
                   className="w-full font-sans text-[15px] text-on-surface border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal"
@@ -350,6 +400,22 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
               </label>
             );
           })}
+          {entryKind === "education" && (
+            <label className="flex flex-col gap-1 text-xs text-on-surface-variant">
+              {t("entryField.bullets")}
+              <textarea
+                rows={3}
+                value={entryParts(content).bullets}
+                onChange={(e) =>
+                  handleContentChange(
+                    entryContent(entryParts(content).line, e.target.value, savedContent.includes("\n")),
+                  )
+                }
+                data-testid="section-entry-bullets"
+                className="w-full resize-y font-sans text-[15px] text-on-surface border border-gray-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal"
+              />
+            </label>
+          )}
           <button
             type="button"
             onClick={() => void handleRemoveEntry()}
@@ -363,9 +429,12 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
       ) : isPosition ? (
         <div className="flex flex-col gap-2" data-testid="section-bullets">
           {bullets.map((bullet, i) => (
-            <div key={i} className="flex items-start gap-1">
-              <Dot className="size-5 mt-2 shrink-0 text-on-surface-variant" aria-hidden="true" />
+            <div key={i} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1 gap-y-1">
+              <label htmlFor={`section-bullet-${i}`} className="col-span-2 text-[13px] font-semibold text-on-surface">
+                {t("bulletField", { n: i + 1 })}
+              </label>
               <textarea
+                id={`section-bullet-${i}`}
                 ref={(el) => {
                   bulletRefs.current[i] = el;
                 }}
@@ -376,7 +445,6 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
                   next[i] = e.target.value.replace(/\r?\n/g, " ");
                   setBullets(next);
                 }}
-                aria-label={t("bulletField", { n: i + 1 })}
                 data-testid={`section-bullet-${i}`}
                 className="flex-1 resize-y font-sans text-[15px] leading-relaxed text-on-surface border border-outline-variant rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal"
               />
@@ -421,6 +489,10 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
         <p className="text-xs text-critical">{saveError}</p>
       )}
 
+      <p role="status" className="text-[13px] text-on-surface-variant empty:-mt-2" data-testid="section-profile-save">
+        {profileSaveText}
+      </p>
+
       {showPreviewStale && (
         <p className="text-xs text-warning">{t("previewStale")}</p>
       )}
@@ -438,7 +510,7 @@ export const SectionEditor = forwardRef<SectionEditorHandle, SectionEditorProps>
         <button
           type="button"
           onClick={handleCancel}
-          disabled={saving || !hasUnsaved}
+          disabled={saving}
           data-testid="section-cancel"
           className="flex-1 border border-gray-300 text-gray-600 font-semibold py-2 rounded-lg text-sm hover:opacity-90 disabled:opacity-40 transition-opacity"
         >

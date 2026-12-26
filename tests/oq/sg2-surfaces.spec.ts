@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * Sorbet SG2-F OQ (desktop): the review card's headline names what holds the
- * download and what is only to look at (GB-20, RULING SG-4); the optional "still
+ * Sorbet SG2-F OQ (desktop): the review's position line names what is to decide and
+ * what is only to look at (GB-20, RULING SG-4; #892: one step at a time, "Punkt 1 von 2",
+ * the rows to look at behind "Noch etwas zum Ansehen"); the optional "still
  * missing" note shows on a held and on a clean card (GB-26, SG-8); the denial check
  * sits on the row of the stored "no" with its two answers, then the badge and
  * "Wiederherstellen" (GB-22, SG-2 / SG-6), and in the interview as a plain two-button
@@ -27,30 +28,41 @@ async function openReview(page: import("@playwright/test").Page) {
   await expect(page.getByTestId("review-verdict")).toBeVisible();
 }
 
-test.describe("GB-20 — the review card's headline (desktop)", () => {
-  test("only points to decide: the count alone, no second line", async ({ page }) => {
+test.describe("GB-20 — the review's position line (desktop)", () => {
+  test("only points to decide: the position, no look-more way on", async ({ page }) => {
     await stubCvReview(page, "truth-points-agent");
     await openReview(page);
-    await expect(page.getByTestId("review-verdict")).toHaveText("2 points to decide");
+    await expect(page.getByTestId("review-verdict")).toHaveText("Point 1 of 2");
     await expect(page.getByTestId("review-verdict")).toHaveAttribute("data-decide", "2");
+    await expect(page.getByTestId("review-step")).toHaveAttribute("data-decide", "true");
+    await expect(page.getByTestId("review-look-more")).toHaveCount(0);
     await expect(page.getByTestId("review-verdict-look")).toHaveCount(0);
     await shot(page, "sg2-headline-hold-en-desktop");
   });
 
-  test("both kinds: the points to decide, then the rest to look at", async ({ page }) => {
+  test("both kinds: the points to decide first, the rest to look at behind one button", async ({ page }) => {
     await stubCvReview(page, "truth-points-agent+language");
     await openReview(page);
-    await expect(page.getByTestId("review-verdict")).toHaveText("2 points to decide");
-    await expect(page.getByTestId("review-verdict-look")).toHaveText("1 more point to look at");
+    await expect(page.getByTestId("review-verdict")).toHaveText("Point 1 of 2");
     await expect(page.getByTestId("review-verdict")).toHaveAttribute("data-count", "3");
+    await expect(page.getByTestId("review-verdict")).toHaveAttribute("data-look", "1");
+    await expect(page.getByTestId("review-look-more")).toBeVisible();
+    await page.getByTestId("review-look-more").click();
+    await expect(page.getByTestId("review-verdict")).toHaveText(/^To look at/);
+    await expect(page.getByTestId("review-step")).toHaveAttribute("data-decide", "false");
+    await expect(page.getByTestId("review-look-more")).toHaveCount(0);
     await shot(page, "sg2-headline-both-en-desktop");
   });
 
   test("only points to look at: the download is ready", async ({ page }) => {
     await stubCvReview(page, "language");
     await openReview(page);
-    await expect(page.getByTestId("review-verdict")).toHaveText("Ready to download");
-    await expect(page.getByTestId("review-verdict-look")).toHaveText("1 point to look at");
+    await expect(page.getByTestId("review-verdict")).toHaveText(/^To look at/);
+    await expect(page.getByTestId("review-step")).toHaveAttribute("data-decide", "false");
+    await expect(page.getByTestId("review-verdict")).toHaveAttribute("data-decide", "0");
+    // Nothing is open: the footer says nothing, and the download is on.
+    await expect(page.getByTestId("document-download-points")).toHaveCount(0);
+    await expect(page.getByTestId("document-download-btn")).toBeEnabled();
     await shot(page, "sg2-headline-look-en-desktop");
   });
 
@@ -60,22 +72,24 @@ test.describe("GB-20 — the review card's headline (desktop)", () => {
     test("the three states in the founder's wording", async ({ page }) => {
       await stubCvReview(page, "truth-points-agent", { lang: "de" });
       await openReview(page);
-      await expect(page.getByTestId("review-verdict")).toHaveText("2 Punkte zum Entscheiden");
-      await expect(page.getByTestId("review-verdict-look")).toHaveCount(0);
+      await expect(page.getByTestId("review-verdict")).toHaveText("Punkt 1 von 2");
+      await expect(page.getByTestId("review-look-more")).toHaveCount(0);
       await shot(page, "sg2-headline-hold-de-desktop");
 
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await stubCvReview(page, "truth-points-agent+language", { lang: "de" });
       await openReview(page);
-      await expect(page.getByTestId("review-verdict")).toHaveText("2 Punkte zum Entscheiden");
-      await expect(page.getByTestId("review-verdict-look")).toHaveText("1 weiterer Punkt zum Ansehen");
+      await expect(page.getByTestId("review-verdict")).toHaveText("Punkt 1 von 2");
+      await expect(page.getByTestId("review-look-more")).toBeVisible();
+      await page.getByTestId("review-look-more").click();
+      await expect(page.getByTestId("review-verdict")).toHaveText(/^Zum Ansehen/);
       await shot(page, "sg2-headline-both-de-desktop");
 
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await stubCvReview(page, "language", { lang: "de" });
       await openReview(page);
-      await expect(page.getByTestId("review-verdict")).toHaveText("Download bereit");
-      await expect(page.getByTestId("review-verdict-look")).toHaveText("1 Punkt zum Ansehen");
+      await expect(page.getByTestId("review-verdict")).toHaveText(/^Zum Ansehen/);
+      await expect(page.getByTestId("document-download-points")).toHaveCount(0);
       await shot(page, "sg2-headline-look-de-desktop");
     });
   });
@@ -100,9 +114,9 @@ test.describe("GB-26 — the optional note on the review card (desktop)", () => 
     test("on a clean card: under the clear line, the download stays ready", async ({ page }) => {
       await stubCvReview(page, "clean", { lang: "de", note });
       await openReview(page);
-      await expect(page.getByTestId("review-verdict")).toHaveText("Nichts braucht Dich mehr – das Dokument ist versandbereit.");
+      await expect(page.getByTestId("review-verdict")).toHaveText("Nichts braucht dich mehr – das Dokument ist versandbereit.");
       await expect(page.getByTestId("review-missing-terms")).toHaveText(
-        "Optional: Diese Begriffe aus der Stellenanzeige belegt Dein Profil, der Lebenslauf verwendet sie aber nicht wörtlich: Kubernetes, Terraform.",
+        "Optional: Diese Begriffe aus der Stellenanzeige belegt dein Profil, der Lebenslauf verwendet sie aber nicht wörtlich: Kubernetes, Terraform.",
       );
       await shot(page, "sg2-note-clean-de-desktop");
     });
@@ -203,8 +217,8 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
   test.use({ authUser: { ...ADMIN_USER, ui_language: "de" } });
   // ADR-107 (DL-1): the headline and the notice above the buttons say the check runs;
   // the buttons stay on (a download is never refused).
-  const CHECKING = "Applire prüft Deine Änderung gerade noch.";
-  const CHECKING_NOTICE = "Applire prüft Deine Änderung gerade noch. Du kannst die gespeicherte Fassung trotzdem herunterladen.";
+  const CHECKING = "Applire prüft deine Änderung gerade noch.";
+  const CHECKING_NOTICE = "Applire prüft deine Änderung gerade noch. Du kannst die gespeicherte Fassung trotzdem herunterladen.";
   const panel = (page: import("@playwright/test").Page) => page.getByTestId("sidebar-body");
 
   async function saveIntroduction(page: import("@playwright/test").Page) {
@@ -236,12 +250,14 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
     await expect(page.getByTestId("document-download-docx-btn")).toBeEnabled();
     await page.getByTestId("sidebar-tab-review").click();
     await expect(panel(page).getByTestId("review-loading")).toHaveText("Prüfung wird geladen …");
-    await expect(page.getByText("Nichts braucht Dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
+    await expect(page.getByText("Nichts braucht dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
     await shot(page, "f8-recheck-running-de-desktop");
 
     // the poll reads every 3 s; the third read after the save is the settled report with open points
-    await expect(panel(page).getByTestId("review-verdict")).toHaveText(/^\d+ Punkte? zum Entscheiden/, { timeout: 20_000 });
-    await expect(page.getByTestId("document-download-points")).toContainText(/Punkte? (ist|sind) noch offen/);
+    await expect(panel(page).getByTestId("review-verdict")).toHaveText(/^Punkt 1 von \d+$/, { timeout: 20_000 });
+    // #892: the footer's line is the count alone; the points stand in the notice at the click.
+    await expect(page.getByTestId("document-download-points")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("document-download-points")).toContainText(/Punkte? offen/);
     await expect(page.getByTestId("document-download-btn")).toBeEnabled();
     expect(wire.patches).toBe(1);
     expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
@@ -262,7 +278,7 @@ test.describe("F-8 — a saved edit waits for its re-check (desktop)", () => {
     await expect(page.getByTestId("document-download-points")).toHaveText(CHECKING_NOTICE);
     await expect(page.getByTestId("document-download-btn")).toBeEnabled();
     await expect(page.getByTestId("document-download-docx-btn")).toBeEnabled();
-    await expect(page.getByText("Nichts braucht Dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
+    await expect(page.getByText("Nichts braucht dich mehr – das Dokument ist versandbereit.")).toHaveCount(0);
     await expect(page.getByText("Download bereit")).toHaveCount(0);
     expect(wire.reads).toContain("down");
     await shot(page, "f8-recheck-read-failed-de-desktop");

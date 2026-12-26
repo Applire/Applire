@@ -10,9 +10,9 @@ into the named id.
 """
 from applire.schemas.profile import MasterProfileData, ProfileMetadata
 from applire.services.profile.reconcile.apply import UserConfirmedEngagement, apply_ops
+from applire.services.profile.reconcile.confirmations import resolve_entity_decision
 from applire.services.profile.reconcile.engine import strip_confirmation_extras
 from applire.services.profile.reconcile.ops import RequestConfirmation, UpsertWork
-from applire.services.session import _engagement_decision
 
 EXISTING = "e1"
 MODEL_ASK = {
@@ -42,7 +42,7 @@ def _resolve(answer: str) -> MasterProfileData:
     conf = RequestConfirmation.model_validate(strip_confirmation_extras(MODEL_ASK))
     ctx = conf.context
     payload = {k: v for k, v in ctx["incoming"].items() if k != "op"}
-    decision = _engagement_decision(answer, None)
+    decision = resolve_entity_decision(conf.model_dump(), answer)
     target = ctx["existing_ids"][0] if decision == "merge" else None
     return apply_ops(_profile(), [UpsertWork(**payload)], "interview",
                      user_confirmed_engagement=UserConfirmedEngagement(

@@ -3,7 +3,8 @@
 
 /**
  * Sorbet SG2-F OQ (mobile, 390x844): the scenes of tests/oq/sg2-surfaces.spec.ts on a
- * phone — the review card's headline in the ATS sheet (GB-20, SG-4) with the optional
+ * phone — the review's position line in the panel under the preview (GB-20, SG-4; #892: no
+ * command bar, no sheet, one step at a time) with the optional
  * note (GB-26, SG-8), the denial check on the card of stored no answers and in the
  * interview (GB-22, SG-2 / SG-6), an import tried twice (SG-9), and a document whose
  * saved edit is still being re-checked (F-8). No horizontal overflow. page.route()
@@ -19,9 +20,9 @@ import { FLOW_ID as EDIT_FLOW_ID, stubDocuments } from "../edit-tab-stub";
 
 async function openSheet(page: Page) {
   await page.goto(`/flow/${FLOW_ID}/cv`);
-  await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId("command-ats").tap();
-  const sheet = page.getByTestId("command-sheet");
+  await expect(page.getByTestId("sidebar-tab-review")).toBeVisible({ timeout: 30_000 });
+  // #892: ONE DOM — the review is the tab open on arrival, below the preview.
+  const sheet = page.getByTestId("sidebar-body");
   await expect(sheet.getByTestId("review-verdict")).toBeVisible({ timeout: 10_000 });
   return sheet;
 }
@@ -31,12 +32,14 @@ async function noOverflow(page: Page) {
   expect(o.sw).toBeLessThanOrEqual(o.iw);
 }
 
-test.describe("GB-20 — the headline in the phone's review sheet", () => {
-  test("both kinds: the points to decide, then the rest to look at", async ({ page }) => {
+test.describe("GB-20 — the position line in the phone's review", () => {
+  test("both kinds: the points to decide, then the rest to look at behind one button", async ({ page }) => {
     await stubCvReview(page, "truth-points-agent+language");
     const sheet = await openSheet(page);
-    await expect(sheet.getByTestId("review-verdict")).toHaveText("2 points to decide");
-    await expect(sheet.getByTestId("review-verdict-look")).toHaveText("1 more point to look at");
+    await expect(sheet.getByTestId("review-verdict")).toHaveText("Point 1 of 2");
+    await expect(sheet.getByTestId("review-look-more")).toBeVisible();
+    await sheet.getByTestId("review-look-more").tap();
+    await expect(sheet.getByTestId("review-verdict")).toHaveText(/^To look at/);
     await noOverflow(page);
     await shot(page, "sg2-headline-both-en-mobile");
   });
@@ -47,15 +50,15 @@ test.describe("GB-20 — the headline in the phone's review sheet", () => {
     test("only to decide, and only to look at", async ({ page }) => {
       await stubCvReview(page, "truth-points-agent", { lang: "de" });
       let sheet = await openSheet(page);
-      await expect(sheet.getByTestId("review-verdict")).toHaveText("2 Punkte zum Entscheiden");
-      await expect(sheet.getByTestId("review-verdict-look")).toHaveCount(0);
+      await expect(sheet.getByTestId("review-verdict")).toHaveText("Punkt 1 von 2");
+      await expect(sheet.getByTestId("review-look-more")).toHaveCount(0);
       await shot(page, "sg2-headline-hold-de-mobile");
 
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await stubCvReview(page, "language", { lang: "de", note: { key: "cv.missing_terms", subjects: ["Kubernetes", "Terraform"] } });
       sheet = await openSheet(page);
-      await expect(sheet.getByTestId("review-verdict")).toHaveText("Download bereit");
-      await expect(sheet.getByTestId("review-verdict-look")).toHaveText("1 Punkt zum Ansehen");
+      await expect(sheet.getByTestId("review-verdict")).toHaveText(/^Zum Ansehen/);
+      await expect(sheet.getByTestId("review-step")).toHaveAttribute("data-decide", "false");
       await expect(sheet.getByTestId("review-missing-terms")).toContainText("verwendet sie aber nicht wörtlich: Kubernetes, Terraform.");
       await noOverflow(page);
       await shot(page, "sg2-headline-look-note-de-mobile");
@@ -132,7 +135,7 @@ test.describe("SG-9 — an import tried twice, on a phone", () => {
 });
 
 test.describe("F-8 — a re-check still running, on a phone", () => {
-  test("download on with the checking line, the sheet loads, then the open card without a reload", async ({ page }) => {
+  test("download on with the checking line, the review loads, then the open step without a reload", async ({ page }) => {
     await stubDocuments(page, "en");
     const wire = await stubCvRecheck(page, { afterSave: false, pendingReads: 2 });
     // "No reload" = one main-frame document load. `framenavigated` also counts the
@@ -143,22 +146,23 @@ test.describe("F-8 — a re-check still running, on a phone", () => {
       if (r.isNavigationRequest() && r.resourceType() === "document" && r.frame() === page.mainFrame()) documentLoads += 1;
     });
     await page.goto(`/flow/${EDIT_FLOW_ID}/cv`);
-    await expect(page.getByTestId("mobile-command-bar")).toBeVisible({ timeout: 30_000 });
-    const download = page.getByTestId("command-download");
-    // ADR-107 (DL-1): the button stays on; the notice above the bar says the check runs.
+    await expect(page.getByTestId("sidebar-tab-review")).toBeVisible({ timeout: 30_000 });
+    const download = page.getByTestId("document-download-btn");
+    // ADR-107 (DL-1): the button stays on; the line above it says the check runs.
     await expect(download).toBeEnabled();
-    await expect(page.getByTestId("mobile-download-notice")).toHaveText(
+    await expect(page.getByTestId("document-download-points")).toHaveText(
       "Applire is still checking your change. You can download the saved version anyway.",
     );
-    await page.getByTestId("command-ats").tap();
-    const sheet = page.getByTestId("command-sheet");
+    const sheet = page.getByTestId("sidebar-body");
     await expect(sheet.getByTestId("review-loading")).toHaveText("Loading the review …");
     await noOverflow(page);
     await shot(page, "f8-recheck-running-en-mobile");
 
-    await expect(sheet.getByTestId("review-verdict")).toHaveText(/^\d+ points? to decide/, { timeout: 20_000 });
+    await expect(sheet.getByTestId("review-verdict")).toHaveText(/^Point 1 of \d+$/, { timeout: 20_000 });
     await expect(download).toBeEnabled();
-    await expect(page.getByTestId("mobile-download-notice")).toContainText(/points? (is|are) still open/);
+    // #892: the line is the count alone; the notice at the click names every point.
+    await expect(page.getByTestId("document-download-points")).toHaveAttribute("data-state", "open");
+    await expect(page.getByTestId("document-download-points")).toContainText(/open points?/);
     expect(wire.reads.filter((r) => r === "pending")).toHaveLength(2);
     expect(documentLoads).toBe(1);
     await noOverflow(page);

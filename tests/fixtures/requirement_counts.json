@@ -1,0 +1,83 @@
+[
+  {
+    "name": "ledger with every status, a keyword-only row and a floored denial",
+    "analysis": {
+      "keyword_ledger": [
+        {
+          "concept": "A",
+          "status": "direct",
+          "fit_weight": 1.0,
+          "evidence": "x",
+          "claimable": true
+        },
+        {
+          "concept": "B",
+          "status": "partial",
+          "fit_weight": 0.5,
+          "evidence": "x",
+          "claimable": true
+        },
+        {
+          "concept": "C",
+          "status": "gap",
+          "fit_weight": 1.0,
+          "evidence": "",
+          "claimable": false
+        },
+        {
+          "concept": "D",
+          "status": "denied",
+          "fit_weight": 1.0,
+          "evidence": "",
+          "claimable": false
+        },
+        {
+          "concept": "E",
+          "status": "direct",
+          "fit_weight": 0.0,
+          "evidence": "x",
+          "claimable": true
+        },
+        {
+          "concept": "F",
+          "status": "gap",
+          "fit_weight": 1.0,
+          "evidence": "Not claimable: no vault evidence for this concept outside a related limit the candidate stated (no statement was made about this term itself).",
+          "floored_by_denial": true,
+          "claimable": false
+        }
+      ],
+      "category_a": [
+        "A"
+      ],
+      "category_b": [
+        "B"
+      ],
+      "category_c": [
+        "C"
+      ]
+    },
+    "total": 5,
+    "covered": 2,
+    "open": 1
+  },
+  {
+    "name": "an old analysis without a ledger",
+    "analysis": {
+      "keyword_ledger": [],
+      "category_a": [
+        "A",
+        "B"
+      ],
+      "category_b": [
+        "C"
+      ],
+      "category_c": [
+        "D"
+      ]
+    },
+    "total": 4,
+    "covered": 3,
+    "open": 1
+  }
+]

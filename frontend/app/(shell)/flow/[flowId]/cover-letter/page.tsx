@@ -18,7 +18,7 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 
-import Link from "next/link";
+import { getApplication } from "@/lib/api/applications";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { announceLogConsentRefusal, isLogConsentRefusalCode } from "@/lib/log-consent";
@@ -29,19 +29,19 @@ import { LetterLookLine } from "@/components/document/LetterLookLine";
 import { EditContextStrip, type EditContext, type SaveReceipt } from "@/components/document/EditContextStrip";
 import { NewVersionDialog } from "@/components/document/NewVersionDialog";
 import { UnsavedEditDialog } from "@/components/document/UnsavedEditDialog";
-import { useUnsavedDraftGuard, type GuardedNav } from "@/components/document/useUnsavedDraftGuard";
+import { useUnsavedDraftGuard, type DownloadNav, type GuardedNav } from "@/components/document/useUnsavedDraftGuard";
 import { useRouter } from "next/navigation";
 import { CoverLetterActionsTab } from "@/components/cover-letter/CoverLetterActionsTab";
 import { DocumentWorkspace } from "@/components/document/DocumentWorkspace";
-import { MobileDocumentSwitch } from "@/components/document/MobileDocumentSwitch";
-import { MobileCommandBar } from "@/components/cv/MobileCommandBar";
 import { DocumentLanguageSwitch } from "@/components/document/DocumentLanguageSwitch";
 import { DocumentIdentityBar } from "@/components/document/DocumentIdentityBar";
 import { DocumentExportFooter } from "@/components/document/DocumentExportFooter";
+import { DocumentInfoBlock } from "@/components/document/DocumentInfoBlock";
+import { useDocumentPanel } from "@/lib/hooks/use-document-panel";
 import { ReviewSurface, type EditFindingRequest, type ReviewExtraCard } from "@/components/document/ReviewSurface";
 import { SignatureHintCard } from "@/components/cover-letter/SignatureHintCard";
 import { RefinementSidebar, type SidebarTab } from "@/components/document/RefinementSidebar";
-import { ClipboardCheck, Palette, Zap } from "lucide-react";
+import { ClipboardCheck, FileText, Palette, Zap } from "lucide-react";
 import { GenerateCoverLetterModal } from "@/components/cover-letter/GenerateCoverLetterModal";
 import { ProgressWidget } from "@/components/ui/progress-widget";
 import { buildClProgressSteps } from "./cover-letter-utils";
@@ -142,6 +142,8 @@ export default function CoverLetterPage({
   const tDoc = useTranslations("document");
 
   const [phase, setPhase] = useState<Phase>("loading");
+  // The posting's company, for the frame's panel while there is no letter.
+  const [companyName, setCompanyName] = useState<string | null>(null);
   const [failedCode, setFailedCode] = useState<string | null>(null);
   const [clState, setClState] = useState<CLState | null>(null);
   const [previewKey, setPreviewKey] = useState(0);
@@ -159,7 +161,10 @@ export default function CoverLetterPage({
     points?: DownloadPoints | null;
     unknown?: boolean;
   } | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const { panelOpen, setPanelOpen, activeTab: activeSidebarTab, setActiveTab: setActiveSidebarTab } = useDocumentPanel(flowId);
+  // Bumped when the review marked a place: the preview brings it into view.
+  const [revealNonce, setRevealNonce] = useState(0);
+  const onLocated = useCallback(() => setRevealNonce((n) => n + 1), []);
   const [atsReport, setAtsReport] = useState<ATSReport>(null);
   // E043/US247: truthfulness self-audit report, fetched alongside the ATS report.
   const [truthReport, setTruthReport] = useState<TruthfulnessReport>(null);
@@ -180,8 +185,6 @@ export default function CoverLetterPage({
   const [openRequirements, setOpenRequirements] = useState<string[] | null | undefined>(undefined);
   // ADR-090 cl. 6: the per-document review decisions (rides on the ATS-report response).
   const [reviewState, setReviewState] = useState<ReviewState | null>(null);
-  // ADR-107 (DL-1): "Punkte ansehen" on the phone opens the review sheet.
-  const [reviewSheetNonce, setReviewSheetNonce] = useState<number | undefined>(undefined);
   // MD-G9 (D-4): bumped to read the reports again (a save, a settled re-check).
   const [atsRefresh, setAtsRefresh] = useState(0);
   // ADR-107 (DL-1): the open points the download notices name — a download is never
@@ -201,18 +204,11 @@ export default function CoverLetterPage({
       setAtsRefresh((n) => n + 1);
     },
   );
-  // While the re-check runs the notices say "still checking"; the buttons stay on (ADR-107).
-  const draftOpenCount: number | null = recheck.pending ? 0 : downloadPoints.open ? downloadPoints.count : null;
   // ADR-090 cl. 2: bumps on every preview (re)load — marks do not survive one.
   const [previewVersion, setPreviewVersion] = useState(0);
   // #667-style controlled tab, so *Let me edit it* can move the user to Edit.
-  const [activeSidebarTab, setActiveSidebarTab] = useState("review");
   // ADR-090 cl. 5: opens the body editor; cleared when the user leaves Edit.
   const [openBodyNonce, setOpenBodyNonce] = useState<number | undefined>(undefined);
-  // D-4: the phone's Fine-tune sheet opens on *Let me edit it*; the review
-  // sheet is suspended while the phone locate view shows.
-  const [fineTuneNonce, setFineTuneNonce] = useState<number | undefined>(undefined);
-  const [mobileLocating, setMobileLocating] = useState(false);
   const editFindingKey = useRef<string | null>(null);
   // #737 (WP-E): why the user is on *Bearbeiten*, and what the save did.
   const editFindingLabel = useRef<string | null>(null);
@@ -222,16 +218,17 @@ export default function CoverLetterPage({
   const [confirmNewVersion, setConfirmNewVersion] = useState(false);
   // #737: an unsaved body draft holds back a tab switch (Finetuner Branch B).
   const [bodyDirty, setBodyDirty] = useState(false);
-  // #789 (mobile Feinschliff): closing the phone's Fine-tune sheet is guarded too.
   const [pendingNav, setPendingNav] = useState<
-    { kind: "tab"; id: string } | { kind: "sheet"; proceed: () => void } | GuardedNav | null
+    { kind: "tab"; id: string } | DownloadNav | GuardedNav | null
   >(null);
+  // F-4 — the download the dialog released. It starts on the next render, so it sees the
+  // re-check a save has just started (ADR-107: the notice names it).
+  const [releasedDownload, setReleasedDownload] = useState<DownloadNav | null>(null);
   // Adversarial finding 11: the body draft also holds back a reload / tab
   // close, every in-app link and the browser's back button.
   const draftGuard = useUnsavedDraftGuard(bodyDirty, (nav) => setPendingNav(nav));
-  // #789:189 — the dialog's Save goes through the body editor(s); desktop tab
-  // and phone sheet may both be mounted, each answers true when it has no draft.
-  const bodyEditorRefs = useRef<Partial<Record<"panel" | "sheet", CoverLetterContentTabHandle | null>>>({});
+  // #789:189 — the dialog's Save goes through the body editor.
+  const bodyEditorRef = useRef<CoverLetterContentTabHandle>(null);
   const [pendingNavBusy, setPendingNavBusy] = useState(false);
   const [pendingNavFailed, setPendingNavFailed] = useState(false);
   const router = useRouter();
@@ -415,6 +412,21 @@ export default function CoverLetterPage({
     init();
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [init]);
+
+  const applicationId = clState?.applicationId ?? null;
+  const needsPosting = phase === "not_found" || phase === "generating" || phase === "failed";
+  useEffect(() => {
+    if (!applicationId || !needsPosting) return;
+    let cancelled = false;
+    getApplication(applicationId)
+      .then((a) => {
+        if (!cancelled) setCompanyName(a.company_name ?? null);
+      })
+      .catch(() => {}); // the panel names the role alone
+    return () => {
+      cancelled = true;
+    };
+  }, [applicationId, needsPosting]);
 
   // Fetch ATS report once cover letter is ready
   useEffect(() => {
@@ -647,18 +659,32 @@ export default function CoverLetterPage({
     }
     setDownloadNotice({ canSuppress: true, format, points: atClick.points, unknown: atClick.unknown });
   }
+  useEffect(() => {
+    if (!releasedDownload) return;
+    setReleasedDownload(null);
+    void requestDownload(releasedDownload.format);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [releasedDownload]);
 
-  // ADR-107 (DL-3): „Punkte ansehen" — the review tab (desktop) or sheet (phone), on the card.
+  // ADR-107 (DL-3): „Punkte ansehen" at the click — the review tab, on the point.
   function showOpenPoints() {
     setDownloadNotice(null);
-    if (window.matchMedia("(min-width: 768px)").matches) {
-      setPanelOpen(true);
-      if (activeSidebarTab === "edit" && bodyDirty) setPendingNav({ kind: "tab", id: "review" });
-      else switchTab("review");
-    } else {
-      setReviewSheetNonce((n) => (n ?? 0) + 1);
-    }
+    setPanelOpen(true);
+    if (activeSidebarTab === "edit" && bodyDirty) setPendingNav({ kind: "tab", id: "review" });
+    else switchTab("review");
     scrollToOpenPoints();
+  }
+
+  // #892 — the edit button of the body on the page.
+  function openBody() {
+    setPanelOpen(true);
+    if (activeSidebarTab !== "edit") {
+      editFindingKey.current = null;
+      setEditContext(null);
+      setSaveReceipt(null);
+      setActiveSidebarTab("edit");
+    }
+    setOpenBodyNonce((n) => (n ?? 0) + 1);
   }
 
   // #737: a new letter version drops a body edit (the regenerate modal is a new
@@ -763,13 +789,14 @@ export default function CoverLetterPage({
     editFindingLabel.current = req.label;
     setEditContext(
       unreviewed
-        ? { kind: "unreviewed", label: req.label }
+        ? req.pointText
+          ? { kind: "point", label: req.label, text: req.pointText }
+          : { kind: "unreviewed", label: req.label }
         : { kind: "finding", label: req.label, form: req.targets?.[0]?.form ?? req.label },
     );
     setSaveReceipt(null);
     setActiveSidebarTab("edit");
     setOpenBodyNonce((n) => (n ?? 0) + 1);
-    setFineTuneNonce((n) => (n ?? 0) + 1);
   }
 
   function handleGenerated(newClId: string, inputs?: object) {
@@ -784,93 +811,89 @@ export default function CoverLetterPage({
     startPolling(newClId);
   }
 
-  if (phase === "loading") {
-    return (
-      <div className="flex items-center justify-center min-h-screen text-neutral-400 text-sm">
-        {tc("loading")}
-      </div>
-    );
-  }
+  const identityBar = (
+    <DocumentIdentityBar
+      flowId={flowId}
+      activeDoc="cover-letter"
+      documentLanguage={phase === "ready" ? (clState?.documentLanguage ?? null) : null}
+    />
+  );
 
-  if (phase === "not_found") {
+  // #892: every state of the letter stands in the document frame — the tabs stay, the
+  // way back to the CV is the CV tab.
+  if (phase !== "ready") {
+    const consentRefused = phase === "failed" && isLogConsentRefusalCode(failedCode);
+    const failedKey = (failedCode && FAILED_REASON_KEYS[failedCode]) || "failedHint";
+    const canCreate = Boolean(clState?.jobId) && !consentRefused;
     return (
-      <div
-        className="flex flex-col items-center justify-center min-h-screen gap-4 text-center px-4"
-        data-testid="cl-not-found"
-      >
-        <p className="text-on-surface text-base font-medium">{t("notFoundTitle")}</p>
-        <p className="text-on-surface-variant text-sm max-w-sm">{t("notFoundHint")}</p>
-        {clState?.jobId && (
-          <button
-            type="button"
-            onClick={() => setShowModal(true)}
-            className="btn-pill-primary mt-2"
-            data-testid="cl-not-found-generate"
-          >
-            {t("generateArrow")}
-          </button>
-        )}
-        <Link href={`/flow/${flowId}/cv`} className="text-blue-600 hover:underline text-sm">
-          {t("viewCV")}
-        </Link>
-        {showModal && clState?.jobId && (
-          <GenerateCoverLetterModal
-            jobId={clState.jobId}
-            existingInputs={clState.preGenInputs as GenerateCoverLetterModalProps["existingInputs"]}
-            onClose={() => setShowModal(false)}
-            onGenerated={handleGenerated}
-          />
-        )}
-      </div>
-    );
-  }
-
-  if (phase === "failed") {
-    const consentRefused = isLogConsentRefusalCode(failedCode);
-    const reasonKey = (failedCode && FAILED_REASON_KEYS[failedCode]) || "failedHint";
-    return (
-      <div
-        className="flex flex-col items-center justify-center min-h-screen gap-4 text-center px-4"
-        data-testid="cl-failed"
-      >
-        <p className="text-on-surface text-base font-medium">{t("failedTitle")}</p>
-        <p className="text-on-surface-variant text-sm max-w-sm">
-          {consentRefused ? tLogConsent("cardTitle") : t(reasonKey)}
-        </p>
-        {clState?.jobId && !consentRefused && (
-          <button
-            type="button"
-            onClick={() => setShowModal(true)}
-            className="btn-pill-primary mt-2"
-            data-testid="cl-failed-retry"
-          >
-            {t("failedRetry")}
-          </button>
-        )}
-        <Link href={`/flow/${flowId}/cv`} className="text-blue-600 hover:underline text-sm">
-          {t("viewCV")}
-        </Link>
-        {showModal && clState?.jobId && (
-          <GenerateCoverLetterModal
-            jobId={clState.jobId}
-            existingInputs={clState.preGenInputs as GenerateCoverLetterModalProps["existingInputs"]}
-            onClose={() => setShowModal(false)}
-            onGenerated={handleGenerated}
-          />
-        )}
-      </div>
-    );
-  }
-
-  if (phase === "generating") {
-    return (
-      <div className="flex items-center justify-center h-[calc(100vh-56px)] p-8">
-        <ProgressWidget
-          steps={buildClProgressSteps(clState?.status ?? "pending", t)}
-          title={t("progressTitle")}
-          subtitle={t("progressSubtitle")}
-          className="max-w-sm w-full"
+      <div data-testid="cover-letter-page">
+        <DocumentWorkspace
+          activeDoc="cover-letter"
+          identityBar={identityBar}
+          preview={
+            phase === "loading" ? (
+              <div className="flex h-full items-center justify-center text-sm text-on-surface-variant" role="status">
+                {tc("loading")}
+              </div>
+            ) : phase === "generating" ? (
+              <div className="flex h-full items-center justify-center overflow-y-auto">
+                <ProgressWidget
+                  steps={buildClProgressSteps(clState?.status ?? "pending", t)}
+                  title={t("progressTitle")}
+                  subtitle={t("progressSubtitle")}
+                  className="max-w-sm w-full"
+                />
+              </div>
+            ) : (
+              <div
+                className="mx-auto flex h-full w-full max-w-[640px] flex-col items-center justify-center gap-3 overflow-y-auto border-2 border-dashed border-outline-variant bg-surface-bright px-6 py-4 text-center"
+                data-testid={phase === "failed" ? "cl-failed" : "cl-not-found"}
+              >
+                <FileText className="h-8 w-8 shrink-0 text-teal" aria-hidden="true" />
+                <h2 className="font-heading text-lg font-bold text-on-surface">
+                  {phase === "failed" ? t("failedTitle") : t("notFoundTitle")}
+                </h2>
+                <p className="text-sm leading-normal text-on-surface-variant">
+                  {phase === "failed" ? (consentRefused ? tLogConsent("cardTitle") : t(failedKey)) : t("notFoundHint")}
+                </p>
+                {canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => setShowModal(true)}
+                    className="min-h-11 shrink-0 rounded-xl bg-teal px-6 text-sm font-semibold text-white hover:bg-primary"
+                    data-testid={phase === "failed" ? "cl-failed-retry" : "cl-not-found-generate"}
+                  >
+                    {phase === "failed" ? t("failedRetry") : t("generate")}
+                  </button>
+                )}
+              </div>
+            )
+          }
+          panel={
+            <aside
+              className="flex min-h-0 flex-1 flex-col gap-3 border-outline-variant px-4 py-5 text-[13px] text-on-surface-variant md:border-l md:bg-surface-bright"
+              data-testid="cl-missing-panel"
+            >
+              {phase !== "loading" && (
+                <>
+                  <h3 className="font-heading text-[15px] font-bold text-on-surface">{t("notFoundPanelTitle")}</h3>
+                  {(clState?.roleTitle || companyName) && (
+                    <p data-testid="cl-missing-posting">{[clState?.roleTitle, companyName].filter(Boolean).join(", ")}</p>
+                  )}
+                  <p>{t("notFoundPanelNote")}</p>
+                </>
+              )}
+            </aside>
+          }
         />
+        {showModal && clState?.jobId && (
+          <GenerateCoverLetterModal
+            jobId={clState.jobId}
+            existingInputs={clState.preGenInputs as GenerateCoverLetterModalProps["existingInputs"]}
+            onClose={() => setShowModal(false)}
+            onGenerated={handleGenerated}
+          />
+        )}
       </div>
     );
   }
@@ -888,8 +911,6 @@ export default function CoverLetterPage({
   // computed against the CV — so that producer is declared absent rather than
   // reported as empty (which would claim there are none) or unknown (which
   // would claim it failed).
-  // D-4 (ADR-050 amendment): built per layout so the phone's command-bar sheet
-  // mounts the SAME live surface, not a forked panel.
   // R2-8 (8): see `reviewLoadedFor`.
   // Sorbet F-8: while the saved edit is re-checked the review shows its loading
   // state; a failed read meanwhile shows "not checked" (no report), never the old one.
@@ -950,7 +971,7 @@ export default function CoverLetterPage({
         ]
       : []),
   ];
-  const renderReviewSurface = (layout: "panel" | "sheet") => (
+  const reviewSurface = (
     <ReviewSurface
       documentKind="cover-letter"
       loading={reviewLoading}
@@ -968,8 +989,7 @@ export default function CoverLetterPage({
       onRefresh={applyReviewRefresh}
       locator={CL_LOCATOR}
       previewVersion={previewVersion}
-      layout={layout}
-      onLocateModeChange={layout === "sheet" ? setMobileLocating : undefined}
+      onLocated={onLocated}
       onEditFinding={handleEditFinding}
       sectionLabel={() => t("bodySection")}
       gapAnalysisHref={`/flow/${flowId}/gaps`}
@@ -977,8 +997,7 @@ export default function CoverLetterPage({
     />
   );
 
-  // The letter's section editor — the Edit tab on desktop, the Fine-tune
-  // sheet on the phone (D-4). Both start from the EFFECTIVE body (D-2).
+  // The letter's section editor (the Edit tab). It starts from the EFFECTIVE body (D-2).
   function switchTab(id: string) {
     setActiveSidebarTab(id);
     if (id !== "edit") {
@@ -988,9 +1007,14 @@ export default function CoverLetterPage({
     }
   }
 
+  function download(format: DownloadNav["format"]) {
+    if (bodyDirty) setPendingNav({ kind: "download", format });
+    else void requestDownload(format);
+  }
+
   function proceedNav(nav: NonNullable<typeof pendingNav>) {
-    if (nav.kind === "sheet") nav.proceed();
-    else if (nav.kind === "tab") switchTab(nav.id);
+    if (nav.kind === "tab") switchTab(nav.id);
+    else if (nav.kind === "download") setReleasedDownload(nav);
     else if (nav.kind === "href") {
       draftGuard.release();
       router.push(nav.href);
@@ -1017,14 +1041,12 @@ export default function CoverLetterPage({
     />
   );
 
-  const renderContentTab = (where: "panel" | "sheet") => (
+  const renderContentTab = () => (
     <>
     {editContextStrip}
     <CoverLetterContentTab
-      key={`cl-content-${where}-${contentVersion}`}
-      ref={(h) => {
-        bodyEditorRefs.current[where] = h;
-      }}
+      key={`cl-content-${contentVersion}`}
+      ref={bodyEditorRef}
       openBodyNonce={openBodyNonce}
       coverLetterId={clState!.coverLetterId}
       letterData={clState!.letterData as Parameters<typeof CoverLetterContentTab>[0]["letterData"]}
@@ -1062,7 +1084,7 @@ export default function CoverLetterPage({
       label: tDoc("tabReview"),
       icon: <ClipboardCheck className="w-4 h-4" aria-hidden="true" />,
       badge: !reviewLoading && tabBadge ? <ReviewTabBadge badge={tabBadge} /> : undefined,
-      body: renderReviewSurface("panel"),
+      body: reviewSurface,
     },
     {
       id: "edit",
@@ -1070,7 +1092,7 @@ export default function CoverLetterPage({
       icon: <Palette className="w-4 h-4" aria-hidden="true" />,
       body: (
         <div className="flex flex-col gap-3">
-          {renderContentTab("panel")}
+          {renderContentTab()}
           {/* #737: the letter takes template + colour from the CV — said
               honestly instead of seven buttons that discarded the choice. */}
           <LetterLookLine template={clState!.template} cvEditHref={`/flow/${flowId}/cv?tab=edit`} />
@@ -1082,6 +1104,18 @@ export default function CoverLetterPage({
       label: t("actionsTab"),
       icon: <Zap className="w-4 h-4" aria-hidden="true" />,
       body: (
+        <>
+        <DocumentInfoBlock
+          matchScore={clState?.matchScore ?? null}
+          validity={validity}
+          signature={{
+            available: signatureAvailable,
+            kindDefaultOn: signatureKindDefaultOn,
+            override: signatureOverride,
+            onChange: (value) => void handleSignatureOverrideChange(value),
+            saving: signatureSaving,
+          }}
+        />
         <CoverLetterActionsTab
           onRegenerateCoverLetter={requestRegenerate}
           // ADR-081 cl. 3 (amended, #737 / RULING E-1 = A): pin fates live on
@@ -1117,6 +1151,7 @@ export default function CoverLetterPage({
             ) : undefined
           }
         />
+        </>
       ),
     },
   ];
@@ -1124,10 +1159,10 @@ export default function CoverLetterPage({
   return (
     <div data-testid="cover-letter-page">
       <DocumentWorkspace
+        activeDoc="cover-letter"
+        folded={!panelOpen}
+        identityBar={identityBar}
         preview={
-          <>
-          {/* 789:252 — the phone's way back to the CV (the panel is hidden below md). */}
-          <MobileDocumentSwitch flowId={flowId} activeDoc="cover-letter" documentLanguage={clState?.documentLanguage ?? null} />
           <CoverLetterDocument
             key={previewKey}
             coverLetterId={clState!.coverLetterId}
@@ -1136,17 +1171,17 @@ export default function CoverLetterPage({
             motivationDerived={clState!.motivationDerived}
             onCompleteForm={requestRegenerate}
             onPreviewLoad={() => setPreviewVersion((v) => v + 1)}
+            onEditSection={openBody}
+            activeSectionId={activeSidebarTab === "edit" ? "body" : null}
+            revealNonce={revealNonce}
+            overview={!panelOpen}
           />
-          </>
         }
-        sidebar={
+        panel={
           <RefinementSidebar
-            matchScore={clState?.matchScore ?? null}
-            validity={validity}
             tabs={sidebarTabs}
             collapsed={!panelOpen}
-            onToggleCollapse={() => setPanelOpen((o) => !o)}
-            initialTabId="review"
+            onToggleCollapse={() => setPanelOpen(!panelOpen)}
             activeTabId={activeSidebarTab}
             onTabChange={(id) => {
               if (activeSidebarTab === "edit" && id !== "edit" && bodyDirty) {
@@ -1155,68 +1190,14 @@ export default function CoverLetterPage({
               }
               switchTab(id);
             }}
-            identityBar={
-              <DocumentIdentityBar
-                flowId={flowId}
-                activeDoc="cover-letter"
-                documentLanguage={clState?.documentLanguage ?? null}
-                draftOpenCount={draftOpenCount}
-              />
-            }
             pinnedFooter={
               <DocumentExportFooter
-                onDownloadPdf={() => void requestDownload("pdf")}
-                onDownloadDocx={() => void requestDownload("docx")}
+                onDownloadPdf={() => download("pdf")}
+                onDownloadDocx={() => download("docx")}
                 downloadDisabled={downloading || phase !== "ready"}
-                pointsNotice={
-                  <OpenPointsInlineNotice
-                    info={downloadPoints}
-                    checking={recheck.pending}
-                    onShowPoints={showOpenPoints}
-                  />
-                }
-                signature={{
-                  available: signatureAvailable,
-                  kindDefaultOn: signatureKindDefaultOn,
-                  override: signatureOverride,
-                  onChange: (value) => void handleSignatureOverrideChange(value),
-                  saving: signatureSaving,
-                }}
+                pointsNotice={<OpenPointsInlineNotice info={downloadPoints} checking={recheck.pending} />}
               />
             }
-          />
-        }
-        commandBar={
-          /* D-4 (ADR-050 amendment): the letter's phone review — the same
-             command bar the CV page uses, hosting the live review surface and
-             the live body editor. */
-          <MobileCommandBar
-            atsPanel={renderReviewSurface("sheet")}
-            fineTuneSurface={renderContentTab("sheet")}
-            onDownloadPdf={() => void requestDownload("pdf")}
-            downloadNotice={
-              recheck.pending || downloadPoints.open ? (
-                <OpenPointsInlineNotice
-                  info={downloadPoints}
-                  checking={recheck.pending}
-                  onShowPoints={showOpenPoints}
-                  testid="mobile-download-points"
-                />
-              ) : null
-            }
-            openReviewNonce={reviewSheetNonce}
-            openFineTuneNonce={fineTuneNonce}
-            suspended={mobileLocating}
-            openCount={!reviewLoading && tabBadge ? tabBadge.count : null}
-            openKind={tabBadge?.kind ?? "decide"}
-            decisionCount={null}
-            onLeaveFineTune={(proceed) => {
-              if (!bodyDirty) {
-                proceed();
-                return;
-              }
-              setPendingNav({ kind: "sheet", proceed });
-            }}
           />
         }
       />
@@ -1253,6 +1234,7 @@ export default function CoverLetterPage({
       <UnsavedEditDialog
         open={pendingNav !== null}
         sectionLabel={t("bodySection")}
+        forDownload={pendingNav?.kind === "download"}
         busy={pendingNavBusy}
         failed={pendingNavFailed}
         onStay={() => {
@@ -1261,6 +1243,13 @@ export default function CoverLetterPage({
           setPendingNav(null);
         }}
         onDiscard={() => {
+          if (pendingNav?.kind === "download") {
+            // The saved version goes out; the draft stays open in the editor.
+            setPendingNavFailed(false);
+            setPendingNav(null);
+            proceedNav(pendingNav);
+            return;
+          }
           // Remounting the editor returns it to the effective body (D-2).
           setContentVersion((v) => v + 1);
           setBodyDirty(false);
@@ -1273,13 +1262,7 @@ export default function CoverLetterPage({
           const nav = pendingNav;
           setPendingNavBusy(true);
           setPendingNavFailed(false);
-          const saveAll = async () => {
-            for (const handle of [bodyEditorRefs.current.panel, bodyEditorRefs.current.sheet]) {
-              if (handle && !(await handle.saveBody())) return false;
-            }
-            return true;
-          };
-          void saveAll()
+          void Promise.resolve(bodyEditorRef.current?.saveBody() ?? true)
             .then((ok) => {
               if (!ok) {
                 setPendingNavFailed(true);

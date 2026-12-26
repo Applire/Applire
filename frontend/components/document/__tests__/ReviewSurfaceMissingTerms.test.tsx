@@ -89,7 +89,7 @@ describe("GB-26 — the optional 'still missing' note on the review card", () =>
   it("de, letter: the letter's own line in German", () => {
     renderKind("letter-review-only-truth", "letter.missing_terms", ["Intensivpflege"], "de");
     expect(note()?.textContent).toBe(
-      "Optional: Diese Begriffe aus der Stellenanzeige belegt Dein Profil, das Anschreiben verwendet sie aber nicht wörtlich: Intensivpflege.",
+      "Optional: Diese Begriffe aus der Stellenanzeige belegt dein Profil, das Anschreiben verwendet sie aber nicht wörtlich: Intensivpflege.",
     );
   });
 

@@ -625,6 +625,18 @@ wrong-slot per shape; "qualified" is RULING O3-1's threshold set.
   Record for 36,132's #860 line, three calls per case on 20 team answers:
   owner lost 5/60 (35,779 4/60; the 34,360 text 24/100).
 
+* **36,742 (Sorbet release 2, 2026-12-25, #895: statements about a degree).**
+  upsert_education names its three fields the schema already had or gained
+  (thesis_title, relevant_coursework, bullets) and says that a language named
+  there states no level; nothing else touched. An interview answer about the
+  studies landed on the degree 6/6 (Sonnet) and 5/6 (gpt-6-luna@eu, the miss an
+  upsert_volunteer op for a tutor job); a language level derived 0/6 on each.
+* **36,891 (Sorbet release 2, 2026-12-26, #895 T-4: a new line for a stored degree).**
+  upsert_education says how a line reaches a degree the profile holds; nothing else
+  touched. Before, gpt-6-luna@eu sent it as set_field on bullets 2/5, which wrote
+  nothing. After: upsert_education with both new lines 5/5 (gpt-6-luna@eu) and 3/3
+  (Sonnet), on another synthetic profile than the 2/5. The code takes set_field too.
+
 Adding a rule here costs the model attention on every turn. Before you add one,
 read ``o3/prompt-health.md`` §1 (this prompt's rules already outweigh the vault
 data 1.84:1 to 4.17:1, and the failure rates run the same way) and the
@@ -800,7 +812,15 @@ Operations:
 - upsert_language — Fields: language, level. REQUIRED: language.
 
 - upsert_education — Fields: institution, degree, field, start_date, end_date,
-  grade. REQUIRED: institution, degree.
+  grade, thesis_title, relevant_coursework, bullets. REQUIRED: institution,
+  degree. bullets: a LIST of short lines on this degree that count in an
+  application (a thesis and what it was about, a focus, a semester abroad, an
+  honour), each only what the new information states. A new line for a degree
+  the profile already holds: repeat its institution and degree here with the
+  line in bullets; add_bullets is for jobs, projects and volunteering, and
+  set_field takes no list. A language named there ("thesis written in
+  English") stays in that line: it states no level, so it is never an
+  upsert_language.
 
 - upsert_publication — a publication or patent. Fields: title, type
   ("publication" or "patent"), venue, published_date, doi, url, patent_number,

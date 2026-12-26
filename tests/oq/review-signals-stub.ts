@@ -33,11 +33,11 @@ export async function stub(page: Page, uiLanguage: 'de' | 'en' = 'de', opts: { c
       critic_report: data.critic,
     }),
   );
-  await page.route(`**/api/cover-letter/${CL_ID}/html`, (r) =>
+  await page.route(`**/api/cover-letter/${CL_ID}/html*`, (r) =>
     r.fulfill({
       status: 200,
       contentType: 'text/html',
-      body: `<html><body>${(data.letter_data.body.paragraphs as string[]).map((p) => `<p>${p}</p>`).join('')}</body></html>`,
+      body: `<html><body><div data-applire-section="body">${(data.letter_data.body.paragraphs as string[]).map((p) => `<p>${p}</p>`).join('')}</div></body></html>`,
     }),
   );
   await page.route(`**/api/cover-letter/${CL_ID}/ats-report`, (r) =>
@@ -60,7 +60,7 @@ export async function stub(page: Page, uiLanguage: 'de' | 'en' = 'de', opts: { c
 
 /** The CV page behind *In den Lebenslauf übernehmen* — enough to render its tabs. */
 export async function stubCv(page: Page) {
-  await page.route(`**/api/cv/${CV_ID}/html`, (r) =>
+  await page.route(`**/api/cv/${CV_ID}/html*`, (r) =>
     r.fulfill({ status: 200, contentType: 'text/html', body: '<html><body><p>Marcus</p></body></html>' }),
   );
   await page.route(`**/api/cv/${CV_ID}/status`, (r) =>

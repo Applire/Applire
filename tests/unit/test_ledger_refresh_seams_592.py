@@ -10,6 +10,11 @@ read now funnels through (the two previously-inline duplicate queries were
 collapsed onto them, ADR-066 clause 2).
 
 Revert either site independently and exactly its own test goes red.
+
+Since 2026-12-25 (issue 859) the refresh no longer raises a gap row because a profile
+sentence uses its word; it still lowers a claimable row the profile does not back. The
+seam tests below drive that lowering. The raise from new profile text is a model call,
+pinned per call site in ``test_859_ledger_new_evidence.py``.
 """
 from __future__ import annotations
 
@@ -28,8 +33,8 @@ if str(_backend) not in sys.path:
     sys.path.insert(0, str(_backend))
 
 
-# The vault as it stands NOW: it carries the term the persisted ledger forbids.
-# Verbatim from the captured 2026-08-25 Anna-Bauer CV-writer prompt.
+# The vault as it stands NOW: a sentence uses the word of a gap row, and no entry
+# carries "Terraform", which the persisted ledger still claims. Verbatim from the captured 2026-08-25 Anna-Bauer CV-writer prompt.
 _VAULT_NOW = {
     "personal_info": {"name": "Anna Bauer", "email": "anna@example.com"},
     "work_experience": [
@@ -47,7 +52,8 @@ _VAULT_NOW = {
     "metadata": {"denied_concepts": []},
 }
 
-# The ledger as it was PERSISTED, when those work entries carried no bullets.
+# The ledger as it was PERSISTED, when those work entries carried no bullets, plus a claim
+# ("Terraform") the vault never backed.
 _STALE_LEDGER = [
     {
         "concept": "REST APIs",
@@ -66,6 +72,15 @@ _STALE_LEDGER = [
         "status": "gap",
         "evidence": "",
         "claimable": False,
+    },
+    {
+        "concept": "Terraform",
+        "surface_forms": ["Terraform"],
+        "sources": ["nice_to_have"],
+        "fit_weight": 0.5,
+        "status": "direct",
+        "evidence": "Provisioned the stack with Terraform.",
+        "claimable": True,
     },
 ]
 
@@ -138,10 +153,11 @@ async def test_cv_latest_keyword_ledger_seam_refreshes_against_the_current_vault
     ledger = await _latest_keyword_ledger(db, job.id)
 
     rows = {e["concept"]: e for e in ledger or []}
-    assert rows["REST APIs"]["status"] == "direct", "the stale gap row was not refreshed"
-    assert rows["REST APIs"]["claimable"] is True
-    assert "REST APIs" in rows["REST APIs"]["evidence"]
-    assert rows["GraphQL"]["status"] == "gap", "a genuine gap must stay forbidden"
+    assert rows["Terraform"]["claimable"] is False, "the claim the vault does not back was kept"
+    assert rows["Terraform"]["status"] == "gap"
+    assert rows["REST APIs"]["status"] == "gap", "a word in a sentence raises nothing"
+    assert rows["REST APIs"]["claimable"] is False
+    assert rows["GraphQL"]["status"] == "gap"
 
 
 @pytest.mark.asyncio
@@ -153,8 +169,9 @@ async def test_letter_latest_keyword_ledger_seam_refreshes_against_the_current_v
     ledger = await _latest_keyword_ledger(db, job.id)
 
     rows = {e["concept"]: e for e in ledger or []}
-    assert rows["REST APIs"]["status"] == "direct", "the stale gap row was not refreshed"
-    assert rows["REST APIs"]["claimable"] is True
+    assert rows["Terraform"]["claimable"] is False, "the claim the vault does not back was kept"
+    assert rows["Terraform"]["status"] == "gap"
+    assert rows["REST APIs"]["status"] == "gap", "a word in a sentence raises nothing"
     assert rows["GraphQL"]["status"] == "gap"
 
 

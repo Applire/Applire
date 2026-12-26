@@ -18,19 +18,21 @@
 // along with Applire. If not, see <https://www.gnu.org/licenses/>.
 
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { formatUiDate } from "@/lib/format-date";
 import { AppTopbar } from "@/components/shell/AppTopbar";
 import { AvailabilityReminderCard } from "@/components/dashboard/AvailabilityReminderCard";
-import { ImportInProgressBanner } from "@/components/dashboard/ImportInProgressBanner";
+import { ImportCard } from "@/components/import-status/ImportCard";
 import { UpgradeNotice } from "@/components/dashboard/UpgradeNotice";
 import { InstanceSignal } from "@/components/dashboard/InstanceSignal";
 import { QuickTailorWidget } from "@/components/dashboard/QuickTailorWidget";
 import { ProfileStrengthCard } from "@/components/dashboard/ProfileStrengthCard";
 import { DashboardApplicationCard } from "@/components/dashboard/DashboardApplicationCard";
-import { FirstRunScreen } from "@/components/onboarding/FirstRunScreen";
+import { NextStepCard } from "@/components/onboarding/NextStepCard";
+import { choseLater, clearSharedPosting, hasSharedPosting } from "@/lib/guided-start";
+import { RequestRefused, accepted, compareAgain, importSignature, useImportStatus } from "@/lib/import-status";
 import { firstNameOf } from "@/lib/display-name";
 import { USER_STATUS_OPTIONS, countByUserStatus, splitCancelled } from "@/lib/user-status";
 import { patchApplicationStatus } from "@/lib/api/applications";
@@ -42,6 +44,7 @@ const MAX_CARDS = 6;
 
 interface Application {
   id: string;
+  job_analysis_id: string;
   role_title: string | null;
   company_name: string | null;
   workflow_status: string;
@@ -56,67 +59,100 @@ interface Application {
   expires_at?: string | null;
   /** E12-788:L21 read model — a letter is ready too (WP-F2). */
   cover_letter_ready?: boolean;
+  /** ADR-109 — where the comparison with the posting stands. */
+  comparison?: "waiting" | "running" | "ready" | "failed" | "no_profile" | null;
+  comparison_error?: string | null;
+  /** #891 — the gap view's number (0–1); null while there is none to show. */
+  match_score?: number | null;
+  match_inputs_changed?: boolean;
 }
 
 export default function DashboardPage() {
   const t = useTranslations("dashboard");
+  const tStart = useTranslations("start");
   const locale = useLocale();
   const router = useRouter();
   const [applications, setApplications] = useState<Application[]>([]);
   const [userName, setUserName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  // #789 (ruling F1-3) — a signed-in person without a profile gets the
-  // first-run screen HERE, in place: an empty dashboard (zero applications,
-  // a "0 %" profile card) told them nothing about where to start.
-  const [hasProfile, setHasProfile] = useState<boolean | null>(null);
   // Pipeline filter (E039/US218) — null = all statuses.
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
-  // Bumped when background CV imports finish (PQ F1) — remounts the Profile
-  // Strength card so it re-fetches instead of keeping the pre-import score.
+  const { status: importStatus, refresh: refreshImport } = useImportStatus();
+  const guidedStep = importStatus?.guided_step ?? null;
+  const signature = importSignature(importStatus);
+  // The strength card fetches for itself: remounted when a file was read.
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
+  // The first screen is the guided start's own (ruling R2-1), unless the person
+  // has just left it.
+  // A shared posting belongs into its second screen, not into the hidden tools row.
+  const toStart =
+    (guidedStep === "files" && !choseLater()) ||
+    (guidedStep !== null && guidedStep !== "reading" && hasSharedPosting());
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const [appsRes, profileRes, existsRes] = await Promise.all([
-          fetch(`${API_BASE}/api/applications`),
-          fetch(`${API_BASE}/api/profile`),
-          // A failed check never takes the applications down with it.
-          fetch(`${API_BASE}/api/profile/exists`).catch(() => null),
-        ]);
-        if (existsRes?.ok) {
-          const d = await existsRes.json();
-          // Only an explicit "no" switches to first run — an unreadable answer
-          // keeps the dashboard (an outage must not look like a fresh start).
-          setHasProfile(d?.exists === false ? false : true);
-        }
-        if (appsRes.ok) {
-          const d = await appsRes.json();
-          setApplications(d.items ?? []);
-        }
-        if (profileRes.ok) {
-          const d = await profileRes.json();
-          setUserName(d.profile?.personal_info?.name ?? null);
-        }
-      } catch {
-        // non-fatal
-      } finally {
-        setLoading(false);
-      }
-    }
-    void load();
-  }, []);
-
-  async function handleStartFlow(appId: string) {
+  const load = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/api/applications/${appId}/start`, { method: "POST" });
-      if (res.ok) {
-        const d = await res.json();
-        if (d.flow_session_id) router.push(`/flow/${d.flow_session_id}/import`);
+      const [appsRes, profileRes] = await Promise.all([
+        fetch(`${API_BASE}/api/applications`),
+        fetch(`${API_BASE}/api/profile`),
+      ]);
+      if (appsRes.ok) {
+        const d = await appsRes.json();
+        setApplications(d.items ?? []);
+      }
+      if (profileRes.ok) {
+        const d = await profileRes.json();
+        setUserName(d.profile?.personal_info?.name ?? null);
       }
     } catch {
       // non-fatal
+    } finally {
+      setLoading(false);
     }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // A file was read, or a comparison moved on: what the page shows is old.
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (importStatus === null) return;
+    if (seen.current !== null && seen.current !== signature) {
+      void load();
+      setProfileRefreshKey((k) => k + 1);
+    }
+    seen.current = signature;
+  }, [importStatus, signature, load]);
+
+  useEffect(() => {
+    if (toStart) router.replace(`/${window.location.search}`);
+  }, [toStart, router]);
+
+  // F-5 — with a profile the tools row has taken a shared posting over by now (its own
+  // effect runs first): an address that still held it would hand it to whoever signs in
+  // next in this tab. Not before the status is known: the start still needs it.
+  const outsideStart = importStatus !== null && guidedStep === null;
+  useEffect(() => {
+    if (outsideStart) clearSharedPosting();
+  }, [outsideStart]);
+
+  /** #891: the comparison runs on the server (ADR-109); the card follows it from here. */
+  async function handleStartComparison(app: Application): Promise<string | null> {
+    let problem: string | null = null;
+    try {
+      // Starting an application is no model work and is never refused; the comparison's
+      // own door is, and opens the dialog that says why.
+      if (!app.flow_session_id)
+        await accepted(fetch(`${API_BASE}/api/applications/${app.id}/start`, { method: "POST" }));
+      await compareAgain(app.job_analysis_id);
+    } catch (e) {
+      problem = (e instanceof RequestRefused && e.code) || "failed";
+    }
+    // In this order: what changes after the status was read changes its signature.
+    await refreshImport();
+    await load();
+    return problem;
   }
 
   function handleStatusChange(appId: string, userStatus: string) {
@@ -148,21 +184,7 @@ export default function DashboardPage() {
     ? activeApplications.filter((a) => (a.user_status ?? "tracking") === statusFilter)
     : activeApplications;
 
-  if (hasProfile === false) {
-    return (
-      <div className="flex flex-col flex-1 overflow-hidden" data-testid="dashboard-first-run">
-        <AppTopbar mode="section" titleKey="shell.welcome" />
-        <div className="flex-1 overflow-y-auto">
-          {/* An import still running server-side (PQ F1) is said first — the
-              upload below is then for MORE files, not a second try. */}
-          <div className="px-4 pt-5 md:px-8">
-            <ImportInProgressBanner onAllDone={() => setHasProfile(null)} />
-          </div>
-          <FirstRunScreen />
-        </div>
-      </div>
-    );
-  }
+  if (toStart) return <div className="flex-1" data-testid="dashboard-to-start" aria-busy="true" />;
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
@@ -178,33 +200,41 @@ export default function DashboardPage() {
         <InstanceSignal />
         <UpgradeNotice />
 
-        {/* PQ F1: truthful dashboard — CV imports may still be running server-side
-            (e.g. after a refresh interrupted onboarding). Say so instead of showing
-            a half-imported profile as complete; refresh the strength card when done. */}
-        <ImportInProgressBanner onAllDone={() => setProfileRefreshKey((k) => k + 1)} />
+        {/* A person in the guided start who left it: how it goes on, then the files. */}
+        {guidedStep && (
+          <>
+            <div className="mb-5" data-testid="dashboard-guided">
+              <h1 className="font-heading text-[22px] font-extrabold tracking-tight text-neutral-dark">{tStart("welcome")}</h1>
+              {guidedStep !== "files" && <p className="mt-0.5 text-sm text-gray-600">{tStart("begun")}</p>}
+            </div>
+            {guidedStep !== "reading" && <NextStepCard step={guidedStep} />}
+          </>
+        )}
+        {/* #888: each file, its state, what works meanwhile, what came of it. */}
+        <ImportCard status={importStatus} onChanged={refreshImport} />
 
         {/* Page header */}
-        <div className="mb-5">
+        {!guidedStep && <div className="mb-5">
           <h1 className="text-[22px] font-extrabold text-neutral-dark font-manrope tracking-tight">
             {firstName ? t("welcomeBackUser", { name: firstName }) : t("welcomeBack")}
           </h1>
           <p className="text-[13px] text-gray-500 mt-0.5">
             {t("activeApplicationsSubtitle", { count: inProgress })}
           </p>
-        </div>
+        </div>}
 
         {/* Ruling V-4 (WP-F2): notice period missing / out of date —
             below the greeting, as mocked (f2/COPY.md). */}
-        <AvailabilityReminderCard />
+        {!guidedStep && <AvailabilityReminderCard />}
 
         {/* #789 "Phone dashboard order": below md the applications a person
             came back for come first; Quick Tailor + Profile Strength follow.
             Desktop keeps the top row. */}
-        <div className="flex flex-col">
-        <div data-testid="dashboard-tools-row" className="order-2 mt-6 md:order-1 md:mt-0 md:mb-6 grid grid-cols-1 md:grid-cols-[1fr_260px] gap-4">
+        {(!guidedStep || applications.length > 0) && <div className="flex flex-col">
+        {!guidedStep && <div data-testid="dashboard-tools-row" className="order-2 mt-6 md:order-1 md:mt-0 md:mb-6 grid grid-cols-1 md:grid-cols-[1fr_260px] gap-4">
           <QuickTailorWidget />
           <ProfileStrengthCard key={profileRefreshKey} />
-        </div>
+        </div>}
 
         <section data-testid="dashboard-applications" className="order-1 md:order-2">
         {/* Active applications */}
@@ -284,14 +314,17 @@ export default function DashboardPage() {
                 companyName={app.company_name}
                 workflowStatus={app.workflow_status}
                 userStatus={app.user_status}
-                flowSessionId={app.flow_session_id}
                 updatedAt={app.updated_at}
                 sourceUrl={app.source_url}
                 submittedCvId={app.submitted_cv_id}
                 submittedCvCreatedAt={app.submitted_cv_created_at}
                 staleCv={app.stale_cv}
                 coverLetterReady={app.cover_letter_ready}
-                onStartFlow={() => handleStartFlow(app.id)}
+                comparison={app.comparison}
+                comparisonError={app.comparison_error}
+                matchScore={app.match_score}
+                matchInputsChanged={app.match_inputs_changed}
+                onStartComparison={() => handleStartComparison(app)}
                 onStatusChange={(s) => handleStatusChange(app.id, s)}
               />
             ))}
@@ -343,7 +376,7 @@ export default function DashboardPage() {
           </details>
         )}
         </section>
-        </div>
+        </div>}
       </main>
     </div>
   );

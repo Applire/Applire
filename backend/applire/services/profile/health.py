@@ -79,6 +79,7 @@ from applire.services.profile.severity import (
 from applire.services.finding_registry import classify as _classify_kind
 from applire.services.profile.decisions import conflict_shape
 from applire.services.profile.entry_identity import open_pairs
+from applire.services.profile.reconcile.op_receipt import with_entry
 from applire.utils.budget_unit import budget_needs_unit
 from applire.utils.display import format_display_value
 
@@ -127,7 +128,7 @@ def _conflict_issue(conflict: Conflict, profile: MasterProfileData) -> HealthIss
 #: the ask's own options (each answer is a complete act in the applier's
 #: ``_apply_resolve_confirmation``); every other family goes to the interview.
 #: D-8 — ``project_parent`` (family 6): the answer writes the project's position.
-_ANSWERED_IN_PLACE = frozenset({"denial_scope", "project_parent"})
+_ANSWERED_IN_PLACE = frozenset({"denial_scope", "project_parent", "language_level"})
 
 
 def _confirmation_issue(confirmation: PendingConfirmation) -> HealthIssue:
@@ -426,6 +427,7 @@ _NOT_APPLIED_REASON = {
         "it was aimed at an entry your profile does not hold, so it was not "
         "written — add it to the right entry"
     ),
+    "field_populated": "that field already says something else and was left alone",
     # MD-Q5 — a write of a role's leadership kind by anything but the person's
     # answer to its own question was refused (not a loss: nothing they said).
     "leadership_kind_unasked": (
@@ -449,7 +451,7 @@ def _item_label(item: ImportNotApplied) -> str:
     """One not-applied item, named as the candidate would recognise it."""
     if item.section == "professional_summary":
         return _SUMMARY_SLOT_LABEL.get(item.label, item.label)
-    return item.label
+    return with_entry(item)
 
 
 #: Hazelnut build 7 (WP-V, 789:255) — reasons whose content the profile already
@@ -508,7 +510,7 @@ def _not_applied_issue(record: EnrichmentRecord) -> HealthIssue | None:
     labels = [_item_label(i) for i in open_items][:3]
     # V-7 — the pieces the reader composes from. `summary` below stays as the
     # English fallback for any consumer that has not been updated.
-    raw_labels = [i.label for i in open_items][:3]
+    raw_labels = [with_entry(i) for i in open_items][:3]
     raw_reasons = sorted({i.reason for i in open_items})
     more = len(open_items) - len(labels)
     named = ", ".join(labels) + (f" and {more} more" if more > 0 else "")

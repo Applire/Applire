@@ -144,7 +144,9 @@ def _work_entry_has_content(entry: TailoredWorkEntry) -> bool:
 
 
 def _education_has_content(entry: TailoredEducationEntry) -> bool:
-    return _has_text(entry.institution, entry.degree, entry.field, entry.start_date, entry.end_date)
+    return _has_text(
+        entry.institution, entry.degree, entry.field, entry.start_date, entry.end_date, *entry.bullets
+    )
 
 
 def _language_has_content(entry: TailoredLanguage) -> bool:
@@ -241,6 +243,8 @@ def _render_education(document, tailored, labels, color, photo_bytes, lang) -> N
         header = _join_nonblank([entry.institution, education_title(entry.degree, entry.field)])
         add_paragraph(document, header, bold=True)
         add_paragraph(document, _format_date_range(entry, labels, "education"), italic=True)
+        for bullet in entry.bullets:
+            add_bullet(document, bullet)
 
 
 def _render_languages(document, tailored, labels, color, photo_bytes, lang) -> None:
@@ -319,6 +323,7 @@ _RENDERED_LEAVES: frozenset[str] = frozenset({
     "education[].field",
     "education[].start_date",
     "education[].end_date",
+    "education[].bullets",
     "languages[].language",
     "languages[].level",
     "projects[].name",
@@ -336,6 +341,11 @@ _NOT_RENDERED_LEAVES: dict[str, str] = {
         "the team-size line ('Fachliche Anleitung von …' / 'Disziplinarische "
         "Führung von …' / '… im Verantwortungsbereich'). Same producer as the "
         "PDF templates; the line itself is probed through team_size."
+    ),
+    "certifications[].id": "ADR-112: the certificate's address in the profile, never text.",
+    "certifications[].profile_name": (
+        "ADR-112: the name the profile stores when the CV prints another recorded "
+        "wording; read by the document panel and the evidence checks only."
     ),
     "work_history[].is_current": (
         "D-14 (Hazelnut build 5): a structural modifier, never printed as "

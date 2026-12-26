@@ -95,8 +95,11 @@ describe("re-probe N1 — the panel shows every decision the headline counts", (
 
   it("German: the same count, in the ADR-099 headline", () => {
     renderDaniel("de");
-    expect(screen.getByTestId("review-verdict").textContent).toBe("Download bereit");
-    expect(screen.getByTestId("review-verdict-look")?.textContent).toBe("1 Punkt zum Ansehen");
+    // #892: the headline sentences and the look line are gone; the count stays on the verdict's data.
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Zum Ansehen");
+    expect(screen.queryByTestId("review-verdict-look")).toBeNull();
+    expect(screen.getByTestId("review-verdict").dataset.count).toBe("1");
+    expect(screen.getByTestId("review-verdict").dataset.look).toBe("1");
   });
 
   it("without the failed check nothing is counted and the clear line shows", () => {

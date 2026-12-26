@@ -28,11 +28,13 @@ Mirrors the async CV-import lifecycle (services/profile/import_jobs.py).
 import logging
 import uuid
 from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from applire.constants import UPLOAD_TTL_DAYS
 from applire.redaction import scrub_secrets
 from applire.db.session import AsyncSessionLocal
 from applire.exceptions import (
@@ -94,7 +96,11 @@ async def _find_nonterminal_job(
 
 
 async def create_gap_job(
-    db: AsyncSession, *, job_analysis_id: uuid.UUID, user_id: uuid.UUID | None = None
+    db: AsyncSession,
+    *,
+    job_analysis_id: uuid.UUID,
+    user_id: uuid.UUID | None = None,
+    automatic: bool = False,
 ) -> GapAnalysisJob:
     """Create a pending gap-analysis job and return it (the kick-off's immediate handle).
 
@@ -103,16 +109,24 @@ async def create_gap_job(
     run. The SELECT alone lost a 7 ms race (two kickoffs → two full LLM analyses;
     Spaghettieis UAT 2026-07-13), so the uq_gap_jobs_live_kickoff partial unique index
     is the real arbiter — a lost race lands here as IntegrityError and we return the
-    winner's job."""
+    winner's job.
+
+    ``automatic`` (ADR-109 cl. 1): stored by the server for a started application.
+    A person who asks for the same comparison makes the live row theirs: it then
+    runs whatever step the flow is at."""
     user_id = resolve_user_id(user_id, "gap_jobs.create_gap_job")
     reused = await _find_nonterminal_job(db, job_analysis_id, user_id)
     if reused is not None:
-        return reused
+        return await _asked_for(db, reused, automatic)
 
     job = GapAnalysisJob(
         job_analysis_id=job_analysis_id,
         user_id=user_id,
         status=GapJobStatus.pending.value,
+        automatic=automatic,
+        # It may wait for the answer to a held file, which waits as long as its
+        # upload is kept (ADR-109 cl. 9).
+        expires_at=datetime.now(timezone.utc) + timedelta(days=UPLOAD_TTL_DAYS + 1),
     )
     db.add(job)
     try:
@@ -121,9 +135,16 @@ async def create_gap_job(
         await db.rollback()
         winner = await _find_nonterminal_job(db, job_analysis_id, user_id)
         if winner is not None:
-            return winner
+            return await _asked_for(db, winner, automatic)
         raise
     await db.refresh(job)
+    return job
+
+
+async def _asked_for(db: AsyncSession, job: GapAnalysisJob, automatic: bool) -> GapAnalysisJob:
+    if job.automatic and not automatic:
+        job.automatic = False
+        await db.commit()
     return job
 
 
@@ -196,10 +217,12 @@ async def _run_gap_job(gap_job_id, job_analysis_id, user_id, session_factory, an
                 job.status = GapJobStatus.failed.value
                 job.error_code = code
                 job.error_message = scrub_secrets(str(exc))[:500]
+                job.finished_at = datetime.now(timezone.utc)
                 await db.commit()
             return
 
         job.result_gap_analysis_id = result.id
         job.status = GapJobStatus.ready.value
         job.error_code = None
+        job.finished_at = datetime.now(timezone.utc)
         await db.commit()

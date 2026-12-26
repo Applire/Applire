@@ -50,6 +50,23 @@ export async function listMyTokens(): Promise<TokenItem[] | null> {
   }
 }
 
+/** What an agent can use on this instance (ADR-106 cl. 16). `url` is the server's
+ *  configured address, never derived in the browser. `null` = could not be read. */
+export interface AgentDoor {
+  remote: boolean;
+  url: string | null;
+}
+
+export async function getAgentDoor(): Promise<AgentDoor | null> {
+  try {
+    const res = await send("/api/me/agent-door", "GET");
+    if (!res.ok) return null;
+    return (await res.json()) as AgentDoor;
+  } catch {
+    return null;
+  }
+}
+
 export function createMyToken(name: string, scope: PersonalTokenScope): Promise<Response> {
   return send("/api/me/tokens", "POST", { name, scope });
 }

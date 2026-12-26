@@ -35,6 +35,9 @@ def _coerce_to_list(v: object) -> list[str]:
 class JobAnalyzeRequest(BaseModel):
     text: Optional[str] = None
     url: Optional[str] = None
+    #: Create the application and start its workflow in the same request; the
+    #: answer then carries ``flow_session_id`` (ADR-109 cl. 11).
+    start_workflow: bool = False
 
     @model_validator(mode="after")
     def check_exactly_one(self) -> "JobAnalyzeRequest":
@@ -134,6 +137,8 @@ class JobAnalysisResponse(BaseModel):
     berufsbild_code: Optional[str] = None
     berufsbild_label: Optional[str] = None
     raw_text_hash: str
+    #: Set when the request asked for ``start_workflow``.
+    flow_session_id: Optional[uuid.UUID] = None
     source_url: Optional[str] = None
     # ADR-069 — quantified scope bars (team size, budget). Empty for legacy rows
     # (nullable column) and for postings that state no numeric scope bar.

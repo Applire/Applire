@@ -61,10 +61,18 @@ describe("ContentTab — edit affordance and discard receipt", () => {
     await waitFor(() => expect(screen.queryByTestId("section-bullet-0")).toBeNull());
     expect(onUnsavedChange).toHaveBeenLastCalledWith(false, null);
     expect(screen.getByTestId("section-discarded-receipt").textContent).toBe(
-      "Änderung an „Lead — Acme“ verworfen.",
+      "Änderung an „Lead, Acme“ verworfen.",
     );
     fireEvent.click(screen.getByTestId("edit-section-row-introduction"));
     await screen.findByTestId("section-textarea");
+    expect(screen.queryByTestId("section-discarded-receipt")).toBeNull();
+  });
+
+  it("cancel on an untouched section returns to the list and claims nothing was discarded (#892)", async () => {
+    renderTab("de");
+    fireEvent.click(await screen.findByTestId("edit-section-row-position::p1"));
+    fireEvent.click(await screen.findByTestId("section-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("section-bullet-0")).toBeNull());
     expect(screen.queryByTestId("section-discarded-receipt")).toBeNull();
   });
 });

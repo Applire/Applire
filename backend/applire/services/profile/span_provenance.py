@@ -88,10 +88,13 @@ def _source_texts(profile: MasterProfileData) -> list[str]:
     texts = [u.text for u in index.units if u.text]
     texts += [u.text for u in index.denial_units if u.text]
     metadata = profile.metadata
-    for record in (metadata.enrichment_history if metadata else []) or []:
-        for change in record.changes or []:
-            texts.extend(_strings(change.old_value))
-            texts.extend(_strings(change.new_value))
+    from applire.services.profile.declined_names import evidence_trail
+
+    trail = [r.model_dump(mode="json", include={"changes"}) for r in (metadata.enrichment_history if metadata else []) or []]
+    for record in evidence_trail(trail):
+        for change in record["changes"]:
+            texts.extend(_strings(change.get("old_value")))
+            texts.extend(_strings(change.get("new_value")))
     return texts
 
 

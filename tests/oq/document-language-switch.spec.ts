@@ -95,7 +95,7 @@ test.describe('Document language switch (US289)', () => {
         body: JSON.stringify({ sections: MOCK_FLOW_STATE.cv_summary.sections, general_gaps: [] }),
       });
     });
-    await page.route(`**/api/cv/${TEST_CV_ID}/html`, async (route) => {
+    await page.route(`**/api/cv/${TEST_CV_ID}/html*`, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'text/html',
@@ -108,6 +108,8 @@ test.describe('Document language switch (US289)', () => {
     await page.goto(CV_PAGE_URL);
     const badge = page.locator('[data-testid="document-language-badge"]');
     await expect(badge).toBeVisible({ timeout: 10_000 });
+    // #892: the badge stands in the frame's header beside the two document tabs.
+    await expect(page.getByTestId('document-frame-header').getByTestId('document-language-badge')).toBeVisible();
     // Specs render in the settings-driven locale (default en) — bilingual match.
     await expect(badge).toHaveText(/Deutsch|German/);
   });
@@ -197,6 +199,7 @@ test.describe('Document language switch (US289)', () => {
     });
 
     await page.goto(CV_PAGE_URL);
+    await expect(page.locator('[data-testid="refinement-sidebar"]')).toBeVisible({ timeout: 15_000 });
     await page.click('[data-testid="sidebar-tab-actions"]');
     await page.click('[data-testid="doc-language-switch-en"]');
     await expect(

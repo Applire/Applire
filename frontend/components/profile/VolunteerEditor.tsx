@@ -39,6 +39,7 @@ import {
 import { type DisplayLocale } from "@/lib/profileDisplay";
 import { saveProfileSection } from "@/lib/sectionSave";
 import { AliasChips } from "@/components/profile/AliasChips";
+import { EntryNames } from "@/components/profile/SecondNames";
 import { EntryDropZone, EntryMergeControls } from "./EntryMerge";
 import { toEntryRef } from "@/lib/profile-merge";
 import { PartialDateField } from "./PartialDateField";
@@ -325,6 +326,7 @@ export function VolunteerEditor({
                   <p className="text-xs text-gray-600">{e.organization}</p>
                 )}
                 <AliasChips section="volunteer_activities" entries={entries} index={i} apiBase={apiBase} profileUpdatedAt={profileUpdatedAt} onProfileUpdated={onProfileUpdated} />
+                <EntryNames section="volunteer_activities" entry={e} onChanged={onProfileUpdated} />
                 {nonEmptyText(e.cause) && <p className="text-xs text-gray-500">{e.cause}</p>}
               </EntryDropZone>
             );

@@ -5,6 +5,7 @@ import { test, expect, Page } from "@playwright/test";
 import path from "path";
 import fs from "fs";
 import { fileURLToPath } from "url";
+import { startFirstApplication } from "../../support/guided-start";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -49,19 +50,8 @@ async function resetBackendState(page: Page): Promise<void> {
  */
 async function setupCoverLetter(page: Page): Promise<string> {
   await resetBackendState(page);
-  await page.goto("/");
-  await page.waitForLoadState("load");
-
   const uniqueJD = `${JD_TEXT}\n\n<!-- cover-letter-test: ${Date.now()} -->`;
-  await page.getByTestId("jd-mode-text").click();
-  await page
-    .getByTestId('jd-text-input')
-    .fill(uniqueJD);
-
-  const fileInput = page.getByTestId("file-input");
-  await fileInput.setInputFiles(CV_PATH);
-  await expect(page.getByTestId("submit-button")).toBeEnabled();
-  await page.getByTestId("submit-button").click();
+  await startFirstApplication(page, { cv: CV_PATH, jdText: uniqueJD });
 
   // Wait for gaps page and advance to CV generation
   await expect(page).toHaveURL(/\/flow\/.*\/gaps/, { timeout: 90000 });
@@ -124,16 +114,8 @@ test.describe("Felix — Cover letter: generate, navigate, edit, restyle (PQ)", 
   }) => {
     // Test stays on CV page — no need to navigate to cover-letter
     await resetBackendState(page);
-    await page.goto("/");
-    await page.waitForLoadState("load");
-
     const uniqueJD = `${JD_TEXT}\n\n<!-- cl-btn-test: ${Date.now()} -->`;
-    await page.getByTestId("jd-mode-text").click();
-    await page
-      .getByTestId('jd-text-input')
-      .fill(uniqueJD);
-    await page.getByTestId("file-input").setInputFiles(CV_PATH);
-    await page.getByTestId("submit-button").click();
+    await startFirstApplication(page, { cv: CV_PATH, jdText: uniqueJD });
 
     await expect(page).toHaveURL(/\/flow\/.*\/gaps/, { timeout: 90000 });
     await page.getByTestId("generate-cv-button").click();
@@ -156,16 +138,8 @@ test.describe("Felix — Cover letter: generate, navigate, edit, restyle (PQ)", 
     page,
   }) => {
     await resetBackendState(page);
-    await page.goto("/");
-    await page.waitForLoadState("load");
-
     const uniqueJD = `${JD_TEXT}\n\n<!-- cl-modal-test: ${Date.now()} -->`;
-    await page.getByTestId("jd-mode-text").click();
-    await page
-      .getByTestId('jd-text-input')
-      .fill(uniqueJD);
-    await page.getByTestId("file-input").setInputFiles(CV_PATH);
-    await page.getByTestId("submit-button").click();
+    await startFirstApplication(page, { cv: CV_PATH, jdText: uniqueJD });
 
     await expect(page).toHaveURL(/\/flow\/.*\/gaps/, { timeout: 90000 });
     await page.getByTestId("generate-cv-button").click();
@@ -212,12 +186,18 @@ test.describe("Felix — Cover letter: generate, navigate, edit, restyle (PQ)", 
     const download = page.getByTestId("document-download-btn");
     await expect(download).toBeVisible();
     await expect(download).toBeEnabled();
-    await expect(page.getByTestId("document-download-points")).toBeVisible();
+    // #892: ONE line with the count only; the notice at the click names every point.
+    const points = page.getByTestId("document-download-points");
+    await expect(points).toBeVisible();
+    await expect(points).toHaveAttribute("data-state", "open");
+    await expect(points).toHaveAttribute("data-count", /^[1-9]\d*$/);
 
     await page.getByTestId("sidebar-tab-review").click();
-    const card = page.getByTestId("review-open-points");
-    await expect(card).toHaveAttribute("data-acknowledged", "false", { timeout: 15000 });
-    await card.getByTestId("review-open-points-keep").click();
+    // #892: the open points are steps of the review, one at a time — "Passt so" is on the
+    // step to decide (no open-points card, no data-acknowledged).
+    const step = page.getByTestId("review-step");
+    await expect(step).toHaveAttribute("data-decide", "true", { timeout: 15000 });
+    await step.getByTestId("review-open-points-keep").click();
     await expect(page.getByTestId("review-open-points-decided")).toBeVisible();
 
     await expect(download).toBeEnabled({ timeout: 15000 });

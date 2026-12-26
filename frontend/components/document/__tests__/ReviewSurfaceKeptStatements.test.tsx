@@ -86,8 +86,12 @@ describe("X-2b — the decided state on every surface", () => {
   it("kept, rendered: headline 1, the kept line with Rückgängig, no open 'n VON m' over the kept statements", () => {
     renderServed(servedKept);
     expect(Number(screen.getByTestId("review-verdict").dataset.count)).toBe(1);
-    expect(screen.getByTestId("review-open-points").dataset.acknowledged).toBe("true");
+    // #892: the kept card is one decided line; the open step is the translate card alone
+    expect(screen.queryByTestId("review-open-points")).toBeNull();
+    expect(screen.getByTestId("review-open-points-decided")).toBeTruthy();
     expect(screen.getByTestId("review-open-points-undo")).toBeTruthy();
+    expect(screen.getByTestId("review-step").dataset.kind).toBe("translate");
+    expect(screen.getByTestId("review-verdict").dataset.decide).toBe("0");
     for (const el of screen.queryAllByTestId("review-card-position")) {
       const m = /(\d+) VON (\d+)/.exec(el.textContent ?? "");
       if (m) expect(Number(m[2])).toBeLessThanOrEqual(1);
@@ -98,7 +102,12 @@ describe("X-2b — the decided state on every surface", () => {
   it("undone, rendered: the headline counts the card again and the cards are back", () => {
     renderServed(servedUndone);
     expect(Number(screen.getByTestId("review-verdict").dataset.count)).toBe(6);
-    expect(screen.getByTestId("review-open-points").dataset.acknowledged).toBe("false");
-    expect(screen.getByTestId("review-card-position").textContent).toMatch(/^1 VON 6/);
+    // #892: no card and no "1 VON 6" — the five points to decide are steps, the translate card one to look at
+    expect(screen.queryByTestId("review-open-points")).toBeNull();
+    expect(screen.queryByTestId("review-open-points-decided")).toBeNull();
+    expect(screen.queryByTestId("review-card-position")).toBeNull();
+    expect(screen.getByTestId("review-verdict").dataset.decide).toBe("5");
+    expect(screen.getByTestId("review-verdict").dataset.look).toBe("1");
+    expect(screen.getByTestId("review-verdict").textContent).toBe("Punkt 1 von 5");
   });
 });

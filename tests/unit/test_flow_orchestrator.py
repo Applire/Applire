@@ -27,6 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from applire.services.flow.orchestrator import (
+    REOPEN_STEPS,
     VALID_TRANSITIONS,
     ArtifactNotFoundError,
     ArtifactRequiredError,
@@ -224,6 +225,9 @@ def test_valid_transitions_no_cv_guided_onboarding():
     # US156 / FMEA 2.6 (ADR-016 amended): a user with a job but no CV skips
     # cv_import + gap_analysis — the guided interview builds the profile.
     assert "interview" in VALID_TRANSITIONS["jd_analysis"]
+    # …also after they opened the files step; that is no reopened interview.
+    assert "interview" in VALID_TRANSITIONS["cv_import"]
+    assert "cv_import" not in REOPEN_STEPS
 
 
 # ---------------------------------------------------------------------------

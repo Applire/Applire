@@ -555,8 +555,12 @@ async def get_cover_letter_html(
     require_ready: bool = True,
     *,
     user_id: uuid.UUID | None = None,
+    edit_targets: bool = False,
 ) -> str:
     """Render the cover letter HTML via Jinja2. Only works when status='ready'.
+
+    ``edit_targets`` marks the body with an attribute for the document page's preview
+    (ADR-081 amended 2026-12-25); every other caller renders without it.
 
     ``require_ready`` (E037 PQ #2): the generation path renders the smoke PDF before the
     status flips to 'ready' (so the ATS audit lands BEFORE 'ready' is observable). The
@@ -619,6 +623,7 @@ async def get_cover_letter_html(
         subject=subject,
         signature_image=signature_image,
         cv_role_line=await _twin_cv_role_line(cl, db),
+        edit_targets={"body": [("body", "")]} if edit_targets else None,
     )
 
 
@@ -1571,8 +1576,15 @@ async def _render_cover_letter_body(
                     # path nobody would think to re-measure. The letter's REVIEWER seam
                     # (`grounding_source`, below) is the one that actually carried it.
                     from applire.services.prompt_view import prompt_profile_view
+                    from applire.services.profile.names import for_document
+
                     cv_data = prompt_profile_view(
-                        exclude_unconfirmed(profile.profile_json or {}), derived_spans="hedge",
+                        # ADR-110: a name with a wording in the letter's language is it.
+                        for_document(
+                            exclude_unconfirmed(profile.profile_json or {}),
+                            cl.document_language or resolve_jd_language(job),
+                        ),
+                        derived_spans="hedge",
                         aims="label",  # ADV-2
                     )
 
@@ -1620,8 +1632,13 @@ async def _render_cover_letter_body(
                         from applire.services.prompt_view import prompt_profile_view
                         from applire.services.profile.reconcile.stance import exclude_unconfirmed
 
+                        from applire.services.profile.names import for_document
+
                         cv_data = prompt_profile_view(
-                            exclude_unconfirmed(profile.profile_json or {}), derived_spans="drop",
+                            for_document(
+                                exclude_unconfirmed(profile.profile_json or {}), detected_language
+                            ),
+                            derived_spans="drop",
                             aims="label",  # ADV-2
                         )
 
@@ -1655,7 +1672,7 @@ async def _render_cover_letter_body(
                 keyword_ledger = (
                     await refresh_persist_and_rescore(
                         gap, profile.profile_json if profile else None, db,
-                        seam="letter generation",
+                        seam="letter generation", provider=get_provider(), job=job,
                     )
                     if gap is not None
                     else []
@@ -2064,6 +2081,7 @@ async def _render_cover_letter_body(
                     render_vault_evidence_block,
                     select_vault_evidence,
                 )
+                from applire.services.profile.names import for_document
                 from applire.services.profile.reconcile.stance import exclude_unconfirmed
 
                 vault_evidence_block = render_vault_evidence_block(
@@ -2071,7 +2089,8 @@ async def _render_cover_letter_body(
                         keyword_ledger,
                         jd_excerpt,
                         # ADR-061 clause 3: unconfirmed vault content is not evidence.
-                        exclude_unconfirmed(profile.profile_json) if profile else {},
+                        for_document(exclude_unconfirmed(profile.profile_json), detected_language)
+                        if profile else {},
                         # #271: the posting's own leadership-vs-hands-on weighting,
                         # extracted at analyse time. Drives rule 3's trigger, its
                         # sub-cap and the quote the writer positions against; None
@@ -2094,7 +2113,9 @@ async def _render_cover_letter_body(
                 writer_system = build_system_prompt(detected_language, pipeline=pipeline, rule_set=letter_rules)
                 recorded_name_forms_block = (
                     render_recorded_name_forms_block(
-                        recorded_name_forms(profile.profile_json if profile else {}),
+                        recorded_name_forms(
+                            for_document(profile.profile_json if profile else {}, detected_language)
+                        ),
                         detected_language,
                     )
                     or None
@@ -2206,7 +2227,9 @@ async def _render_cover_letter_body(
                         "profile": (
                             prompt_profile_view(
                                 # R-3: v2 reads durations from TOOL DURATIONS only.
-                                exclude_unconfirmed(profile.profile_json),
+                                for_document(
+                                    exclude_unconfirmed(profile.profile_json), detected_language
+                                ),
                                 derived_spans="drop" if is_v2 else "hedge",
                                 entry_status="drop_confirmed",
                                 aims="label",  # ADV-2: the reviewer + corrector re-read this

@@ -20,8 +20,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import InterviewPage from "../page";
 import { guardedNavigate } from "@/components/document/useUnsavedDraftGuard";
-import { GapClusterCard, TONE } from "@/components/gaps/GapClusterCard";
-import { clusterView, type GapCluster } from "@/lib/match-utils";
+import { type GapCluster } from "@/lib/match-utils";
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
@@ -45,26 +44,17 @@ vi.mock("next-intl", () => ({
     params ? `${key}(${JSON.stringify(params)})` : key,
 }));
 
-// F13 — the intro's "seen" mark lives in sessionStorage; every test starts
-// in a fresh browser session.
-beforeEach(() => {
-  window.sessionStorage.clear();
-});
-
-/** #789 (mock F1-1 c) — a fresh session opens on the intro card; the question
- * is loaded behind it. Tests that drive the question click through it. */
-async function passIntro() {
+/** The page has settled: the question (#890: no card stands before it), a failed
+ * start, the completion screen or a redirect. */
+async function settled() {
   await waitFor(() => {
-    const settled =
-      screen.queryByTestId("interview-intro") ||
+    const done =
       screen.queryByTestId("interview-question") ||
       screen.queryByTestId("interview-start-failed") ||
       screen.queryByTestId("completion-screen") ||
       mockReplace.mock.calls.length > 0;
-    if (!settled) throw new Error("interview page not settled yet");
+    if (!done) throw new Error("interview page not settled yet");
   });
-  const start = screen.queryByTestId("interview-intro-start");
-  if (start) fireEvent.click(start);
 }
 
 // React 19 `use()` reads instrumented promises synchronously — avoids
@@ -130,7 +120,7 @@ describe("InterviewPage flow-advance guard", () => {
     global.fetch = mockApi({ currentStep: "jd_analysis", advanceStatus: 409 }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
 
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/flow/f1"));
   });
@@ -139,7 +129,7 @@ describe("InterviewPage flow-advance guard", () => {
     global.fetch = mockApi({ currentStep: "interview", advanceStatus: 409 }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
 
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent(
@@ -153,7 +143,7 @@ describe("InterviewPage flow-advance guard", () => {
     global.fetch = mockApi({ currentStep: "gap_analysis", advanceStatus: 200 }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
 
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent(
@@ -163,13 +153,6 @@ describe("InterviewPage flow-advance guard", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 });
-
-// ---------------------------------------------------------------------------
-// issue #241 item 1 — the split-screen cluster tracker must reflect the
-// server's own current_gap_id / addressed_gap_ids, never re-derive progress
-// from gaps_remaining via array-index arithmetic (the "2 gaps remaining while
-// 2 of 3 clusters ✓" / "Q4 re-asked a ✓ cluster" wobble).
-// ---------------------------------------------------------------------------
 
 const GAP_CLUSTERS = [
   { id: "c1", label: "Cloud", category: "C", gaps: [], jd_skills: [], jd_context: "" },
@@ -233,100 +216,6 @@ async function sendAnswer(user: ReturnType<typeof userEvent.setup>, text: string
   await user.click(screen.getByTestId("send-button"));
 }
 
-describe("InterviewPage cluster tracker (#241 item 1)", () => {
-  beforeEach(() => {
-    mockPush.mockReset();
-    mockReplace.mockReset();
-    Element.prototype.scrollIntoView = vi.fn();
-  });
-
-  it("seeds the current cluster from the server-supplied current_gap_id, not index 0 by default", async () => {
-    global.fetch = mockClusterApi([]) as unknown as typeof fetch;
-
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "current"),
-    );
-    expect(screen.getByTestId("gap-cluster-c2")).toHaveAttribute("data-status", "pending");
-    expect(screen.getByTestId("gap-cluster-c3")).toHaveAttribute("data-status", "pending");
-  });
-
-  it("marks a cluster resolved only once the server reports it in addressed_gap_ids, and advances current to the server's current_gap_id", async () => {
-    const user = userEvent.setup();
-    global.fetch = mockClusterApi([
-      {
-        complete: false,
-        question: "Tell me about Docker.",
-        gaps_remaining: 2,
-        current_gap_id: "c2",
-        addressed_gap_ids: ["c1"],
-      },
-    ]) as unknown as typeof fetch;
-
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "current"),
-    );
-
-    await sendAnswer(user, "We use GCP extensively.");
-
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "resolved"),
-    );
-    expect(screen.getByTestId("gap-cluster-c2")).toHaveAttribute("data-status", "current");
-    expect(screen.getByTestId("gap-cluster-c3")).toHaveAttribute("data-status", "pending");
-  });
-
-  it("does NOT mark the current cluster resolved on a follow-up turn that re-asks the same gap", async () => {
-    // Regression pin for the reported "Q4 re-asked a ✓ cluster" wobble: the
-    // second turn stays on c2 (current_gap_id unchanged, addressed_gap_ids
-    // unchanged) — a follow-up question, not an advance.
-    const user = userEvent.setup();
-    global.fetch = mockClusterApi([
-      {
-        complete: false,
-        question: "Tell me about Docker.",
-        gaps_remaining: 2,
-        current_gap_id: "c2",
-        addressed_gap_ids: ["c1"],
-      },
-      {
-        complete: false,
-        question: "Can you give a more concrete Docker example?",
-        gaps_remaining: 2,
-        current_gap_id: "c2",
-        addressed_gap_ids: ["c1"],
-      },
-    ]) as unknown as typeof fetch;
-
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "current"),
-    );
-
-    await sendAnswer(user, "We use GCP extensively.");
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c2")).toHaveAttribute("data-status", "current"),
-    );
-
-    await sendAnswer(user, "I've touched Docker a little.");
-
-    await waitFor(() =>
-      expect(screen.getByTestId("interview-question")).toHaveTextContent(
-        "Can you give a more concrete Docker example?",
-      ),
-    );
-    // Still current, NOT resolved — the follow-up did not advance the gap.
-    expect(screen.getByTestId("gap-cluster-c2")).toHaveAttribute("data-status", "current");
-    expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "resolved");
-    expect(screen.getByTestId("gap-cluster-c3")).toHaveAttribute("data-status", "pending");
-  });
-});
-
 // ---------------------------------------------------------------------------
 // issue #245 — hard-ceiling completion auto-advance + honest question-count
 // copy. Founder-acceptance NEW-3/NEW-4: a session that hit hard_ceiling=12
@@ -388,7 +277,7 @@ describe("InterviewPage hard-ceiling completion (#245)", () => {
     global.fetch = mockCeilingApi({}, 12) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
 
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent(
@@ -417,7 +306,7 @@ describe("InterviewPage hard-ceiling completion (#245)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent(
         "Tell me about a recent project.",
@@ -444,7 +333,7 @@ describe("InterviewPage hard-ceiling completion (#245)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent("Tell me about a recent project."),
     );
@@ -466,7 +355,7 @@ describe("InterviewPage hard-ceiling completion (#245)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent("Tell me about a recent project."),
     );
@@ -515,7 +404,7 @@ describe("InterviewPage hard-ceiling completion (#245)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
 
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent(
@@ -610,7 +499,7 @@ describe("InterviewPage failed-turn recovery (#256)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent("What is your Docker experience?"),
     );
@@ -655,7 +544,7 @@ describe("InterviewPage failed-turn recovery (#256)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent("What is your Docker experience?"),
     );
@@ -703,7 +592,7 @@ describe("InterviewPage failed-turn recovery (#256)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent("What is your Docker experience?"),
     );
@@ -729,7 +618,7 @@ describe("InterviewPage failed-turn recovery (#256)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent("What is your Docker experience?"),
     );
@@ -788,13 +677,13 @@ describe("InterviewPage failed-turn recovery (#256)", () => {
     }) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
 
     const retryButton = await screen.findByTestId("retry-session-button");
     expect(document.body.textContent).not.toContain("raw provider text — must not render");
 
     await user.click(retryButton);
-    await passIntro();
+    await settled();
 
     await waitFor(() =>
       expect(screen.getByTestId("interview-question")).toHaveTextContent("What is your Docker experience?"),
@@ -802,223 +691,6 @@ describe("InterviewPage failed-turn recovery (#256)", () => {
     expect(sessionCallCount).toBe(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// ADR-089 clause 8 — the cluster tracker reflects the SERVER's persisted
-// coverage record on a cluster, not just addressed_gap_ids/current tracking:
-// a cluster the server already marked covered/declined/spent shows that
-// status at load, even though this page's own session never touched it. And
-// a turn's own cluster_coverage report (partly_covered) must NOT be painted
-// over as "resolved" just because the cluster also appears in
-// addressed_gap_ids — the false-green bug clause 8 fixes.
-// ---------------------------------------------------------------------------
-
-const COVERAGE_CLUSTERS = [
-  {
-    id: "c-current",
-    label: "Docker",
-    category: "C",
-    gaps: ["Docker"],
-    jd_skills: [],
-    jd_context: "",
-    outcome: { asked: 0, covered: [], declined: [], session_ids: [] },
-    coverage: "open",
-    budget_remaining: 2,
-    member_statuses: [{ member: "Docker", status: "gap" }],
-  },
-  {
-    id: "c-covered",
-    label: "Kubernetes",
-    category: "C",
-    gaps: [],
-    jd_skills: [],
-    jd_context: "",
-    outcome: { asked: 1, covered: ["Kubernetes"], declined: [], session_ids: ["s0"] },
-    coverage: "covered",
-    budget_remaining: 1,
-    member_statuses: [{ member: "Kubernetes", status: "covered" }],
-  },
-  {
-    id: "c-declined",
-    label: "Scala",
-    category: "C",
-    gaps: [],
-    jd_skills: [],
-    jd_context: "",
-    outcome: { asked: 1, covered: [], declined: ["Scala"], session_ids: ["s0"] },
-    coverage: "declined",
-    budget_remaining: 1,
-    member_statuses: [{ member: "Scala", status: "declined" }],
-  },
-  {
-    id: "c-spent",
-    label: "Helm",
-    category: "C",
-    gaps: ["Helm"],
-    jd_skills: [],
-    jd_context: "",
-    outcome: { asked: 2, covered: [], declined: [], session_ids: ["s0", "s1"] },
-    coverage: "partly_covered",
-    budget_remaining: 0,
-    member_statuses: [{ member: "Helm", status: "gap" }],
-  },
-  {
-    id: "c-left",
-    label: "Terraform",
-    category: "C",
-    gaps: ["Terraform"],
-    jd_skills: [],
-    jd_context: "",
-    outcome: { asked: 0, covered: [], declined: [], session_ids: [], left_open: true },
-    coverage: "open",
-    budget_remaining: 2,
-    member_statuses: [{ member: "Terraform", status: "gap" }],
-  },
-];
-
-describe("InterviewPage tracker reflects the server's own coverage record at load (ADR-089 clause 8)", () => {
-  beforeEach(() => {
-    mockPush.mockReset();
-    mockReplace.mockReset();
-    Element.prototype.scrollIntoView = vi.fn();
-  });
-
-  it("renders resolved/declined/spent purely from each cluster's persisted coverage, independent of addressed_gap_ids", async () => {
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("/api/flow/f1/state")) {
-        return {
-          ok: true,
-          json: async () => ({
-            job_id: "j1",
-            current_step: "interview",
-            job_summary: { role_title: "Engineer" },
-          }),
-        };
-      }
-      if (url.includes("/api/job/j1/gaps")) {
-        return {
-          ok: true,
-          json: async () => ({ id: "ga1", match_score: 0.4, gap_clusters: COVERAGE_CLUSTERS }),
-        };
-      }
-      if (url.includes("/api/session")) {
-        return {
-          ok: true,
-          json: async () => ({
-            session_id: "s1",
-            mode: "targeted",
-            first_question: "Tell me about your Docker experience.",
-            question: "Tell me about your Docker experience.",
-            estimated_questions: 5,
-            gaps_total: 4,
-            gaps_remaining: 4,
-            choices: null,
-            resumed: false,
-            current_gap_id: "c-current",
-            addressed_gap_ids: [],
-          }),
-        };
-      }
-      if (url.includes("/api/flow/f1/advance")) {
-        return { ok: true, status: 200, json: async () => ({}), text: async () => "" };
-      }
-      throw new Error(`unexpected fetch: ${url}`);
-    }) as unknown as typeof fetch;
-
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c-current")).toHaveAttribute("data-status", "current"),
-    );
-    // Not "current" (not the session's current gap) and not addressed by
-    // this session's addressed_gap_ids — the server's own coverage record
-    // alone is what drives these.
-    expect(screen.getByTestId("gap-cluster-c-covered")).toHaveAttribute("data-status", "resolved");
-    expect(screen.getByTestId("gap-cluster-c-declined")).toHaveAttribute("data-status", "declined");
-    expect(screen.getByTestId("gap-cluster-c-spent")).toHaveAttribute("data-status", "spent");
-    // Ruling K-1e — the tracker keeps a gap left open on the gaps page and marks it.
-    expect(screen.getByTestId("gap-cluster-c-left")).toHaveAttribute("data-status", "left_open");
-  });
-});
-
-describe("InterviewPage tracker: a turn's cluster_coverage is not painted over as resolved (ADR-089 false-green fix)", () => {
-  beforeEach(() => {
-    mockPush.mockReset();
-    mockReplace.mockReset();
-    Element.prototype.scrollIntoView = vi.fn();
-  });
-
-  it("shows partly_covered, NOT resolved, when the turn reports partly_covered even though the cluster is in addressed_gap_ids", async () => {
-    const user = userEvent.setup();
-    global.fetch = mockClusterApi([
-      {
-        complete: false,
-        question: "Tell me more.",
-        gaps_remaining: 2,
-        current_gap_id: "c2",
-        addressed_gap_ids: ["c1"],
-        cluster_coverage: {
-          cluster_id: "c1",
-          coverage: "partly_covered",
-          open_concepts: ["Terraform"],
-          budget_remaining: 1,
-        },
-      },
-    ]) as unknown as typeof fetch;
-
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "current"),
-    );
-
-    await sendAnswer(user, "We use Terraform for some of it.");
-
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "partly_covered"),
-    );
-    expect(screen.getByTestId("gap-cluster-c1")).not.toHaveAttribute("data-status", "resolved");
-  });
-
-  it("shows resolved when the turn reports coverage covered", async () => {
-    const user = userEvent.setup();
-    global.fetch = mockClusterApi([
-      {
-        complete: false,
-        question: "Tell me more.",
-        gaps_remaining: 2,
-        current_gap_id: "c2",
-        addressed_gap_ids: ["c1"],
-        cluster_coverage: {
-          cluster_id: "c1",
-          coverage: "covered",
-          open_concepts: [],
-          budget_remaining: 1,
-        },
-      },
-    ]) as unknown as typeof fetch;
-
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "current"),
-    );
-
-    await sendAnswer(user, "We use GCP.");
-
-    await waitFor(() =>
-      expect(screen.getByTestId("gap-cluster-c1")).toHaveAttribute("data-status", "resolved"),
-    );
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Ruling C-4 — one gap, one colour: the interview tracker paints the SAME
-// worst-requirement tone as the gap card, through the same helper.
-// ---------------------------------------------------------------------------
-
 const ms = (pairs: [string, "covered" | "partial" | "gap" | "declined"][]) =>
   pairs.map(([member, status]) => ({ member, status }));
 
@@ -1038,117 +710,9 @@ function toneCluster(id: string, category: "B" | "C", over: Partial<GapCluster>)
   };
 }
 
-const TONE_CLUSTERS: GapCluster[] = [
-  toneCluster("t-red", "C", {
-    gaps: ["Azure", "GCP"],
-    outcome: { asked: 1, covered: ["AWS"], declined: [], session_ids: ["s0"] },
-    member_statuses: ms([["Azure", "partial"], ["GCP", "gap"], ["AWS", "covered"]]),
-  }),
-  toneCluster("t-yellow", "C", {
-    gaps: ["Terraform"],
-    outcome: { asked: 1, covered: ["Ansible", "Pulumi", "Chef"], declined: [], session_ids: ["s0"] },
-    member_statuses: ms([["Terraform", "partial"], ["Ansible", "covered"], ["Pulumi", "covered"], ["Chef", "covered"]]),
-  }),
-  toneCluster("t-green", "C", {
-    outcome: { asked: 1, covered: ["Jenkins"], declined: ["Bamboo"], session_ids: ["s0"] },
-    coverage: "covered",
-    member_statuses: ms([["Jenkins", "covered"], ["Bamboo", "declined"]]),
-  }),
-  toneCluster("t-grey", "C", {
-    outcome: { asked: 1, covered: [], declined: ["Go"], session_ids: ["s0"] },
-    coverage: "declined",
-    member_statuses: ms([["Go", "declined"]]),
-  }),
-  toneCluster("t-spent", "C", {
-    gaps: ["Prometheus"],
-    outcome: { asked: 2, covered: ["Grafana"], declined: [], session_ids: ["s0", "s1"] },
-    budget_remaining: 0,
-    member_statuses: ms([["Prometheus", "gap"], ["Grafana", "covered"]]),
-  }),
-  // Legacy rows (no member facts): the same fallback on both screens.
-  { id: "t-legacy-b", label: "Legacy B", category: "B", gaps: ["Docker"], jd_skills: [], jd_context: "" } as unknown as GapCluster,
-  { id: "t-legacy-c", label: "Legacy C", category: "C", gaps: ["Rust"], jd_skills: [], jd_context: "" } as unknown as GapCluster,
-];
-
-describe("Ruling C-4 — the tracker and the gap card derive the same tone for the same cluster", () => {
-  beforeEach(() => {
-    mockPush.mockReset();
-    mockReplace.mockReset();
-    Element.prototype.scrollIntoView = vi.fn();
-  });
-
-  it("every tracker row carries its card's tone, edge class and glyph colour", async () => {
-    global.fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("/api/flow/f1/state")) {
-        return { ok: true, json: async () => ({ job_id: "j1", current_step: "interview", job_summary: { role_title: "Engineer" } }) };
-      }
-      if (url.includes("/api/job/j1/gaps")) {
-        return { ok: true, json: async () => ({ id: "ga1", match_score: 0.4, gap_clusters: TONE_CLUSTERS }) };
-      }
-      if (url.includes("/api/session")) {
-        return {
-          ok: true,
-          json: async () => ({
-            session_id: "s1",
-            mode: "targeted",
-            first_question: "Q?",
-            question: "Q?",
-            estimated_questions: 5,
-            gaps_total: 1,
-            gaps_remaining: 1,
-            choices: null,
-            resumed: false,
-            current_gap_id: "t-red",
-            addressed_gap_ids: [],
-          }),
-        };
-      }
-      if (url.includes("/api/flow/f1/advance")) {
-        return { ok: true, status: 200, json: async () => ({}), text: async () => "" };
-      }
-      throw new Error(`unexpected fetch: ${url}`);
-    }) as unknown as typeof fetch;
-
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    await waitFor(() => expect(screen.getByTestId("gap-cluster-t-red")).toBeInTheDocument());
-
-    const expected: Record<string, string> = {
-      "t-red": "red",
-      "t-yellow": "yellow",
-      "t-green": "green",
-      "t-grey": "grey",
-      "t-spent": "red",
-      "t-legacy-b": "yellow",
-      "t-legacy-c": "red",
-    };
-    for (const cluster of TONE_CLUSTERS) {
-      const { container, unmount } = render(<GapClusterCard cluster={cluster} view={clusterView(cluster)} />);
-      const card = container.querySelector('[data-testid="gap-cluster-card"]') as HTMLElement;
-      const row = screen.getByTestId(`gap-cluster-${cluster.id}`);
-      const tone = card.getAttribute("data-tone") as keyof typeof TONE;
-      expect(tone).toBe(expected[cluster.id]);
-      expect(row).toHaveAttribute("data-tone", tone);
-      expect(row.className).toContain(TONE[tone].border);
-      expect(card.className).toContain(TONE[tone].border);
-      const glyph = row.querySelector("[aria-hidden='true']") as Element;
-      expect(glyph.getAttribute("class") ?? "").toContain(TONE[tone].icon);
-      unmount();
-    }
-    // The glyph SHAPE still carries the state.
-    expect(screen.getByTestId("gap-cluster-t-green")).toHaveAttribute("data-status", "resolved");
-    expect(screen.getByTestId("gap-cluster-t-grey")).toHaveAttribute("data-status", "declined");
-    expect(screen.getByTestId("gap-cluster-t-spent")).toHaveAttribute("data-status", "spent");
-    expect(screen.getByTestId("gap-cluster-t-yellow")).toHaveAttribute("data-status", "partly_covered");
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Hazelnut build 3, #789 (UX audit 2026-10-20) — first contact with the
-// interview: an intro before Q1, ONE open-requirement number (ruling F1-2),
-// the match ring labelled as match, and a declined topic that names only
-// what was declined.
+// interview: ONE open-requirement number (ruling F1-2).
 // ---------------------------------------------------------------------------
 
 const LEDGER = (gapStatus: "gap" | "direct") => [
@@ -1247,72 +811,73 @@ function mockF1Api(opts: {
   return { fn, gapsReads: () => gapsReads };
 }
 
-describe("Hazelnut b3 #789 — interview intro, one count, match ring", () => {
+describe("the first question at once (#890), one count (#789)", () => {
   beforeEach(() => {
     mockPush.mockReset();
     mockReplace.mockReset();
     Element.prototype.scrollIntoView = vi.fn();
   });
 
-  it("a fresh session opens on the intro (why · how long · stop · honest); the question shows after Start", async () => {
+  it("#890: a fresh session shows its first question at once, with the line and the closed link above it", async () => {
     global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-
-    const intro = await screen.findByTestId("interview-intro");
-    expect(screen.queryByTestId("interview-question")).not.toBeInTheDocument();
-    expect(intro.textContent).toContain("introWhyBody");
-    // the open count the intro names is the ledger's (2 gap rows, fit > 0)
-    expect(intro.textContent).toContain('introWhyBody({"count":2})');
-    expect(intro.textContent).toContain('introHowLongBody({"count":12})');
-    expect(intro.textContent).toContain("introStopBody");
-    expect(intro.textContent).toContain("introHonestBody");
-
-    fireEvent.click(screen.getByTestId("interview-intro-start"));
-    expect(screen.getByTestId("interview-question")).toHaveTextContent("Wie verantwortest du die Produktion?");
-    expect(screen.queryByTestId("interview-intro")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("interview-question")).toHaveTextContent("Wie verantwortest du die Produktion?");
+    const notice = screen.getByTestId("start-notice");
+    expect(notice).toHaveTextContent("startLine");
+    expect(screen.queryByTestId("start-notice-details")).not.toBeInTheDocument();
+    expect(notice.compareDocumentPosition(screen.getByTestId("question-card"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByTestId("answer-textarea")).toBeEnabled();
   });
 
-  it("a resumed session goes straight to its question (no intro)", async () => {
+  it("#890: what is asked, what is stored and what a no does stand behind the link", async () => {
+    global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    const toggle = await screen.findByTestId("start-notice-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    const details = screen.getByTestId("start-notice-details");
+    for (const key of ["startAskedBody", "startStoredBody", "startNoBody"]) expect(details).toHaveTextContent(key);
+    expect(screen.getByTestId("start-notice-toggle")).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByTestId("start-notice-toggle"));
+    expect(screen.queryByTestId("start-notice-details")).not.toBeInTheDocument();
+  });
+
+  it("#890: after the first answer the line goes, the link and its text stay reachable", async () => {
+    const user = userEvent.setup();
+    global.fetch = mockF1Api({
+      messageResponses: [
+        { complete: false, question: "Und MES?", gaps_remaining: 2, current_gap_id: "p1", addressed_gap_ids: [], completeness_score: null },
+      ],
+    }).fn as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    await settled();
+    await sendAnswer(user, "Ja, drei Linien.");
+    await waitFor(() => expect(screen.getByTestId("interview-question")).toHaveTextContent("Und MES?"));
+    expect(screen.getByTestId("start-notice")).not.toHaveTextContent("startLine");
+    fireEvent.click(screen.getByTestId("start-notice-toggle"));
+    expect(screen.getByTestId("start-notice-details")).toHaveTextContent("startStoredBody");
+  });
+
+  it("#890: a resumed session shows the question with the link only", async () => {
     global.fetch = mockF1Api({ resumed: true, questionsAsked: 4 }).fn as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
     await screen.findByTestId("interview-question");
-    expect(screen.queryByTestId("interview-intro")).not.toBeInTheDocument();
+    expect(screen.getByTestId("start-notice")).toHaveAttribute("data-compact", "true");
+    expect(screen.getByTestId("start-notice-toggle")).toBeInTheDocument();
   });
 
-  // F13 (delivery run) — a reload after "Erste Frage zeigen" landed on the
-  // intro again: nothing was answered yet, so the server does not call the
-  // session resumed. The intro is shown once per session per browser session.
-  it("F13: a reload after Start lands on the current question, not the intro", async () => {
+  it("#890: the topic number counts the topics this session walks, not one already settled", async () => {
     global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
-    const first = render(<InterviewPage params={fulfilledParams("f1")} />);
-    fireEvent.click(await screen.findByTestId("interview-intro-start"));
-    first.unmount();
-
-    // The reload: same session, still unanswered (resumed: false, Q1).
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    expect(await screen.findByTestId("interview-question")).toHaveTextContent(
-      "Wie verantwortest du die Produktion?",
+    // F1_CLUSTERS: "Qualität und Standards" was declined before, "Produktion" is asked.
+    await waitFor(() =>
+      expect(screen.getByTestId("interview-current-topic")).toHaveTextContent(
+        'currentTopicOf({"current":1,"total":1,"label":"Produktion"})',
+      ),
     );
-    expect(screen.queryByTestId("interview-intro")).not.toBeInTheDocument();
   });
 
-  it("F13: an intro left without Start shows again on the next visit", async () => {
-    global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
-    const first = render(<InterviewPage params={fulfilledParams("f1")} />);
-    await screen.findByTestId("interview-intro");
-    first.unmount();
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    expect(await screen.findByTestId("interview-intro")).toBeInTheDocument();
-  });
-
-  it("the back link returns to the gaps page", async () => {
-    global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    fireEvent.click(await screen.findByTestId("interview-intro-back"));
-    expect(mockPush).toHaveBeenCalledWith("/flow/f1/gaps");
-  });
-
-  it("header and sidebar show ONE number — the ledger's open requirements — and it moves after a turn", async () => {
+  it("the header shows ONE number — the ledger's open requirements — and it moves after a turn", async () => {
     const user = userEvent.setup();
     const api = mockF1Api({
       messageResponses: [
@@ -1321,7 +886,7 @@ describe("Hazelnut b3 #789 — interview intro, one count, match ring", () => {
     });
     global.fetch = api.fn as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
 
     await waitFor(() =>
       expect(screen.getByTestId("interview-open-count")).toHaveTextContent('openRequirements({"count":2})'),
@@ -1329,53 +894,14 @@ describe("Hazelnut b3 #789 — interview intro, one count, match ring", () => {
     // never the session's theme counter, never "1 of up to 18"
     expect(document.body.textContent).not.toContain("gapsRemaining");
     expect(document.body.textContent).not.toContain("questionOf");
-    expect(screen.getByTestId("interview-current-topic")).toHaveTextContent('currentTopic({"label":"Produktion"})');
-    expect(screen.getByTestId("tracker-open-count")).toHaveTextContent('trackerHeading({"count":2,');
+    expect(screen.getByTestId("interview-current-topic")).toHaveTextContent('"label":"Produktion"})');
 
     await sendAnswer(user, "Ich leite zwei Fertigungsbereiche.");
 
     await waitFor(() =>
       expect(screen.getByTestId("interview-open-count")).toHaveTextContent('openRequirements({"count":1})'),
     );
-    expect(screen.getByTestId("tracker-open-count")).toHaveTextContent('trackerHeading({"count":1,');
     expect(api.gapsReads()).toBeGreaterThanOrEqual(2);
-  });
-
-  it("the sidebar ring is the MATCH value, labelled as match; a turn's completeness never lands on it", async () => {
-    const user = userEvent.setup();
-    global.fetch = mockF1Api({
-      messageResponses: [
-        { complete: false, question: "Und MES?", gaps_remaining: 2, current_gap_id: "p1", addressed_gap_ids: [], completeness_score: 0.94 },
-      ],
-    }).fn as unknown as typeof fetch;
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-
-    const ring = await screen.findByTestId("match-gauge");
-    expect(ring).toHaveAttribute("data-pct", "44");
-    expect(ring.textContent).toContain("matchWithJob");
-    expect(ring.textContent).not.toContain("profileCompleteness");
-    expect(screen.queryByTestId("completeness-gauge")).not.toBeInTheDocument();
-
-    await sendAnswer(user, "Ich leite zwei Fertigungsbereiche.");
-    await screen.findByText("Und MES?");
-    expect(screen.getByTestId("match-gauge")).toHaveAttribute("data-pct", "44");
-  });
-
-  it("a declined topic names only the declined term; a covered member of it shows as covered, not 'nicht vorhanden'", async () => {
-    global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-
-    const row = await screen.findByTestId("gap-cluster-q1");
-    expect(row).toHaveAttribute("data-status", "declined");
-    const declined = screen.getByTestId("tracker-declined-terms");
-    expect(declined.textContent).toContain('coverageDeclinedTerms({"terms":"IFS/BRC"})');
-    expect(declined.textContent).not.toContain("ISO 9001");
-    const chips = Array.from(row.querySelectorAll('[data-testid="tracker-member"]'));
-    const iso = chips.find((c) => c.textContent === "ISO 9001");
-    expect(iso).toHaveAttribute("data-state", "covered");
-    expect(chips.find((c) => c.textContent === "IFS/BRC")).toHaveAttribute("data-state", "declined");
   });
 });
 
@@ -1394,7 +920,7 @@ describe("787:205 — a long wait says so", () => {
       return base(input, init);
     }) as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() => expect(screen.getByTestId("interview-question")).toBeInTheDocument());
     fireEvent.change(screen.getByTestId("answer-textarea"), { target: { value: "Meine Antwort" } });
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
@@ -1406,108 +932,15 @@ describe("787:205 — a long wait says so", () => {
     expect(screen.getByTestId("turn-slow").textContent).toContain('turnSlow({"seconds":30})');
   });
 });
-
-describe("787:207 — the sidebar heading counts the topics it lists", () => {
-  beforeEach(() => {
-    mockPush.mockReset();
-    mockReplace.mockReset();
-    Element.prototype.scrollIntoView = vi.fn();
-  });
-
-  it("names the open topics OUT OF the listed topics (Priya: '5 topics' above a list of 8)", async () => {
-    global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    const heading = await screen.findByTestId("tracker-open-count");
-    const listed = document.querySelectorAll('[data-testid^="gap-cluster-"]').length;
-    expect(listed).toBe(2);
-    expect(heading.textContent).toContain('"total":2');
-    expect(heading.textContent).toContain('"topics":1');
-  });
-});
-
-describe("#821 G-1 — the sidebar quotes the candidate's own wording", () => {
-  beforeEach(() => {
-    mockPush.mockReset();
-    mockReplace.mockReset();
-    Element.prototype.scrollIntoView = vi.fn();
-  });
-
-  const scoped = (statuses: GapCluster["member_statuses"]) => [
-    toneCluster("q1", "C", {
-      label: "Intensivmedizin",
-      coverage: "declined",
-      outcome: { asked: 1, covered: [], declined: statuses.map((s) => s.member), session_ids: ["s0"] },
-      member_statuses: statuses,
-      jd_skills: statuses.map((s) => s.member),
-    }),
-    F1_CLUSTERS[1],
-  ];
-
-  it("lists the denied_by wording, not the member term the candidate never named", async () => {
-    global.fetch = mockF1Api({
-      clusters: scoped([
-        { member: "ECMO", status: "declined", denied_by: ["not independently, not certified"] },
-        { member: "ECMO support", status: "declined", denied_by: ["not independently, not certified"] },
-      ]),
-    }).fn as unknown as typeof fetch;
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    const declined = await screen.findByTestId("tracker-declined-terms");
-    expect(declined.textContent).toContain('"terms":"not independently, not certified"');
-    expect(declined.textContent).not.toContain("ECMO");
-  });
-
-  it("never lists a floored member under 'you said you don't have'", async () => {
-    global.fetch = mockF1Api({
-      clusters: scoped([
-        { member: "Payout flows", status: "declined", floored: true },
-        { member: "Crypto", status: "declined" },
-      ]),
-    }).fn as unknown as typeof fetch;
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-    const declined = await screen.findByTestId("tracker-declined-terms");
-    expect(declined.textContent).toContain('"terms":"Crypto"');
-    expect(declined.textContent).not.toContain("Payout flows");
-  });
-});
-
-describe("lead G — a posting term in the tracker", () => {
-  it("draws a requirement:false member neutrally, after the requirements, labelled as a posting term — and never counts it", async () => {
-    global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
-    render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
-
-    const row = await screen.findByTestId("gap-cluster-p1");
-    expect(row).toHaveAttribute("data-tone", "red");
-    const chips = Array.from(row.querySelectorAll('[data-testid="tracker-member"]'));
-    expect(chips.map((c) => c.textContent?.replace(/postingTermSr.*/, ""))).toEqual([
-      "Produktionsverantwortung",
-      "MES",
-      "PP/MM",
-    ]);
-    const term = chips[2];
-    expect(term).toHaveAttribute("data-requirement", "false");
-    expect(term.className).toContain("bg-surface-container");
-    expect(term.className).not.toContain("border-dashed");
-    expect(term.textContent).toContain("postingTermSr");
-    expect(term).toHaveAttribute("title", "postingTermTitle");
-    expect(chips[0]).not.toHaveAttribute("data-requirement");
-    // the ledger's fit_weight 0 row is not a requirement: 2 open, not 3
-    expect(screen.getByTestId("tracker-open-count")).toHaveTextContent('trackerHeading({"count":2,');
-  });
-});
-
 // #789 "numbers that agree": the interview's duration is ONE phrase on every
-// surface that names it — the first-run step, the gaps CTA hint, the intro.
+// surface that names it: the gaps CTA hint and the line above the first question.
 import deCatalog from "@/messages/de.json";
 import enCatalog from "@/messages/en.json";
 describe("#789 one interview duration across first contact", () => {
-  it.each([["de", deCatalog], ["en", enCatalog]] as const)("%s: first run, gaps hint and intro say the same 10–20", (_l, c) => {
+  it.each([["de", deCatalog], ["en", enCatalog]] as const)("%s: gaps hint and start line say the same 10 to 20", (_l, c) => {
     const cat = c as unknown as Record<string, Record<string, string>>;
-    for (const v of [cat.home.step4Tag, cat.gaps.gapInterviewHintCount, cat.interview.introHowLongBody]) {
-      expect(v).toContain("10–20");
+    for (const v of [cat.gaps.gapInterviewHintCount, cat.interview.startLine]) {
+      expect(v).toMatch(/10(–| bis | to )20/);
     }
   });
 });
@@ -1525,7 +958,7 @@ describe("#787 L7 — the question number is the server's gap-question count", (
       { complete: false, question: "Tell me about Docker.", current_gap_id: "c2", addressed_gap_ids: ["c1"], questions_asked: 2 },
     ]) as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() => screen.getByTestId("interview-question-number"));
     expect(screen.getByTestId("interview-question-number").textContent).toContain('"current":1');
 
@@ -1558,14 +991,14 @@ describe("Hazelnut b3 MD3-1 — unsent interview answer", () => {
   async function typeDraft(text: string) {
     global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    fireEvent.click(await screen.findByTestId("interview-intro-start"));
+    await settled();
     fireEvent.change(screen.getByTestId("answer-textarea"), { target: { value: text } });
   }
 
   it("no draft, no guard: reload and the shell nav pass", async () => {
     global.fetch = mockF1Api({}).fn as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    fireEvent.click(await screen.findByTestId("interview-intro-start"));
+    await settled();
     expect(unloadPrevented()).toBe(false);
     const push = vi.fn();
     guardedNavigate("/dashboard", push);
@@ -1654,7 +1087,7 @@ describe("R2-10 — the completion screen agrees with the open count", () => {
     const user = userEvent.setup();
     global.fetch = withLedger(5) as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() => expect(screen.getByTestId("interview-question")).toBeInTheDocument());
     await sendAnswer(user, "Done.");
 
@@ -1679,7 +1112,7 @@ describe("R2-10 — the completion screen agrees with the open count", () => {
       return inner(input, init);
     }) as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() => expect(screen.getByTestId("interview-question")).toBeInTheDocument());
     await sendAnswer(user, "Done.");
 
@@ -1694,7 +1127,7 @@ describe("R2-10 — the completion screen agrees with the open count", () => {
     const user = userEvent.setup();
     global.fetch = withLedger(0) as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() => expect(screen.getByTestId("interview-question")).toBeInTheDocument());
     await sendAnswer(user, "Done.");
     await waitFor(() => expect(screen.getByTestId("completion-screen")).toBeInTheDocument());
@@ -1706,7 +1139,7 @@ describe("R2-10 — the completion screen agrees with the open count", () => {
     const user = userEvent.setup();
     global.fetch = withLedger(0) as unknown as typeof fetch;
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await waitFor(() => expect(screen.getByTestId("interview-question")).toBeInTheDocument());
     await sendAnswer(user, "Done.");
 
@@ -1748,7 +1181,7 @@ describe("787:215 — a profile check is not counted as a question", () => {
     ]) as unknown as typeof fetch;
 
     render(<InterviewPage params={fulfilledParams("f1")} />);
-    await passIntro();
+    await settled();
     await sendAnswer(user, "We use GCP extensively.");
     await waitFor(() =>
       expect(screen.getByTestId("interview-question-number")).toHaveTextContent("confirmationLabel"),
@@ -1759,5 +1192,218 @@ describe("787:215 — a profile check is not counted as a question", () => {
     await waitFor(() =>
       expect(screen.getByTestId("interview-question-number")).toHaveTextContent('questionNumber({"current":3})'),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #890, RULING small-1 = C / small-4 = A — one column, two closed answers
+// ---------------------------------------------------------------------------
+
+describe("#890 — closed answers on the question screen", () => {
+  beforeEach(() => {
+    mockPush.mockReset();
+    mockReplace.mockReset();
+  });
+  afterEach(() => document.getElementById("topbar-action-slot")?.remove());
+
+  function api(message: Record<string, unknown> | number, closed: string[] = ["does_not_apply", "skip"], stillOpen: string[] = []) {
+    const base = mockF1Api({ messageResponses: typeof message === "number" ? [] : [message] }).fn;
+    return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/take-back-no"))
+        return { ok: true, json: async () => ({ concept: "MES", remaining: [], asked_again: true }) };
+      if (typeof message === "number" && url.includes("/message"))
+        return { ok: false, status: message, json: async () => ({ detail: "question_changed" }) };
+      const res = await base(input, init);
+      if (url.endsWith("/api/session")) {
+        const body = (await res.json()) as Record<string, unknown>;
+        return { ...res, json: async () => ({ ...body, closed_answers: closed, closed_no_open: stillOpen }) };
+      }
+      return res;
+    });
+  }
+  const posted = (f: ReturnType<typeof api>, end: string) =>
+    f.mock.calls.filter(([u]) => String(u).endsWith(end)).map(([, i]) => JSON.parse(String(i?.body)));
+  const NEXT = {
+    complete: false, question: "Und SAP?", gaps_remaining: 1, current_gap_id: "p1", addressed_gap_ids: [],
+    closed_answers: ["skip"],
+  };
+
+  it("has no side panel; 'I am done' sits in the top bar's slot", async () => {
+    const slot = document.createElement("div");
+    slot.id = "topbar-action-slot";
+    document.body.appendChild(slot);
+    global.fetch = api(NEXT) as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    await screen.findByTestId("interview-question");
+    expect(slot.querySelector('[data-testid="done-button"]')).not.toBeNull();
+    expect(document.querySelector("aside")).toBeNull();
+    fireEvent.click(screen.getByTestId("done-button"));
+    expect(screen.getByTestId("done-confirm")).toBeInTheDocument();
+  });
+
+  it("ending with a typed answer asks first; staying keeps it, discarding ends (F-7)", async () => {
+    const f = api({ complete: true, reason: "user_ended", questions_asked: 0, completeness_score: 0.5 });
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    const field = await screen.findByTestId("answer-textarea");
+    fireEvent.change(field, { target: { value: "Ich habe" } });
+    fireEvent.click(screen.getByTestId("done-button"));
+    fireEvent.click(screen.getByText("endInterview"));
+    expect(screen.getByTestId("edit-unsaved-dialog")).toHaveTextContent("unsavedAnswerEndBody");
+    expect(posted(f, "/message")).toEqual([]);
+    fireEvent.click(screen.getByTestId("edit-unsaved-stay"));
+    expect(screen.queryByTestId("edit-unsaved-dialog")).not.toBeInTheDocument();
+    expect(field).toHaveValue("Ich habe");
+    fireEvent.click(screen.getByTestId("done-button"));
+    fireEvent.click(screen.getByText("endInterview"));
+    fireEvent.click(screen.getByTestId("edit-unsaved-discard"));
+    await screen.findByTestId("completion-screen");
+    expect(posted(f, "/message")).toEqual([{ message: "done" }]);
+  });
+
+  it("ending with an empty field asks nothing more", async () => {
+    const f = api({ complete: true, reason: "user_ended", questions_asked: 0, completeness_score: 0.5 });
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.click(await screen.findByTestId("done-button"));
+    fireEvent.click(screen.getByText("endInterview"));
+    await screen.findByTestId("completion-screen");
+  });
+
+  it("a page without the bar still offers 'I am done'", async () => {
+    global.fetch = api(NEXT) as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    expect(await screen.findByTestId("done-button")).toBeInTheDocument();
+  });
+
+  it("'skip' is sent as an action with the question it answers, never as a word", async () => {
+    const f = api({ ...NEXT, closed_answer_recorded: { answer: "skip", concepts: [] } });
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.click(await screen.findByTestId("skip-button"));
+    await waitFor(() => expect(screen.getByTestId("interview-question")).toHaveTextContent("Und SAP?"));
+    expect(posted(f, "/message")).toEqual([
+      { closed_answer: "skip", question: "Wie verantwortest du die Produktion?" },
+    ]);
+    expect(screen.queryByTestId("closed-no-receipt")).not.toBeInTheDocument();
+    // the next question offers only what the server says
+    expect(screen.queryByTestId("does-not-apply-button")).not.toBeInTheDocument();
+    expect(screen.getByTestId("skip-button")).toBeInTheDocument();
+  });
+
+  it("'does not apply' lists each noted requirement; one is taken back on its own", async () => {
+    const f = api({ ...NEXT, closed_answer_recorded: { answer: "does_not_apply", concepts: ["MES", "SAP"] } });
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.click(await screen.findByTestId("does-not-apply-button"));
+    const items = await screen.findAllByTestId("closed-no-item");
+    expect(items.map((i) => i.textContent)).toEqual(["MEScloseNo", "SAPcloseNo"].map((x) => x.replace("closeNo", "closedNoTakeBack")));
+    fireEvent.click(items[0].querySelector("button")!);
+    await waitFor(() => expect(items[0]).toHaveTextContent("closedNoTakenBack"));
+    expect(items[0]).toHaveTextContent("closedNoAskedAgain");
+    expect(items[1].querySelector("button")).not.toBeNull();
+    expect(posted(f, "/take-back-no")).toEqual([{ concept: "MES" }]);
+  });
+
+  it("the receipt is there again after a reload, until the next answer", async () => {
+    const f = api(NEXT, ["skip"], ["SAP"]);
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    const item = await screen.findByTestId("closed-no-item");
+    expect(item).toHaveTextContent("SAP");
+    fireEvent.click(item.querySelector("button")!);
+    await waitFor(() => expect(item).toHaveTextContent("closedNoTakenBack"));
+    expect(posted(f, "/take-back-no")).toEqual([{ concept: "SAP" }]);
+    fireEvent.click(screen.getByTestId("skip-button"));
+    await waitFor(() => expect(screen.queryByTestId("closed-no-receipt")).not.toBeInTheDocument());
+  });
+
+  it("the receipt is on the end screen when the click ended the interview", async () => {
+    global.fetch = api({
+      complete: true, reason: "gaps_resolved", questions_asked: 1, completeness_score: 0.5,
+      closed_answer_recorded: { answer: "does_not_apply", concepts: ["MES"] },
+    }) as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.click(await screen.findByTestId("does-not-apply-button"));
+    const end = await screen.findByTestId("completion-screen");
+    expect(end.querySelector('[data-testid="closed-no-item"]')).toHaveTextContent("MES");
+  });
+
+  it("a no in words lists what it closed, one line per no; the answer still counts (F-3)", async () => {
+    const f = api({
+      complete: true, reason: "gaps_resolved", questions_asked: 4, completeness_score: 0.5,
+      closed_no_open: ["MES", "SAP"], closed_no_requirements: { MES: ["MES-Systeme", "Industrie 4.0"] },
+    });
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.change(await screen.findByTestId("answer-textarea"), { target: { value: "Nein, nie mit MES." } });
+    fireEvent.click(screen.getByTestId("send-button"));
+    const items = await screen.findAllByTestId("closed-no-item");
+    expect(items.map((i) => i.textContent)).toEqual([
+      'MESclosedNoCloses({"list":"MES-Systeme, Industrie 4.0"})closedNoTakeBack', "SAPclosedNoTakeBack",
+    ]);
+    fireEvent.click(items[0].querySelector("button")!);
+    await waitFor(() => expect(items[0]).toHaveTextContent("closedNoTakenBack"));
+    expect(posted(f, "/take-back-no")).toEqual([{ concept: "MES" }]);
+    expect(screen.getByTestId("completion-screen")).toHaveTextContent("4questionsAnswered");
+  });
+
+  it("every no in words is on the next screen, also one that closes nothing yet (RP-1)", async () => {
+    const f = api({ ...NEXT, closed_no_open: ["MES-Systeme", "Schichtübergabe"], closed_no_requirements: {} });
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.change(await screen.findByTestId("answer-textarea"), { target: { value: "Nein, nie mit MES." } });
+    fireEvent.click(screen.getByTestId("send-button"));
+    const items = await screen.findAllByTestId("closed-no-item");
+    expect(items.map((i) => i.textContent)).toEqual([
+      "MES-SystemeclosedNoTakeBack", "SchichtübergabeclosedNoTakeBack",
+    ]);
+    expect(screen.queryByTestId("closed-no-requirements")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("completion-screen")).not.toBeInTheDocument();
+  });
+
+  it("taking it back on the end screen: summary, count and headline follow (F-2)", async () => {
+    const f = api({
+      complete: true, reason: "gaps_resolved", questions_asked: 4, completeness_score: 0.5,
+      closed_answer_recorded: { answer: "does_not_apply", concepts: ["MES"] },
+    });
+    global.fetch = f as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.click(await screen.findByTestId("does-not-apply-button"));
+    const end = await screen.findByTestId("completion-screen");
+    expect(end).toHaveTextContent("4questionsAnswered");
+    const reads = () => f.mock.calls.filter(([u]) => String(u).includes("/api/profile/changes/summary")).length;
+    await waitFor(() => expect(reads()).toBe(1));
+    fireEvent.click(end.querySelector('[data-testid="closed-no-item"] button')!);
+    await waitFor(() => expect(reads()).toBe(2));
+    expect(end).toHaveTextContent("3questionsAnswered");
+    expect(end).toHaveTextContent("reasonWithSkipped");
+  });
+
+  it("after a skip the end screen does not say every topic was talked through", async () => {
+    global.fetch = api({
+      complete: true, reason: "gaps_resolved", questions_asked: 0, completeness_score: 0.5,
+      closed_answer_recorded: { answer: "skip", concepts: [] },
+    }) as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.click(await screen.findByTestId("skip-button"));
+    expect(await screen.findByTestId("completion-screen")).toHaveTextContent("reasonWithSkipped");
+  });
+
+  it("a typed answer blocks both buttons, so no text is lost", async () => {
+    global.fetch = api(NEXT) as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.change(await screen.findByTestId("answer-textarea"), { target: { value: "Ich habe" } });
+    expect(screen.getByTestId("skip-button")).toBeDisabled();
+    expect(screen.getByTestId("does-not-apply-button")).toBeDisabled();
+  });
+
+  it("a click the server refuses because the question changed says so, without a retry button", async () => {
+    global.fetch = api(409) as unknown as typeof fetch;
+    render(<InterviewPage params={fulfilledParams("f1")} />);
+    fireEvent.click(await screen.findByTestId("does-not-apply-button"));
+    expect(await screen.findByTestId("turn-error")).toHaveTextContent("questionChanged");
+    expect(screen.queryByTestId("retry-answer-button")).not.toBeInTheDocument();
   });
 });

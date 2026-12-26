@@ -146,6 +146,7 @@ def test_unscoped_reasons_are_the_closed_adr_list():
         "ops-aggregate",
         "orphan-scan",
         "startup-backfill",
+        "comparison-queue",
         "job-refcount",
         "migration",
         "tooling",

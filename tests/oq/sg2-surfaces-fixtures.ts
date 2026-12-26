@@ -71,7 +71,7 @@ export async function stubCvReview(page: Page, kind: string, opts: ReviewOpts = 
     }),
   );
   await page.route("**/api/flow/*/advance", (r) => json(r, {}));
-  await page.route(`**/api/cv/${CV_ID}/html`, (r) =>
+  await page.route(`**/api/cv/${CV_ID}/html*`, (r) =>
     r.fulfill({ status: 200, contentType: "text/html", body: "<html><body><h1>Jonas Beispiel</h1><p>Produktionsleiter</p></body></html>" }),
   );
   await page.route(`**/api/cv/${CV_ID}/status`, (r) =>

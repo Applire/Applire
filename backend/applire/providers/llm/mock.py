@@ -836,6 +836,23 @@ class MockLLMProvider(LLMProvider):
             return {"verdicts": [{"pair_id": i, "verdict": "unsure"} for i in ids]}
         if "two entries of one person's cv profile are being merged" in system_lower:
             return {"pairs": []}
+        # ADR-110 (#889) — the language of each side of a name dispute: the cautious
+        # answer, none told (the card shows no tag).
+        if "holds one name (a job title, a degree" in system_lower:
+            import re as _re
+
+            return {"pairs": [{"pair": int(i), "a": None, "b": None}
+                              for i in _re.findall(r"^(\d+): A = ", prompt, _re.MULTILINE)]}
+        # RULING R2-12 (#889) — the second wording of a name: the cautious answer, no
+        # pair is the same name (a question or a receipt stays, nothing is kept).
+        if "same name as a in the other language" in system_lower:
+            import re as _re
+
+            return {"pairs": [{"pair": int(i), "same": False, "a": None, "b": None}
+                              for i in _re.findall(r"^(\d+): ", prompt, _re.MULTILINE)]}
+        # ADR-111 (#895) — the language-hint reader: nothing found, nothing asked.
+        if "you read short texts from the education section" in system_lower:
+            return {"hints": []}
         # RULING B-1 — the goal/task-wording judge: the cautious answer, nothing
         # flagged (no hub question on the mock stack unless a test seeds one).
         if "you read the bullet points of a person's current jobs" in system_lower:
@@ -949,6 +966,22 @@ class MockLLMProvider(LLMProvider):
         # the candidate's, so a mock-stack hold keeps holding (the comparisons decide).
         if "whose part of the sentence the reason finds unsupported" in system_lower:
             return {"part": "candidate"}
+
+        # ADR-048 amended 2026-12-25 — the new-evidence call (services/ledger_new_evidence).
+        # The mock reads nothing into the new entries: every open requirement stays open,
+        # and the entries count as read, so a mock-stack run makes the call once.
+        if "say what the new entries show about it" in system_lower:
+            block = prompt[prompt.find("OPEN REQUIREMENTS"):]
+            names = re.findall(r'^ "(.*)",?$', block, flags=re.M)
+            return {"verdicts": [{"requirement": json.loads(f'"{n}"'), "kind": "none"} for n in names]}
+
+        # ADR-112 — the certificate call (services/certificate_choice). The mock judges
+        # every certificate as fitting, so a mock-stack CV leaves none out.
+        if "decide for each one whether it belongs in the cv for this job" in system_lower:
+            return {"certificates": [
+                {"id": h, "posting": "", "verdict": "fits", "language": "both"}
+                for h in re.findall(r'^  "id": "(C\d+)"', prompt, flags=re.M)
+            ]}
 
         # MD-SG20 — the reason-language call on a held statement (statement_check.
         # _reason_in_language). The mock gives no rewrite, so a mock-stack card keeps the

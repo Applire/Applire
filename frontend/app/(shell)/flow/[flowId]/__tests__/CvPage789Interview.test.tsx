@@ -43,7 +43,6 @@ vi.mock("@/components/cv/ContentTab", () => ({
 vi.mock("@/components/cv/DesignTab", () => ({ DesignTab: () => <div /> }));
 vi.mock("@/components/cv/CVActionsTab", () => ({ CVActionsTab: () => <div /> }));
 vi.mock("@/components/cv/WhatNext", () => ({ WhatNext: () => <div /> }));
-vi.mock("@/components/cv/MobileCommandBar", () => ({ MobileCommandBar: () => <div /> }));
 vi.mock("@/components/cover-letter/GenerateCoverLetterModal", () => ({ GenerateCoverLetterModal: () => <div /> }));
 vi.mock("@/components/document/ReviewSurface", () => ({
   ReviewSurface: ({ onEditFinding }: { onEditFinding?: (r: unknown) => void }) => (
@@ -180,7 +179,7 @@ describe("CVPage — 789:254 the post-interview version", () => {
     const calls = mockFetch({ step: "cv_generation", predates: true, edited: true });
     await mount();
     fireEvent.click((await screen.findAllByTestId("cv-profile-updated-action"))[0]);
-    expect(await screen.findByText(/Nicht übernommen wird Deine Bearbeitung/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nicht übernommen wird deine Bearbeitung/)).toBeInTheDocument();
     expect(generateCalls(calls)).toHaveLength(0);
     fireEvent.click(screen.getByTestId("edit-new-version-confirm"));
     await waitFor(() => expect(generateCalls(calls)).toHaveLength(1));
@@ -226,10 +225,10 @@ describe("CVPage — 789:254 the post-interview version", () => {
     expect(generateCalls(calls)).toHaveLength(0);
   });
 
-  it("789:252 — the phone switch to the letter is mounted above the preview", async () => {
+  it("789:252 — the letter tab stands on every size, once (#892: one tree)", async () => {
     mockFetch({ step: "complete", predates: false });
     await mount();
-    const link = (await screen.findAllByTestId("document-nav-mobile-cover-letter"))[0];
+    const link = await screen.findByTestId("document-nav-cover-letter");
     expect(link.getAttribute("href")).toBe("/flow/f1/cover-letter");
   });
 });

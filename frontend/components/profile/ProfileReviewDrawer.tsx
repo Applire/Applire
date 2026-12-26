@@ -48,15 +48,19 @@ import {
   groupNotAppliedItems,
 } from "@/components/profile/HealthPanel";
 import { ConflictCard } from "@/components/profile/ConflictCard";
+import { LanguageLevelQuestion } from "@/components/profile/LanguageLevelQuestion";
 import { OtherFactsCard } from "@/components/profile/OtherFactsCard";
+import { SavedNamesCard } from "@/components/profile/SavedNamesCard";
 import {
   type CommitOutcome,
   type ConflictOutcome,
   type CurrentConflict,
   type MergeChoice,
   type MergeStep,
+  type ReviewItem,
   type ReviewReply,
   type ReviewTurn,
+  type SavedNames,
   ReviewApiError,
   answerOtherFacts,
   answerWithOutcome,
@@ -65,6 +69,7 @@ import {
   mergeStepOf,
   requestMergeProposal,
   startReview,
+  swapNameLanguages,
 } from "@/lib/profile-review";
 import { undoLastMerge } from "@/lib/profile-merge";
 import { PositionLine, SavedToLine, type QuestionPosition } from "@/components/interview/PositionLine";
@@ -75,6 +80,16 @@ interface Message {
   // TF-9 — a question's position (assistant) / where the answer was saved (user).
   position?: QuestionPosition | null;
   savedTo?: QuestionPosition[] | null;
+}
+
+/** ADR-110 — a saved "same in two languages": the walk waits on its receipt. */
+interface HeldNames {
+  names: SavedNames;
+  /** The profile's `updated_at` after the last write — what an undo is bound to. */
+  basis: string | null;
+  conflictId: string | null;
+  /** The server's next turn, shown once the person goes on. */
+  next: ReviewReply;
 }
 
 interface Notice {
@@ -192,6 +207,8 @@ export function ProfileReviewDrawer({
   // these are still answered in words; a conflict uses `conflict` below.
   const [choices, setChoices] = useState<string[] | null>(null);
   const [conflict, setConflict] = useState<CurrentConflict | null>(null);
+  const [reviewItem, setReviewItem] = useState<{ item: ReviewItem; question: string } | null>(null);
+  const [held, setHeld] = useState<HeldNames | null>(null);
   const [followUpUsed, setFollowUpUsed] = useState(false);
   // The server refused a typed reply (409 `outcome_required`): only the buttons remain.
   const [outcomeOnly, setOutcomeOnly] = useState(false);
@@ -227,7 +244,9 @@ export function ProfileReviewDrawer({
       c?.shape === "scalar" &&
       ["work_experience", "volunteer_activities"].includes(c.section ?? "")
         ? t("keepBoth")
-        : t(`outcome.${o}`),
+        : o === "keep_both" && c?.section === "education" && c.field === "degree"
+          ? t("keepBothDegree")
+          : t(`outcome.${o}`),
     [t],
   );
 
@@ -240,7 +259,13 @@ export function ProfileReviewDrawer({
     setConflict(turn.current_conflict ?? null);
     setFollowUpUsed(Boolean(turn.follow_up_used));
     setOutcomeOnly(false);
-    if (!turn.current_conflict && turn.question) {
+    // ADR-111 — a question with a form of its own is that form, not a chat line.
+    const item =
+      turn.review_item && turn.question && turn.review_item.option_keys.length === (turn.choices ?? []).length
+        ? { item: turn.review_item, question: turn.question }
+        : null;
+    setReviewItem(item);
+    if (!turn.current_conflict && !item && turn.question) {
       setMessages((prev) => [...prev, { role: "assistant", content: turn.question!, position: turn.position ?? null }]);
     }
   }, []);
@@ -251,6 +276,8 @@ export function ProfileReviewDrawer({
     setMessages([]);
     setChoices(null);
     setConflict(null);
+    setReviewItem(null);
+    setHeld(null);
     setFollowUpUsed(false);
     setOutcomeOnly(false);
     setMergeUnavailable(new Set());
@@ -335,6 +362,18 @@ export function ProfileReviewDrawer({
         const facts = (read?.other_facts ?? []).filter((f) => typeof f === "string" && f.trim());
         offerSeq.current += 1;
         setOtherFacts(facts.length > 0 ? { key: offerSeq.current, facts } : null);
+      }
+      if (read?.saved_names) {
+        setHeld({
+          names: read.saved_names,
+          basis: result.profile_updated_at ?? null,
+          conflictId: onScreen?.conflict_id ?? null,
+          next: result,
+        });
+        setMessages([]);
+        setConflict(null);
+        setChoices(null);
+        return;
       }
       const sameItem =
         Boolean(read?.follow_up) ||
@@ -472,6 +511,60 @@ export function ProfileReviewDrawer({
     void run(value, () => answerWithText(sessionId, value), conflict, true);
   };
 
+  const nextAfterSaved = () => {
+    if (!held) return;
+    const { next } = held;
+    setHeld(null);
+    setNotice(null);
+    setOtherFacts(null);
+    if (next.complete) {
+      setDone(true);
+      return;
+    }
+    setProgress((p) => (p ? { ...p, remaining: next.gaps_remaining ?? p.remaining, first: false } : p));
+    applyTurn(next);
+  };
+
+  const swapSaved = async () => {
+    if (!held) return;
+    setLoading(true);
+    setNotice(null);
+    try {
+      const basis = await swapNameLanguages(held.names);
+      setHeld({ ...held, basis, names: { ...held.names, de: held.names.en, en: held.names.de } });
+    } catch {
+      setNotice({ tone: "warn", text: t("actionFailed") });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Undo brings the question back, so it is asked again right away.
+  const undoSaved = async () => {
+    if (!held) return;
+    if (!held.basis) {
+      setNotice({ tone: "warn", text: t("actionFailed") });
+      return;
+    }
+    setLoading(true);
+    if (!(await undo(held.basis))) {
+      setLoading(false);
+      return;
+    }
+    try {
+      const s = await startReview(held.conflictId ? `conflict:${held.conflictId}` : null);
+      setHeld(null);
+      setOtherFacts(null);
+      setSessionId(s.session_id);
+      setProgress({ total: s.gaps_total, remaining: s.gaps_remaining, first: false });
+      applyTurn({ ...s, question: s.first_question });
+    } catch {
+      setNotice({ tone: "warn", text: t("actionFailed") });
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const proposeMerge = async (choice?: MergeChoice): Promise<MergeStep | null> => {
     if (!sessionId || !conflict) return null;
     const id = conflict.conflict_id;
@@ -486,15 +579,17 @@ export function ProfileReviewDrawer({
     return null;
   };
 
-  const undo = async (basis: string) => {
+  const undo = async (basis: string): Promise<boolean> => {
     try {
       const r = await undoLastMerge(basis);
       setNotice({ tone: "ok", text: r.restored ? t("undone") : t("undoNothing") });
+      return r.restored;
     } catch (e: unknown) {
       setNotice({
         tone: "warn",
         text: e instanceof ReviewApiError && e.status === 409 ? t("undoStale") : t("actionFailed"),
       });
+      return false;
     }
   };
 
@@ -633,6 +728,29 @@ export function ProfileReviewDrawer({
               )}
               {notice && <ReviewNotice notice={notice} onUndo={undo} undoLabel={t("undo")} />}
               {otherFactsCard}
+              {held && (
+                <SavedNamesCard
+                  names={held.names}
+                  busy={loading}
+                  last={held.next.complete}
+                  onNext={nextAfterSaved}
+                  onSwap={() => void swapSaved()}
+                  onUndo={() => void undoSaved()}
+                />
+              )}
+              {reviewItem && !conflict && !held && (
+                <div className="rounded-xl border border-outline-variant bg-white p-4">
+                  <LanguageLevelQuestion
+                    question={reviewItem.question}
+                    entryLabel={reviewItem.item.entry_label}
+                    startDate={reviewItem.item.start_date}
+                    endDate={reviewItem.item.end_date}
+                    options={reviewItem.item.option_keys.map((key, i) => ({ key, label: choices?.[i] ?? key }))}
+                    busy={loading}
+                    onPick={(o) => sendText(o.label)}
+                  />
+                </div>
+              )}
               {conflict && (
                 <ConflictCard
                   key={conflict.conflict_id}
@@ -679,7 +797,8 @@ export function ProfileReviewDrawer({
               <div ref={chatEndRef} />
             </div>
 
-            {/* Input area */}
+            {/* Input area — a receipt and a buttons-only question take no typed text */}
+            {!held && (!reviewItem || conflict) && (
             <div className="shrink-0 border-t border-gray-200 p-3 flex flex-col gap-2">
               {!conflict && choices && choices.length > 0 && (
                 <div className="flex flex-col gap-2">
@@ -710,7 +829,9 @@ export function ProfileReviewDrawer({
                       conflict
                         ? conflict.shape === "list"
                           ? t("typedPlaceholder")
-                          : t("typedPlaceholderScalar")
+                          : conflict.outcomes.includes("same_two_languages")
+                            ? t("typedPlaceholderName")
+                            : t("typedPlaceholderScalar")
                         : t("placeholder")
                     }
                     value={answer}
@@ -733,6 +854,7 @@ export function ProfileReviewDrawer({
                 </>
               )}
             </div>
+            )}
           </div>
         )}
       </div>

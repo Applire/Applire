@@ -251,8 +251,10 @@ def test_education_on_recorded_aliases_merges():
     applied = apply_ops(vault, [UpsertEducation(
         institution="Universität Leipzig", degree="Diplom", grade="1,3",
     )], "linkedin_import")
-    assert len(applied.profile.education) == 1
-    assert len(applied.pending_confirmations) == 1
+    # Since ADR-110 cl. 8 (#889) the question is the degree dispute.
+    assert len(applied.profile.education) == 1 and applied.profile.education[0].grade is None
+    assert [(c.field, c.existing_value, c.incoming_value) for c in applied.conflicts] == [
+        ("degree", "German Diploma", "Diplom")]
     assert not applied.matched
 
 

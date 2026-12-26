@@ -22,7 +22,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 import { API_BASE, fetchAuthState, fetchMe, type AuthState, type CurrentUser } from "./api";
 import { markSessionKnown, suppressAuthRedirect } from "./fetch-patch";
-import { clearUserBrowserState, setStorageUserId } from "./storage";
+import { clearOtherUsersBrowserState, clearUserBrowserState, setStorageUserId } from "./storage";
 
 export type CurrentUserStatus = "loading" | "authenticated" | "unauthenticated" | "error";
 
@@ -94,6 +94,7 @@ function LiveCurrentUser({ children }: { children: React.ReactNode }) {
     const [me, state] = await Promise.all([fetchMe(), fetchAuthState()]);
     setAuthState(state);
     if (me.kind === "user") {
+      clearOtherUsersBrowserState(me.user.id);
       setStorageUserId(me.user.id);
       markSessionKnown(true);
       setUser(me.user);

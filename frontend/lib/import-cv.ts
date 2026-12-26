@@ -26,6 +26,8 @@
  * CVUploadResponse the old synchronous /upload returned.
  */
 
+import type { SecondName } from "@/lib/api/secondNames";
+
 /**
  * One incoming CV-import entry the merge's own ops did not carry (#615,
  * ADR-063 amended 2026-08-28). FACTS only — no item here is proof of loss
@@ -35,7 +37,14 @@
 export interface ImportNotAppliedItem {
   section: string | null;
   label: string;
-  reason: "no_op_carried_entry" | "op_rejected";
+  reason: string;
+  /** The stored entry the item was aimed at; `label` is what the document said. */
+  entry_label?: string | null;
+}
+
+/** An item as the person reads it: the entry, then the text. */
+export function notAppliedLabel(item: { label: string; entry_label?: string | null }): string {
+  return item.entry_label ? `${item.entry_label}: ${item.label}` : item.label;
 }
 
 /**
@@ -100,6 +109,8 @@ export interface CVUploadResult {
   restated?: RestatedReceiptItem[];
   /** FS-6 — bindings kept apart (#801 refusals). */
   kept_separate?: KeptSeparateItem[];
+  /** #889 — names taken from a CV in the other language. */
+  second_names?: SecondName[];
   /** R3-2 = B — the source was longer than one import reads: only the first
    * `read_chars` of `total_chars` characters were extracted. `null` when not. */
   source_truncated?: SourceTruncation | null;
@@ -207,6 +218,8 @@ interface StartOptions {
    */
   source?: "linkedin";
   jobId?: string;
+  /** The failed import this file stands in for; the backend settles that one (ADR-109). */
+  replaces?: string;
   apiBase?: string;
   signal?: AbortSignal;
 }
@@ -252,6 +265,7 @@ export async function startCvImport(file: File, opts: StartOptions = {}): Promis
   const params = new URLSearchParams();
   if (opts.jobId) params.set("job_id", opts.jobId);
   if (opts.source) params.set("source", opts.source);
+  if (opts.replaces) params.set("replaces", opts.replaces);
   const query = params.size > 0 ? `?${params.toString()}` : "";
 
   const startRes = await fetch(`${base}/api/profile/import-jobs${query}`, {

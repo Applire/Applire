@@ -48,6 +48,8 @@ from applire.schemas.session import (
     SessionMessageRequest,
     SessionMessageResponse,
     SessionStateResponse,
+    TakeBackNoRequest,
+    TakeBackNoResponse,
 )
 from applire.services.gap import analyze_gaps_for_session
 from applire.services.job import get_job_for_user
@@ -57,6 +59,12 @@ from applire.exceptions import (
     answer_not_saved_detail,
 )
 from applire.schemas.profile import MergeProposalResponse
+from applire.services.interview.closed_answer_undo import NothingToTakeBack
+from applire.services.interview.closed_answers import (
+    ClosedAnswerNotOffered,
+    ClosedAnswerTakesNoText,
+    QuestionChanged,
+)
 from applire.services.session import (
     GapNotAskableError,
     NoFigureNotOffered,
@@ -70,6 +78,7 @@ from applire.services.session import (
     get_session_state,
     review_merge_proposal,
     send_message,
+    take_back_closed_no,
 )
 from applire.content_log import content_logger
 
@@ -297,6 +306,32 @@ async def post_other_facts(
 
 
 @router.post(
+    "/{session_id}/take-back-no",
+    response_model=TakeBackNoResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def post_take_back_no(
+    session_id: uuid.UUID,
+    body: TakeBackNoRequest,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_user),
+) -> TakeBackNoResponse:
+    """#890 — "Zurücknehmen" beside a requirement a click on "Trifft nicht zu"
+    recorded. No model call; also after the interview ended."""
+    try:
+        return TakeBackNoResponse(
+            **await take_back_closed_no(session_id, body.concept, db, user_id=user.id)
+        )
+    except NothingToTakeBack:
+        # Before the LookupError arm (it is one).
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="nothing_to_take_back")
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc))
+    except Exception as exc:
+        raise internal_server_error(exc, where="session.post_take_back_no", logger=logger)
+
+
+@router.post(
     "/{session_id}/message",
     response_model=SessionMessageResponse,
     status_code=status.HTTP_200_OK,
@@ -308,7 +343,7 @@ async def post_message(
     provider: LLMProvider = Depends(_get_provider),
     user: User = Depends(require_user),
 ) -> SessionMessageResponse:
-    if not body.message.strip() and body.outcome is None:
+    if not body.message.strip() and body.outcome is None and body.closed_answer is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="message must not be empty",
@@ -318,6 +353,15 @@ async def post_message(
             session_id, body.message.strip(), db, provider, user_id=user.id,
             outcome=body.outcome, merged_text=body.merged_text,
             no_figure=body.no_figure,
+            closed_answer=body.closed_answer, question=body.question,
+        )
+    except QuestionChanged:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="question_changed")
+    except (ClosedAnswerNotOffered, ClosedAnswerTakesNoText) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="closed_answer_not_offered" if isinstance(exc, ClosedAnswerNotOffered)
+            else "closed_answer_takes_no_text",
         )
     except NoFigureNotOffered:
         # #856 RULING M-5a — the switch belongs under a gap question only.
