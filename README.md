@@ -284,7 +284,7 @@ curl -s http://localhost/health
 # {"status":"ok","edition":"community","version":"…"}
 ```
 
-`"status":"ok"` means the backend is serving. `version` is the release you installed, in Python's normalised spelling: `0.47.4-beta` reads `0.47.4b0`, and `1.0.0` reads `1.0.0`. The endpoint is open and returns only these three fields; the compose healthcheck uses the same one.
+`"status":"ok"` means the backend is serving. `version` is the release you installed, in Python's normalised spelling: `0.48.0-beta` reads `0.48.0b0`, and `1.0.0` reads `1.0.0`. The endpoint is open and returns only these three fields; the compose healthcheck uses the same one.
 
 > **First start: claim your instance.** Applire always asks for a sign-in. A new install opens a setup screen that asks for a one-time code, which the backend prints in its log:
 > ```bash
@@ -766,8 +766,13 @@ Applire/
 
 ## 🗺️ Roadmap
 
-### ✅ Current Release (v0.47.4-beta)
+### ✅ Current Release (v0.48.0-beta)
 
+- [x] On the first start, each screen asks for one thing: upload your CV, add the job posting, watch your files being read. Reading and comparing go on when you close the page
+- [x] Every application card shows how far your profile matches the job, and a requirement no longer counts as met just because its keyword appears in your profile
+- [x] You edit your CV and cover letter where you read them, and go through the open points one by one
+- [x] A German and an English CV become one profile: Applire keeps both wordings of a degree, a job title or a certificate and uses the one in the document's language
+- [x] Your CV shows the certificates that count for the job, and you can add the ones that were left out. Education entries can have bullets, for example for your thesis
 - [x] A profile change made during a CV import is no longer overwritten by it: Applire declines the change until the import is done, and the profile page shows that one is running
 - [x] You can say more than one thing in an answer. If you clear up a contradiction in your profile and mention something new along the way, Applire shows it to you word for word and saves it only if you say yes
 - [x] No page loads anything from another server: fonts and icons come from your instance, so a visitor's address no longer goes to Google (up to v0.47.2-beta every page loaded its fonts from Google)
@@ -790,7 +795,7 @@ Applire ships in dessert-named releases, each tracked as a public [milestone](ht
 - [x] **Nougat** — shipped with v0.42.0-beta. The self-hosting operator: a version-jump notice for settings a release introduced that your `.env` does not set (with upgrade notes per release), a published qualification matrix of which models are good enough for Applire's prompts, an ops and health layer with token tracking — plus the consolidation of the Stracciatella findings (the proven delivered-document bugs and the review-loop rulings)
 - [x] **Strawberry** — shipped with v0.43.0-beta. Multi-user capability: built-in accounts and optional single sign-on, roles, an administration area for people, personal tokens for agents and scripts, and every person's data private to them
 - [x] **Hazelnut** — shipped with v0.44.0-beta (build 1), v0.45.0-beta (builds 2–7) and v0.46.0-beta (build 8). Document quality: the AI writes the whole CV and cover letter, and deterministic code only checks and blocks instead of rewriting the text after the last model call, measured on a document-quality bench (language mix, underselling, duplicates, upselling)
-- [ ] **Sorbet** — in progress, no date yet; its first builds ship with v0.47.0-beta to v0.47.4-beta. Still to come: a guided first run, visible progress during an import, and one page where you edit all dates of your CV together. A hosted demo follows later
+- [ ] **Sorbet** — in progress, no date yet; its first builds ship with v0.47.0-beta to v0.48.0-beta. Still to come: a profile page in tabs, one page where you edit all dates of your CV together, and a new CV template. A hosted demo follows later
 
 Beyond that, without dates: **country packs beyond DACH** as a community contribution surface. **Applire Cloud**, a managed Applire we host for you, is in development, without a date; the [waitlist](https://applire.de) hears first when it opens.
 
