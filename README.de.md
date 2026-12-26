@@ -296,7 +296,7 @@ curl -s http://localhost/health
 # {"status":"ok","edition":"community","version":"…"}
 ```
 
-`"status":"ok"` heißt: Das Backend antwortet. `version` ist das installierte Release in der normalisierten Python-Schreibweise: `0.47.4-beta` erscheint als `0.47.4b0`, `1.0.0` als `1.0.0`. Der Endpunkt ist offen und liefert nur diese drei Felder; der Compose-Healthcheck nutzt denselben.
+`"status":"ok"` heißt: Das Backend antwortet. `version` ist das installierte Release in der normalisierten Python-Schreibweise: `0.48.0-beta` erscheint als `0.48.0b0`, `1.0.0` als `1.0.0`. Der Endpunkt ist offen und liefert nur diese drei Felder; der Compose-Healthcheck nutzt denselben.
 
 > **Erster Start: Instanz in Besitz nehmen.** Applire verlangt immer eine Anmeldung. Eine neue Installation zeigt einen Einrichtungsbildschirm, der einen einmaligen Code verlangt, den das Backend in sein Log schreibt:
 > ```bash
@@ -787,8 +787,13 @@ Applire/
 
 ## 🗺️ Roadmap
 
-### ✅ Aktuelle Version (v0.47.4-beta)
+### ✅ Aktuelle Version (v0.48.0-beta)
 
+- [x] Beim ersten Start hast du pro Seite nur eine Aufgabe: Lebenslauf hochladen, Stellenanzeige einfügen, beim Einlesen zusehen. Einlesen und Abgleich laufen weiter, wenn du die Seite schließt
+- [x] Jede Bewerbungskarte zeigt, wie gut dein Profil zur Stelle passt, und eine Anforderung gilt nicht mehr als erfüllt, nur weil ihr Stichwort in deinem Profil vorkommt
+- [x] Du bearbeitest Lebenslauf und Anschreiben dort, wo du sie liest, und gehst die offenen Punkte einzeln durch
+- [x] Aus einem deutschen und einem englischen Lebenslauf wird ein Profil: Applire behält beide Bezeichnungen eines Abschlusses, einer Position oder eines Zertifikats und verwendet die in der Sprache des Dokuments
+- [x] Dein Lebenslauf zeigt die Zertifikate, die für die Stelle zählen, und weggelassene kannst du aufnehmen. Zu deiner Ausbildung kannst du Stichpunkte angeben, zum Beispiel zur Abschlussarbeit
 - [x] Ein laufender Import überschreibt keine Änderungen an deinem Profil mehr: Applire nimmt sie erst wieder an, wenn der Import fertig ist, und die Profilseite zeigt, dass einer läuft
 - [x] In einer Antwort kannst du mehr als eine Sache sagen. Wenn du einen Widerspruch in deinem Profil klärst und nebenbei etwas Neues erwähnst, zeigt Applire dir den Satz und speichert ihn nur, wenn du zustimmst
 - [x] Keine Seite lädt etwas von einem fremden Server: Schriften und Symbole kommen von deiner Instanz, die Adresse eines Besuchers geht also nicht mehr an Google (bis v0.47.2-beta lud jede Seite ihre Schriften von Google)
@@ -811,7 +816,7 @@ Applire erscheint in Releases mit Dessert-Namen, jedes als öffentlicher [Milest
 - [x] **Nougat** — ausgeliefert mit v0.42.0-beta. Der selbst hostende Operator: ein Versionssprung-Hinweis für Einstellungen, die ein Release neu einführt und deine `.env` nicht setzt (mit Upgrade-Hinweisen pro Release), eine veröffentlichte Qualifikationsmatrix, welche Modelle für Applires Prompts gut genug sind, eine Betriebs- und Health-Schicht mit Token-Tracking — dazu die Konsolidierung der Stracciatella-Befunde (die belegten Dokument-Bugs und die Review-Loop-Entscheide)
 - [x] **Strawberry** — ausgeliefert mit v0.43.0-beta. Mehrbenutzer-Fähigkeit: eingebaute Konten und optionales Single Sign-on, Rollen, ein Administrationsbereich für Personen, persönliche Tokens für Agenten und Skripte und die Privatsphäre der Daten jeder Person
 - [x] **Hazelnut** — ausgeliefert mit v0.44.0-beta (Build 1), v0.45.0-beta (Builds 2–7) und v0.46.0-beta (Build 8). Dokumentqualität: Die KI schreibt den ganzen Lebenslauf und das Anschreiben, deterministischer Code prüft und blockiert nur noch, statt den Text nach dem letzten Modellaufruf umzuschreiben — gemessen auf einer Dokumentqualitäts-Bench (Sprachmix, Untertreibung, Dubletten, Übertreibung)
-- [ ] **Sorbet** — in Arbeit, noch ohne Termin; die ersten Builds erscheinen mit v0.47.0-beta bis v0.47.4-beta. Es fehlen noch: Hilfe bei den ersten Schritten, eine Fortschrittsanzeige beim Import und eine Seite, auf der du alle Zeiträume deines Lebenslaufs zusammen bearbeitest. Eine gehostete Demo folgt später
+- [ ] **Sorbet** — in Arbeit, noch ohne Termin; die ersten Builds erscheinen mit v0.47.0-beta bis v0.48.0-beta. Es fehlen noch: eine Profilseite mit Reitern, eine Seite, auf der du alle Zeiträume deines Lebenslaufs zusammen bearbeitest, und eine neue Lebenslauf-Vorlage. Eine gehostete Demo folgt später
 
 Darüber hinaus, ohne Termine: **Länderpakete über DACH hinaus** als Beitragsfläche für die Community. **Applire Cloud**, ein von uns betriebenes Applire, ist in Entwicklung, noch ohne Termin; die [Warteliste](https://applire.de) erfährt es zuerst, wenn es losgeht.
 
