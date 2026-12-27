@@ -1,0 +1,54 @@
+# How Applire works
+
+One Python process, one SQLite file, one browser tab. The interface is a React app that the same process serves. Documents are typeset with [Typst](https://typst.app), so there is no browser, LaTeX or office suite to install.
+
+```
+applire/
+  models.py    the domain: profile, job, match, documents
+  ingest.py    files in, text out                record.py   the profile, and keeping it honest
+  web.py       fetching ads and colours          job.py      reading an ad
+  talk.py      questions and answers             write.py    writing, proofreading, wishes
+  check.py     what a program can know           ats.py      reading the PDF back like a parser
+  render/      Typst templates, PDF, Word        llm/        one question, one typed answer
+  prompts/     what the model is told            service.py  the use cases
+  api.py       HTTP, thin                        store.py    SQLite, thin
+web/           the interface
+bench/         measures whether the documents are any good
+```
+
+## The one idea: nothing without a source
+
+People bring several CVs that contradict each other, and a language model that wants to please. Both produce sentences that fall apart in an interview. So the truth has a chain that code can check, link by link:
+
+1. **Evidence.** Everything the model takes from a file or an answer comes with a quote. `record.py` looks for the quote in the source. Not there: the fact is dropped.
+2. **Facts.** The profile is a list of stations, facts, skills and limits (things the person said they do not have), each with its evidence. Contradictions between files, such as two start dates, become one question to the person instead of a silent choice.
+3. **Lines.** Every line in a CV or letter names the facts it rests on. So does every skill. Employers and dates are not written by the model at all: they are copied from the profile. A job title may be translated, never upgraded.
+4. **Checks.** `check.py` compares each line with its facts: numbers, names of tools and norms, words such as "led" or "responsible for". What does not add up goes to a proofreader, a second call that sees line, facts and remark. What is still wrong after that is taken out by code (`settle` in `write.py`).
+5. **The person.** Clicking a line shows the words it came from. Lines they write themselves are theirs, and are counted as such.
+
+What remains is judgement: whether "supported" is a fair word for what somebody did. No program knows that, so the interface shows the source and lets the person decide.
+
+## Answers improve everything
+
+An answer in the conversation is a source like any file. It becomes facts in the profile, so the next application starts with them. That is the difference to a chat: nobody has to tell the same story twice.
+
+## Talking to models
+
+`llm/` has one method, `ask(call, Shape)`, and it returns a validated `Shape`. Anthropic's API and the one OpenAI made common cover all providers. Models that cannot promise a schema are asked for JSON and corrected once. Models have no tools. Which one to suggest is decided from the provider's live list, so new versions need no release.
+
+The model streams. `on_partial` turns half a reply into half a document, which is why the draft can be watched while it is written.
+
+## Work that takes longer than a click
+
+`tasks.py` runs it in the background and tells its progress over server-sent events. Tasks live in memory. If the process stops, what was half done is offered again at the next start; what the person entered was saved before the work began.
+
+## Deliberately not here
+
+- **Accounts.** One password for one household or office. People are profiles, not users.
+- **A match score.** 71 % says nothing anybody can act on. The marked ad does.
+- **A choice of twenty templates.** There are four. Each works for a CV and a letter, takes any company colour and is read correctly by parsers, which `ats.py` checks on the finished PDF.
+- **Migration from Applire 0.x.** Bring your CVs again. It takes a minute, and the old profiles had no evidence.
+
+## The label inside
+
+PDFs and Word files say in their metadata that AI helped to write them, as Article 50(2) of the EU AI Act asks of such tools. It is not visible on the page.

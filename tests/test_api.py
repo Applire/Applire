@@ -9,10 +9,12 @@ import zipfile
 
 import pypdfium2 as pdfium
 import pytest
+from pypdf import PdfReader, PdfWriter
 
 from applire.api import create_app
 from applire.config import Config
 from applire.llm import LLMError
+from applire.render.pdf import label
 from applire.store import Store
 
 from .conftest import AD_TEXT, Client, Script
@@ -61,6 +63,8 @@ def test_from_ad_to_download(client: Client, llm: Script) -> None:
     assert done["state"] == "done", done
     text = pdf_text(client.get(f"/api/applications/{app}/download/cv.pdf").content)
     assert "Lena Brandt" in text and "Rund 40 Reklamationen" in text and "SAP" not in text
+    info = PdfReader(io.BytesIO(client.get(f"/api/applications/{app}/download/cv.pdf").content))
+    assert b"pdfuaid:part" in info.trailer["/Root"]["/Metadata"].get_data()
     bundle = client.get(f"/api/applications/{app}/download/bundle.pdf")
     assert "Hallo Lars Overbeck" in pdf_text(bundle.content)
     assert "filename" in bundle.headers["content-disposition"]
@@ -234,3 +238,13 @@ def test_a_restart_leaves_nothing_hanging(client: Client, config: Config) -> Non
         view = fresh.ok("GET", f"/applications/{app}")
         assert (view["task"], view["match"]["questions"][0]["state"]) == ("", "failed")
         assert fresh.ok("GET", "/state")["people"][0]["task"] == ""
+
+
+def test_the_label_claims_only_what_is_so() -> None:
+    page = io.BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(100, 100)
+    writer.write(page)
+    info = PdfReader(io.BytesIO(label(page.getvalue()))).trailer["/Root"]["/Metadata"].get_data()
+    assert b"aiGenerated>true" in info
+    assert b"pdfuaid" not in info

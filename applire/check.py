@@ -125,6 +125,21 @@ def _contains(haystack: str, term: str) -> bool:
     return re.sub(r"[\W_]+", "", term.casefold()) in re.sub(r"[\W_]+", "", haystack.casefold())
 
 
+def bare(text: str) -> str:
+    """Without spaces, hyphens and case, so that a word broken at a line end still counts."""
+    return re.sub(r"[\W_]+", "", text.replace("\ufffe", "").casefold())
+
+
+def _stem(word: str) -> str:
+    return bare(word)[: max(5, len(bare(word)) - 2)]
+
+
+def mentions(bare_text: str, word: str) -> bool:
+    """Is this keyword in there, give or take an ending?"""
+    long = [w for w in word.split() if len(w) > 2]
+    return bare(word) in bare_text or (bool(long) and all(_stem(w) in bare_text for w in long))
+
+
 def unknown_terms(text: str, support: str) -> list[str]:
     """Names in a text that its support does not know."""
     return sorted(

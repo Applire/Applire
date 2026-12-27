@@ -1,1 +1,89 @@
 # Applire
+
+[Deutsch](README.de.md)
+
+**Applications that hold up in the interview.** You give Applire your old CVs and a job ad. It asks about what is missing, then writes a CV and a cover letter for exactly this job. Every line has its evidence.
+
+![The ad, marked up, next to a question](docs/images/en-talk.png)
+
+**One profile instead of five versions.** Drop in every CV you have, German or English, PDF, Word or a photo of a printout. Applire turns them into one profile. Where they contradict each other, it asks you once.
+
+**A conversation instead of a list of flaws.** Applire marks what you already have in the ad itself and asks about the rest, one question at a time. What you tell it is kept for the next application. What you cannot do takes one click to say, and it will not appear anywhere.
+
+**Nothing invented.** Click a line and you see what it rests on: the sentence from your CV, or your own answer. Lines without evidence do not make it onto the page.
+
+![A line in the CV with its evidence](docs/images/en-documents.png)
+
+**In the company's colours.** Four templates for CV and letter, as PDF, Word or plain text. Applire reads the finished PDF back the way applicant tracking software does and shows you what arrives.
+
+## Getting started
+
+Download this repository and open a terminal in it.
+
+**With Docker:**
+
+```bash
+APPLIRE_PASSWORD='at least ten characters' docker compose up -d
+```
+
+**Without Docker** you need [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org) 22 or newer:
+
+```bash
+uv tool install .
+```
+
+```bash
+applire
+```
+
+Then open <http://localhost:8484>. "Look at an example first" lets you look around before you set anything up.
+
+## Which AI?
+
+Applire needs a language model. You choose the provider in the app and enter your key there: OpenRouter, Anthropic, OpenAI, Mistral (EU), Requesty (EU), Ollama on your own computer, or any other service with an OpenAI-compatible interface.
+
+Measured in December 2026 with three invented people ([this is how](bench/README.md)). The cost is for a whole application, from reading the CVs to the finished letter:
+
+| Model | Cost | Impression |
+| --- | --- | --- |
+| Claude Sonnet 5.6 | $0.35 to $0.50 | the best writing, nothing invented found in the last three runs |
+| GPT-6.1 Terra | $0.08 to $0.13 | close behind |
+| Claude Haiku 5.5 | $0.03 to $0.05 | surprisingly close, read the result a little more carefully |
+| Mistral Large 4 | about $0.25 | good documents, but took several minutes per step through OpenRouter |
+
+We have not measured models running on your own computer. Expect weaker writing from small ones. The evidence check is the same for every model. Whether a line is also *meant* right, only you can say in the end: read everything before you send it.
+
+## Your data
+
+Everything is in one file on the computer Applire runs on. The text of your documents, your answers and the ad go to the provider you chose, and nowhere else. With Ollama it all stays with you. No statistics, no update check. More in [SECURITY.md](SECURITY.md).
+
+PDF and Word files say in their metadata that AI helped to write them. Article 50 of the EU AI Act asks this of programs like this one. Nothing shows on the page itself.
+
+## On a server
+
+The Docker setup listens only on the machine itself. Put a reverse proxy with HTTPS in front, for example Caddy:
+
+```
+jobs.example.org {
+    reverse_proxy 127.0.0.1:8484
+}
+```
+
+There is one password for everyone. Whoever knows it sees every profile. That suits you, a family or a small counselling office, not strangers.
+
+| Variable | What for |
+| --- | --- |
+| `APPLIRE_PASSWORD` | required as soon as other computers can reach Applire |
+| `APPLIRE_DATA` | folder for the database |
+| `APPLIRE_PROVIDER`, `APPLIRE_API_KEY`, `APPLIRE_MODEL`, `APPLIRE_BASE_URL` | fix the model instead of choosing it in the app |
+| `APPLIRE_HOST`, `APPLIRE_PORT` | address and port, normally `127.0.0.1` and `8484` |
+
+**Backup:** stop Applire and copy the data folder. Applire prints where it is when it starts. With Docker:
+
+```bash
+docker compose stop && docker compose cp applire:/data ./backup && docker compose start
+```
+
+## Taking part
+
+[How Applire is built](docs/ARCHITECTURE.md), [how to contribute](CONTRIBUTING.md). Licence: [AGPL-3.0](LICENSE).

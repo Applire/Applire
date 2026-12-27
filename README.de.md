@@ -1,0 +1,89 @@
+# Applire
+
+[English](README.md)
+
+**Bewerbungen, die auch im Gespräch halten.** Du gibst Applire deine alten Lebensläufe und eine Stellenanzeige. Applire fragt nach, was fehlt, und schreibt Lebenslauf und Anschreiben für genau diese Stelle. Jede Zeile hat einen Beleg.
+
+![Die Anzeige, markiert, daneben eine Frage](docs/images/de-talk.png)
+
+**Ein Profil statt fünf Versionen.** Leg alle Lebensläufe ab, die du hast, deutsch oder englisch, PDF, Word oder abfotografiert. Applire macht daraus ein Profil. Wo sie sich widersprechen, fragt es dich einmal.
+
+**Ein Gespräch statt einer Mängelliste.** Applire markiert in der Anzeige, was du schon belegst, und fragt nach dem Rest, eine Frage nach der anderen. Was du erzählst, bleibt für die nächste Bewerbung. Was du nicht kannst, sagst du mit einem Klick, und es taucht nirgends auf.
+
+**Nichts Erfundenes.** Klick auf eine Zeile, und du siehst, worauf sie beruht: den Satz aus deinem Lebenslauf oder deine eigene Antwort. Zeilen ohne Beleg schaffen es nicht aufs Papier.
+
+![Eine Zeile im Lebenslauf mit ihrem Beleg](docs/images/de-documents.png)
+
+**In den Farben der Firma.** Vier Vorlagen für Lebenslauf und Anschreiben, als PDF, Word oder Text. Applire liest das fertige PDF noch einmal so, wie es Bewerbungssoftware tut, und zeigt dir, was dort ankommt.
+
+## Loslegen
+
+Lade dieses Repository herunter und öffne darin ein Terminal.
+
+**Mit Docker:**
+
+```bash
+APPLIRE_PASSWORD='mindestens zehn Zeichen' docker compose up -d
+```
+
+**Ohne Docker** brauchst du [uv](https://docs.astral.sh/uv/) und [Node.js](https://nodejs.org) ab Version 22:
+
+```bash
+uv tool install .
+```
+
+```bash
+applire
+```
+
+Dann öffne <http://localhost:8484>. Mit „Erst mal ein Beispiel ansehen“ kannst du dich umsehen, bevor du etwas einrichtest.
+
+## Welche KI?
+
+Applire braucht ein Sprachmodell. Du wählst den Anbieter in der App und trägst dort deinen Schlüssel ein: OpenRouter, Anthropic, OpenAI, Mistral (EU), Requesty (EU), Ollama auf deinem eigenen Rechner oder jeder andere Dienst mit OpenAI-kompatibler Schnittstelle.
+
+Gemessen im Dezember 2026 mit drei erfundenen Personen ([so geht das](bench/README.md)). Die Kosten gelten für eine ganze Bewerbung, vom Einlesen der Lebensläufe bis zum Anschreiben:
+
+| Modell | Kosten | Eindruck |
+| --- | --- | --- |
+| Claude Sonnet 5.6 | 0,35 bis 0,50 $ | die besten Texte, in den letzten drei Läufen nichts Erfundenes gefunden |
+| GPT-6.1 Terra | 0,08 bis 0,13 $ | knapp dahinter |
+| Claude Haiku 5.5 | 0,03 bis 0,05 $ | erstaunlich nah dran, lies das Ergebnis etwas genauer |
+| Mistral Large 4 | rund 0,25 $ | gute Unterlagen, brauchte über OpenRouter aber mehrere Minuten pro Schritt |
+
+Modelle auf dem eigenen Rechner haben wir nicht gemessen. Rechne bei kleinen mit schwächeren Texten. Die Belegprüfung gilt für alle Modelle gleich. Ob eine Zeile auch richtig *gemeint* ist, kannst am Ende nur du sagen: Lies alles, bevor du es verschickst.
+
+## Deine Daten
+
+Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleibt alles bei dir. Keine Statistik, keine Update-Abfrage. Mehr dazu in [SECURITY.md](SECURITY.md).
+
+PDF- und Word-Dateien tragen in ihren Metadaten den Hinweis, dass KI beim Schreiben geholfen hat. So verlangt es Artikel 50 der EU-KI-Verordnung von Programmen wie diesem. Auf der Seite selbst steht nichts.
+
+## Auf einem Server
+
+Die Docker-Variante lauscht nur auf dem eigenen Rechner. Stell einen Reverse Proxy mit HTTPS davor, zum Beispiel Caddy:
+
+```
+bewerbung.example.org {
+    reverse_proxy 127.0.0.1:8484
+}
+```
+
+Es gibt ein Passwort für alle. Wer es kennt, sieht alle Profile. Das passt für dich, für eine Familie oder eine kleine Beratungsstelle, nicht für Fremde.
+
+| Variable | Wofür |
+| --- | --- |
+| `APPLIRE_PASSWORD` | Pflicht, sobald Applire von anderen Rechnern erreichbar ist |
+| `APPLIRE_DATA` | Ordner für die Datenbank |
+| `APPLIRE_PROVIDER`, `APPLIRE_API_KEY`, `APPLIRE_MODEL`, `APPLIRE_BASE_URL` | legen das Modell fest, statt es in der App zu wählen |
+| `APPLIRE_HOST`, `APPLIRE_PORT` | Adresse und Port, normalerweise `127.0.0.1` und `8484` |
+
+**Sicherung:** Halte Applire an und kopiere den Datenordner. Applire nennt ihn dir beim Start. Mit Docker:
+
+```bash
+docker compose stop && docker compose cp applire:/data ./sicherung && docker compose start
+```
+
+## Mitmachen
+
+[So ist Applire gebaut](docs/ARCHITECTURE.md), [so machst du mit](CONTRIBUTING.md). Lizenz: [AGPL-3.0](LICENSE).

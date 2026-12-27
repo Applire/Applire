@@ -125,8 +125,12 @@ def period(start: str, end: str, language: str) -> str:
 # --- Content --------------------------------------------------------------------------------------
 
 
+# A number stays with its unit: no line ends in "83" with the next one starting in "%".
+_UNIT = re.compile(r"(?<=\d) (?=[%€$£]|(?:Mio|Mrd|Tsd|Millionen|Uhr|km|kg)\b)")
+
+
 def _line(line: Line) -> dict[str, str]:
-    return {"id": line.id, "text": line.text}
+    return {"id": line.id, "text": _UNIT.sub("\u00a0", line.text)}
 
 
 def _contact(profile: Profile, language: str, with_birth: bool) -> list[dict[str, str]]:

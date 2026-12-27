@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "applire"
-description = "Bewerbungen, die stimmen: aus deinen Lebensläufen und einer Stellenanzeige werden Lebenslauf und Anschreiben, jeder Satz belegt."
+description = "Applications that hold up in the interview: your old CVs and a job ad become a tailored CV and letter, and every line has its evidence."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE", "applire/render/fonts/LICENSE-*"]
@@ -39,12 +39,14 @@ dev = ["pytest>=8", "pytest-asyncio>=1", "ruff>=0.14", "pyright>=1.1"]
 [tool.hatch.version]
 path = "applire/__init__.py"
 
+[tool.hatch.build.hooks.custom]
+
 [tool.hatch.build.targets.wheel]
 packages = ["applire"]
 artifacts = ["applire/static/**"]
 
 [tool.hatch.build.targets.sdist]
-include = ["applire", "README.md", "LICENSE"]
+include = ["applire", "web", "hatch_build.py", "README.md", "LICENSE"]
 artifacts = ["applire/static/**"]
 
 [tool.ruff]

@@ -16,13 +16,11 @@ _XMP = """<?xpacket begin="\ufeff" id="W5M0MpCehiHzreSzNTczkc9d"?>
 <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about=""
  xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:xmp="http://ns.adobe.com/xap/1.0/"
- xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/"
- xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02/"
+{ua_ns} xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02/"
  xmlns:applireAI="https://applire.de/ns/ai-provenance/1.0/">
 <dc:title><rdf:Alt><rdf:li xml:lang="x-default">{title}</rdf:li></rdf:Alt></dc:title>
 <xmp:CreatorTool>Applire {version}</xmp:CreatorTool>
-<pdfuaid:part>1</pdfuaid:part>
-<Iptc4xmpExt:DigitalSourceType>http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia</Iptc4xmpExt:DigitalSourceType>
+{ua}<Iptc4xmpExt:DigitalSourceType>http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia</Iptc4xmpExt:DigitalSourceType>
 <applireAI:aiGenerated>true</applireAI:aiGenerated>
 <applireAI:generator>Applire</applireAI:generator>
 <applireAI:generatorVersion>{version}</applireAI:generatorVersion>
@@ -39,8 +37,18 @@ def label(pdf: bytes) -> bytes:
     for char, entity in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;")):
         title = title.replace(char, entity)
     at = datetime.now(UTC).isoformat(timespec="seconds")
+    before = writer.root_object.get("/Metadata")
+    accessible = before is not None and b"pdfuaid" in before.get_object().get_data()
     packet = DecodedStreamObject()
-    packet.set_data(_XMP.format(title=title, version=__version__, at=at).encode())
+    packet.set_data(
+        _XMP.format(
+            title=title,
+            version=__version__,
+            at=at,
+            ua_ns=' xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/"\n' if accessible else "",
+            ua="<pdfuaid:part>1</pdfuaid:part>\n" if accessible else "",
+        ).encode()
+    )
     packet.update(
         {NameObject("/Type"): NameObject("/Metadata"), NameObject("/Subtype"): NameObject("/XML")}
     )

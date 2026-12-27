@@ -1,0 +1,17 @@
+# Security
+
+Please report vulnerabilities to **kontakt@applire.de**, not in a public issue. Say what happens, how to reproduce it and what it could lead to. You get an answer within 48 hours, and we aim for a fix within 14 days if it is critical. Fixes go into the latest release only.
+
+## What protects a CV here
+
+**Who can reach it.** Without a password Applire answers only on the computer it runs on: it refuses to listen on any other address, and refuses requests that arrive under a foreign host name (DNS rebinding). With `APPLIRE_PASSWORD` it can be a server. Then everyone who knows the password sees every profile on it: it is meant for a person, a couple or a small counselling office, not for strangers. Put HTTPS in front of it.
+
+**What other websites can do.** Nothing: state-changing requests from other origins are refused, the session cookie is `HttpOnly` and `SameSite`, and the content security policy allows no foreign scripts, fonts or images.
+
+**What leaves the computer.** The text of your files, your answers and the job ad go to the model provider you chose, and nowhere else. With Ollama nothing leaves at all. When you paste a link, Applire fetches that page. No telemetry, no update check.
+
+**What is stored.** One SQLite file in the data folder, and your API key in it, both readable for your user account. They are not encrypted, so use disk encryption as for any other private file. Deleting a profile deletes its files, applications and documents.
+
+**Links to job ads.** Only public addresses on the usual ports are fetched, and every redirect is checked again. The name is looked up once for the check and once for the request, so someone who controls a domain could in theory answer differently the second time. The page would be shown to you, not to them.
+
+**Instructions hidden in a job ad.** An ad is a stranger's text. It is marked as such in every prompt, but no marking prevents a model from being talked into odd prose. What limits the damage: the model has no tools, no network and no access to other profiles, its replies are parsed into fixed shapes, and claims it cannot back with your own words do not reach the paper.

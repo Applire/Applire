@@ -11,7 +11,7 @@ RUN npm run build
 FROM python:3.13-slim AS wheel
 WORKDIR /src
 RUN pip install --no-cache-dir build
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml hatch_build.py README.md LICENSE ./
 COPY applire/ applire/
 COPY --from=web /src/applire/static applire/static
 RUN python -m build --wheel --outdir /dist

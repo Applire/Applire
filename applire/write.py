@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .check import Remark, Statement, Yardstick, examine, repeated, unknown_terms
+from .check import Remark, Statement, Yardstick, bare, examine, mentions, repeated, unknown_terms
 from .llm import LLM, Call
 from .models import (
     CV,
@@ -445,9 +445,11 @@ def outline(doc: Doc, profile: Profile | None = None) -> str:
             f"## [{s.station} title] {s.title}{titles}, {names.get(s.station, '')}\n"
             + "\n".join(map(show, s.lines))
         )
+    known = {i: fact.text for i, (fact, _) in facts.items()}
+    known |= {s.id: s.name for s in profile.skills} if profile else {}
     for group in doc.skills:
         text = f"[{group.id} skills] {group.label}: {', '.join(group.items)}"
-        cited = [f"\n      {i}: {facts[i][0].text}" for i in group.facts if i in facts]
+        cited = [f"\n      {i}: {known[i]}" for i in group.facts if i in known]
         parts.append(text + "".join(cited))
     return "\n\n".join(parts)
 
@@ -534,12 +536,36 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
     lines = lines_of(doc)
     if isinstance(doc, CV):
         remarks += repeated([(x.id, x.text) for x in lines[2:]])
+        row = doc.skills[-1].id if doc.skills else doc.summary.id
+        remarks += [
+            Remark(row, f"the ad asks for “{word}”, the record has it, this page does not say so")
+            for word in _unsaid(doc, brief)
+        ]
     else:
         remarks += _letter_remarks(doc, brief)
     dashes = [x.id for x in lines if re.search(r"\s[–—]\s", x.text)]
     remarks += [Remark(i, "another dash; restructure the sentence") for i in dashes[1:]]
     mine = {x.id for x in lines if x.by == "user"}
     return [r for r in remarks if r.line not in mine]
+
+
+def _unsaid(doc: CV, brief: Brief) -> list[str]:
+    """Keywords of the ad that the record can back and the page forgot."""
+    page = bare(" ".join([outline(doc), *(s.title for s in doc.stations)]))
+    record = bare(shown_text(brief.profile))
+    wanted = dict.fromkeys(k for r in brief.job.requirements for k in r.keywords)
+    return [k for k in wanted if bare(k) and bare(k) in record and not mentions(page, k)]
+
+
+def _name_skills(doc: CV, brief: Brief) -> None:
+    """A tool the ad asks for and the person has must not be missing because a model forgot it."""
+    ruled_out = bare(" ".join(x.text for x in brief.profile.limits))
+    for word in _unsaid(doc, brief):
+        for skill in brief.profile.skills:
+            if doc.skills and bare(word) in bare(skill.name) and bare(word) not in ruled_out:
+                doc.skills[-1].items.append(skill.name)
+                doc.skills[-1].facts.append(skill.id)
+                break
 
 
 def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
@@ -572,6 +598,8 @@ async def _finish[D: Doc](llm: LLM, brief: Brief, doc: D) -> D:
         remarks = [r for r in review(doc, brief) if r.hard]
         if not remarks:
             break
+    if isinstance(doc, CV):
+        _name_skills(doc, brief)
     return settle(doc, brief)
 
 

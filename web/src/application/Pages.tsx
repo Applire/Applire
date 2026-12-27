@@ -128,8 +128,15 @@ function LineEditor({ box, line, onTry, onSave, onMove, onRephrase, onClose }: {
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
-    const space = window.innerHeight - element.getBoundingClientRect().bottom;
-    if (space < 0 && box.y > 0.3) setAbove(true);
+    if (getComputedStyle(element).position === "fixed") return; // on a phone it has its own place
+    // The dock floats over the page. The evidence is the point of this, so it must not hide there.
+    const floor = document.querySelector(".dock")?.getBoundingClientRect().top ?? window.innerHeight;
+    const { top, bottom } = element.getBoundingClientRect();
+    const hidden = bottom + 16 - floor;
+    if (hidden <= 0) return;
+    const left = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+    if (left >= hidden && top - hidden > 160) window.scrollBy({ top: hidden, behavior: "smooth" });
+    else if (box.y > 0.3) setAbove(true);
   }, [box.y]);
   useEffect(() => {
     if (text === line.text) return;

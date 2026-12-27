@@ -27,16 +27,16 @@
 /* Two places to be: on the ground, and on paper. Everything below takes its colours from here. */
 :root {
   --fg: #fff; --soft: #cbd4ff; --line: #4358c4; --edge: #8c9be6; --hover: rgb(255 255 255 / 0.1);
-  --act: var(--marker); --on-act: var(--deep); --act-up: #ffeb8a; --link: #fff; --bad-fg: #ffc2bd;
+  --act: var(--marker); --on-act: var(--deep); --act-up: #ffeb8a; --link: #fff; --bad-fg: #ffc2bd; --off: #3d51b5; --on-off: #b9c3f2;
 }
 .paper-ink {
   --fg: var(--deep); --soft: #4d567a; --line: #d5daec; --edge: #a9b3d9; --hover: #eef1fb;
-  --act: var(--blue); --on-act: #fff; --act-up: #182a83; --link: var(--blue); --bad-fg: var(--bad);
+  --act: var(--blue); --on-act: #fff; --act-up: #182a83; --link: var(--blue); --bad-fg: var(--bad); --off: #9aa3d3; --on-off: #fff;
   color: var(--fg); background: var(--white);
 }
 .deep-ink {
   --fg: #fff; --soft: #cbd4ff; --line: #3a4684; --edge: #5566be; --hover: rgb(255 255 255 / 0.12);
-  --act: var(--marker); --on-act: var(--deep); --act-up: #ffeb8a; --link: #fff; --bad-fg: #ffc2bd;
+  --act: var(--marker); --on-act: var(--deep); --act-up: #ffeb8a; --link: #fff; --bad-fg: #ffc2bd; --off: #3a4274; --on-off: #a9b2de;
   color: var(--fg); background: var(--deep);
 }
 
@@ -80,6 +80,7 @@ a { color: var(--link); text-underline-offset: 0.28em; }
 .button:hover { background: var(--act-up); }
 .button:active { transform: translateY(1px); }
 .button:disabled { opacity: 0.45; cursor: default; background: var(--act); }
+.button:not(.quiet, .bare):disabled { opacity: 1; background: var(--off, var(--act)); color: var(--on-off, var(--on-act)); }
 .button.big { min-height: 3.5rem; padding-inline: 1.9rem; font-size: 1.15rem; }
 .button.small { min-height: 2.75rem; padding: 0.3rem 1.15rem; font-size: 1rem; }
 .button.quiet { background: none; color: var(--fg); box-shadow: inset 0 0 0 2px var(--edge); font-weight: 650; }

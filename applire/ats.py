@@ -4,12 +4,13 @@
 
 from __future__ import annotations
 
-import re
 from typing import Literal
 
 import pypdfium2 as pdfium
 from pydantic import BaseModel
 
+from .check import bare as _bare
+from .check import mentions
 from .models import CV, Job, Letter, Profile
 from .record import shown_text
 from .write import lines_of
@@ -38,15 +39,6 @@ def text_of(pdf: bytes) -> str:
         document.close()
 
 
-def _bare(text: str) -> str:
-    """Without spaces, hyphens and case, so that a word broken at a line end still counts."""
-    return re.sub(r"[\W_]+", "", text.replace("\ufffe", "").casefold())
-
-
-def _stem(word: str) -> str:
-    return _bare(word)[: max(5, len(_bare(word)) - 2)]
-
-
 def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
     bare = _bare(text_of(pdf))
     problems = [
@@ -70,8 +62,9 @@ def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
         for word in requirement.keywords:
             key = _bare(word)
             if key and key not in terms:
-                found = key in bare or all(_stem(w) in bare for w in word.split() if len(w) > 2)
-                state: Standing = "found" if found else "could" if key in record else "lacking"
+                state: Standing = (
+                    "found" if mentions(bare, word) else "could" if key in record else "lacking"
+                )
                 terms[key] = Term(word=word, state=state)
     skills = doc.skills if isinstance(doc, CV) else []
     own = sum(x.by == "user" for x in [*lines_of(doc), *skills])
