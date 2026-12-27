@@ -77,7 +77,8 @@ ABSORB = {
 }  # fmt: skip
 
 JOB = {
-    "title": "Teamleitung Kundenservice", "company": "Lichtblau Energie eG", "company_address": "",
+    "ad": [{"first": 1, "last": 999}],
+    "title": "Teamleitung Kundenservice", "company": "Lichtblau Energie eG", "client": "", "company_address": "",
     "website": "", "location": "Münster", "language": "de", "formal": False, "reference": "LB-7",
     "contact": {"name": "Lars Overbeck", "salutation": "Herr", "email": ""},
     "essence": "Leads the service team.",

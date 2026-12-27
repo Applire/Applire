@@ -149,7 +149,7 @@ export interface Application {
   id: string;
   person: string;
   status: Status;
-  job: { title: string; company: string; location: string; essence: string; requirements: Requirement[] };
+  job: { title: string; company: string; client: string; location: string; essence: string; requirements: Requirement[] };
   job_text: string;
   url: string;
   lang: "de" | "en";
@@ -200,6 +200,7 @@ export interface TaskView {
   error: string;
   detail: string;
   live: {
+    ad?: string;
     files?: string[];
     unreadable?: { name: string; code: string }[];
     stations?: { title: string; organisation: string; facts: number }[];

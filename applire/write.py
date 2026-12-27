@@ -363,6 +363,13 @@ async def write_letter(
     contact = brief.job.contact
     if contact.name:
         address += f" The contact is {contact.salutation} {contact.name}."
+    if brief.job.client:
+        yours = "„Ihr Mandant“ oder „Ihr Kunde“" if de else "“your client”"
+        address += (
+            f" **This letter goes to a recruiter.** {brief.job.company} fills the job for someone"
+            f" else: {brief.job.client}. Write to the recruiter about their client ({yours}), and"
+            f" never as if the person wanted to work at {brief.job.company}."
+        )
     out = await llm.ask(
         Call(
             task="letter",
@@ -601,7 +608,8 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
         )
     name = re.sub(r"\b(GmbH|AG|SE|KGaA|Ltd|Inc|KG|e\.V\.|& Co\.?)(?=\W|$)", "", brief.job.company)
     core = next((w for w in re.findall(r"[\w-]{3,}", name)), "")
-    if core and core.casefold() not in text.casefold() and letter.paragraphs:
+    known = core and not brief.job.client  # a recruiter need not be named
+    if known and core.casefold() not in text.casefold() and letter.paragraphs:
         remarks.append(Remark(letter.paragraphs[0].id, f"never names the company ({core})"))
     return remarks
 

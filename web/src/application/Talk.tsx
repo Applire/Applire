@@ -61,7 +61,7 @@ export function Talk({ app, task, setApp, reload, onWrite }: Props) {
 
   return (
     <main className="talk">
-      <Ad app={app} asked={current?.requirements ?? []} onAsk={setAt} />
+      <Ad app={task?.live.ad ? { ...app, job_text: task.live.ad } : app} asked={current?.requirements ?? []} onAsk={setAt} />
       <div className="side">
         {preparing && !ready ? (
           <Preparing task={task} />

@@ -89,6 +89,10 @@ def _postings(node: Any) -> list[dict[str, Any]]:
     return _postings(node.get("@graph", []))
 
 
+# The rest of the page is told apart by reading it, see `job.cut`.
+_FURNITURE = re.compile(r"(?is)<(nav|footer|dialog|select)\b.*?</\1>")
+
+
 def ad_from_html(page: str) -> str:
     """The ad's text. Job boards describe it for search engines, which is the cleanest copy."""
     for block in re.findall(r"(?is)<script[^>]+application/ld\+json[^>]*>(.*?)</script>", page):
@@ -117,7 +121,9 @@ def ad_from_html(page: str) -> str:
             text = tidy("\n".join(lines))
             if len(text) > 400:
                 return text
-    text = html_to_text(page)
+    text = html_to_text(_FURNITURE.sub(" ", page))
+    if len(text) < 400:
+        text = html_to_text(page)
     if len(text) < 400:
         raise Unreachable("no_text")
     return text[:60_000]
