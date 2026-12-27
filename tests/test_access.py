@@ -5,13 +5,15 @@
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 
 import pytest
 
 from applire.api import create_app
 from applire.config import Config
+from applire.llm import LLMError
 
-from .conftest import Client
+from .conftest import Client, Script
 
 PASSWORD = "ein langes Passwort"
 
@@ -89,7 +91,7 @@ def test_every_answer_is_guarded(client: Client) -> None:
     assert headers["x-content-type-options"] == "nosniff"
 
 
-def test_keys_never_leave_the_server(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_keys_never_leave_the_server(tmp_path: Path, llm: Script) -> None:
     client = Client(create_app(Config(tmp_path)))
     client.ok(
         "PUT", "/llm", json={"provider": "openai", "key": "sk-secret", "model": "m", "base_url": ""}
@@ -105,3 +107,23 @@ def test_keys_never_leave_the_server(tmp_path) -> None:  # type: ignore[no-untyp
         json={"provider": "custom", "key": "", "model": "n", "base_url": "https://evil.example"},
     )
     assert applire.llm_settings()["key"] == ""
+
+
+def test_a_model_that_cannot_write_is_not_accepted(tmp_path: Path, llm: Script) -> None:
+    client = Client(create_app(Config(tmp_path)))
+    choice = {
+        "provider": "requesty",
+        "key": "k",
+        "model": "azure/decision-1@francecentral",
+        "base_url": "",
+    }
+    before = client.app.state.applire.llm_settings()  # type: ignore[attr-defined]
+    for reply, code in (
+        ({"sentence": "1"}, "unfit"), (LLMError("invalid"), "unfit"), (LLMError("rejected"), "unfit"),
+        (LLMError("key"), "key"),
+    ):  # fmt: skip
+        llm.replies["try"] = reply
+        answer = client.put("/api/llm", json=choice)
+        assert answer.status_code >= 400
+        assert code in answer.text
+        assert client.app.state.applire.llm_settings() == before  # type: ignore[attr-defined]

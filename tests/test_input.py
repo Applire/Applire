@@ -159,8 +159,60 @@ def test_the_schema_is_strict() -> None:
     assert "default" not in schema["properties"]["text"]
 
 
-def test_suggestions_come_from_what_the_provider_offers() -> None:
-    offered = ["claude-sonnet-5-5", "claude-sonnet-5-6", "claude-haiku-5-5"]
-    assert suggest_model("anthropic", offered) == "claude-sonnet-5-6"
-    assert suggest_model("anthropic", []) == ""
-    assert suggest_model("ollama", ["llama9:8b"]) == "llama9:8b"
+@pytest.mark.parametrize(
+    ("provider", "offered", "suggested"),
+    [
+        (
+            "anthropic",
+            ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6"],
+            "claude-sonnet-5-6",
+        ),
+        (
+            "anthropic",
+            ["claude-opus-5-6", "claude-sonnet-5-20260901", "claude-sonnet-5-5"],
+            "claude-sonnet-5-5",
+        ),
+        (
+            "openrouter",
+            ["anthropic/claude-sonnet-5.6", "anthropic/claude-sonnet-5.6:thinking"],
+            "anthropic/claude-sonnet-5.6",
+        ),
+        (
+            "mistral",
+            ["mistral-large-2512", "mistral-large-latest", "mistral-small-latest"],
+            "mistral-large-latest",
+        ),
+        (
+            "requesty",
+            ["mistral/mistral-large-2512", "mistral/mistral-large-4-0"],
+            "mistral/mistral-large-4-0",
+        ),
+        # A gateway names the cloud and the region. Whoever picks an EU provider means the EU.
+        (
+            "requesty",
+            [
+                "anthropic/claude-sonnet-5-6",
+                "azure/decision-1@francecentral",
+                "bedrock/claude-sonnet-4-5-v2@eu-central-1",
+                "bedrock/claude-sonnet-5-5@eu-central-1",
+                "bedrock/claude-sonnet-5-6@us-east-1",
+                "bedrock/claude-sonnet-5-6@eu-west-2",
+            ],
+            "bedrock/claude-sonnet-5-5@eu-central-1",
+        ),
+        (
+            "requesty",
+            ["bedrock/claude-sonnet-5-5@eu-central-1", "claude-sonnet-5-5@eu"],
+            "claude-sonnet-5-5@eu",
+        ),
+        ("requesty", ["anthropic/claude-sonnet-5-6", "azure/mistral-large-4-0@eastus"], ""),
+        # Nothing we know: say nothing, instead of praising the first of the alphabet.
+        ("requesty", ["azure/decision-1@francecentral"], ""),
+        ("ollama", ["llama9:8b"], "llama9:8b"),
+        ("anthropic", [], ""),
+    ],
+)
+def test_suggestions_come_from_what_the_provider_offers(
+    provider: str, offered: list[str], suggested: str
+) -> None:
+    assert suggest_model(provider, offered) == suggested
