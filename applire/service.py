@@ -36,7 +36,7 @@ from .models import (
     Style,
     now,
 )
-from .prompts import prompt
+from .prompts import LANGUAGE_NAMES, prompt
 from .render import colour
 from .render.pdf import bind, label
 from .render.word import to_docx
@@ -65,6 +65,10 @@ class Refused(Exception):
 
 class Transcript(BaseModel):
     text: str
+
+
+class Greeting(BaseModel):
+    sentence: str
 
 
 class Applire:
@@ -121,6 +125,28 @@ class Applire:
         return connect(
             s["provider"], s.get("key", ""), s["model"], s.get("base_url", ""), self._log
         )
+
+    async def try_model(self, choice: dict[str, str]) -> None:
+        """Not every model on offer can write. Better to find out now than in the middle of a CV."""
+        llm = connect(
+            choice["provider"], choice["key"], choice["model"], choice["base_url"], self._log
+        )
+        call = Call(
+            task="try",
+            system="You help with job applications.",
+            user=f"Write one friendly sentence in {LANGUAGE_NAMES[self.ui]} that wishes good luck.",
+            schema=Greeting,
+            effort="low",
+            max_tokens=4000,
+        )
+        try:
+            sentence = (await llm.ask(call, Greeting)).sentence
+        except LLMError as error:
+            if error.code in ("invalid", "rejected", "length"):
+                raise LLMError("unfit", error.detail) from error
+            raise  # a wrong key or an empty account says nothing about the model
+        if len(sentence.split()) < 3:
+            raise LLMError("unfit", sentence)
 
     def _log(self, task: str, model: str, usage: Usage) -> None:
         self.store.log_usage(task, model, usage.tokens_in, usage.tokens_out, usage.cost)

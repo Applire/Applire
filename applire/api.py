@@ -249,8 +249,10 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
         return {"models": found, "suggested": suggest_model(body.provider, found)}
 
     @app.put("/api/llm")
-    def choose_model(body: ModelChoice) -> dict[str, bool]:
-        store.set_setting("llm", with_key(body).model_dump())
+    async def choose_model(body: ModelChoice) -> dict[str, bool]:
+        choice = with_key(body).model_dump()
+        await applire.try_model(choice)
+        store.set_setting("llm", choice)
         return {"ok": True}
 
     @app.post("/api/demo")

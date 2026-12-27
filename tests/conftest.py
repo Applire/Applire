@@ -113,6 +113,7 @@ class Script(LLM):
         self.replies: dict[str, Any] = {
             "absorb": ABSORB, "job": JOB, "match": MATCH, "answer": self.listen, "cv": self.cv,
             "letter": self.letter, "proof": {"corrections": []},
+            "try": {"sentence": "Viel Glück bei deiner Bewerbung!"},
             "revise": {"edits": [], "additions": [], "learned": "", "reply": "Nichts zu tun."},
         }  # fmt: skip
         self.calls: list[Call] = []

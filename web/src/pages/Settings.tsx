@@ -92,6 +92,7 @@ function ModelPicker({ onDone }: { onDone: () => void }) {
   const [choice, setChoice] = useState<State["llm"]>(state.llm);
   const [key, setKey] = useState("");
   const [models, setModels] = useState<string[]>([]);
+  const [suggested, setSuggested] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const provider = state.providers.find((p) => p.id === choice.provider);
@@ -117,6 +118,7 @@ function ModelPicker({ onDone }: { onDone: () => void }) {
     run(async () => {
       const found = await api.post<{ models: string[]; suggested: string }>("/models", { ...choice, key });
       setModels(found.models);
+      setSuggested(found.suggested);
       setChoice((c) => ({ ...c, model: found.models.includes(c.model) ? c.model : found.suggested }));
     });
   const save = () =>
@@ -177,8 +179,8 @@ function ModelPicker({ onDone }: { onDone: () => void }) {
           )}
           {models.length > 0 && (
             <label className="field">
-              <span>{t.setup.ready}</span>
-              <input className="input" list="models" value={choice.model} onChange={(e) => setChoice({ ...choice, model: e.target.value })} />
+              <span>{suggested && suggested === choice.model ? t.setup.ready : t.setup.choose}</span>
+              <input className="input" list="models" onFocus={(e) => e.target.select()} value={choice.model} onChange={(e) => setChoice({ ...choice, model: e.target.value })} />
               <datalist id="models">
                 {models.map((m) => (
                   <option key={m} value={m} />
@@ -189,7 +191,7 @@ function ModelPicker({ onDone }: { onDone: () => void }) {
           {!models.length && kept && <p className="small soft">{`${t.setup.model}: ${state.llm.model}`}</p>}
           {error && <p className="problem">{error}</p>}
           <div>
-            <button type="submit" className="button" disabled={busy || (provider.needs_key && !key && !kept)}>
+            <button type="submit" className="button" disabled={busy || (provider.needs_key && !key && !kept) || (models.length > 0 && !choice.model.trim())}>
               {models.length ? (state.configured ? t.app.save : t.setup.go) : t.setup.check}
             </button>
           </div>

@@ -24,67 +24,71 @@ class Provider:
     base_url: str
     needs_key: bool = True
     region: str = ""
-    preferred: tuple[str, ...] = ()  # patterns, best first, matched against the live model list
 
 
 PROVIDERS = {
     p.id: p
     for p in (
-        Provider(
-            "openrouter",
-            "OpenRouter",
-            "https://openrouter.ai/api/v1",
-            region="US",
-            preferred=(
-                r"^anthropic/claude-sonnet-[\d.]+$",
-                r"^anthropic/claude-opus-[\d.]+$",
-                r"^openai/gpt-[\d.]+-sol$",
-            ),
-        ),
-        Provider(
-            "anthropic",
-            "Anthropic",
-            "https://api.anthropic.com",
-            region="US",
-            preferred=(r"^claude-opus-[\d-]+$", r"^claude-sonnet-[\d-]+$"),
-        ),
-        Provider(
-            "openai",
-            "OpenAI",
-            "https://api.openai.com/v1",
-            region="US",
-            preferred=(r"^gpt-[\d.]+-sol$", r"^gpt-[\d.]+-terra$", r"^gpt-[\d.]+$"),
-        ),
-        Provider(
-            "mistral",
-            "Mistral",
-            "https://api.mistral.ai/v1",
-            region="EU",
-            preferred=(r"^mistral-large-latest$", r"^mistral-large", r"^mistral-medium-latest$"),
-        ),
-        Provider(
-            "requesty",
-            "Requesty",
-            "https://router.eu.requesty.ai/v1",
-            region="EU",
-            preferred=(r"claude-sonnet-[\d.-]+$", r"claude-opus-[\d.-]+$"),
-        ),
+        Provider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", region="US"),
+        Provider("anthropic", "Anthropic", "https://api.anthropic.com", region="US"),
+        Provider("openai", "OpenAI", "https://api.openai.com/v1", region="US"),
+        Provider("mistral", "Mistral", "https://api.mistral.ai/v1", region="EU"),
+        Provider("requesty", "Requesty", "https://router.eu.requesty.ai/v1", region="EU"),
         Provider("ollama", "Ollama", "http://localhost:11434/v1", needs_key=False, region="local"),
         Provider("custom", "OpenAI-kompatibel", "", needs_key=False),
     )
 }
 
 
-def _version(model_id: str) -> tuple[int, ...]:
-    return tuple(int(n) for n in re.findall(r"\d+", model_id))
+# Families that write well enough, best first, as measured with bench/run.py. Which version is the
+# newest is read from the provider's live list, so no release of Applire is needed for a new one.
+FAMILIES = (
+    r"claude-sonnet-[\d.-]+",
+    r"claude-opus-[\d.-]+",
+    r"gpt-[\d.]+-sol",
+    r"gpt-[\d.]+-terra",
+    r"mistral-large(-latest|-[\d.-]+)?",
+    r"claude-haiku-[\d.-]+",
+    r"mistral-medium(-latest|-[\d.-]+)?",
+)
+# London and Zurich carry "eu" in their names at some clouds, but are not in the EU.
+_EU_REGION = re.compile(
+    r"(?!eu-west-2|eu-central-2|europe-west2|europe-west6)"
+    r"(eu\b|europe|westeurope|northeurope|france|germany|sweden|italy|spain|poland|austria)"
+)
+
+
+def _in_eu(model_id: str) -> bool:
+    """Only what the name says for certain. Mistral itself is in the EU and names no region."""
+    name, _, region = model_id.partition("@")
+    if region:
+        return bool(_EU_REGION.match(region))
+    return name.rpartition("/")[0] in ("", "mistral")
+
+
+def _plain(model_id: str) -> str:
+    """bedrock/claude-sonnet-5-5-v2@eu-central-1 is claude-sonnet-5-5, whoever runs it and where."""
+    name = re.split(r"[@:]", model_id.rsplit("/", 1)[-1])[0]
+    return re.sub(r"-20\d{6}|-v\d+$", "", name)
+
+
+def _newness(model_id: str) -> tuple[bool, bool, tuple[int, ...]]:
+    """Some count versions and some write the month, and mistral-large-4-0 came after -2512."""
+    name = _plain(model_id)
+    numbers = tuple(int(n) for n in re.findall(r"\d+", name))
+    return name.endswith("latest"), all(n < 1000 for n in numbers), numbers
 
 
 def suggest_model(provider_id: str, models: list[str]) -> str:
-    """The newest model of the best family on offer. No model name is ever hard-coded."""
-    for pattern in PROVIDERS[provider_id].preferred:
-        if found := [m for m in models if re.search(pattern, m)]:
-            return max(found, key=_version)
-    return models[0] if models else ""
+    """The newest model of the best family on offer, or nothing: a guess is not a suggestion."""
+    if PROVIDERS[provider_id].region == "EU":
+        models = [m for m in models if _in_eu(m)]
+    for family in FAMILIES:
+        if found := [m for m in models if re.fullmatch(family, _plain(m))]:
+            # With @eu a gateway may pick any region in the EU, so one of them can fail.
+            return max(found, key=lambda m: (_newness(m), m.endswith("@eu"), -len(m)))
+    alone = len(models) == 1 and not PROVIDERS[provider_id].needs_key  # installed on purpose
+    return models[0] if alone else ""
 
 
 async def list_models(provider_id: str, api_key: str, base_url: str = "") -> list[str]:
