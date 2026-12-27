@@ -10,7 +10,16 @@ from pathlib import Path
 import pytest
 
 from applire import prompts
-from applire.check import Statement, Yardstick, cliches, examine, numbers, repeated, unknown_terms
+from applire.check import (
+    Statement,
+    Yardstick,
+    cliches,
+    examine,
+    mentions,
+    numbers,
+    repeated,
+    unknown_terms,
+)
 from applire.llm import Call
 from applire.models import (
     CV,
@@ -165,7 +174,7 @@ def test_a_letter_loses_only_the_sentence_that_does_not_hold() -> None:
         paragraphs=[Line(id="l3", text="Ich bearbeite rund 40 Reklamationen am Tag. Ich leite 250 Menschen.", facts=["f1"])],
     )  # fmt: skip
     assert (
-        settle(letter, brief()).paragraphs[0].text == "Ich bearbeite rund 40 Reklamationen am Tag."
+        settle(letter, brief()).paragraphs[0].text == "ich bearbeite rund 40 Reklamationen am Tag."
     )
 
 
@@ -175,6 +184,44 @@ def test_names_are_looked_up_one_by_one_and_as_words() -> None:
     assert unknown_terms("FMEA/GAMP erstellt", record) == ["FMEA/GAMP"]
     assert unknown_terms("PM für zwei Teams", record) == ["PM"]
     assert not unknown_terms("KI-Agenten entworfen", "Designed AI agents")
+
+
+@pytest.mark.parametrize(
+    ("text", "word", "there"),
+    [
+        ("EU Annex 11, 2022–2023", "Annex 22", False),
+        ("EU Annex 11", "Annex 11", True),
+        ("Fachexperten, der Prozess, Enterprise", "ERP", False),
+        ("SAP-ERP eingeführt", "ERP", True),
+        ("LLMs angebunden", "LLM", True),
+        ("Computersystem\ufffevalidierung", "Computersystemvalidierung", True),
+        ("eine SaaS\x02Lösung", "SaaS", True),
+        ("Testdurchführung koordiniert", "Tests", True),
+        ("agile Validierung", "agiler Validierung", True),
+        ("V-Modell-Validierung", "agiler Validierung", False),
+        ("GxP-Validierung von KI", "Validierung von KI", True),
+        ("Validierung von Software", "Validierung von KI", False),
+        ("Systemvalidierung", "Validierung", True),
+        ("Audits, Leitlinien zu Trainingsdaten", "Audit Trail", False),
+        (
+            "Application owner. " + "Etwas anderes hier. " * 5 + "Lifecycle",
+            "Application Lifecycle",
+            False,
+        ),
+        ("Spezifikation geschrieben", "Spezifikationen", True),
+    ],
+)
+def test_a_keyword_is_only_found_where_it_is(text: str, word: str, there: bool) -> None:
+    assert mentions(text, word) is there
+
+
+async def test_german_goes_on_in_lower_case_after_the_greeting() -> None:
+    for text in ("Bei Lichtblau möchte ich", "Lichtblau ist mir nah, denn ich möchte"):
+        llm = Script()
+        said = [{"text": f"{text} ein Team führen.", "facts": ["motivation"]}]
+        llm.replies["letter"] = lambda call, said=said: Script.letter(call) | {"paragraphs": said}
+        first = (await write_letter(llm, brief(), None)).paragraphs[0].text
+        assert first[0] == ("b" if text.startswith("Bei") else "L")
 
 
 async def test_a_letter_greets_and_closes_once() -> None:
@@ -198,7 +245,7 @@ async def test_the_name_is_not_signed_twice() -> None:
     ]
     llm.replies["letter"] = lambda call: Script.letter(call) | {"paragraphs": said}
     letter = await write_letter(llm, mine, None)
-    assert [p.text for p in letter.paragraphs] == [said[0]["text"]]
+    assert [p.text for p in letter.paragraphs] == ["bei Lichtblau möchte ich ein Team führen."]
     letter.paragraphs[-1].text += "\n\nMiriam Aksoy"
     assert "Aksoy" not in settle(letter, mine).paragraphs[-1].text
 

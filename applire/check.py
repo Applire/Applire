@@ -133,14 +133,32 @@ def bare(text: str) -> str:
     return re.sub(r"[\W_]+", "", text.replace("\ufffe", "").casefold())
 
 
-def _stem(word: str) -> str:
-    return bare(word)[: max(5, len(bare(word)) - 2)]
+def _found(word: str, words: set[str]) -> bool:
+    """Endings may differ, and a long word may be part of a compound. ERP and 22 are what they are."""
+    word = word.casefold()
+    if len(word) < 5 or not word.isalpha():
+        return not {word, word.removesuffix("s"), f"{word}s"}.isdisjoint(words)
+    stem = re.sub(r"(en|er|es|em|e|n|s)$", "", word)
+    return any(x.startswith(stem) or (len(stem) > 5 and stem in x) for x in words)
 
 
-def mentions(bare_text: str, word: str) -> bool:
-    """Is this keyword in there, give or take an ending?"""
-    long = [w for w in word.split() if len(w) > 2]
-    return bare(word) in bare_text or (bool(long) and all(_stem(w) in bare_text for w in long))
+def mentions(text: str, term: str) -> bool:
+    """Is this keyword in there, give or take an ending? Its words must stand close together."""
+    if len(bare(term)) > 7 and bare(term) in bare(text):
+        return True
+    parts = [w for w in re.findall(r"[^\W_]+", term) if w not in _SMALL]
+    size = len(parts) + 4 if len(parts) > 1 else 1
+    for joint in ("", " "):  # a line end may have split a word, or stand between two
+        words = re.findall(r"[^\W_]+", re.sub("[\x02\xad\ufffe]\\s*", joint, text).casefold())
+        if not parts or not all(_found(p, set(words)) for p in parts):
+            continue
+        windows = (set(words[i : i + size]) for i in range(len(words)))
+        if any(all(_found(p, w) for p in parts) for w in windows):
+            return True
+    return False
+
+
+_SMALL = {"und", "von", "für", "in", "der", "die", "das", "and", "of", "for", "the", "to", "with"}
 
 
 # The same thing in the other language, not a new claim.

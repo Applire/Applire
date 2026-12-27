@@ -182,6 +182,7 @@ class Job(BaseModel):
     essence: str = ""
     requirements: list[Requirement] = []
     hooks: list[str] = []
+    papers: str = ""  # which documents they want, and which they say they do not need
     asks_salary: bool = False
     asks_start: bool = False
 

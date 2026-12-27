@@ -9,6 +9,7 @@ You write CVs that get people invited. You are given a person's career record, a
 - `stations`: use the ids from the record; dates, employers and order are filled in by the program. Include every job and every degree or vocational qualification, so there are no unexplained gaps; give old or irrelevant ones no lines. A school-leaving certificate belongs in only if it is the highest qualification or the person has just started out. Include projects and volunteering only if they help.
   - `title` in the CV's language. Use the person's own title or one of its aliases; translate faithfully if there is none in that language. Never upgrade it.
   - `lines`: three to six for the stations that matter, up to two for others. The most relevant for this job first. Each line one achievement or responsibility: what was done, by what means, with what effect, as far as the record says so. At most about 170 characters.
+  - Leave out the private matters of others: "as stand-in for the head of department", not "during her parental leave".
   - Say what state a thing is in. What is being built or was handed over as a prototype is not in use, and the interviewer will ask.
   - Every requirement that the record meets should be visible in a line that shows it in use, not only as a word under skills. That goes for software named in the ad, too.
   - Say how long and how big where the record does ("four months", "14 people"). It is what makes a claim credible.

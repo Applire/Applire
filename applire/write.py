@@ -645,10 +645,10 @@ def _old_counts(claims: list[tuple[str, str, list[str]]], profile: Profile) -> l
 
 def _unsaid(doc: CV, brief: Brief) -> list[str]:
     """Keywords of the ad that the record can back and the page forgot."""
-    page = bare(" ".join([outline(doc), *(s.title for s in doc.stations)]))
-    record = bare(shown_text(brief.profile))
+    page = " ".join([outline(doc), *(s.title for s in doc.stations)])
+    record = shown_text(brief.profile)
     wanted = dict.fromkeys(k for r in brief.job.requirements for k in r.keywords)
-    return [k for k in wanted if bare(k) and bare(k) in record and not mentions(page, k)]
+    return [k for k in wanted if mentions(record, k) and not mentions(page, k)]
 
 
 def _name_skills(doc: CV, brief: Brief) -> None:
@@ -663,7 +663,7 @@ def _name_skills(doc: CV, brief: Brief) -> None:
 
 
 def _skill_called(word: str, profile: Profile) -> Skill | None:
-    return next((s for s in profile.skills if bare(word) in bare(s.name)), None)
+    return next((s for s in profile.skills if mentions(s.name, word)), None)
 
 
 def _row_for(doc: CV, word: str, profile: Profile) -> tuple[SkillGroup | None, bool]:
@@ -816,6 +816,7 @@ def settle[D: Doc](doc: D, brief: Brief) -> D:
     """Last line of defence, without a model: what is still unsupported says only the fact, or goes."""
     if isinstance(doc, Letter):
         _unsign(doc, brief.profile.contact.name)
+        _go_on(doc)
     hard = {r.line: r.text for r in review(doc, brief) if r.hard}
     fixed = {x.id for x in (lines_of(doc)[:2])}
     for line in lines_of(doc):
@@ -836,6 +837,21 @@ def settle[D: Doc](doc: D, brief: Brief) -> D:
             line.facts = [fact.id] if fact else []
     drop_empty(doc)
     return doc
+
+
+_OPENERS = re.compile(
+    r"(Als|Am|An|Auf|Aus|Bei|Beim|Da|Damit|Das|Dass|Dem|Den|Der|Die|Durch|Ein|Eine|Einen|Für|Heute|Ich|Im|In"
+    r"|Mein|Meine|Mit|Nach|Ob|Seit|Um|Unter|Von|Vor|Was|Weil|Wenn|Wer|Wie|Wir|Zu|Zum|Zur|Zurzeit|Zuletzt)\b"
+)
+
+
+def _go_on(letter: Letter) -> None:
+    """After "Guten Tag," German goes on in lower case. Only words that are never a noun."""
+    if letter.language != "de" or not letter.salutation.text.endswith(","):
+        return
+    for first in letter.paragraphs[:1]:
+        if first.by == "ai" and _OPENERS.match(first.text):
+            first.text = first.text[0].lower() + first.text[1:]
 
 
 def _unsign(letter: Letter, name: str) -> None:

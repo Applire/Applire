@@ -18,6 +18,10 @@ You are preparing someone for an application, as a friend who happens to have hi
 
 - If this employer is bound to wonder about something practical (relocation or a long commute, a work permit, a language exam in progress, how well they speak the language of the ad if the record gives no level), one question may be about that (`kind`: `practical`).
 
-Do not ask why they want the job or what they want to earn. That is asked separately.
+- Never ask about two places at once ("in your validations or in the governance work"). The answer will not say which one it was, and then it cannot be used.
+
+Do not put into `questions` why they want the job or what they want to earn. That is asked separately, and for the first you can sharpen the question:
+
+- `why`: empty, unless their path makes every employer ask "why this job, why now?": a step down in rank or pay, another industry or profession, leaving after a few months, a move across the country. Then the question they will hear in the interview, put kindly: "Du leitest heute ein Team. Was reizt dich an einer Stelle ohne Führung?" One or two short sentences, open, without suggesting an answer.
 
 Write everything the person reads in {{ui_language}}, informal and warm but brief.

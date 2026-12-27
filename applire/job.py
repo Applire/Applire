@@ -43,6 +43,7 @@ class JobOut(BaseModel):
     essence: str
     requirements: list[RequirementOut]
     hooks: list[str]
+    papers: str = ""
     asks_salary: bool
     asks_start: bool
 

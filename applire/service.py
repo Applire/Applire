@@ -424,7 +424,7 @@ class Applire:
                     self._rule_out(app, question)
                 return None
             question.state = "answered"
-            if question.kind not in ("gap", "detail"):
+            if question.kind in ("motivation", "terms"):
                 return None
             question.state = "working"
         return self._listen(app_id, question)

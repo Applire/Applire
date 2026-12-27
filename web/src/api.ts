@@ -149,7 +149,7 @@ export interface Application {
   id: string;
   person: string;
   status: Status;
-  job: { title: string; company: string; client: string; location: string; essence: string; requirements: Requirement[] };
+  job: { title: string; company: string; client: string; location: string; essence: string; papers: string; requirements: Requirement[] };
   job_text: string;
   url: string;
   lang: "de" | "en";

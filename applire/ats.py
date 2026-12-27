@@ -41,7 +41,8 @@ def text_of(pdf: bytes) -> str:
 
 
 def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
-    bare = _bare(text_of(pdf))
+    text = text_of(pdf)
+    bare = _bare(text)
     problems = [
         name
         for name, value in (
@@ -57,14 +58,18 @@ def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
     if isinstance(doc, CV):
         missing = [k for k in ("name", "email", "phone") if not getattr(profile.contact, k)]
         problems += [f"no_{k}" for k in missing]
-    record = _bare(shown_text(profile))
+    record = shown_text(profile)
     terms: dict[str, Term] = {}
     for requirement in job.requirements:
         for word in requirement.keywords:
             key = _bare(word)
             if key and key not in terms:
                 state: Standing = (
-                    "found" if mentions(bare, word) else "could" if key in record else "lacking"
+                    "found"
+                    if mentions(text, word)
+                    else "could"
+                    if mentions(record, word)
+                    else "lacking"
                 )
                 terms[key] = Term(word=word, state=state)
     skills = doc.skills if isinstance(doc, CV) else []

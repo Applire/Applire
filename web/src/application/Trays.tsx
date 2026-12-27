@@ -180,6 +180,7 @@ export function Check({ app, paper, act, onClose }: { app: Application; paper: P
           {report.other_language && ` ${t.docs.otherLanguage}`}
         </li>
       </ul>
+      {app.job.papers && <p className="small">{app.job.papers}</p>}
       {(["could", "lacking"] as const).map((state) => {
         const found = words(state);
         return found.length ? (

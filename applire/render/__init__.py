@@ -43,6 +43,7 @@ LABELS = {
         "born": "geb. am {date}",
         "born_in": "geb. am {date} in {place}",
         "now": "heute",
+        "ongoing": "laufend",
         "since": "seit {date}",
         "cv": "Lebenslauf",
         "letter": "Anschreiben",
@@ -60,6 +61,7 @@ LABELS = {
         "born": "born {date}",
         "born_in": "born {date} in {place}",
         "now": "present",
+        "ongoing": "ongoing",
         "since": "since {date}",
         "cv": "CV",
         "letter": "Cover letter",
@@ -117,7 +119,7 @@ def full_date(value: str) -> str:
 def period(start: str, end: str, language: str) -> str:
     labels = LABELS[language]
     if end == "now":
-        return f"{short_date(start)} – {labels['now']}" if start else labels["now"]
+        return f"{short_date(start)} – {labels['now']}" if start else labels["ongoing"]
     ends = [short_date(x) for x in (start, end) if x]
     return " – ".join(dict.fromkeys(ends))
 

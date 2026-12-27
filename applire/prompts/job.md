@@ -13,6 +13,7 @@ Return the ad's facts, and:
   - `must`: false if the ad calls it a plus, desirable, ideally.
   - `keywords`: up to four exact terms from the ad that an applicant tracking system would search for and that an applicant can have or not have: tools, standards, methods, qualifications, subject areas. A requirement about how someone has worked can have one as well, in the ad's words ("virtual team leadership"). No generic words, no alternatives of which one would do.
 - `hooks`: three to five concrete things about this job or company that could honestly attract someone, two to six words each, in {{ui_language}}. Specific to this ad ("Aufbau eines neuen Teams in Graz"), not general ("attractive employer").
+- `papers`: if the ad says which documents to send or which are not needed (cover letter, photo, certificates), that in one or two short sentences, in {{ui_language}}. Otherwise empty.
 - `language`: the language the application should be written in. `formal`: whether the company addresses people formally (German "Sie"); true if unclear.
 - `contact`: the person to address, only if named. `salutation` only if the ad makes it clear.
 - `website`: the company's own domain if it appears in the ad or if you are certain of it, never a job board.

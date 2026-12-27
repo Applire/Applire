@@ -18,7 +18,7 @@ from applire.llm import LLMError
 from applire.render.pdf import label
 from applire.store import Store
 
-from .conftest import AD_TEXT, CV_TEXT, JOB, Client, Script
+from .conftest import AD_TEXT, CV_TEXT, JOB, MATCH, Client, Script
 
 
 def pdf_text(data: bytes) -> str:
@@ -322,3 +322,32 @@ def test_the_cost_is_only_told_if_it_is_known(client: Client) -> None:
     assert store.usage()["cost"] == 0.5
     store.log_usage("cv", "m", 1, 1, None)
     assert store.usage()["cost"] is None
+
+
+def test_what_a_practical_answer_says_about_the_person_is_remembered(
+    client: Client, llm: Script
+) -> None:
+    ask = {
+        "kind": "practical",
+        "text": "Wie gut ist dein Deutsch?",
+        "requirements": [],
+        "starters": [],
+    }
+    why = "Du leitest heute ein Team. Was reizt dich an einer Stelle ohne?"
+    llm.replies["match"] = MATCH | {"questions": [ask], "why": why}
+    llm.replies["job"] = JOB | {"papers": "Ein Anschreiben ist nicht nötig."}
+    person, app = client.with_application()
+    view = client.ok("GET", f"/applications/{app}")
+    first, motivation = view["match"]["questions"]
+    assert motivation["text"] == why and view["job"]["papers"] == "Ein Anschreiben ist nicht nötig."
+
+    with client.app.state.applire.editing_person(person) as someone:  # type: ignore[attr-defined]
+        someone.profile.languages[0].level = ""
+    llm.replies["answer"] = {
+        "languages": [{"name": "Deutsch", "level": "C2"}],
+        "heard": "Du sprichst C2.",
+    }
+    said = {"question": first["id"], "text": "C2, jeden Tag"}
+    client.finish(client.ok("POST", f"/applications/{app}/answer", json=said)["task"])
+    assert client.ok("GET", f"/people/{person}")["profile"]["languages"][0]["level"] == "C2"
+    assert "C2" in client.ok("GET", f"/applications/{app}")["terms"], "the letter needs it, too"

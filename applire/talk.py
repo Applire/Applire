@@ -33,6 +33,7 @@ class MatchOut(BaseModel):
     verdicts: list[VerdictOut]
     summary: str
     questions: list[QuestionOut]
+    why: str = ""
 
 
 class AnswerOut(Patch):
@@ -104,7 +105,9 @@ async def assess(
         )
         for q in out.questions[:5]
     ]
-    questions.append(Question(id="", kind="motivation", text="", starters=job.hooks[:5]))
+    questions.append(
+        Question(id="", kind="motivation", text=out.why.strip(), starters=job.hooks[:5])
+    )
     if job.asks_salary or job.asks_start:
         questions.append(Question(id="", kind="terms", text=""))
     for number, question in enumerate(questions, start=1):

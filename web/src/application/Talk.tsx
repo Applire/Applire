@@ -95,6 +95,7 @@ export function Talk({ app, task, setApp, reload, onWrite }: Props) {
             )}
             {app.match.summary && past.length === 0 && <p className="soft">{app.match.summary}</p>}
             {past.length > 0 && <Past questions={past} onAgain={setAt} />}
+            {app.job.papers && <p className="soft">{app.job.papers}</p>}
           </>
         ) : (
           <Failed app={app} setApp={setApp} />
@@ -162,7 +163,7 @@ function Past({ questions, onAgain }: { questions: Question[]; onAgain: (id: str
   return (
     <ul className="heard">
       {questions.map((q) => {
-        const title = q.kind === "motivation" ? t.job.motivation : q.kind === "terms" ? t.job.terms : q.text;
+        const title = q.kind === "motivation" ? q.text || t.job.motivation : q.kind === "terms" ? t.job.terms : q.text;
         const line = {
           working: t.job.listening,
           skipped: t.job.skipped,
@@ -196,7 +197,7 @@ function Ask({ question, draft, onDraft, onAnswer }: {
   const input = useRef<HTMLTextAreaElement>(null);
   const personal = question.kind === "motivation" || question.kind === "terms";
   const [title, hint] = useMemo(() => {
-    if (question.kind === "motivation") return [t.job.motivation, t.job.motivationHint];
+    if (question.kind === "motivation") return [question.text || t.job.motivation, t.job.motivationHint];
     if (question.kind === "terms") return [t.job.terms, t.job.termsHint];
     return [question.text, t.job.answerHint];
   }, [question, t]);

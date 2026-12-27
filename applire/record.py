@@ -350,6 +350,9 @@ class _Reader:
         profile = self.profile
         languages = {_plain(x.name) for x in profile.languages} | self.removed
         for out in patch.languages:
+            for known in profile.languages:
+                if _plain(known.name) == _plain(out.name):
+                    known.level = known.level or out.level
             if _plain(out.name) not in languages:
                 languages.add(_plain(out.name))
                 profile.languages.append(
