@@ -206,11 +206,12 @@ function Desk({ person }: { person: PersonCard }) {
             aria-label={t.home.placeholder}
             placeholder={t.home.placeholder}
             value={text}
+            readOnly={busy} // what is typed now would be lost with the next page
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey || /^\s*(https?:\/\/|www\.)\S+\s*$/.test(text))) {
                 e.preventDefault();
-                submit();
+                if (!busy) submit();
               }
             }}
           />

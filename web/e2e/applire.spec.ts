@@ -99,6 +99,11 @@ test("a wish, a new look and a step back", async ({ page }) => {
 });
 
 test("typing is not lost when a follow-up arrives or another line is clicked", async ({ page }) => {
+  // A slow connection: nobody may type into a field that is about to disappear.
+  await page.route("**/applications", async (route) => {
+    await new Promise((done) => setTimeout(done, 700));
+    await route.continue();
+  });
   await page.goto("/");
   await page.getByRole("textbox").fill(AD);
   await page.getByRole("button", { name: "Anzeige lesen" }).click();
