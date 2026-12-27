@@ -16,6 +16,8 @@
 
 **In den Farben der Firma.** Vier Vorlagen für Lebenslauf und Anschreiben, als PDF, Word oder Text. Applire liest das fertige PDF noch einmal so, wie es Bewerbungssoftware tut, und zeigt dir, was dort ankommt.
 
+Applire ist noch eine Beta. Es gibt Version 0.48 und älter weiterhin auf dem Branch [`0.x`](https://github.com/Applire/Applire/tree/0.x). Wer sie nutzt, liest vor dem Wechsel die [Hinweise zum Umstieg](CHANGELOG.md).
+
 ## Loslegen
 
 Lade dieses Repository herunter und öffne darin ein Terminal.

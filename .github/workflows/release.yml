@@ -1,28 +1,40 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# A tag like v1.0.0 becomes a release with an installable package and a container image.
+# Publishing a GitHub release builds the container image and attaches what people download:
+# the installable package and a compose file that names exactly this image.
+#
+#   "pre-release" ticked    the image gets its version only
+#   "pre-release" unticked  the image is also :latest
 name: release
 
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [prereleased, released]
 
 permissions:
   contents: write
   packages: write
+
+env:
+  IMAGE: ghcr.io/applire/applire
+  TAG: ${{ github.event.release.tag_name }}
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - name: The tag and the program agree on the version
+        run: test "$TAG" = "v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' applire/__init__.py)"
       - uses: astral-sh/setup-uv@v7
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
       - run: npm ci && npm run build
         working-directory: web
       - run: uv build --wheel
+      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -32,14 +44,19 @@ jobs:
       - uses: docker/metadata-action@v5
         id: meta
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ env.IMAGE }}
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ github.event.action == 'released' }}
       - uses: docker/build-push-action@v6
         with:
           push: true
+          platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-      - run: gh release create "$GITHUB_REF_NAME" dist/*.whl --generate-notes --verify-tag
-        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Attach the package and a compose file for this very image
+        run: |
+          sed "s#^    build: \.\$#    image: $IMAGE:${TAG#v}#" docker-compose.yml > dist/docker-compose.yml
+          grep -q "image: $IMAGE:${TAG#v}" dist/docker-compose.yml
+          gh release upload "$TAG" dist/*.whl dist/docker-compose.yml --clobber

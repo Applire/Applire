@@ -16,6 +16,8 @@
 
 **In the company's colours.** Four templates for CV and letter, as PDF, Word or plain text. Applire reads the finished PDF back the way applicant tracking software does and shows you what arrives.
 
+Applire is still a beta. Version 0.48 and older remain available on the branch [`0.x`](https://github.com/Applire/Applire/tree/0.x). If you use it, read the [upgrade notes](CHANGELOG.md) before you switch.
+
 ## Getting started
 
 Download this repository and open a terminal in it.

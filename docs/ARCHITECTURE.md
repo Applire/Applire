@@ -47,7 +47,7 @@ The model streams. `on_partial` turns half a reply into half a document, which i
 - **Accounts.** One password for one household or office. People are profiles, not users.
 - **A match score.** 71 % says nothing anybody can act on. The marked ad does.
 - **A choice of twenty templates.** There are four. Each works for a CV and a letter, takes any company colour and is read correctly by parsers, which `ats.py` checks on the finished PDF.
-- **Migration from Applire 0.x.** Bring your CVs again. It takes a minute, and the old profiles had no evidence.
+- **Migration from versions before 0.50.** Bring your CVs again. It takes a minute, and the old profiles had no evidence.
 
 ## The label inside
 
