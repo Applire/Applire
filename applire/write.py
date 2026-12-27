@@ -597,11 +597,26 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
     rows = doc.skills if isinstance(doc, CV) else []
     claims = [(x.id, x.text, x.facts) for x in lines]
     claims += [(g.id, ", ".join(g.items), g.facts) for g in rows]
+    remarks += [
+        Remark(
+            x.id,
+            f"“{hit.group(0)}”: do the facts show that there are two, or could they be about the"
+            " same one? If in doubt, do not count",
+        )
+        for x in lines
+        if (hit := _ANOTHER.search(x.text))
+    ]
     remarks += _old_counts(claims, brief.profile)
     dashes = [x.id for x in lines if re.search(r"\s[–—]\s", x.text)]
     remarks += [Remark(i, "another dash; restructure the sentence") for i in dashes[1:]]
     mine = {x.id for x in lines if x.by == "user"}
     return [r for r in remarks if r.line not in mine]
+
+
+_ANOTHER = re.compile(
+    r"\b((weitere|zweite|andere)[nmrs]? (\w+[ -])?projekt\w*|(another|a second|a separate) (\w+ )?project)\b",
+    re.IGNORECASE,
+)
 
 
 def _old_counts(claims: list[tuple[str, str, list[str]]], profile: Profile) -> list[Remark]:

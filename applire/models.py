@@ -127,6 +127,7 @@ class Profile(BaseModel):
     limits: list[Limit] = []
     conflicts: list[Conflict] = []
     removed: list[Removed] = []
+    merged: dict[str, str] = {}  # facts that became part of another one; documents still cite them
     next_id: int = 1
 
     def new_id(self, prefix: str) -> str:
@@ -142,7 +143,7 @@ class Profile(BaseModel):
         found: dict[str, tuple[Fact, Station | None]] = {f.id: (f, None) for f in self.general}
         for station in self.stations:
             found.update({f.id: (f, station) for f in station.facts})
-        return found
+        return found | {old: found[new] for old, new in self.merged.items() if new in found}
 
     @property
     def is_empty(self) -> bool:

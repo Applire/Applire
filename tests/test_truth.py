@@ -174,6 +174,7 @@ def test_names_are_looked_up_one_by_one_and_as_words() -> None:
     assert not unknown_terms("FMEA/IQ/OQ/PQ erstellt, Berichte in Power BI", record)
     assert unknown_terms("FMEA/GAMP erstellt", record) == ["FMEA/GAMP"]
     assert unknown_terms("PM für zwei Teams", record) == ["PM"]
+    assert not unknown_terms("KI-Agenten entworfen", "Designed AI agents")
 
 
 async def test_a_letter_greets_and_closes_once() -> None:
@@ -200,6 +201,12 @@ async def test_the_name_is_not_signed_twice() -> None:
     assert [p.text for p in letter.paragraphs] == [said[0]["text"]]
     letter.paragraphs[-1].text += "\n\nMiriam Aksoy"
     assert "Aksoy" not in settle(letter, mine).paragraphs[-1].text
+
+
+def test_two_facts_are_not_counted_as_two_projects_without_a_look() -> None:
+    texts = ("Ein weiteres Projekt betreute ich", "In a separate AI project", "Projekte betreut")
+    said = [review(paper(t, ["f1"]), brief()) for t in texts]
+    assert [any("same one" in r.text for r in x) for x in said] == [True, True, False]
 
 
 def test_years_counted_in_an_old_cv_are_questioned() -> None:

@@ -143,11 +143,17 @@ def mentions(bare_text: str, word: str) -> bool:
     return bare(word) in bare_text or (bool(long) and all(_stem(w) in bare_text for w in long))
 
 
+# The same thing in the other language, not a new claim.
+_TRANSLATED = {"KI": "AI", "AI": "KI"}
+
+
 def unknown_terms(text: str, support: str) -> list[str]:
     """Names in a text that its support does not know. FMEA/IQ/OQ is three names, not one."""
 
     def known(name: str) -> bool:
-        return any(_contains(support, part) for part in {name, *name.split("-")})
+        parts = {name, *name.split("-")}
+        parts |= {_TRANSLATED[x] for x in parts if x in _TRANSLATED}
+        return any(_contains(support, part) for part in parts)
 
     return sorted(
         term

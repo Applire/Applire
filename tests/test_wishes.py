@@ -230,6 +230,19 @@ def test_one_thing_under_two_names_becomes_one(desk: Desk) -> None:
     assert {"f90", "f91"} <= {f.id for f in desk.record.station(job).facts}
 
 
+def test_uniting_two_facts_loses_neither_what_they_say_nor_who_cites_them(desk: Desk) -> None:
+    profile = desk.record
+    facts = profile.stations[0].facts
+    first, second, third = facts[:3]
+    second.text = first.text + "."
+    assert merge(profile, second.id, first.id) and ";" not in first.text
+    assert merge(profile, third.id, first.id)
+    assert third.text in first.text
+    for old in (second, third):
+        proof = profile.facts()[old.id][0]
+        assert proof is first, "a document that cites it must not lose its proof"
+
+
 def test_things_that_do_not_fit_together_stay_apart(desk: Desk) -> None:
     job, project = twice(desk)
     profile = desk.record

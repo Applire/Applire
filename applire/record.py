@@ -496,6 +496,12 @@ def _label(thing: Thing) -> str:
     return thing.text if isinstance(thing, Fact | Limit) else thing.name
 
 
+def _adds(text: str, known: str) -> bool:
+    """Does it say something the other one does not? Then it must not get lost with it."""
+    new, old = (set(re.findall(r"\w{4,}", x.casefold())) for x in (text, known))
+    return bool(numbers(text) - numbers(known)) or len(new - old) > 0.3 * len(new)
+
+
 def merge(profile: Profile, gone_id: str, kept_id: str) -> bool:
     """Two entries are one piece of work: what the first one knows moves to where the second is."""
     gone, kept = find(profile, gone_id), find(profile, kept_id)
@@ -511,7 +517,11 @@ def merge(profile: Profile, gone_id: str, kept_id: str) -> bool:
             kept.aliases = list(dict.fromkeys([*kept.aliases, gone.title]))
         gone.facts = []
     elif isinstance(gone, Fact) and isinstance(kept, Fact):
+        if _adds(gone.text, kept.text):
+            kept.text = f"{kept.text.rstrip('. ')}; {gone.text}"
         kept.evidence += [e for e in gone.evidence if e not in kept.evidence]
+        profile.merged = {k: kept.id if v == gone.id else v for k, v in profile.merged.items()}
+        profile.merged[gone.id] = kept.id
     elif isinstance(gone, Fact):
         remove(profile, gone_id, for_good=False)
         place.append(gone)
