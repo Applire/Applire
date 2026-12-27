@@ -1,0 +1,487 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The career record: reading new material into it, and keeping it honest.
+
+The model proposes a `Patch`. This module checks each proposed fact against the source it
+claims to come from before anything is stored.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from .check import numbers
+from .llm import LLM, Call
+from .models import (
+    Certificate,
+    Conflict,
+    ConflictOption,
+    Contact,
+    Evidence,
+    Fact,
+    LanguageSkill,
+    Limit,
+    Profile,
+    Skill,
+    Source,
+    Station,
+    StationKind,
+)
+from .prompts import LANGUAGE_NAMES, prompt
+
+# --- What the model returns -----------------------------------------------------------------
+
+
+class QuoteOut(BaseModel):
+    source: str
+    quote: str
+
+
+class FactOut(BaseModel):
+    ref: str = ""
+    text: str
+    evidence: list[QuoteOut] = []
+
+
+class StationOut(BaseModel):
+    ref: str
+    kind: StationKind
+    title: str
+    aliases: list[str] = []
+    organisation: str = ""
+    location: str = ""
+    start: str = ""
+    end: str = ""
+    context: str = ""
+    facts: list[FactOut] = []
+
+
+class AddedFactOut(FactOut):
+    station: str = ""
+
+
+class RefinedFactOut(BaseModel):
+    id: str
+    text: str
+    evidence: list[QuoteOut] = []
+
+
+class SkillOut(BaseModel):
+    ref: str = ""
+    name: str
+    group: str = ""
+    evidence: list[QuoteOut] = []
+
+
+class LanguageOut(BaseModel):
+    name: str
+    level: str = ""
+
+
+class CertificateOut(BaseModel):
+    name: str
+    issuer: str = ""
+    date: str = ""
+
+
+class ConflictOut(BaseModel):
+    target: str
+    field: Literal["start", "end", "title", "organisation", "location", "text", "level", "date"]
+    question: str
+    options: list[QuoteValue]
+
+
+class QuoteValue(BaseModel):
+    value: str
+    source: str = ""
+
+
+class Patch(BaseModel):
+    contact: Contact = Contact()
+    new_stations: list[StationOut] = []
+    added_facts: list[AddedFactOut] = []
+    refined_facts: list[RefinedFactOut] = []
+    skills: list[SkillOut] = []
+    languages: list[LanguageOut] = []
+    certificates: list[CertificateOut] = []
+    limits: list[str] = []
+    conflicts: list[ConflictOut] = []
+
+
+ConflictOut.model_rebuild()
+Patch.model_rebuild()
+
+
+# --- Telling the model what we know -----------------------------------------------------------
+
+
+def _facts_text(facts: Iterable[Fact]) -> str:
+    return "\n".join(f"  {fact.id}: {fact.text}" for fact in facts)
+
+
+def record_text(profile: Profile) -> str:
+    """The whole record as compact text. Every prompt sees people through this one view."""
+    if profile.is_empty:
+        return "(empty)"
+    parts = [f"Name: {profile.contact.name or '?'}; lives in: {profile.contact.city or '?'}"]
+    for s in in_order(profile.stations):
+        head = " | ".join(
+            x
+            for x in (
+                s.kind,
+                s.title + (f" (also: {'; '.join(s.aliases)})" if s.aliases else ""),
+                ", ".join(x for x in (s.organisation, s.location) if x),
+                " to ".join(x for x in (s.start, s.end) if x),
+            )
+            if x
+        )
+        context = f"\n  context: {s.context}" if s.context else ""
+        parts.append(f"{s.id} | {head}{context}\n{_facts_text(s.facts)}".rstrip())
+    if profile.general:
+        parts.append("general facts\n" + _facts_text(profile.general))
+    if profile.skills:
+        parts.append(
+            "skills named in the CVs\n"
+            + "\n".join(f"  {s.id}: {s.name} ({s.group})" for s in profile.skills)
+        )
+    if profile.languages:
+        parts.append(
+            "languages\n" + "\n".join(f"  {x.id}: {x.name}, {x.level}" for x in profile.languages)
+        )
+    if profile.certificates:
+        parts.append(
+            "certificates\n"
+            + "\n".join(f"  {c.id}: {c.name}, {c.issuer}, {c.date}" for c in profile.certificates)
+        )
+    if profile.limits:
+        parts.append(
+            "ruled out by the person (never claim)\n"
+            + "\n".join(f"  - {limit.text}" for limit in profile.limits)
+        )
+    return "\n\n".join(parts)
+
+
+def in_order(stations: Iterable[Station]) -> list[Station]:
+    """Latest first, ongoing before ended."""
+
+    def key(s: Station) -> tuple[str, str]:
+        end = "9999" if s.end == "now" else (s.end or s.start)
+        return (end, s.start)
+
+    return sorted(stations, key=key, reverse=True)
+
+
+def sources_text(sources: Iterable[Source]) -> str:
+    return "\n\n".join(
+        f'<source id="{s.id}" kind="{s.kind}" name="{s.name}">\n{s.text}\n</source>'
+        for s in sources
+    )
+
+
+async def absorb(
+    llm: LLM,
+    profile: Profile,
+    sources: list[Source],
+    ui: str,
+    on_partial: Callable[[dict[str, Any]], None] | None = None,
+) -> Patch:
+    call = Call(
+        task="absorb",
+        system=prompt("absorb", ui_language=LANGUAGE_NAMES[ui]),
+        user=f"<record>\n{record_text(profile)}\n</record>\n\n{sources_text(sources)}",
+        schema=Patch,
+        effort="low",
+        max_tokens=48_000,
+    )
+    return await llm.ask(call, Patch, on_partial)
+
+
+# --- Checking what came back ---------------------------------------------------------------------
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^0-9a-zäöüßà-ž%€$+#]+", " ", text.casefold().replace("-\n", "")).strip()
+
+
+def quote_holds(quote: str, text: str) -> bool:
+    """Is the quote really in the source? Tolerates line breaks and punctuation, not invention."""
+    needle, hay = _plain(quote), _plain(text)
+    if not needle:
+        return False
+    if needle in hay or needle.replace(" ", "") in hay.replace(" ", ""):
+        return True
+    words, known = needle.split(), set(hay.split())
+    share = sum(word in known for word in words) / len(words)
+    return len(words) >= 4 and share >= 0.85 and all(w in known for w in words if w.isdigit())
+
+
+@dataclass
+class Applied:
+    refs: dict[str, str] = field(default_factory=dict)
+    stations: int = 0
+    facts: int = 0
+    dropped: list[str] = field(default_factory=list)
+
+
+class _Reader:
+    """Applies a patch to a profile, one checked piece at a time."""
+
+    def __init__(self, profile: Profile, sources: list[Source]) -> None:
+        self.profile = profile
+        self.texts = {s.id: s.text for s in sources}
+        self.done = Applied()
+
+    def evidence(self, quotes: list[QuoteOut]) -> list[Evidence]:
+        good: list[Evidence] = []
+        for q in quotes:
+            home = q.source if quote_holds(q.quote, self.texts.get(q.source, "")) else ""
+            if not home:  # right quote, wrong file name: find where it really is
+                home = next((i for i, t in self.texts.items() if quote_holds(q.quote, t)), "")
+            if home:
+                good.append(Evidence(source=home, quote=q.quote.strip()))
+        return good
+
+    def supported(self, text: str, evidence: list[Evidence]) -> bool:
+        """At least one real quote, and no number that its sources do not contain."""
+        if not evidence:
+            return False
+        known = numbers(" \n ".join(self.texts[e.source] for e in evidence))
+        return numbers(text) <= known
+
+    def fact(self, out: FactOut) -> Fact | None:
+        evidence = self.evidence(out.evidence)
+        if not out.text.strip() or not self.supported(out.text, evidence):
+            self.done.dropped.append(out.text)
+            return None
+        fact = Fact(id=self.profile.new_id("f"), text=out.text.strip(), evidence=evidence)
+        if out.ref:
+            self.done.refs[out.ref] = fact.id
+        self.done.facts += 1
+        return fact
+
+    def twin(self, out: StationOut) -> Station | None:
+        """The same station under another name, in case the model missed that we have it."""
+        for s in self.profile.stations:
+            same_place = _plain(s.organisation) == _plain(out.organisation)
+            if s.kind == out.kind and same_place and s.start == out.start and s.start:
+                return s
+        return None
+
+    def station(self, out: StationOut) -> None:
+        station = self.twin(out)
+        if station is None:
+            station = Station(
+                id=self.profile.new_id("p"),
+                **out.model_dump(exclude={"ref", "facts", "start", "end"}),
+                start=clean_date(out.start),
+                end=clean_date(out.end),
+            )
+            self.profile.stations.append(station)
+            self.done.stations += 1
+        self.done.refs[out.ref] = station.id
+        station.facts += [f for f in map(self.fact, out.facts) if f]
+
+    def run(self, patch: Patch) -> Applied:
+        profile = self.profile
+        for name, value in patch.contact:
+            if value and not getattr(profile.contact, name):
+                setattr(profile.contact, name, value)
+        for out in patch.new_stations:
+            self.station(out)
+        for out in patch.added_facts:
+            if fact := self.fact(out):
+                home = profile.station(self.done.refs.get(out.station, out.station))
+                (home.facts if home else profile.general).append(fact)
+        self.refine(patch.refined_facts)
+        known = {_plain(s.name): s.id for s in profile.skills}
+        for out in patch.skills:
+            key = _plain(out.name)
+            if key and key not in known and (evidence := self.evidence(out.evidence)):
+                known[key] = profile.new_id("k")
+                profile.skills.append(
+                    Skill(id=known[key], name=out.name, group=out.group, evidence=evidence)
+                )
+            if out.ref and key in known:
+                self.done.refs[out.ref] = known[key]
+        self.simple(patch)
+        for out in patch.conflicts:
+            self.conflict(out)
+        return self.done
+
+    def refine(self, refined: list[RefinedFactOut]) -> None:
+        facts = self.profile.facts()
+        for out in refined:
+            evidence = self.evidence(out.evidence)
+            if out.id not in facts or not evidence:
+                continue
+            fact, _ = facts[out.id]
+            fresh = numbers(out.text) - numbers(fact.text)
+            known = numbers(" \n ".join(self.texts[e.source] for e in evidence))
+            if fresh <= known and numbers(fact.text) <= numbers(out.text):
+                fact.text = out.text.strip()
+                fact.evidence += [e for e in evidence if e not in fact.evidence]
+
+    def simple(self, patch: Patch) -> None:
+        profile = self.profile
+        languages = {_plain(x.name) for x in profile.languages}
+        for out in patch.languages:
+            if _plain(out.name) not in languages:
+                languages.add(_plain(out.name))
+                profile.languages.append(
+                    LanguageSkill(id=profile.new_id("s"), name=out.name, level=out.level)
+                )
+        certificates = {_plain(x.name) for x in profile.certificates}
+        for out in patch.certificates:
+            if _plain(out.name) not in certificates:
+                certificates.add(_plain(out.name))
+                profile.certificates.append(
+                    Certificate(
+                        id=profile.new_id("c"),
+                        name=out.name,
+                        issuer=out.issuer,
+                        date=clean_date(out.date),
+                    )
+                )
+        limits = {_plain(x.text) for x in profile.limits}
+        answers = [i for i in self.texts if i]
+        for text in patch.limits:
+            if text.strip() and _plain(text) not in limits:
+                profile.limits.append(
+                    Limit(id=profile.new_id("n"), text=text.strip(), source=answers[-1])
+                )
+
+    def conflict(self, out: ConflictOut) -> None:
+        target = self.done.refs.get(out.target, out.target)
+        is_date = out.field in ("start", "end", "date")
+        options: list[ConflictOption] = []
+        for option in out.options:
+            value = clean_date(option.value) if is_date else option.value.strip()
+            if value and value not in [o.value for o in options]:
+                options.append(ConflictOption(value=value, source=option.source))
+        if len(options) > 1 and find(self.profile, target) is not None:
+            self.profile.conflicts.append(
+                Conflict(
+                    id=self.profile.new_id("w"),
+                    target=target,
+                    field=out.field,
+                    question=out.question,
+                    options=options,
+                )
+            )
+
+
+def apply_patch(profile: Profile, patch: Patch, sources: list[Source]) -> Applied:
+    return _Reader(profile, sources).run(patch)
+
+
+def clean_date(value: str) -> str:
+    value = value.strip()
+    if value.casefold() in ("now", "heute", "present", "today", "aktuell", "ongoing"):
+        return "now"
+    if match := re.fullmatch(r"(\d{4})(?:-(\d{1,2}))?(?:-\d{1,2})?", value):
+        year, month = match.groups()
+        return f"{year}-{int(month):02d}" if month and 1 <= int(month) <= 12 else year
+    if match := re.fullmatch(r"(\d{1,2})[./](\d{4})", value):
+        return f"{match[2]}-{int(match[1]):02d}"
+    return ""
+
+
+# --- Edits by the person ---------------------------------------------------------------------------
+
+Thing = Station | Fact | Skill | LanguageSkill | Certificate | Limit
+
+
+def find(profile: Profile, thing_id: str) -> Thing | None:
+    if found := profile.facts().get(thing_id):
+        return found[0]
+    pools: list[list[Any]] = [
+        profile.stations,
+        profile.skills,
+        profile.languages,
+        profile.certificates,
+        profile.limits,
+    ]
+    return next((x for pool in pools for x in pool if x.id == thing_id), None)
+
+
+def change(profile: Profile, thing_id: str, values: dict[str, Any]) -> bool:
+    """Set fields on anything in the record. What the person writes counts as said by them."""
+    thing = find(profile, thing_id)
+    if thing is None:
+        return False
+    allowed = set(type(thing).model_fields) - {"id", "facts", "evidence", "source"}
+    for name, value in values.items():
+        if name not in allowed:
+            raise ValueError(name)
+        if name in ("start", "end", "date"):
+            value = clean_date(str(value))
+        setattr(thing, name, value)
+    type(thing).model_validate(thing.model_dump())
+    return True
+
+
+def remove(profile: Profile, thing_id: str) -> bool:
+    pools: list[list[Any]] = [
+        profile.stations,
+        profile.general,
+        profile.skills,
+        profile.languages,
+        profile.certificates,
+        profile.limits,
+        *(s.facts for s in profile.stations),
+    ]
+    for pool in pools:
+        for index, item in enumerate(pool):
+            if item.id == thing_id:
+                del pool[index]
+                gone = {thing_id, *(f.id for f in getattr(item, "facts", []))}
+                profile.conflicts = [c for c in profile.conflicts if c.target not in gone]
+                return True
+    return False
+
+
+def resolve(profile: Profile, conflict_id: str, value: str) -> bool:
+    conflict = next((c for c in profile.conflicts if c.id == conflict_id), None)
+    if conflict is None:
+        return False
+    if value and not change(profile, conflict.target, {conflict.field: value}):
+        return False
+    profile.conflicts.remove(conflict)
+    return True
+
+
+# --- Time --------------------------------------------------------------------------------------------
+
+
+def months(start: str, end: str, today: str) -> int:
+    def index(value: str, fallback: int) -> int:
+        year, _, month = value.partition("-")
+        return int(year) * 12 + (int(month) if month else fallback)
+
+    if not start:
+        return 0
+    last = today if end in ("now", "") else end
+    return max(0, index(last, 12) - index(start, 1) + 1)
+
+
+def career_months(profile: Profile, today: str) -> int:
+    """Time at work, overlaps counted once."""
+    spans = sorted(
+        (
+            (months("0001-01", s.start, today), months("0001-01", s.end or s.start, today))
+            for s in profile.stations
+            if s.kind == "work" and s.start
+        ),
+    )
+    total, reach = 0, 0
+    for start, end in spans:
+        start = max(start, reach + 1)
+        if end >= start:
+            total += end - start + 1
+        reach = max(reach, end)
+    return total

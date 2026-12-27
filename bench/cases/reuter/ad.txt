@@ -1,0 +1,30 @@
+Leiter Computersystemvalidierung & digitale Qualität (m/w/d)
+
+Norvia Pharma GmbH, Marburg
+
+Über uns
+Norvia Pharma entwickelt und produziert sterile Arzneimittel für Krankenhäuser in ganz Europa. An unserem Standort Marburg arbeiten rund 1.200 Menschen. In den nächsten drei Jahren lösen wir papierbasierte Prozesse in Produktion und Labor durch digitale Systeme ab, und dafür bauen wir das Team Computersystemvalidierung neu auf.
+
+Ihre Aufgaben
+- Sie bauen das Team Computersystemvalidierung (derzeit 3, geplant 9 Personen) auf und führen es fachlich und disziplinarisch.
+- Sie verantworten die Validierungsstrategie für alle GxP-relevanten IT-Systeme, darunter MES, LIMS und unser neues eQMS.
+- Sie entwickeln einen risikobasierten Ansatz nach GAMP 5 (2nd Edition) und Computer Software Assurance (CSA) weiter und bringen ihn in den Alltag.
+- Sie bewerten den Einsatz von KI-gestützten Systemen im GMP-Umfeld und schaffen dafür einen belastbaren Rahmen.
+- Sie vertreten Ihren Bereich bei Behördeninspektionen und Kundenaudits.
+- Sie beraten Produktion, Labor und IT bei der Auswahl neuer Systeme und steuern externe Validierungsdienstleister.
+
+Ihr Profil
+- Abgeschlossenes Studium der Informatik, Pharmazie, Ingenieurwissenschaften oder vergleichbar
+- Mehrjährige Berufserfahrung in der Validierung computergestützter Systeme im GxP-Umfeld
+- Führungserfahrung, idealerweise mit Teamaufbau
+- Fundierte Kenntnisse von EU-GMP Annex 11, 21 CFR Part 11 und GAMP 5
+- Erfahrung mit MES- oder LIMS-Einführungen
+- Sicheres Auftreten in Inspektionen
+- Kenntnisse in SAP S/4HANA von Vorteil
+- Sehr gute Deutsch- und Englischkenntnisse
+
+Wir bieten
+Eine unbefristete Position mit Gestaltungsspielraum, 35-Stunden-Woche nach Chemietarif, zwei Tage mobiles Arbeiten pro Woche, betriebliche Altersvorsorge.
+
+Bitte senden Sie Ihre Bewerbung mit Angabe Ihrer Gehaltsvorstellung und des frühestmöglichen Eintrittstermins unter der Referenz NP-2207 an Frau Dr. Katharina Wendt, karriere@norvia-pharma.example.
+www.norvia-pharma.example

@@ -1,0 +1,64 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "applire"
+description = "Bewerbungen, die stimmen: aus deinen Lebensläufen und einer Stellenanzeige werden Lebenslauf und Anschreiben, jeder Satz belegt."
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "applire/render/fonts/LICENSE-*"]
+authors = [{ name = "Tobias Rosenbaum" }]
+requires-python = ">=3.12"
+dynamic = ["version"]
+dependencies = [
+  "anthropic>=2.20,<3",
+  "fastapi>=0.160",
+  "httpx2>=2.10",
+  "openai>=3.70,<4",
+  "pillow>=12",
+  "pydantic>=2.12",
+  "pypdf>=7",
+  "pypdfium2>=5",
+  "python-docx>=1.2",
+  "python-multipart>=0.0.20",
+  "typst>=0.15,<0.16",
+  "uvicorn>=0.40",
+]
+
+[project.scripts]
+applire = "applire.cli:main"
+
+[project.urls]
+Homepage = "https://applire.de"
+Source = "https://github.com/Applire/Applire"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=1", "ruff>=0.14", "pyright>=1.1"]
+
+[tool.hatch.version]
+path = "applire/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["applire"]
+artifacts = ["applire/static/**"]
+
+[tool.hatch.build.targets.sdist]
+include = ["applire", "README.md", "LICENSE"]
+artifacts = ["applire/static/**"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "RUF012", "B008"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.pyright]
+include = ["applire"]
+typeCheckingMode = "standard"

@@ -1,0 +1,12 @@
+Curriculum Vitae – Jonas Reuter, Software Developer
+
+Work
+2014 – today: Software Developer at Hessenlab Diagnostics GmbH. C#, WPF, Python, SQL Server, Git, Jenkins. Migration of a legacy Delphi application (300k lines) to .NET with a team of 4. Set up continuous integration with Jenkins from scratch.
+2011 – 2014: Junior Developer at Brückner IT-Services, Frankfurt. Java EE web applications for two logistics customers. On-call support.
+2009 – 2011: Student assistant, TU Darmstadt, Department of Computer Science. Tutor for "Introduction to Programming", groups of 25 students.
+
+Education
+2005 – 2011: Computer Science (Diplom), TU Darmstadt
+
+Skills: C#, .NET, WPF, Python, Java, SQL, Delphi, Git, Jenkins, Docker
+Languages: German, English, basic French

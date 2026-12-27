@@ -1,0 +1,134 @@
+// Copyright (C) 2026 Tobias Rosenbaum
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { useState } from "react";
+import { type Application, api, type DocName } from "../api";
+import { useWords } from "../i18n";
+import { Menu, useShared } from "../ui";
+import { Down, Send, Undo } from "../ui/icons";
+
+export type Tray = "" | "look" | "check";
+
+interface Props {
+  app: Application;
+  doc: DocName;
+  busy: boolean;
+  tray: Tray;
+  setTray: (tray: Tray) => void;
+  act: (work: () => Promise<Application>) => Promise<unknown>;
+  revise: (request: string) => Promise<unknown>;
+}
+
+export function Dock({ app, doc, busy, tray, setTray, act, revise }: Props) {
+  const t = useWords();
+  const [request, setRequest] = useState("");
+  const [asking, setAsking] = useState(false);
+  const send = (text: string) => {
+    if (!text.trim() || busy) return;
+    void revise(text.trim());
+    setRequest("");
+    setAsking(false);
+  };
+  return (
+    <div
+      className="dock deep-ink"
+      onFocus={(e) => setAsking(e.target instanceof HTMLInputElement || (asking && e.target.classList.contains("chip")))}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setAsking(false)}
+    >
+      {asking && !request && (
+        <div className="chips">
+          {t.docs.ideas[doc].map((idea) => (
+            <button key={idea} type="button" className="chip" onClick={() => send(idea)}>
+              {idea}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="bar">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(request);
+          }}
+        >
+          <input className="input" aria-label={t.docs.ask} placeholder={t.docs.ask} value={request} disabled={busy} onChange={(e) => setRequest(e.target.value)} />
+          {request.trim() && (
+            <button type="submit" className="icon-button" aria-label={t.docs.send}>
+              <Send />
+            </button>
+          )}
+        </form>
+        {app.undo[doc] > 0 && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t.docs.undo}
+            title={t.docs.undo}
+            disabled={busy}
+            onClick={() => act(() => api.post(`/applications/${app.id}/${doc}/undo`))}
+          >
+            <Undo />
+          </button>
+        )}
+        {(["look", "check"] as const).map((name) => (
+          <button key={name} type="button" className="button bare" aria-expanded={tray === name} disabled={busy} onClick={() => setTray(tray === name ? "" : name)}>
+            {t.docs[name]}
+          </button>
+        ))}
+        <Download app={app} doc={doc} disabled={busy || !app.has.cv} act={act} />
+      </div>
+    </div>
+  );
+}
+
+function Download({ app, doc, disabled, act }: { app: Application; doc: DocName; disabled: boolean; act: Props["act"] }) {
+  const t = useWords();
+  const { say, attempt } = useShared();
+  const base = `/api/applications/${app.id}/download`;
+  const sent = () => act(() => api.patch(`/applications/${app.id}`, { status: "sent" }));
+  const offer = () => {
+    if (app.status === "draft") say(t.docs.sentYet, { label: t.docs.sent, run: () => void sent() });
+  };
+  if (disabled) {
+    return (
+      <button type="button" className="button" disabled>
+        {t.docs.download}
+      </button>
+    );
+  }
+  return (
+    <div className="split">
+      <a className="button" href={`${base}/${app.has.letter ? "bundle" : "cv"}.pdf`} onClick={offer}>
+        {t.docs.download}
+      </a>
+      <Menu label={t.app.menu} className="button" trigger={<Down />} up>
+        <a href={`${base}/bundle.pdf`} onClick={offer}>
+          {t.docs.bundle}
+        </a>
+        <a href={`${base}/${doc}.pdf`} onClick={offer}>{`${t.docs[doc]}, ${t.docs.pdf}`}</a>
+        <a href={`${base}/${doc}.docx`} onClick={offer}>{`${t.docs[doc]}, ${t.docs.word}`}</a>
+        {doc === "letter" && (
+          <button
+            type="button"
+            onClick={() =>
+              attempt(async () => {
+                const text = await (await fetch(`${base}/letter.txt`)).text();
+                await navigator.clipboard.writeText(text);
+                say(t.docs.copied);
+              })
+            }
+          >
+            {t.docs.copy}
+          </button>
+        )}
+        {app.status === "draft" && (
+          <>
+            <hr />
+            <button type="button" onClick={sent}>
+              {t.docs.markSent}
+            </button>
+          </>
+        )}
+      </Menu>
+    </div>
+  );
+}

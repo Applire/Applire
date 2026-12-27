@@ -1,0 +1,178 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""What a program can know for certain about a document. Everything else is left to judgement.
+
+These checks never talk to the person. They give the proofreader something to resolve, and
+they decide which lines may not leave the house at all.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from functools import cache
+
+_WORDS = {
+    "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9,
+    "zehn": 10, "elf": 11, "zwölf": 12, "fünfzehn": 15, "zwanzig": 20, "dreißig": 30,
+    "vierzig": 40, "fünfzig": 50, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+}  # fmt: skip
+_COMPOUND = r"(?:köpfig|jährig|monatig|wöchig|tägig|stellig|stufig|sprachig|fach|mal|er-team)"
+_SCALE = {
+    "tsd": 1e3, "tausend": 1e3, "thousand": 1e3, "k": 1e3, "t€": 1e3, "teur": 1e3,
+    "mio": 1e6, "million": 1e6, "millionen": 1e6, "m": 1e6, "mn": 1e6,
+    "mrd": 1e9, "milliarde": 1e9, "milliarden": 1e9, "billion": 1e9, "bn": 1e9,
+}  # fmt: skip
+_NUMBER = re.compile(
+    r"(?<![\d.,])(\d{1,3}(?:[.,'’\u00a0\u202f ]\d{3})+(?!\d)(?:[.,]\d+)?|\d+(?:[.,]\d+)?)"
+    r"(?:\s?(tsd|tausend|thousand|teur|t€|k|mio|millionen|million|mrd|milliarden|milliarde|billion|bn|mn|m)(?![a-zäöüß]))?",
+    re.IGNORECASE,
+)
+
+
+@cache
+def numbers(text: str) -> frozenset[float]:
+    """All quantities in a text as plain values: '2,5 Mio. €', '1.200', 'achtköpfig', 'twelve'."""
+    found: set[float] = set()
+    for digits, scale in _NUMBER.findall(text):
+        found.add(_value(digits) * _SCALE.get(scale.casefold(), 1))
+    lower = text.casefold()
+    for word, value in _WORDS.items():
+        if re.search(rf"\b{word}(?:{_COMPOUND}\w*)?\b", lower):
+            found.add(float(value))
+    return frozenset(found)
+
+
+def _value(digits: str) -> float:
+    digits = re.sub(r"['’\s\u00a0\u202f]", "", digits)
+    if re.fullmatch(r"[1-9]\d{0,2}(?:[.,]\d{3})+", digits):
+        return float(re.sub(r"[.,]", "", digits))
+    head, sep, tail = digits.replace(",", ".").rpartition(".")
+    return float(f"{head.replace('.', '')}.{tail}") if sep else float(digits)
+
+
+# --- Phrases that give a text away ----------------------------------------------------------------
+
+_CLICHES = {
+    "de": (
+        r"mit großem interesse", r"hiermit bewerbe ich", r"sofort angesprochen", r"hoch ?motiviert",
+        r"leidenschaft\w*", r"brenne für", r"ideale? (?:voraussetzung|ergänzung|kandidat)\w*",
+        r"bestens geeignet", r"spannende\w* (?:herausforderung|aufgabe|umfeld)\w*",
+        r"dynamische\w* (?:umfeld|team|unternehmen)\w*", r"umfangreiche\w* erfahrung\w*",
+        r"umfassende\w* (?:erfahrung|kenntnis)\w*", r"fundierte\w* (?:kenntnis|erfahrung|wissen)\w*",
+        r"ausgeprägte\w*", r"lösungsorientiert\w*", r"an der schnittstelle", r"nicht nur\b.*\bsondern auch",
+        r"überzeuge ich sie gerne", r"würde mich (?:sehr )?freuen", r"maßgeblich", r"hands-on",
+        r"stelle ich mich gerne", r"passt (?:perfekt|ideal)", r"perfekt\w*",
+    ),
+    "en": (
+        r"i am writing to", r"excited (?:to|about)", r"thrilled", r"passion\w*",
+        r"proven track record", r"results[- ]driven", r"dynamic", r"fast[- ]paced", r"leverag\w+",
+        r"spearhead\w*", r"cutting[- ]edge", r"at the intersection", r"not only\b.*\bbut also",
+        r"perfect (?:fit|match)", r"i believe (?:my|that)", r"welcome the opportunity", r"delve\w*",
+        r"seamless\w*", r"extensive experience", r"deeply",
+    ),
+}  # fmt: skip
+
+
+def cliches(text: str, language: str) -> list[str]:
+    hits = (re.search(rf"\b{p}\b", text, re.IGNORECASE) for p in _CLICHES[language])
+    return [hit.group(0) for hit in hits if hit]
+
+
+# --- Lines against facts ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Statement:
+    """A line with everything it is allowed to know."""
+
+    id: str
+    text: str
+    support: str  # text of the cited facts and of the station they belong to
+    cited: bool = True
+    foreign: str = ""  # facts cited from another employer
+    spans: frozenset[float] = frozenset()  # durations that follow from the dates
+    bullet: bool = False
+
+
+@dataclass(frozen=True)
+class Remark:
+    line: str
+    text: str
+    hard: bool = False  # may not leave the house unless resolved
+
+
+@dataclass
+class Yardstick:
+    language: str
+    record: str
+    keywords: list[str] = field(default_factory=list)
+
+
+def _terms(text: str) -> set[str]:
+    """Names of tools, norms and systems: anything with a capital inside, or all capitals."""
+    found = (t.strip(".,-/") for t in re.findall(r"\w[\w.+#/-]*[\w+#]", text))
+    return {
+        t
+        for t in found
+        if re.search(r"[a-zäöüß\d][A-ZÄÖÜ]|^[A-ZÄÖÜ][A-ZÄÖÜ\d./+-]+$|[a-zA-Z][#+]+$", t)
+    }
+
+
+def _contains(haystack: str, term: str) -> bool:
+    return re.sub(r"[\W_]+", "", term.casefold()) in re.sub(r"[\W_]+", "", haystack.casefold())
+
+
+def examine(statement: Statement, rule: Yardstick) -> list[Remark]:
+    remarks: list[Remark] = []
+
+    def remark(text: str, hard: bool = False) -> None:
+        remarks.append(Remark(statement.id, text, hard))
+
+    if not statement.cited:
+        remark("names no fact it rests on", hard=True)
+    if statement.foreign:
+        remark(f"rests on facts from another station: {statement.foreign}", hard=True)
+    loose = numbers(statement.text) - numbers(statement.support) - statement.spans
+    if loose:
+        listed = ", ".join(f"{n:g}" for n in sorted(loose))
+        # Small counts can follow from listed facts; measured quantities cannot.
+        hard = any(n > 12 or n != int(n) for n in loose) or "%" in statement.text
+        remark(f"number not in its facts: {listed}", hard)
+    for term in sorted(_terms(statement.text)):
+        if all(not _contains(statement.support, part) for part in {term, *term.split("-")}):
+            known = _contains(rule.record, term)
+            remark(
+                f"“{term}” is not in its facts"
+                + (" (but elsewhere in the record)" if known else " and nowhere in the record"),
+                hard=not known,
+            )
+    for word in rule.keywords:
+        if (
+            len(word) > 2
+            and _contains(statement.text, word)
+            and not _contains(statement.support, word)
+            and not _contains(rule.record, word)
+        ):
+            remark(f"uses the ad's term “{word}”, which the record does not contain")
+    if found := cliches(statement.text, rule.language):
+        remark("stock phrase: " + ", ".join(f"“{x}”" for x in found))
+    if re.search(r"\[[^\]]*\]|\bX{2,}\b|\{\{", statement.text):
+        remark("contains a placeholder", hard=True)
+    if statement.bullet and len(statement.text) > 230:
+        remark(f"{len(statement.text)} characters long, should be under 180")
+    return remarks
+
+
+def repeated(lines: list[tuple[str, str]]) -> list[Remark]:
+    """Lines that say almost the same thing twice."""
+    sets = [(i, {w for w in re.findall(r"\w{4,}", t.casefold())}) for i, t in lines]
+    remarks = []
+    for index, (line, words) in enumerate(sets):
+        for other, before in sets[:index]:
+            if len(words) > 3 and len(words & before) / len(words | before) > 0.6:
+                remarks.append(Remark(line, f"repeats line {other}"))
+                break
+    return remarks

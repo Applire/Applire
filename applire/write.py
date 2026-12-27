@@ -1,0 +1,747 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Writing the documents: one author, one critical last reader, and a program that counts.
+
+Write, examine, correct once, examine again. A line that still says more than its facts is
+replaced by the plain fact or removed. The person never has to clean up after the model.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from .check import Remark, Statement, Yardstick, examine, repeated
+from .llm import LLM, Call
+from .models import (
+    CV,
+    Certificate,
+    CVStation,
+    Job,
+    LanguageSkill,
+    Letter,
+    Line,
+    Match,
+    Profile,
+    SkillGroup,
+    Station,
+)
+from .prompts import LANGUAGE_NAMES, prompt
+from .record import career_months, in_order, months, record_text
+from .talk import job_text, known_ids, verdicts_text
+
+log = logging.getLogger("applire")
+Partial = Callable[[dict[str, Any]], None]
+Doc = CV | Letter
+
+
+@dataclass(frozen=True)
+class Brief:
+    """Everything a writer needs to know."""
+
+    profile: Profile
+    job: Job
+    match: Match
+    language: Literal["de", "en"]
+    ui: str
+    motivation: str = ""
+    terms: str = ""
+    told: str = ""
+    ad: str = ""
+
+    @property
+    def style(self) -> str:
+        return prompt(f"style_{self.language}")
+
+    def dossier(self) -> str:
+        wishes = self.motivation or "(the person said nothing about this)"
+        terms = f"\n\n<terms>\n{self.terms}\n</terms>" if self.terms else ""
+        return (
+            f"<record>\n{record_text(self.profile)}\n</record>\n\n"
+            f"<ad>\n{self.ad}\n</ad>\n\n<job>\n{job_text(self.job)}\n</job>\n\n"
+            f"<fit>\n{self.match.summary}\n{verdicts_text(self.match)}\n</fit>\n\n"
+            f"<motivation>\n{wishes}\n</motivation>{terms}"
+        )
+
+
+# --- What the model returns ---------------------------------------------------------------------
+
+
+class LineOut(BaseModel):
+    text: str
+    facts: list[str]
+
+
+class BulletOut(LineOut):
+    weight: Literal[1, 2, 3]
+
+
+class CVStationOut(BaseModel):
+    station: str
+    title: str
+    lines: list[BulletOut]
+
+
+class SkillGroupOut(BaseModel):
+    label: str
+    items: list[str]
+
+
+class NamedOut(BaseModel):
+    id: str
+    name: str
+    detail: str
+
+
+class CVOut(BaseModel):
+    angle: str
+    headline: LineOut
+    summary: LineOut
+    stations: list[CVStationOut]
+    skills: list[SkillGroupOut]
+    languages: list[NamedOut]
+    certificates: list[NamedOut]
+
+
+class LetterOut(BaseModel):
+    subject: str
+    salutation: str
+    paragraphs: list[LineOut]
+
+
+class EditOut(BaseModel):
+    id: str
+    text: str
+    facts: list[str]
+
+
+class CorrectionOut(EditOut):
+    reason: str
+
+
+class ProofOut(BaseModel):
+    corrections: list[CorrectionOut]
+
+
+class AdditionOut(BaseModel):
+    after: str
+    text: str
+    facts: list[str]
+
+
+class RevisionOut(BaseModel):
+    edits: list[EditOut]
+    additions: list[AdditionOut]
+    learned: str
+    reply: str
+
+
+# --- CV -------------------------------------------------------------------------------------------
+
+
+def _length_hint(profile: Profile) -> str:
+    years = career_months(profile, f"{date.today():%Y-%m}") / 12
+    if years < 3:
+        return "one page, that is about 10 to 14 lines across all stations."
+    return "two pages, that is about 18 to 26 lines across all stations, most of them for the last ten years."
+
+
+async def write_cv(
+    llm: LLM,
+    brief: Brief,
+    on_partial: Partial | None = None,
+    on_written: Callable[[CV], None] | None = None,
+) -> CV:
+    """`on_written` gets the CV before it is proofread. A letter can be started from that."""
+    out = await llm.ask(
+        Call(
+            task="cv",
+            system=prompt(
+                "cv",
+                length=_length_hint(brief.profile),
+                language=LANGUAGE_NAMES[brief.language],
+                style=brief.style,
+            ),
+            user=brief.dossier(),
+            schema=CVOut,
+            effort="medium",
+            max_tokens=24_000,
+        ),
+        CVOut,
+        on_partial,
+    )
+    cv = _build_cv(out, brief)
+    if on_written:
+        on_written(cv.model_copy(deep=True))
+    return await _finish(llm, brief, cv)
+
+
+def _build_cv(out: CVOut, brief: Brief) -> CV:
+    profile = brief.profile
+    ids = _Ids()
+    chosen = {s.station: s for s in out.stations}
+    stations: list[CVStation] = []
+    for station in in_order(profile.stations):
+        pick = chosen.get(station.id)
+        if pick is None and station.kind != "work":
+            continue  # leaving out a job would open a gap, leaving out the rest is a choice
+        stations.append(
+            CVStation(
+                station=station.id,
+                title=pick.title if pick else station.title,
+                lines=[
+                    Line(id=ids(), text=_bullet(b.text), facts=b.facts, weight=b.weight)
+                    for b in (pick.lines if pick else [])
+                    if b.text.strip()
+                ],
+            )
+        )
+    named = {x.id: x for x in [*out.languages, *out.certificates]}
+    return CV(
+        language=brief.language,
+        angle=out.angle,
+        headline=Line(id=ids(), text=out.headline.text.strip(), facts=out.headline.facts),
+        summary=Line(id=ids(), text=out.summary.text.strip(), facts=out.summary.facts),
+        stations=stations,
+        skills=[
+            SkillGroup(id=ids(), label=g.label, items=[i for i in g.items if i.strip()])
+            for g in out.skills
+            if g.items
+        ],
+        languages=[
+            LanguageSkill(id=x.id, name=named[x.id].name, level=named[x.id].detail)
+            if x.id in named
+            else x
+            for x in profile.languages
+        ],
+        certificates=[
+            Certificate(
+                id=c.id,
+                name=_without_year(named[c.id].name, c.date),
+                issuer=_without_year(named[c.id].detail, c.date),
+                date=c.date,
+            )
+            for c in sorted(profile.certificates, key=lambda c: c.date, reverse=True)
+            if c.id in named
+        ],
+    )
+
+
+def sketch(partial: dict[str, Any], brief: Brief) -> CV | None:
+    """What there is of a CV that is still being written, good enough to look at."""
+
+    def text_of(name: str) -> dict[str, Any]:
+        value = partial.get(name)
+        value = value if isinstance(value, dict) else {}
+        return {"text": str(value.get("text") or ""), "facts": []}
+
+    def lines(value: Any) -> list[dict[str, Any]]:
+        found = value if isinstance(value, list) else []
+        return [
+            {"text": x["text"], "facts": [], "weight": 2}
+            for x in found
+            if isinstance(x, dict) and isinstance(x.get("text"), str)
+        ]
+
+    begun = [s for s in partial.get("stations") or [] if isinstance(s, dict) and s.get("station")]
+    if not text_of("headline")["text"]:
+        return None
+    known = {s.id for s in brief.profile.stations}
+    out = CVOut(
+        angle="",
+        headline=LineOut(**text_of("headline")),
+        summary=LineOut(**text_of("summary")),
+        stations=[
+            CVStationOut(
+                station=s["station"],
+                title=str(s.get("title") or ""),
+                lines=[BulletOut(**x) for x in lines(s.get("lines"))],
+            )
+            for s in begun
+            if s["station"] in known
+        ],
+        skills=[],
+        languages=[],
+        certificates=[],
+    )
+    cv = _build_cv(out, brief)
+    reached = {s["station"] for s in begun}
+    cv.stations = [s for s in cv.stations if s.station in reached]
+    cv.languages = []
+    return cv
+
+
+def _bullet(text: str) -> str:
+    return re.sub(r"^[-•–*]\s*", "", text.strip()).rstrip(".")
+
+
+def _without_year(text: str, date_: str) -> str:
+    """The date gets its own place on paper. Years that belong to a name (ISO 9001:2015) stay."""
+    return re.sub(rf"[\s,(]+{date_[:4]}\)?$", "", text).strip(" ,;") if date_ else text
+
+
+class _Ids:
+    def __init__(self, start: int = 0) -> None:
+        self.n = start
+
+    def __call__(self) -> str:
+        self.n += 1
+        return f"l{self.n}"
+
+
+def fresh_ids(doc: Doc) -> _Ids:
+    taken = [line.id for line in lines_of(doc)]
+    if isinstance(doc, CV):
+        taken += [g.id for g in doc.skills]
+    return _Ids(max((int(i[1:]) for i in taken if i[1:].isdigit()), default=0))
+
+
+# --- Letter -------------------------------------------------------------------------------------------
+
+
+async def write_letter(
+    llm: LLM, brief: Brief, cv: CV | None, on_partial: Partial | None = None
+) -> Letter:
+    de = brief.language == "de"
+    address = ""
+    if de:
+        address = (
+            "Address the company as „Sie“."
+            if brief.job.formal
+            else "The company says „du“; do the same: „ihr“, „euch“."
+        )
+    contact = brief.job.contact
+    if contact.name:
+        address += f" The contact is {contact.salutation} {contact.name}."
+    out = await llm.ask(
+        Call(
+            task="letter",
+            system=prompt(
+                "letter",
+                words="230 to 320 words" if de else "200 to 300 words",
+                language=LANGUAGE_NAMES[brief.language],
+                address=address,
+                style=brief.style,
+            ),
+            user=brief.dossier() + (f"\n\n<cv>\n{outline(cv)}\n</cv>" if cv else ""),
+            schema=LetterOut,
+            effort="medium",
+            max_tokens=12_000,
+        ),
+        LetterOut,
+        on_partial,
+    )
+    ids = _Ids()
+    letter = Letter(
+        language=brief.language,
+        subject=Line(id=ids(), text=out.subject.strip()),
+        salutation=Line(id=ids(), text=out.salutation.strip()),
+        paragraphs=[
+            Line(id=ids(), text=p.text.strip(), facts=p.facts)
+            for p in out.paragraphs
+            if p.text.strip()
+        ],
+        closing=_closing(brief),
+    )
+    return await _finish(llm, brief, letter)
+
+
+def _closing(brief: Brief) -> str:
+    if brief.language == "de":
+        return "Mit freundlichen Grüßen" if brief.job.formal else "Viele Grüße"
+    return "Kind regards"
+
+
+# --- Looking at a document line by line -------------------------------------------------------------------
+
+
+def lines_of(doc: Doc) -> list[Line]:
+    if isinstance(doc, Letter):
+        return [doc.subject, doc.salutation, *doc.paragraphs]
+    return [doc.headline, doc.summary, *(line for s in doc.stations for line in s.lines)]
+
+
+def outline(doc: Doc, profile: Profile | None = None) -> str:
+    """The document as text with line ids; with a profile, each line shows its facts."""
+    facts = profile.facts() if profile else {}
+    names = (
+        {s.id: f"{s.organisation or s.title} ({s.start} to {s.end})" for s in profile.stations}
+        if profile
+        else {}
+    )
+
+    def show(line: Line, label: str = "") -> str:
+        text = f"[{line.id}{label}] {line.text}"
+        if profile:
+            for fact_id in line.facts:
+                if fact_id in facts:
+                    fact, home = facts[fact_id]
+                    where = f" @ {names[home.id]}" if home else ""
+                    text += f"\n      {fact_id}: {fact.text}{where}"
+        return text
+
+    if isinstance(doc, Letter):
+        return "\n\n".join(
+            [
+                show(doc.subject, " subject"),
+                show(doc.salutation, " salutation"),
+                *map(show, doc.paragraphs),
+                doc.closing,
+            ]
+        )
+    parts = [show(doc.headline, " headline"), show(doc.summary, " summary")]
+    for s in doc.stations:
+        parts.append(
+            f"## {s.station} {s.title}, {names.get(s.station, '')}\n"
+            + "\n".join(map(show, s.lines))
+        )
+    parts.append("Skills: " + "; ".join(f"{g.label}: {', '.join(g.items)}" for g in doc.skills))
+    return "\n\n".join(parts)
+
+
+def _spans(profile: Profile, stations: list[Station], whole: bool) -> frozenset[float]:
+    """Years that follow from the dates: 'six years at Bayer' needs no fact of its own."""
+    today = f"{date.today():%Y-%m}"
+    spans = [months(s.start, s.end, today) for s in stations]
+    years: set[float] = set()
+    for total in spans + ([career_months(profile, today), sum(spans)] if whole else []):
+        years |= {float(total // 12), float(round(total / 12)), float(-(-total // 12))}
+    for s in stations:
+        years |= {float(d[:4]) for d in (s.start, s.end) if d[:4].isdigit()}
+    return frozenset(years)
+
+
+def statements(doc: Doc, brief: Brief) -> list[Statement]:
+    profile = brief.profile
+    facts = profile.facts()
+    known = known_ids(profile)
+    skills = {s.id: s.name for s in profile.skills}
+    skills |= {x.id: f"{x.name} {x.level}" for x in profile.languages}
+    skills |= {c.id: f"{c.name} {c.issuer} {c.date}" for c in profile.certificates}
+    job = f"{brief.job.title} {brief.job.company} {brief.job.reference} {brief.job.location}"
+    extra = {
+        "motivation": f"{brief.motivation} {job} {' '.join(brief.job.hooks)}",
+        "told": brief.told,
+    }
+    home = (
+        {line.id: s.station for s in doc.stations for line in s.lines}
+        if isinstance(doc, CV)
+        else {}
+    )
+
+    def support(station: Station) -> str:
+        names = " ".join([station.title, *station.aliases, station.organisation, station.context])
+        return f"{names} {station.location}"
+
+    result = []
+    for line in lines_of(doc):
+        cited = [i for i in line.facts if i in known or (i in extra and extra[i].strip())]
+        texts, stations, foreign = [], [], []
+        for i in cited:
+            if i in facts:
+                fact, station = facts[i]
+                texts.append(fact.text + " " + " ".join(e.quote for e in fact.evidence))
+                if station:
+                    stations.append(station)
+                    if home.get(line.id) not in (None, station.id):
+                        foreign.append(f"{i} belongs to {station.organisation or station.title}")
+            elif station := profile.station(i):
+                stations.append(station)
+            else:
+                texts.append(skills.get(i) or extra.get(i, ""))
+        if line.id in home and (own := profile.station(home[line.id])):
+            stations.append(own)
+        letter = isinstance(doc, Letter)
+        if letter:
+            texts += [job, brief.terms, *(f"{r.text} {r.quote}" for r in brief.job.requirements)]
+        formal = letter and line.id in (doc.subject.id, doc.salutation.id)
+        result.append(
+            Statement(
+                id=line.id,
+                text=line.text,
+                support=" ".join([*texts, *map(support, stations)]),
+                cited=bool(cited) or formal or letter or line.by == "user",
+                foreign=", ".join(foreign),
+                spans=_spans(profile, stations or profile.stations, whole=line.id not in home),
+                bullet=line.id in home,
+            )
+        )
+    return result
+
+
+def review(doc: Doc, brief: Brief) -> list[Remark]:
+    """Everything a program can object to in this document. Lines the person wrote are theirs."""
+    record = record_text(brief.profile) + " " + brief.motivation + " " + brief.told
+    rule = Yardstick(
+        language=brief.language,
+        record=record,
+        keywords=[k for r in brief.job.requirements for k in r.keywords],
+    )
+    remarks = [r for s in statements(doc, brief) for r in examine(s, rule)]
+    lines = lines_of(doc)
+    if isinstance(doc, CV):
+        remarks += repeated([(x.id, x.text) for x in lines[2:]])
+    else:
+        remarks += _letter_remarks(doc, brief)
+    dashes = [x.id for x in lines if re.search(r"\s[–—]\s", x.text)]
+    remarks += [Remark(i, "another dash; restructure the sentence") for i in dashes[1:]]
+    mine = {x.id for x in lines if x.by == "user"}
+    return [r for r in remarks if r.line not in mine]
+
+
+def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
+    remarks = []
+    text = " ".join(p.text for p in letter.paragraphs)
+    count = len(text.split())
+    if count > 350:
+        remarks.append(
+            Remark(letter.paragraphs[-1].id, f"the letter has {count} words; cut to 320")
+        )
+    if brief.job.reference and brief.job.reference not in letter.subject.text:
+        remarks.append(
+            Remark(letter.subject.id, f"the reference number {brief.job.reference} is missing")
+        )
+    name = re.sub(r"\b(GmbH|AG|SE|KGaA|Ltd|Inc|KG|e\.V\.|& Co\.?)(?=\W|$)", "", brief.job.company)
+    core = next((w for w in re.findall(r"[\w-]{3,}", name)), "")
+    if core and core.casefold() not in text.casefold() and letter.paragraphs:
+        remarks.append(Remark(letter.paragraphs[0].id, f"never names the company ({core})"))
+    return remarks
+
+
+# --- Correcting -----------------------------------------------------------------------------------------------
+
+
+async def _finish[D: Doc](llm: LLM, brief: Brief, doc: D) -> D:
+    """Two readings at most. The second only happens if something is still unsupported."""
+    remarks = review(doc, brief)
+    for _ in range(2):
+        apply_edits(doc, await _proofread(llm, brief, doc, remarks))
+        remarks = [r for r in review(doc, brief) if r.hard]
+        if not remarks:
+            break
+    return settle(doc, brief)
+
+
+async def _proofread(llm: LLM, brief: Brief, doc: Doc, remarks: list[Remark]) -> list[EditOut]:
+    listed = "\n".join(f"- {r.line}: {r.text}" for r in remarks) or "- none"
+    limits = "\n".join(x.text for x in brief.profile.limits)
+    out = await llm.ask(
+        Call(
+            task="proof",
+            system=prompt("proof", language=LANGUAGE_NAMES[brief.language], style=brief.style),
+            user=(
+                f"<ad>\n{brief.ad}\n</ad>\n\n<job>\n{job_text(brief.job)}\n</job>\n\n"
+                f"<motivation>\n{brief.motivation}\n</motivation>\n\n"
+                f"<terms>\n{brief.terms}\n</terms>\n\n<ruled_out>\n{limits}\n</ruled_out>\n\n"
+                f"<document>\n{outline(doc, brief.profile)}\n</document>\n\n"
+                f"<remarks>\n{listed}\n</remarks>"
+            ),
+            schema=ProofOut,
+            effort="medium",
+            max_tokens=16_000,
+        ),
+        ProofOut,
+    )
+    for c in out.corrections:
+        log.info("proof %s: %s", c.id, c.reason)
+    return list(out.corrections)
+
+
+def apply_edits(doc: Doc, edits: list[EditOut], by: Literal["ai", "user"] = "ai") -> int:
+    lines = {line.id: line for line in lines_of(doc)}
+    fixed = (
+        {doc.headline.id, doc.summary.id}
+        if isinstance(doc, CV)
+        else {doc.subject.id, doc.salutation.id}
+    )
+    changed = 0
+    for edit in edits:
+        line = lines.get(edit.id)
+        if line is None or (not edit.text.strip() and line.id in fixed):
+            continue
+        line.text = (
+            _bullet(edit.text)
+            if isinstance(doc, CV) and edit.id not in fixed
+            else edit.text.strip()
+        )
+        line.facts = edit.facts or line.facts
+        line.by = by
+        changed += 1
+    drop_empty(doc)
+    return changed
+
+
+def drop_empty(doc: Doc) -> None:
+    if isinstance(doc, Letter):
+        doc.paragraphs = [p for p in doc.paragraphs if p.text]
+    else:
+        for s in doc.stations:
+            s.lines = [x for x in s.lines if x.text]
+
+
+def settle[D: Doc](doc: D, brief: Brief) -> D:
+    """Last line of defence, without a model: what is still unsupported says only the fact, or goes."""
+    hard = {r.line: r.text for r in review(doc, brief) if r.hard}
+    fixed = {x.id for x in (lines_of(doc)[:2])}
+    for line in lines_of(doc):
+        if line.id not in hard:
+            continue
+        log.warning("unsupported line %s (%s): %s", line.id, hard[line.id], line.text)
+        if isinstance(doc, Letter):
+            line.text = _without_unsupported(line, brief, doc)
+        elif line.id in fixed:
+            line.text = _without_unsupported(line, brief, doc) or line.text
+        else:
+            own = next(s.station for s in doc.stations if line in s.lines)
+            home = brief.profile.station(own)
+            native = {f.id: f for f in home.facts} if home else {}
+            fact = next((native[i] for i in line.facts if i in native), None)
+            usable = fact and len(fact.text) < 230 and speaks(fact.text) == brief.language
+            line.text = _bullet(fact.text) if fact and usable else ""
+            line.facts = [fact.id] if fact else []
+    drop_empty(doc)
+    return doc
+
+
+def speaks(text: str) -> str:
+    """German or English? Small words give it away."""
+    words = re.findall(r"[a-zäöüß]+", text.casefold())
+    de = sum(w in _GERMAN or bool(re.search("[äöüß]", w)) for w in words)
+    return "de" if de >= sum(w in _ENGLISH for w in words) else "en"
+
+
+_GERMAN = frozenset(
+    [
+        "und",
+        "der",
+        "die",
+        "das",
+        "des",
+        "dem",
+        "den",
+        "ein",
+        "eine",
+        "einer",
+        "eines",
+        "für",
+        "mit",
+        "von",
+        "auf",
+        "im",
+        "in",
+        "zur",
+        "zum",
+        "bei",
+        "nach",
+        "über",
+        "als",
+        "durch",
+        "am",
+        "an",
+        "aus",
+    ]
+)
+_ENGLISH = frozenset(
+    [
+        "and",
+        "the",
+        "of",
+        "for",
+        "with",
+        "a",
+        "an",
+        "to",
+        "on",
+        "at",
+        "from",
+        "by",
+        "using",
+        "in",
+        "as",
+        "into",
+        "across",
+        "per",
+        "their",
+        "its",
+        "our",
+    ]
+)
+
+
+def _without_unsupported(line: Line, brief: Brief, doc: Doc) -> str:
+    """Keep the sentences of a paragraph that hold up on their own."""
+    statement = next(s for s in statements(doc, brief) if s.id == line.id)
+    rule = Yardstick(brief.language, record_text(brief.profile))
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ„“\"])", line.text):
+        part = Statement(statement.id, sentence, statement.support, True, "", statement.spans)
+        if not any(r.hard for r in examine(part, rule)):
+            kept.append(sentence)
+    return " ".join(kept)
+
+
+# --- Changing on request -----------------------------------------------------------------------------------------
+
+
+async def revise(llm: LLM, brief: Brief, doc: Doc, request: str, only: str = "") -> RevisionOut:
+    scope = (
+        f"The request is about line {only} only." if only else "The request is about the document."
+    )
+    out = await llm.ask(
+        Call(
+            task="revise",
+            system=prompt(
+                "revise",
+                ui_language=LANGUAGE_NAMES[brief.ui],
+                language=LANGUAGE_NAMES[brief.language],
+                style=brief.style,
+            ),
+            user=(
+                f"{brief.dossier()}\n\n<document>\n{outline(doc, brief.profile)}\n</document>\n\n"
+                f"<request>\n{request}\n</request>\n{scope}"
+            ),
+            schema=RevisionOut,
+            effort="medium",
+            max_tokens=20_000,
+        ),
+        RevisionOut,
+    )
+    if only:
+        out.edits = [e for e in out.edits if e.id == only]
+        out.additions = []
+    return out
+
+
+def apply_revision(doc: Doc, out: RevisionOut) -> int:
+    changed = apply_edits(doc, list(out.edits))
+    ids = fresh_ids(doc)
+    for add in out.additions:
+        if not add.text.strip():
+            continue
+        text = _bullet(add.text) if isinstance(doc, CV) else add.text.strip()
+        changed += insert(doc, add.after, Line(id=ids(), text=text, facts=add.facts))
+    return changed
+
+
+def insert(doc: Doc, after: str, line: Line) -> bool:
+    if isinstance(doc, Letter):
+        index = next(
+            (i for i, p in enumerate(doc.paragraphs) if p.id == after), len(doc.paragraphs) - 1
+        )
+        doc.paragraphs.insert(index + 1, line)
+        return True
+    for s in doc.stations:
+        if s.station == after:
+            s.lines.insert(0, line)
+            return True
+        for index, other in enumerate(s.lines):
+            if other.id == after:
+                s.lines.insert(index + 1, line)
+                return True
+    return False

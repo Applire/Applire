@@ -1,0 +1,699 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""What Applire does, step by step, independent of how it is asked."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import re
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import date
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+from . import record, render, talk, write
+from .ats import Report, inspect
+from .config import Config
+from .ingest import Document, UnreadableFile, read, tidy
+from .job import read_ad
+from .llm import LLM, Call, LLMError, Usage, connect
+from .models import (
+    CV,
+    Application,
+    Evidence,
+    Fact,
+    Letter,
+    Line,
+    Person,
+    Question,
+    Source,
+    Style,
+    now,
+)
+from .prompts import prompt
+from .render import colour
+from .render.pdf import bind, label
+from .render.word import to_docx
+from .store import Store, new_key
+from .tasks import Task, Tasks
+from .web import ad_from_html, company_colours, fetch, normal_hex
+
+DocName = Literal["cv", "letter"]
+MAX_TEXT = 400_000
+MAX_FOLLOW_UPS = 2
+PALETTE = ["#1f4e79", "#0f5c4d", "#7a2e3a", "#4a3f7a", "#8a4b14", "#2b2f36"]
+
+
+class NotFound(Exception):
+    pass
+
+
+class Refused(Exception):
+    """The request makes no sense right now. `code` picks the sentence the person reads."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class Transcript(BaseModel):
+    text: str
+
+
+class Applire:
+    def __init__(self, store: Store, config: Config) -> None:
+        self.store = store
+        self.config = config
+        self.tasks = Tasks()
+        self.drafts: dict[str, CV | Letter] = {}
+        self._person_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._listening: defaultdict[str, set[str]] = defaultdict(set)
+
+    # --- settings ---
+
+    @property
+    def ui(self) -> str:
+        return self.store.setting("ui") or "de"
+
+    def llm_settings(self) -> dict[str, str]:
+        """What the operator fixed by environment wins over what was set in the app."""
+        c = self.config
+        if c.provider:
+            return {
+                "provider": c.provider,
+                "key": c.api_key,
+                "model": c.model,
+                "base_url": c.base_url,
+            }
+        return self.store.setting("llm") or {}
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.llm_settings().get("model"))
+
+    def llm(self) -> LLM:
+        s = self.llm_settings()
+        if not s.get("model"):
+            raise LLMError("not_configured")
+        return connect(
+            s["provider"], s.get("key", ""), s["model"], s.get("base_url", ""), self._log
+        )
+
+    def _log(self, task: str, model: str, usage: Usage) -> None:
+        self.store.log_usage(task, model, usage.tokens_in, usage.tokens_out, usage.cost)
+
+    # --- loading ---
+
+    def person(self, person_id: str) -> Person:
+        if person := self.store.person(person_id):
+            return person
+        raise NotFound(person_id)
+
+    def application(self, app_id: str) -> Application:
+        if app := self.store.application(app_id):
+            return app
+        raise NotFound(app_id)
+
+    @contextmanager
+    def editing(self, app_id: str) -> Iterator[Application]:
+        """Load, change, save, without anything else getting in between. Never await inside."""
+        app = self.application(app_id)
+        yield app
+        self.store.save_application(app)
+
+    @contextmanager
+    def editing_person(self, person_id: str) -> Iterator[Person]:
+        person = self.person(person_id)
+        yield person
+        self.store.save_person(person)
+
+    # --- CVs in ---
+
+    def import_files(self, person_id: str, files: list[tuple[str, bytes]]) -> Task:
+        self.person(person_id)
+        llm = self.llm()
+
+        async def work(task: Task) -> None:
+            async with self._person_locks[person_id]:
+                await self._import(task, llm, person_id, files)
+
+        def after(_: Task) -> None:
+            with contextlib.suppress(NotFound), self.editing_person(person_id) as person:
+                person.task = ""
+
+        task = self.tasks.start(work, after)
+        with self.editing_person(person_id) as person:
+            person.task = task.id
+        return task
+
+    async def _import(
+        self, task: Task, llm: LLM, person_id: str, files: list[tuple[str, bytes]]
+    ) -> None:
+        task.tell("read", files=[name for name, _ in files])
+        documents, unreadable = [], []
+        for name, content in files:
+            try:
+                documents.append(await asyncio.to_thread(read, name, content))
+            except UnreadableFile as error:
+                unreadable.append({"name": error.name, "code": error.code})
+        task.tell(unreadable=unreadable)
+        if not documents:
+            raise UnreadableFile(files[0][0], unreadable[0]["code"])
+        await asyncio.gather(*(self._transcribe(llm, d) for d in documents if d.scans))
+        if sum(len(d.text) for d in documents) > MAX_TEXT:
+            raise UnreadableFile(documents[0].name, "too_much_text")
+        sources = [
+            self.store.add_source(Source(id="", person=person_id, name=d.name, text=d.text))
+            for d in documents
+            if d.text
+        ]
+        task.tell("understand")
+
+        def show(partial: dict[str, Any]) -> None:
+            stations = [s for s in partial.get("new_stations", []) if isinstance(s, dict)]
+            task.tell(
+                stations=[
+                    {
+                        "title": s.get("title", ""),
+                        "organisation": s.get("organisation", ""),
+                        "facts": len(s.get("facts") or []),
+                    }
+                    for s in stations
+                    if s.get("title")
+                ],
+                name=(partial.get("contact") or {}).get("name", ""),
+            )
+
+        try:
+            profile = self.person(person_id).profile
+            patch = await record.absorb(llm, profile, sources, self.ui, show)
+        except BaseException:
+            for source in sources:
+                self.store.delete_source(person_id, source.id)
+            raise
+        with self.editing_person(person_id) as person:
+            done = record.apply_patch(person.profile, patch, sources)
+            person.name = person.name or person.profile.contact.name
+            task.tell(added={"stations": done.stations, "facts": done.facts})
+        if not self.store.photo(person_id) and (
+            portrait := next((d.portrait for d in documents if d.portrait), None)
+        ):
+            self.store.set_photo(person_id, portrait)
+
+    async def _transcribe(self, llm: LLM, document: Document) -> None:
+        call = Call(
+            "transcribe",
+            prompt("transcribe"),
+            "The pages follow.",
+            Transcript,
+            "low",
+            document.scans,
+        )
+        document.text = (await llm.ask(call, Transcript)).text
+
+    # --- job ad in ---
+
+    def add_application(
+        self, person_id: str, text: str = "", url: str = "", file: tuple[str, bytes] | None = None
+    ) -> Application:
+        self.person(person_id)
+        llm = self.llm()
+        found = re.fullmatch(r"\s*(https?://\S+|www\.\S+)\s*", text)
+        if found and not url:
+            text, url = "", found[1]
+        if not (text.strip() or url or file):
+            raise Refused("no_ad")
+        app = Application(id=new_key(), person=person_id, job_text=tidy(text), url=url)
+        self.store.save_application(app)
+        self._prepare(app.id, llm, file)
+        return self.application(app.id)
+
+    def prepare_again(self, app_id: str, text: str = "") -> Task:
+        """After something went wrong, possibly with the ad's text put in by hand."""
+        with self.editing(app_id) as app:
+            if text.strip() and not app.job.title:
+                app.job_text = tidy(text)
+        return self._prepare(app_id, self.llm(), None)
+
+    def _prepare(self, app_id: str, llm: LLM, file: tuple[str, bytes] | None) -> Task:
+        async def work(task: Task) -> None:
+            app = self.application(app_id)
+            if not app.job.title:
+                await self._read_job(task, llm, app_id, app, file)
+            async with self._person_locks[app.person]:  # an import under way comes first
+                pass
+            await self._assess(task, llm, app_id)
+
+        return self._run(app_id, work)
+
+    async def _read_job(
+        self, task: Task, llm: LLM, app_id: str, app: Application, file: tuple[str, bytes] | None
+    ) -> None:
+        text = app.job_text
+        if file:
+            task.tell("read_ad")
+            document = await asyncio.to_thread(read, *file)
+            if document.scans:
+                await self._transcribe(llm, document)
+            text = document.text
+        elif not text:
+            task.tell("fetch")
+            url = app.url if "://" in app.url else f"https://{app.url}"
+            page, _ = await fetch(url)
+            text = ad_from_html(page)
+        with self.editing(app_id) as app:
+            app.job_text = text[:60_000]
+        task.tell("read_ad")
+
+        def show(partial: dict[str, Any]) -> None:
+            labels = [
+                r.get("label", "") for r in partial.get("requirements", []) if isinstance(r, dict)
+            ]
+            task.tell(
+                title=partial.get("title", ""),
+                company=partial.get("company", ""),
+                requirements=[x for x in labels if x],
+            )
+
+        job = await read_ad(llm, text[:60_000], self.ui, show)
+        with self.editing(app_id) as app:
+            app.job = job
+            app.style.accent = PALETTE[sum(map(ord, job.company)) % len(PALETTE)]
+        colours = await company_colours(job.website)
+        if colours:
+            with self.editing(app_id) as app:
+                app.style.palette, app.style.accent = colours, colours[0]
+
+    async def _assess(self, task: Task, llm: LLM, app_id: str) -> None:
+        task.tell("match")
+        app = self.application(app_id)
+        profile = self.person(app.person).profile
+        match = await talk.assess(llm, profile, app.job, self.ui)
+        with self.editing(app_id) as app:
+            app.match = match
+
+    def _run(self, app_id: str, work: Any) -> Task:
+        """One piece of work at a time per application; the page can always find it again."""
+
+        def after(task: Task) -> None:
+            self.drafts.pop(app_id, None)
+            with contextlib.suppress(NotFound), self.editing(app_id) as app:
+                if app.task == task.id:
+                    app.task = ""
+
+        running = self.tasks.get(self.application(app_id).task)
+        if running and running.state == "running":
+            raise Refused("still_working")
+        task = self.tasks.start(work, after)
+        with self.editing(app_id) as app:
+            app.task = task.id
+        return task
+
+    # --- conversation ---
+
+    def answer(
+        self,
+        app_id: str,
+        question_id: str,
+        text: str = "",
+        way: Literal["say", "no", "skip"] = "say",
+    ) -> Task | None:
+        """Answers that need thought are thought about while the next question is already asked."""
+        with self.editing(app_id) as app:
+            question = self._question(app, question_id)
+            question.answer = text.strip()
+            question.heard = ""
+            if way == "skip" or (way == "say" and not question.answer):
+                question.state = "skipped"
+                return None
+            if question.kind == "motivation":
+                app.motivation = question.answer
+            elif question.kind in ("terms", "practical"):
+                self._note_terms(app)
+            if way == "no":
+                question.state = "no"
+                if question.kind in ("gap", "detail"):
+                    talk.rule_out(app.match, question)
+                    self._rule_out(app, question)
+                return None
+            question.state = "answered"
+            if question.kind not in ("gap", "detail"):
+                return None
+            question.state = "working"
+        return self._listen(app_id, question)
+
+    @staticmethod
+    def _question(app: Application, question_id: str) -> Question:
+        for question in app.match.questions:
+            if question.id == question_id:
+                return question
+        raise NotFound(question_id)
+
+    @staticmethod
+    def _note_terms(app: Application) -> None:
+        app.terms = "\n".join(
+            f"{q.text} {q.answer}".strip()
+            for q in app.match.questions
+            if q.kind in ("terms", "practical") and q.answer
+        )
+
+    def _rule_out(self, app: Application, question: Question) -> None:
+        """A plain no is remembered for good: never claimed, never asked again."""
+        texts = [
+            r.text
+            for r in app.job.requirements
+            if r.id in question.requirements and (v := app.match.verdict(r.id)) and v.status == "no"
+        ]
+        with self.editing_person(app.person) as person:
+            known = {limit.text for limit in person.profile.limits}
+            for text in texts:
+                if text not in known:
+                    person.profile.limits.append(
+                        record.Limit(id=person.profile.new_id("n"), text=text)
+                    )
+
+    def _listen(self, app_id: str, question: Question) -> Task:
+        llm = self.llm()
+
+        async def work(task: Task) -> None:
+            app = self.application(app_id)
+            source = self.store.add_source(
+                Source(
+                    id="",
+                    person=app.person,
+                    kind="answer",
+                    name=question.text,
+                    text=question.answer,
+                )
+            )
+            profile = self.person(app.person).profile
+            heard = await talk.listen(llm, profile, app.job, question, source, self.ui)
+            with self.editing_person(app.person) as person:
+                done = record.apply_patch(person.profile, heard, [source])
+            with self.editing(app_id) as app:
+                current = self._question(app, question.id)
+                current.state, current.heard = "answered", heard.heard
+                talk.update_verdicts(app.match, heard.verdicts, person.profile, done.refs)
+                if heard.limits and not done.facts:
+                    talk.rule_out(app.match, question)
+                    current.state = "no"
+                self._follow_up(app, current, heard.follow_up)
+
+        def after(task: Task) -> None:
+            self._listening[app_id].discard(task.id)
+            if task.state == "failed":
+                with contextlib.suppress(NotFound), self.editing(app_id) as app:
+                    self._question(app, question.id).state = "failed"
+
+        task = self.tasks.start(work, after)
+        self._listening[app_id].add(task.id)
+        return task
+
+    @staticmethod
+    def _follow_up(app: Application, question: Question, text: str) -> None:
+        questions = app.match.questions
+        asked = sum("+" in q.id for q in questions)
+        if not text.strip() or "+" in question.id or asked >= MAX_FOLLOW_UPS:
+            return
+        later = [i for i, q in enumerate(questions) if q.kind in ("motivation", "terms")]
+        extra = Question(
+            id=f"{question.id}+",
+            kind="detail",
+            text=text.strip(),
+            requirements=question.requirements,
+        )
+        questions.insert(later[0] if later else len(questions), extra)
+
+    # --- documents ---
+
+    def brief(self, app: Application, person: Person, told: str = "") -> write.Brief:
+        return write.Brief(
+            profile=person.profile,
+            job=app.job,
+            match=app.match,
+            language=app.lang,
+            ui=self.ui,
+            motivation=app.motivation,
+            terms=app.terms,
+            told=told,
+            ad=app.job_text,
+        )
+
+    def write(self, app_id: str, only: DocName | None = None) -> Task:
+        llm = self.llm()
+
+        async def work(task: Task) -> None:
+            task.tell("listen")
+            for task_id in list(self._listening[app_id]):  # answers still being understood
+                if running := self.tasks.get(task_id):
+                    async for _ in running.follow():
+                        pass
+            app = self.application(app_id)
+            person = self.person(app.person)
+            brief = self.brief(app, person)
+            photo = self.store.photo(person.id)
+            letter: asyncio.Task[Letter] | None = None
+
+            def begin_letter(cv: CV | None) -> None:
+                nonlocal letter
+                letter = asyncio.create_task(write.write_letter(llm, brief, cv))
+
+            try:
+                if only == "letter":
+                    begin_letter(app.cv)
+                else:
+                    task.tell("cv")
+                    cv = await write.write_cv(
+                        llm,
+                        brief,
+                        self._draft(task, app_id, brief),
+                        begin_letter if only is None else None,
+                    )
+                    cv = await asyncio.to_thread(render.trim, cv, app, person.profile, photo)
+                    self._keep(app_id, "cv", cv)
+                if letter:
+                    task.tell("letter")
+                    self._keep(app_id, "letter", await letter)
+            finally:
+                if letter:
+                    letter.cancel()
+
+        return self._run(app_id, work)
+
+    def _draft(self, task: Task, app_id: str, brief: write.Brief) -> write.Partial:
+        """While the model writes, the page is already being set."""
+
+        def show(partial: dict[str, Any]) -> None:
+            if cv := write.sketch(partial, brief):
+                self.drafts[app_id] = cv
+                task.tell(draft=task.live.get("draft", 0) + 1)
+
+        return show
+
+    def _keep(self, app_id: str, name: DocName, doc: CV | Letter) -> None:
+        self.drafts.pop(app_id, None)
+        with self.editing(app_id) as app:
+            if (old := getattr(app, name)) is not None:
+                self.store.remember(app_id, name, old.model_dump_json())
+            setattr(app, name, doc)
+
+    def doc(self, app: Application, name: DocName) -> CV | Letter:
+        doc = app.cv if name == "cv" else app.letter
+        if doc is None:
+            raise NotFound(name)
+        return doc
+
+    def revise(self, app_id: str, name: DocName, request: str, only: str = "") -> Task:
+        llm = self.llm()
+        self.doc(self.application(app_id), name)
+
+        async def work(task: Task) -> None:
+            task.tell("revise")
+            app = self.application(app_id)
+            person = self.person(app.person)
+            doc = self.doc(app, name).model_copy(deep=True)
+            brief = self.brief(app, person, told=request)
+            out = await write.revise(llm, brief, doc, request, only)
+            if out.learned.strip():
+                self._learn(app.person, request, out)
+                brief = self.brief(app, self.person(app.person), told=request)
+            changed = write.apply_revision(doc, out)
+            if changed:
+                self._keep(app_id, name, write.settle(doc, brief))
+            task.tell(reply=out.reply, changed=changed)
+
+        return self._run(app_id, work)
+
+    def _learn(self, person_id: str, said: str, out: write.RevisionOut) -> None:
+        """What someone mentions while editing belongs in their record, not just in this document."""
+        source = self.store.add_source(Source(id="", person=person_id, kind="note", text=said))
+        with self.editing_person(person_id) as person:
+            fact = Fact(
+                id=person.profile.new_id("f"),
+                text=out.learned.strip(),
+                evidence=[Evidence(source=source.id, quote=said[:200])],
+            )
+            person.profile.general.append(fact)
+        for change in [*out.edits, *out.additions]:
+            change.facts = [fact.id if f == "told" else f for f in change.facts]
+
+    def edit_line(self, app_id: str, name: DocName, line_id: str, text: str) -> Application:
+        """The person's own words. Kept exactly as written."""
+        app = self.application(app_id)
+        doc = self.doc(app, name).model_copy(deep=True)
+        if not self._put(doc, line_id, text):
+            raise NotFound(line_id)
+        self._keep(app_id, name, doc)
+        return self.application(app_id)
+
+    @staticmethod
+    def _put(doc: CV | Letter, line_id: str, text: str) -> bool:
+        text = re.sub(r"\s+", " ", text).strip()
+        for line in write.lines_of(doc):
+            if line.id == line_id:
+                if line.text != text:
+                    line.text, line.by = text, "user"
+                if not text:
+                    write.drop_empty(doc)
+                return True
+        if isinstance(doc, CV):
+            for group in doc.skills:
+                if group.id == line_id:
+                    head, _, tail = text.rpartition(":")
+                    group.label = head.strip() or group.label
+                    group.items = [x.strip() for x in tail.split(",") if x.strip()]
+                    doc.skills = [g for g in doc.skills if g.items]
+                    return True
+            kept = [c for c in doc.certificates if c.id != line_id]
+            if len(kept) < len(doc.certificates) and not text:
+                doc.certificates = kept
+                return True
+        return False
+
+    def move_line(self, app_id: str, name: DocName, line_id: str, by: int) -> Application:
+        doc = self.doc(self.application(app_id), name).model_copy(deep=True)
+        pools: list[list[Any]] = (
+            [doc.paragraphs]
+            if isinstance(doc, Letter)
+            else [*(s.lines for s in doc.stations), doc.skills]
+        )
+        for pool in pools:
+            index = next((i for i, x in enumerate(pool) if x.id == line_id), None)
+            if index is not None:
+                target = max(0, min(len(pool) - 1, index + by))
+                pool.insert(target, pool.pop(index))
+                self._keep(app_id, name, doc)
+                return self.application(app_id)
+        raise NotFound(line_id)
+
+    def add_line(self, app_id: str, station_id: str, fact_id: str) -> Application:
+        """Put a fact from the record into the CV that the writer left out."""
+        app = self.application(app_id)
+        doc = self.doc(app, "cv").model_copy(deep=True)
+        found = self.person(app.person).profile.facts().get(fact_id)
+        station = next((s for s in doc.stations if s.station == station_id), None)  # type: ignore[union-attr]
+        if not found or station is None:
+            raise NotFound(fact_id)
+        ids = write.fresh_ids(doc)
+        station.lines.append(Line(id=ids(), text=found[0].text.rstrip("."), facts=[fact_id]))
+        self._keep(app_id, "cv", doc)
+        return self.application(app_id)
+
+    def undo(self, app_id: str, name: DocName) -> Application:
+        data = self.store.recall(app_id, name)
+        if data is None:
+            raise Refused("nothing_to_undo")
+        with self.editing(app_id) as app:
+            setattr(app, name, (CV if name == "cv" else Letter).model_validate_json(data))
+        return self.application(app_id)
+
+    def set_style(self, app_id: str, values: dict[str, Any]) -> Application:
+        with self.editing(app_id) as app:
+            style = Style.model_validate(app.style.model_dump() | values)
+            style.accent = normal_hex(style.accent) or app.style.accent
+            app.style = style
+        return self.application(app_id)
+
+    def set_status(self, app_id: str, status: str) -> Application:
+        with self.editing(app_id) as app:
+            was, app.status = (
+                app.status,
+                Application.model_validate(app.model_dump() | {"status": status}).status,
+            )
+            fresh = was == "draft" and app.status != "draft"
+            if fresh:
+                app.sent = now()
+        if fresh:  # what was sent stays as it was sent, whatever changes later
+            for name in ("letter", "cv"):
+                if getattr(app, name):
+                    file = self.file_name(app, name, "pdf")
+                    self.store.add_file(app.person, "sent", file, self.pdf(app_id, name), app_id)
+        return self.application(app_id)
+
+    # --- paper ---
+
+    def paper(
+        self, app_id: str, name: DocName, line_id: str = "", text: str | None = None
+    ) -> render.Paper:
+        app = self.application(app_id)
+        person = self.person(app.person)
+        draft = self.drafts.get(app_id)
+        doc = draft if draft and isinstance(draft, CV) == (name == "cv") else self.doc(app, name)
+        if line_id and text is not None:
+            doc = doc.model_copy(deep=True)
+            self._put(doc, line_id, text)
+        return render.lay_out(doc, app, person.profile, self.store.photo(person.id), self._day(app))
+
+    @staticmethod
+    def _day(app: Application) -> date:
+        return date.fromisoformat(app.sent[:10]) if app.sent else date.today()
+
+    def pdf(self, app_id: str, name: DocName) -> bytes:
+        return label(render.to_pdf(self.paper(app_id, name)))
+
+    def report(self, app_id: str) -> Report:
+        app = self.application(app_id)
+        cv = self.doc(app, "cv")
+        return inspect(self.pdf(app_id, "cv"), cv, self.person(app.person).profile, app.job)
+
+    def file_name(self, app: Application, what: str, ending: str) -> str:
+        words = {
+            "cv": render.LABELS[app.lang]["cv"],
+            "letter": render.LABELS[app.lang]["letter"],
+            "bundle": {"de": "Bewerbung", "en": "Application"}[app.lang],
+        }
+        parts = [self.person(app.person).profile.contact.name, words[what], app.job.company]
+        clean = [re.sub(r"[^\w-]+", "-", p).strip("-") for p in parts if p]
+        return f"{'_'.join(clean)}.{ending}"
+
+    def download(self, app_id: str, what: str, ending: str) -> tuple[str, bytes]:
+        app = self.application(app_id)
+        name = self.file_name(app, what, ending)
+        if what == "bundle":
+            labels = render.LABELS[app.lang]
+            parts = [(labels[d], self.pdf(app_id, d)) for d in ("letter", "cv") if getattr(app, d)]
+            for file_id in app.attachments:
+                if (found := self.store.file(file_id)) and found[0] == app.person:
+                    parts.append((found[1].removesuffix(".pdf"), found[2]))
+            return name, bind(parts)
+        doc: DocName = "cv" if what == "cv" else "letter"
+        if ending == "docx":
+            return name, to_docx(self.paper(app_id, doc))
+        if ending == "txt":
+            letter = self.doc(app, "letter")
+            assert isinstance(letter, Letter)
+            blocks = [letter.salutation.text, *(p.text for p in letter.paragraphs)]
+            blocks.append(f"{letter.closing}\n{self.person(app.person).profile.contact.name}")
+            return name, "\n\n".join(blocks).encode()
+        return name, self.pdf(app_id, doc)
+
+    # --- the rest ---
+
+    def swatches(self, app: Application) -> list[str]:
+        """The company's own colours first, then a few that suit any company."""
+        own = [c for c in app.style.palette if colour.contrast(c, "#ffffff") > 1.15]
+        return list(dict.fromkeys([*own, *PALETTE]))[:5]

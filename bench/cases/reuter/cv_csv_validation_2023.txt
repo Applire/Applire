@@ -1,0 +1,35 @@
+Jonas Reuter
+Computer System Validation | Software in regulated environments
+Darmstadt, Germany · jonas.reuter@example.org · +49 151 5550182
+
+PROFILE
+Software engineer with a strong focus on validated systems in the diagnostics and pharma industry (GxP, 21 CFR Part 11, GAMP 5).
+
+EXPERIENCE
+
+Team Lead Software Development
+Hessenlab Diagnostics GmbH, Darmstadt, 07/2019 – present
+- Responsible for the validation of the lab execution platform "LabFlow" according to GAMP 5 (category 5)
+- Authored validation plans, risk assessments (FMEA) and test protocols (IQ/OQ/PQ)
+- Supported 4 customer audits and one FDA inspection in 2022 as subject matter expert, no critical findings
+- Introduced automated regression testing for validated software; reduced effort for re-validation by 60 %
+- Implemented audit trail and electronic signature in line with 21 CFR Part 11
+
+Software Developer
+Hessenlab Diagnostics GmbH, Darmstadt, 09/2014 – 06/2019
+- Developed evaluation software for lab devices (C#, Python, SQL Server)
+- Development according to IEC 62304 and ISO 13485
+- Wrote user requirement specifications together with lab staff
+
+Junior Software Developer
+Brückner IT-Services, Frankfurt, 10/2011 – 08/2014
+
+EDUCATION
+Diplom-Informatiker (equivalent to M.Sc. Computer Science), TU Darmstadt, 2011
+
+TRAINING
+GAMP 5 Basic Course, Concept Heidelberg, 2017
+Data Integrity in the GxP environment, 2020
+
+LANGUAGES
+German (native), English (fluent)
