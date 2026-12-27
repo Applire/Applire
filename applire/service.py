@@ -72,6 +72,21 @@ class Applire:
         self.drafts: dict[str, CV | Letter] = {}
         self._person_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._listening: defaultdict[str, set[str]] = defaultdict(set)
+        self._recover()
+
+    def _recover(self) -> None:
+        """Work that was under way when the process stopped is over. Nothing may wait for it."""
+        for person in self.store.people():
+            if person.task:
+                person.task = ""
+                self.store.save_person(person)
+            for app in self.store.applications(person.id):
+                cut_off = [q for q in app.match.questions if q.state == "working"]
+                if app.task or cut_off:
+                    app.task = ""
+                    for question in cut_off:
+                        question.state = "failed"
+                    self.store.save_application(app)
 
     # --- settings ---
 
@@ -521,7 +536,7 @@ class Applire:
             if out.learned.strip():
                 self._learn(app.person, request, out)
                 brief = self.brief(app, self.person(app.person), told=request)
-            changed = write.apply_revision(doc, out)
+            changed = write.apply_revision(doc, out, person.profile)
             if changed:
                 self._keep(app_id, name, write.settle(doc, brief))
             task.tell(reply=out.reply, changed=changed)
@@ -566,6 +581,7 @@ class Applire:
                     head, _, tail = text.rpartition(":")
                     group.label = head.strip() or group.label
                     group.items = [x.strip() for x in tail.split(",") if x.strip()]
+                    group.by = "user"
                     doc.skills = [g for g in doc.skills if g.items]
                     return True
             kept = [c for c in doc.certificates if c.id != line_id]

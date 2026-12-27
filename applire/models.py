@@ -225,9 +225,13 @@ class CVStation(BaseModel):
 
 
 class SkillGroup(BaseModel):
+    """Skills are claims as well: whoever reads "SAP" will ask about SAP."""
+
     id: str
     label: str
     items: list[str]
+    facts: list[str] = []
+    by: Literal["ai", "user"] = "ai"
 
 
 class CV(BaseModel):
@@ -251,7 +255,7 @@ class Letter(BaseModel):
 
 class Style(BaseModel):
     template: Literal["klar", "kante", "seite", "satz"] = "klar"
-    accent: str = "#1f3a8a"
+    accent: str = "#2b2f36"
     palette: list[str] = []
     font: Literal["sans", "plex", "serif", ""] = ""
     photo: bool = True

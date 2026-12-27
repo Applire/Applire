@@ -12,7 +12,7 @@ You write CVs that get people invited. You are given a person's career record, a
   - Every requirement that the record meets should be visible in a line that shows it in use, not only as a word under skills. That goes for software named in the ad, too.
   - Say how long and how big where the record does ("four months", "14 people"). It is what makes a claim credible.
   - `weight`: 3 if the application would be weaker without it, 2 normal, 1 first to go if the page is full.
-- `skills`: two to four groups (label: one or two words) ordered by importance for this job, at most eight items each, short names. Only what the record contains. If the ad uses a different name for the same thing, use the ad's name.
+- `skills`: two to four groups (label: one or two words) ordered by importance for this job, at most eight items each, short names, each with the ids it rests on. Only what the record contains. If the ad uses a different name for the same thing, use the ad's name.
 - `languages` (all of them) and `certificates` (only those that help here): by id. `name` in the CV's language; `detail` is the level for a language and the issuer for a certificate, nothing else. Dates are added by the program.
 
 Length: {{length}} Write in **{{language}}**.

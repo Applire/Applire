@@ -125,6 +125,13 @@ def _contains(haystack: str, term: str) -> bool:
     return re.sub(r"[\W_]+", "", term.casefold()) in re.sub(r"[\W_]+", "", haystack.casefold())
 
 
+def unknown_terms(text: str, support: str) -> list[str]:
+    """Names in a text that its support does not know."""
+    return sorted(
+        t for t in _terms(text) if all(not _contains(support, p) for p in {t, *t.split("-")})
+    )
+
+
 def examine(statement: Statement, rule: Yardstick) -> list[Remark]:
     remarks: list[Remark] = []
 
@@ -141,14 +148,13 @@ def examine(statement: Statement, rule: Yardstick) -> list[Remark]:
         # Small counts can follow from listed facts; measured quantities cannot.
         hard = any(n > 12 or n != int(n) for n in loose) or "%" in statement.text
         remark(f"number not in its facts: {listed}", hard)
-    for term in sorted(_terms(statement.text)):
-        if all(not _contains(statement.support, part) for part in {term, *term.split("-")}):
-            known = _contains(rule.record, term)
-            remark(
-                f"“{term}” is not in its facts"
-                + (" (but elsewhere in the record)" if known else " and nowhere in the record"),
-                hard=not known,
-            )
+    for term in unknown_terms(statement.text, statement.support):
+        known = _contains(rule.record, term)
+        remark(
+            f"“{term}” is not in its facts"
+            + (" (but elsewhere in the record)" if known else " and nowhere in the record"),
+            hard=not known,
+        )
     for word in rule.keywords:
         if (
             len(word) > 2

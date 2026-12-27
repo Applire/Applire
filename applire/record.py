@@ -166,6 +166,11 @@ def record_text(profile: Profile) -> str:
     return "\n\n".join(parts)
 
 
+def shown_text(profile: Profile) -> str:
+    """The record without what the person ruled out. A tool named only in a "no" is not a skill."""
+    return record_text(profile.model_copy(update={"limits": []}))
+
+
 def in_order(stations: Iterable[Station]) -> list[Station]:
     """Latest first, ongoing before ended."""
 

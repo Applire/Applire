@@ -1,0 +1,284 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""What the product promises: nothing gets onto paper that the person has not shown."""
+
+from __future__ import annotations
+
+import pytest
+
+from applire.check import Statement, Yardstick, cliches, examine, numbers, repeated
+from applire.llm import Call
+from applire.models import (
+    CV,
+    Conflict,
+    ConflictOption,
+    CVStation,
+    Evidence,
+    Fact,
+    Job,
+    Letter,
+    Limit,
+    Line,
+    Match,
+    Profile,
+    Requirement,
+    Source,
+    Station,
+)
+from applire.record import (
+    Patch,
+    apply_patch,
+    career_months,
+    change,
+    clean_date,
+    find,
+    quote_holds,
+    resolve,
+)
+from applire.write import Brief, review, settle, skill_holds, write_cv, write_letter
+
+from .conftest import CV_TEXT, Client, Script
+
+CALL = Call("cv", "", "", CV)
+
+
+def person() -> Profile:
+    return Profile(
+        stations=[
+            Station(
+                id="s1", title="Kundenberaterin", organisation="Rheinstrom AG", start="2019-03", end="now",
+                facts=[
+                    Fact(id="f1", text="Rund 40 Reklamationen am Tag bearbeitet"),
+                    Fact(id="f2", text="Introduced Zendesk with a team of 5 for the service desk"),
+                ],
+            ),
+            Station(id="s2", title="Verkäuferin", organisation="Modehaus Linde", start="2015", end="2019",
+                    facts=[Fact(id="f3", text="Kasse und Beratung")]),
+        ],
+        next_id=20,
+    )  # fmt: skip
+
+
+def brief(**more: object) -> Brief:
+    job = Job(
+        title="Teamleitung",
+        company="Lichtblau Energie eG",
+        requirements=[Requirement(id="r1", label="SAP", text="SAP IS-U", keywords=["SAP IS-U"])],
+    )
+    return Brief(person(), job, Match(), "de", "de", **more)  # type: ignore[arg-type]
+
+
+def paper(text: str, facts: list[str], station: str = "s1") -> CV:
+    return CV(
+        headline=Line(id="l1", text="Kundenberaterin", facts=["s1"]),
+        summary=Line(id="l2", text="Seit 2019 im Kundenservice.", facts=["s1"]),
+        stations=[CVStation(station=station, lines=[Line(id="l3", text=text, facts=facts)])],
+    )
+
+
+@pytest.mark.parametrize(
+    ("quote", "holds"),
+    [
+        ("Reklamationen bearbeitet, rund 40 am Tag", True),
+        ("reklamationen bearbeitet  rund 40\nam Tag", True),
+        ("Reklamationen bearbeitet, rund 90 am Tag", False),
+        ("Leitung des gesamten Kundenservice", False),
+        ("", False),
+    ],
+)
+def test_a_quote_has_to_be_in_the_file(quote: str, holds: bool) -> None:
+    assert quote_holds(quote, CV_TEXT) is holds
+
+
+def test_facts_without_a_real_quote_are_dropped() -> None:
+    profile = Profile()
+    patch = Patch.model_validate(
+        {
+            "new_stations": [{"ref": "a", "kind": "work", "title": "Kundenberaterin", "facts": [
+                {"text": "Leitung eines Teams von 12", "evidence": [{"source": "q1", "quote": "Leitung eines Teams von 12"}]},
+                {"text": "Azubis angeleitet", "evidence": [{"source": "q1", "quote": "Drei Auszubildende angeleitet"}]},
+                {"text": "Ohne Beleg", "evidence": []},
+            ]}],
+        }
+    )  # fmt: skip
+    done = apply_patch(profile, patch, [Source(id="q1", person="x", text=CV_TEXT)])
+    assert [f.text for f in profile.stations[0].facts] == ["Azubis angeleitet"]
+    assert "Leitung eines Teams von 12" in done.dropped
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2,5 Mio. € Budget", {2.5e6}),
+        ("1.200 Belege, 15 %", {1200, 15}),
+        ("ein achtköpfiges Team", {8}),
+        ("300k lines of code", {300_000}),
+        ("£1.4m", {1.4e6}),
+        ("keine Zahl", set()),
+    ],
+)
+def test_numbers_are_understood(text: str, expected: set[float]) -> None:
+    assert numbers(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "hard"),
+    [
+        ("Rund 40 Reklamationen am Tag bearbeitet", False),
+        ("Rund 80 Reklamationen am Tag bearbeitet", True),
+        ("Zufriedenheit um 12 % gesteigert", True),
+        ("Reklamationen in Salesforce SFDC bearbeitet", True),
+        ("Reklamationen bei [Firma] bearbeitet", True),
+    ],
+)
+def test_a_line_may_only_say_what_its_facts_say(text: str, hard: bool) -> None:
+    statement = Statement("l", text, "Rund 40 Reklamationen am Tag bearbeitet", bullet=True)
+    assert any(r.hard for r in examine(statement, Yardstick("de", ""))) is hard
+
+
+def test_facts_stay_with_their_employer() -> None:
+    remarks = review(
+        paper("Rund 40 Reklamationen am Tag bearbeitet", ["f1"], station="s2"), brief()
+    )
+    assert any(r.hard and "another station" in r.text for r in remarks)
+
+
+def test_what_cannot_be_shown_becomes_the_plain_fact() -> None:
+    doc = settle(paper("90 Reklamationen am Tag gelöst", ["f1"]), brief())
+    assert doc.stations[0].lines[0].text == "Rund 40 Reklamationen am Tag bearbeitet"
+
+
+def test_or_it_goes_when_the_fact_is_in_the_other_language() -> None:
+    doc = settle(paper("Zendesk für 80 Leute eingeführt", ["f2"]), brief())
+    assert not doc.stations[0].lines
+
+
+def test_a_letter_loses_only_the_sentence_that_does_not_hold() -> None:
+    letter = Letter(
+        subject=Line(id="l1", text="Bewerbung"), salutation=Line(id="l2", text="Hallo,"),
+        paragraphs=[Line(id="l3", text="Ich bearbeite rund 40 Reklamationen am Tag. Ich leite 250 Menschen.", facts=["f1"])],
+    )  # fmt: skip
+    assert (
+        settle(letter, brief()).paragraphs[0].text == "Ich bearbeite rund 40 Reklamationen am Tag."
+    )
+
+
+def test_lines_the_person_wrote_are_left_alone() -> None:
+    doc = paper("Ich weiß es besser: 99 %", [])
+    doc.stations[0].lines[0].by = "user"
+    assert settle(doc, brief()).stations[0].lines[0].text == "Ich weiß es besser: 99 %"
+
+
+async def test_an_inventing_model_does_not_get_through() -> None:
+    llm = Script()
+    lie = {
+        "text": "Team von 60 Leuten geführt und Umsatz um 45 % gesteigert",
+        "facts": ["f1"],
+        "weight": 3,
+    }
+    llm.replies["cv"] = {
+        "angle": "", "headline": {"text": "Head of 60", "facts": []}, "summary": {"text": "Kundenservice.", "facts": ["s1"]},
+        "stations": [{"station": "s1", "title": "CEO", "lines": [lie]}, {"station": "nowhere", "title": "", "lines": [lie]}],
+        "skills": [{"label": "Systeme", "items": [{"name": "SAP IS-U", "facts": ["f1"]}]}], "languages": [], "certificates": [],
+    }  # fmt: skip
+    cv = await write_cv(llm, brief())
+    everything = cv.model_dump_json()
+    for invented in ("60 Leuten", "45 %", "SAP", "nowhere", "CEO"):
+        assert invented not in everything
+    assert sum(c.task == "proof" for c in llm.calls) == 2, (
+        "it is asked to correct itself, twice at most"
+    )
+
+
+async def test_the_letter_gets_the_reference_number() -> None:
+    llm = Script()
+    seen = []
+    llm.replies["proof"] = lambda call: seen.append(call.user) or {"corrections": []}
+    llm.replies["letter"] = lambda _: Script.letter(_) | {"subject": "Bewerbung"}
+    job = Job(title="Teamleitung", company="Lichtblau", reference="LB-7")
+    await write_letter(llm, Brief(person(), job, Match(), "de", "de"), None)
+    assert "LB-7 is missing" in seen[0]
+
+
+def test_stock_phrases_and_repetition_are_noticed() -> None:
+    assert cliches("Mit großem Interesse habe ich Ihre Anzeige gelesen", "de")
+    assert cliches("I am passionate about leveraging synergies", "en")
+    assert not cliches("Ich habe drei Azubis angeleitet", "de")
+    same = "Schulungen für neue Kollegen geplant und gehalten"
+    assert repeated([("a", same), ("b", same + " haben")])
+
+
+@pytest.mark.parametrize(
+    ("value", "clean"),
+    [
+        ("2019-3", "2019-03"),
+        ("03/2019", "2019-03"),
+        ("heute", "now"),
+        ("2019-13", "2019"),
+        ("bald", ""),
+    ],
+)
+def test_dates(value: str, clean: str) -> None:
+    assert clean_date(value) == clean
+
+
+def test_overlapping_jobs_count_once() -> None:
+    profile = Profile(stations=[
+        Station(id="a", start="2020-01", end="2021-12"), Station(id="b", start="2021-01", end="2022-12"),
+    ])  # fmt: skip
+    assert career_months(profile, "2026-01") == 36
+
+
+def test_the_person_settles_a_conflict() -> None:
+    profile = person()
+    profile.conflicts = [
+        Conflict(
+            id="c1",
+            target="s1",
+            field="start",
+            question="?",
+            options=[ConflictOption(value="2019-04")],
+        )
+    ]
+    assert resolve(profile, "c1", "2019-04") and not profile.conflicts
+    assert profile.stations[0].start == "2019-04"
+    with pytest.raises(ValueError):
+        change(profile, "f1", {"evidence": [Evidence(source="x", quote="y")]})
+    assert find(profile, "nope") is None
+
+
+def test_what_was_ruled_out_is_not_asked_or_claimed_again(client: Client, llm: Script) -> None:
+    person_id, app = client.with_application()
+    question = client.ok("GET", f"/applications/{app}")["match"]["questions"][0]
+    client.ok("POST", f"/applications/{app}/answer", json={"question": question["id"], "way": "no"})
+    client.finish(
+        client.ok(
+            "POST", f"/people/{person_id}/applications", data={"text": "Andere Stelle mit SAP"}
+        )["task"]
+    )
+    assert "ruled out" in next(c for c in reversed(llm.calls) if c.task == "match").user
+
+
+def test_a_no_does_not_count_as_experience() -> None:
+    known = brief()
+    known.profile.limits.append(Limit(id="x1", text="Keine Erfahrung mit SAP IS-U"))
+    remarks = review(paper("40 Reklamationen am Tag in SAP IS-U bearbeitet", ["f1"]), known)
+    assert any(r.hard and "SAP" in r.text for r in remarks)
+    assert not skill_holds("SAP IS-U", ["f1"], known.profile)
+
+
+@pytest.mark.parametrize(
+    ("offered", "on_paper"),
+    [
+        ("Customer Service Agent", "Customer Service Agent"),
+        ("Head of Service", "Kundenberaterin"),
+        ("Leiterin Service", "Kundenberaterin"),
+        ("", "Kundenberaterin"),
+    ],
+)
+async def test_nobody_is_promoted_on_paper(offered: str, on_paper: str) -> None:
+    llm = Script()
+    llm.replies["cv"] = Script.cv(CALL) | {
+        "stations": [{"station": "s1", "title": offered, "lines": []}]
+    }
+    assert (await write_cv(llm, brief())).stations[0].title == on_paper

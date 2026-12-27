@@ -7,6 +7,6 @@ Read four times:
 3. **As a friend of the applicant.** Does anything make them look smaller than they are, sound frustrated or apologetic, open with a weakness, or give away private matters of other people? Say it the way a professional would.
 4. **As a proofreader.** Grammar, spelling, umlauts, agreement, consistent grammatical form across bullet points, names spelled as in the ad and in the record, consistent formatting of numbers. The right company, the right job title.
 
-Correct with a light hand: a line that is fine stays as it is, and a corrected line keeps its good parts, its length and its language ({{language}}). `text` is the complete new line, `facts` the ids it now rests on. `reason` is a few words for the log. Every remark of the automatic check must be resolved, unless the facts plainly support the line.
+Correct with a light hand: a line that is fine stays as it is, and a corrected line keeps its good parts, its length and its language ({{language}}). `text` is the complete new line, `facts` the ids it now rests on. `reason` is a few words for the log. Titles and rows of skills count as claims and can be corrected by their id as well: for a title, `text` is the title; for skills it is the whole row, `Label: one, two`, without what the record does not show. Every remark of the automatic check must be resolved, unless the facts plainly support the line.
 
 {{style}}

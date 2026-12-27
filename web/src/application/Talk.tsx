@@ -112,14 +112,13 @@ function Preparing({ task }: { task: TaskView | null }) {
       </h2>
       {found.length === 0 && <p className="soft">{t.job.wait}</p>}
       {found.length > 0 && (
-        <p style={{ lineHeight: 2 }}>
+        <ul className="chips">
           {found.map((label) => (
-            <span key={label}>
-              <span className="mark fresh">{label}</span>
-              {"   "}
-            </span>
+            <li key={label} className="mark fresh">
+              {label}
+            </li>
           ))}
-        </p>
+        </ul>
       )}
     </div>
   );

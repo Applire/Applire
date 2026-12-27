@@ -11,7 +11,7 @@ import pypdfium2 as pdfium
 from pydantic import BaseModel
 
 from .models import CV, Job, Letter, Profile
-from .record import record_text
+from .record import shown_text
 from .write import lines_of
 
 # In the CV; in the record, but not in the CV; nowhere.
@@ -64,7 +64,7 @@ def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
     if isinstance(doc, CV):
         missing = [k for k in ("name", "email", "phone") if not getattr(profile.contact, k)]
         problems += [f"no_{k}" for k in missing]
-    record = _bare(record_text(profile))
+    record = _bare(shown_text(profile))
     terms: dict[str, Term] = {}
     for requirement in job.requirements:
         for word in requirement.keywords:
@@ -73,5 +73,6 @@ def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
                 found = key in bare or all(_stem(w) in bare for w in word.split() if len(w) > 2)
                 state: Standing = "found" if found else "could" if key in record else "lacking"
                 terms[key] = Term(word=word, state=state)
-    own = sum(line.by == "user" for line in lines_of(doc))
+    skills = doc.skills if isinstance(doc, CV) else []
+    own = sum(x.by == "user" for x in [*lines_of(doc), *skills])
     return Report(readable=not problems, problems=problems, terms=list(terms.values()), own=own)

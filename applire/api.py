@@ -477,24 +477,31 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
         kinds = {s.id: s.kind for s in store.sources(person.id)}
         lines: dict[str, Any] = {}
         content = found.cv if doc == "cv" else found.letter
-        for line in lines_of(content) if content else []:
-            basis = [
+        skills = {s.id: s for s in person.profile.skills}
+
+        def basis(ids: list[str]) -> list[dict[str, Any]]:
+            """What a claim rests on, down to the words in the person's own file."""
+            known = {i: (facts[i][0].text, facts[i][0].evidence) for i in ids if i in facts}
+            known |= {i: (skills[i].name, skills[i].evidence) for i in ids if i in skills}
+            return [
                 {
                     "id": i,
-                    "text": facts[i][0].text,
+                    "text": known[i][0],
                     "quotes": [
                         {"source": names.get(e.source, ""), "kind": kinds.get(e.source, ""),
                          "quote": e.quote}
-                        for e in facts[i][0].evidence
+                        for e in known[i][1]
                     ],
                 }
-                for i in line.facts
-                if i in facts
+                for i in ids
+                if i in known
             ]  # fmt: skip
-            lines[line.id] = {"text": line.text, "by": line.by, "facts": basis}
+
+        for line in lines_of(content) if content else []:
+            lines[line.id] = {"text": line.text, "by": line.by, "facts": basis(line.facts)}
         for group in found.cv.skills if found.cv and doc == "cv" else []:
             text = f"{group.label}: {', '.join(group.items)}"
-            lines[group.id] = {"text": text, "by": "ai", "facts": []}
+            lines[group.id] = {"text": text, "by": group.by, "facts": basis(group.facts)}
         for item in found.cv.certificates if found.cv and doc == "cv" else []:
             lines[item.id] = {"text": item.name, "by": "ai", "facts": [], "fixed": True}
         unused = []

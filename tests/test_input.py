@@ -1,0 +1,153 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Files, web pages and models as they are in the wild."""
+
+from __future__ import annotations
+
+import io
+
+import docx
+import httpx2
+import pytest
+from PIL import Image
+from pydantic import BaseModel
+
+from applire import web
+from applire.ingest import UnreadableFile, read
+from applire.job import locate
+from applire.llm.base import LLM, Call, LLMError, Usage, extract_json, strict_schema
+from applire.llm.providers import suggest_model
+
+
+def test_word_with_table_and_header() -> None:
+    document = docx.Document()
+    document.sections[0].header.paragraphs[0].text = "Lena Brandt"
+    table = document.add_table(1, 2)
+    table.cell(0, 0).text, table.cell(0, 1).text = "03/2019", "Kundenberaterin"
+    document.add_paragraph("Reklamationen")
+    out = io.BytesIO()
+    document.save(out)
+    text = read("cv.docx", out.getvalue()).text
+    assert all(x in text for x in ("Lena Brandt", "03/2019", "Kundenberaterin", "Reklamationen"))
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "code"),
+    [
+        ("alt.doc", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600, "old_word"),
+        ("leer.txt", b"  \n ", "empty"),
+        ("film.mp4", b"\0\0\0\x18ftypmp42" + b"\0" * 100, "unreadable"),
+        ("kaputt.pdf", b"%PDF-1.7 broken", "unreadable"),
+    ],
+)
+def test_files_that_cannot_be_read_say_why(name: str, content: bytes, code: str) -> None:
+    with pytest.raises(UnreadableFile) as error:
+        read(name, content)
+    assert error.value.code == code
+
+
+def test_encodings_and_photos() -> None:
+    assert read("a.txt", "Größe".encode("cp1252")).text == "Größe"
+    out = io.BytesIO()
+    Image.new("RGB", (900, 1200), "white").save(out, "JPEG")
+    assert read("scan.jpg", out.getvalue()).scans
+
+
+ABOUT = "Wir sind eine Genossenschaft und mögen Menschen. " * 9
+PAGE = f"""<html><head><meta name="theme-color" content="#0a7d4f">
+<script type="application/ld+json">{{"@type":"JobPosting","title":"Teamleitung","hiringOrganization":{{"name":"Lichtblau"}},
+"description":"<p>Du führst ein Team.</p><p>{ABOUT}</p><ul><li>Beschwerden</li></ul>"}}</script></head>
+<body><nav>Menü</nav><main><h1>Teamleitung</h1><p>Text</p></main></body></html>"""
+
+
+def test_job_page_with_structured_data() -> None:
+    text = web.ad_from_html(PAGE)
+    assert "Du führst ein Team." in text and "Beschwerden" in text and "Lichtblau" in text
+    assert "Menü" not in text
+
+
+def test_company_colours() -> None:
+    assert "#0a7d4f" in web.colours_in(PAGE)
+    assert not web.is_colourful("#ffffff") and not web.is_colourful("#333333")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost/x",
+        "http://127.0.0.1/",
+        "http://[::1]/",
+        "http://10.0.0.8/",
+        "http://169.254.169.254/latest",
+        "file:///etc/passwd",
+        "http://example.org:8080/",
+    ],
+)
+async def test_the_home_network_is_out_of_reach(url: str) -> None:
+    with pytest.raises(web.Unreachable):
+        await web.fetch(url)
+
+
+async def test_a_redirect_into_the_home_network_is_refused() -> None:
+    def answer(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(302, headers={"location": "http://127.0.0.1/admin"})
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(answer)) as client:
+        with pytest.raises(web.Unreachable):
+            await web.fetch("https://93.184.215.14/", client)
+
+
+def test_a_quote_is_found_in_the_ad_even_if_it_is_not_exact() -> None:
+    ad = "Du bringst mit:\n– Erste Führungs-\nerfahrung, gern als Stellvertretung"
+    assert locate("Erste Führungserfahrung", ad) in ("", "Erste Führungs-\nerfahrung")
+    assert locate("gern als  stellvertretung", ad) == "gern als Stellvertretung"
+    assert locate("etwas ganz anderes", ad) == ""
+
+
+# --- models ---------------------------------------------------------------------------------------
+
+
+class Reply(BaseModel):
+    text: str = ""
+    count: int
+
+
+class Canned(LLM):
+    model = "canned"
+
+    def __init__(self, *replies: str) -> None:
+        super().__init__()
+        self.replies, self.hints = list(replies), []
+
+    async def _stream(self, call, schema, on_text, hint):  # type: ignore[no-untyped-def]
+        self.hints.append(hint)
+        return self.replies.pop(0), Usage()
+
+
+CALL = Call("t", "", "", Reply)
+
+
+async def test_a_wrong_shape_is_explained_and_asked_again() -> None:
+    llm = Canned('{"text": "x"}', 'Gern:\n```json\n{"text": "x", "count": 2}\n```')
+    assert (await llm.ask(CALL, Reply)).count == 2
+    assert "count" in llm.hints[1]
+    with pytest.raises(LLMError, match="invalid"):
+        await Canned("nein", "nein").ask(CALL, Reply)
+
+
+def test_json_is_found_in_chatter() -> None:
+    assert extract_json('Klar! {"a": 1} Viel Erfolg') == '{"a": 1}'
+
+
+def test_the_schema_is_strict() -> None:
+    schema = strict_schema(Reply)
+    assert schema["additionalProperties"] is False
+    assert schema["required"] == ["text", "count"]
+    assert "default" not in schema["properties"]["text"]
+
+
+def test_suggestions_come_from_what_the_provider_offers() -> None:
+    offered = ["claude-sonnet-5-5", "claude-sonnet-5-6", "claude-haiku-5-5"]
+    assert suggest_model("anthropic", offered) == "claude-sonnet-5-6"
+    assert suggest_model("anthropic", []) == ""
+    assert suggest_model("ollama", ["llama9:8b"]) == "llama9:8b"

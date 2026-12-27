@@ -17,7 +17,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .check import Remark, Statement, Yardstick, examine, repeated
+from .check import Remark, Statement, Yardstick, examine, repeated, unknown_terms
 from .llm import LLM, Call
 from .models import (
     CV,
@@ -33,7 +33,7 @@ from .models import (
     Station,
 )
 from .prompts import LANGUAGE_NAMES, prompt
-from .record import career_months, in_order, months, record_text
+from .record import career_months, in_order, months, record_text, shown_text
 from .talk import job_text, known_ids, verdicts_text
 
 log = logging.getLogger("applire")
@@ -88,9 +88,14 @@ class CVStationOut(BaseModel):
     lines: list[BulletOut]
 
 
+class SkillItemOut(BaseModel):
+    name: str
+    facts: list[str]
+
+
 class SkillGroupOut(BaseModel):
     label: str
-    items: list[str]
+    items: list[SkillItemOut]
 
 
 class NamedOut(BaseModel):
@@ -194,7 +199,7 @@ def _build_cv(out: CVOut, brief: Brief) -> CV:
         stations.append(
             CVStation(
                 station=station.id,
-                title=pick.title if pick else station.title,
+                title=_title(pick.title, station) if pick else station.title,
                 lines=[
                     Line(id=ids(), text=_bullet(b.text), facts=b.facts, weight=b.weight)
                     for b in (pick.lines if pick else [])
@@ -209,11 +214,7 @@ def _build_cv(out: CVOut, brief: Brief) -> CV:
         headline=Line(id=ids(), text=out.headline.text.strip(), facts=out.headline.facts),
         summary=Line(id=ids(), text=out.summary.text.strip(), facts=out.summary.facts),
         stations=stations,
-        skills=[
-            SkillGroup(id=ids(), label=g.label, items=[i for i in g.items if i.strip()])
-            for g in out.skills
-            if g.items
-        ],
+        skills=_skills(out.skills, profile, ids),
         languages=[
             LanguageSkill(id=x.id, name=named[x.id].name, level=named[x.id].detail)
             if x.id in named
@@ -231,6 +232,47 @@ def _build_cv(out: CVOut, brief: Brief) -> CV:
             if c.id in named
         ],
     )
+
+
+def _skills(groups: list[SkillGroupOut], profile: Profile, ids: _Ids) -> list[SkillGroup]:
+    result = []
+    for group in groups:
+        items = [i for i in group.items if i.name.strip() and skill_holds(i.name, i.facts, profile)]
+        if items:
+            result.append(
+                SkillGroup(
+                    id=ids(),
+                    label=group.label,
+                    items=[i.name.strip() for i in items],
+                    facts=list(dict.fromkeys(f for i in items for f in i.facts)),
+                )
+            )
+    return result
+
+
+def skill_holds(name: str, facts: list[str], profile: Profile) -> bool:
+    """A skill rests on something in the record, and names no tool or norm that is not in there."""
+    if not set(facts) & known_ids(profile):
+        return False
+    quotes = " ".join(
+        e.quote for i, (f, _) in profile.facts().items() if i in facts for e in f.evidence
+    )
+    return not unknown_terms(name, shown_text(profile) + " " + quotes)
+
+
+_RANK = re.compile(
+    r"\b(?:head|lead|director|chief|c[etfio]o|senior|manager|principal|vp|president|partner)\b"
+    r"|leit(?:er|ung)|führer|führung|chef|vorstand|direktor|prokurist|meister",
+    re.IGNORECASE,
+)
+
+
+def _title(title: str, station: Station) -> str:
+    """The person's own title, or a translation of it. Nobody is promoted on paper."""
+    own = " ".join([station.title, *station.aliases])
+    if not title.strip() or (_RANK.search(title) and not _RANK.search(own)):
+        return station.title
+    return title.strip()
 
 
 def sketch(partial: dict[str, Any], brief: Brief) -> CV | None:
@@ -397,11 +439,16 @@ def outline(doc: Doc, profile: Profile | None = None) -> str:
         )
     parts = [show(doc.headline, " headline"), show(doc.summary, " summary")]
     for s in doc.stations:
+        own = profile.station(s.station) if profile else None
+        titles = f" (in the record: {'; '.join([own.title, *own.aliases])})" if own else ""
         parts.append(
-            f"## {s.station} {s.title}, {names.get(s.station, '')}\n"
+            f"## [{s.station} title] {s.title}{titles}, {names.get(s.station, '')}\n"
             + "\n".join(map(show, s.lines))
         )
-    parts.append("Skills: " + "; ".join(f"{g.label}: {', '.join(g.items)}" for g in doc.skills))
+    for group in doc.skills:
+        text = f"[{group.id} skills] {group.label}: {', '.join(group.items)}"
+        cited = [f"\n      {i}: {facts[i][0].text}" for i in group.facts if i in facts]
+        parts.append(text + "".join(cited))
     return "\n\n".join(parts)
 
 
@@ -477,7 +524,7 @@ def statements(doc: Doc, brief: Brief) -> list[Statement]:
 
 def review(doc: Doc, brief: Brief) -> list[Remark]:
     """Everything a program can object to in this document. Lines the person wrote are theirs."""
-    record = record_text(brief.profile) + " " + brief.motivation + " " + brief.told
+    record = shown_text(brief.profile) + " " + brief.motivation + " " + brief.told
     rule = Yardstick(
         language=brief.language,
         record=record,
@@ -521,7 +568,7 @@ async def _finish[D: Doc](llm: LLM, brief: Brief, doc: D) -> D:
     """Two readings at most. The second only happens if something is still unsupported."""
     remarks = review(doc, brief)
     for _ in range(2):
-        apply_edits(doc, await _proofread(llm, brief, doc, remarks))
+        apply_edits(doc, await _proofread(llm, brief, doc, remarks), brief.profile)
         remarks = [r for r in review(doc, brief) if r.hard]
         if not remarks:
             break
@@ -553,7 +600,9 @@ async def _proofread(llm: LLM, brief: Brief, doc: Doc, remarks: list[Remark]) ->
     return list(out.corrections)
 
 
-def apply_edits(doc: Doc, edits: list[EditOut], by: Literal["ai", "user"] = "ai") -> int:
+def apply_edits(
+    doc: Doc, edits: list[EditOut], profile: Profile, by: Literal["ai", "user"] = "ai"
+) -> int:
     lines = {line.id: line for line in lines_of(doc)}
     fixed = (
         {doc.headline.id, doc.summary.id}
@@ -563,6 +612,8 @@ def apply_edits(doc: Doc, edits: list[EditOut], by: Literal["ai", "user"] = "ai"
     changed = 0
     for edit in edits:
         line = lines.get(edit.id)
+        if line is None and isinstance(doc, CV):
+            changed += _edit_frame(doc, edit, profile)
         if line is None or (not edit.text.strip() and line.id in fixed):
             continue
         line.text = (
@@ -575,6 +626,24 @@ def apply_edits(doc: Doc, edits: list[EditOut], by: Literal["ai", "user"] = "ai"
         changed += 1
     drop_empty(doc)
     return changed
+
+
+def _edit_frame(doc: CV, edit: EditOut, profile: Profile) -> int:
+    """Corrections to what is not a line: a title, or a row of skills."""
+    for station in doc.stations:
+        if station.station == edit.id and edit.text.strip() and (own := profile.station(edit.id)):
+            station.title = _title(edit.text, own)
+            return 1
+    record = shown_text(profile).casefold()
+    for group in doc.skills:
+        if group.id == edit.id:
+            head, _, tail = edit.text.rpartition(":")
+            wanted = [x.strip() for x in tail.split(",") if x.strip()]
+            group.label = head.strip() or group.label
+            group.items = [x for x in wanted if x in group.items or x.casefold() in record]
+            doc.skills = [g for g in doc.skills if g.items]
+            return 1
+    return 0
 
 
 def drop_empty(doc: Doc) -> None:
@@ -677,7 +746,7 @@ _ENGLISH = frozenset(
 def _without_unsupported(line: Line, brief: Brief, doc: Doc) -> str:
     """Keep the sentences of a paragraph that hold up on their own."""
     statement = next(s for s in statements(doc, brief) if s.id == line.id)
-    rule = Yardstick(brief.language, record_text(brief.profile))
+    rule = Yardstick(brief.language, shown_text(brief.profile))
     kept = []
     for sentence in re.split(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ„“\"])", line.text):
         part = Statement(statement.id, sentence, statement.support, True, "", statement.spans)
@@ -718,8 +787,8 @@ async def revise(llm: LLM, brief: Brief, doc: Doc, request: str, only: str = "")
     return out
 
 
-def apply_revision(doc: Doc, out: RevisionOut) -> int:
-    changed = apply_edits(doc, list(out.edits))
+def apply_revision(doc: Doc, out: RevisionOut, profile: Profile) -> int:
+    changed = apply_edits(doc, list(out.edits), profile)
     ids = fresh_ids(doc)
     for add in out.additions:
         if not add.text.strip():

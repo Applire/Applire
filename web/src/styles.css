@@ -290,6 +290,7 @@ dialog::backdrop { background: rgb(8 14 54 / 0.6); }
 .question h2.long { font-size: clamp(1.7rem, 1.1rem + 1.6vw, 2.35rem); line-height: 1.1; }
 .question .writes { min-height: 8.2rem; padding: 1.1rem 1.25rem; border-radius: 4px; background: #fff; font-size: 1.1rem; box-shadow: var(--lift); }
 .chips { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+ul.chips { gap: 0.7rem 1.3rem; }
 .heard { padding-top: 1.5rem; border-top: 2px solid var(--line); }
 .heard button { display: grid; grid-template-columns: 1.15rem minmax(0, 1fr); gap: 0.9rem; width: calc(100% + 1.2rem); margin-inline: -0.6rem; padding: 0.4rem 0.6rem; border: 0; border-radius: 4px; background: none; text-align: left; line-height: 1.45; cursor: pointer; }
 .heard button:hover { background: var(--hover); }

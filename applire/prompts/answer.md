@@ -6,6 +6,6 @@ This time the new material is one answer in a conversation about a job. You also
 
 - `heard`: one short sentence in {{ui_language}}, addressed informally to the person, that shows you understood, naming the concrete thing. No praise, no evaluation. If the answer was a no, simply acknowledge it.
 - `verdicts`: only for requirements whose standing changes with this answer, judged on the whole record. `yes`: shown at the level asked for. `partly`: something close, or less than asked for. `no`: ruled out by the person. `facts` lists supporting facts and skills by id, or by the `ref` you gave them.
-- `follow_up`: usually empty. Ask one short question in {{ui_language}} only if the person clearly has the experience but left out the one detail that would make it convincing.
+- `follow_up`: usually empty. Ask one short question in {{ui_language}} only if the person clearly has the experience but left out the one detail that would make it convincing. It is read later and without this conversation, so it has to say itself what it is about.
 
 The answer is spoken language. Record its substance as facts in clear written form, with quotes from the answer as evidence, attached to the station it belongs to. If it is not clear where it happened, use a general fact rather than guessing a station. "A bit", "once" and "with help" are part of the truth: keep them. An answer that only says no adds a limit and nothing else.

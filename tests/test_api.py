@@ -1,0 +1,236 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The whole road, from a pile of files to a download, as the browser walks it."""
+
+from __future__ import annotations
+
+import io
+import zipfile
+
+import pypdfium2 as pdfium
+import pytest
+
+from applire.api import create_app
+from applire.config import Config
+from applire.llm import LLMError
+from applire.store import Store
+
+from .conftest import AD_TEXT, Client, Script
+
+
+def pdf_text(data: bytes) -> str:
+    return "\n".join(page.get_textpage().get_text_bounded() for page in pdfium.PdfDocument(data))
+
+
+def test_files_become_a_record_with_evidence(client: Client) -> None:
+    person = client.ok("GET", f"/people/{client.with_profile()}")
+    assert person["name"] == "Lena Brandt"
+    current = person["profile"]["stations"][0]
+    assert current["organisation"] == "Rheinstrom AG"
+    texts = [f["text"] for f in current["facts"]]
+    assert "Drei Auszubildende angeleitet" in texts
+    assert not any("30 %" in t for t in texts), "a quote that is in no file must not become a fact"
+
+
+def test_from_ad_to_download(client: Client, llm: Script) -> None:
+    person, app = client.with_application()
+    view = client.ok("GET", f"/applications/{app}")
+    assert view["job"]["company"] == "Lichtblau Energie eG"
+    first, second, *personal = view["match"]["questions"]
+    assert [q["kind"] for q in personal] == ["motivation"]
+
+    client.ok("POST", f"/applications/{app}/answer", json={"question": first["id"], "way": "no"})
+    said = {
+        "question": second["id"],
+        "text": "Ja, ich habe die Teamleiterin im Urlaub vertreten.",
+        "way": "say",
+    }
+    client.finish(client.ok("POST", f"/applications/{app}/answer", json=said)["task"])
+    client.ok(
+        "POST",
+        f"/applications/{app}/answer",
+        json={"question": personal[0]["id"], "text": "Die Genossenschaft", "way": "say"},
+    )
+    view = client.ok("GET", f"/applications/{app}")
+    assert [v["status"] for v in view["match"]["verdicts"]] == ["yes", "yes", "no"]
+    assert view["motivation"] == "Die Genossenschaft"
+    record = client.ok("GET", f"/people/{person}")["profile"]
+    assert record["limits"], "what was ruled out is remembered for the next application"
+
+    done = client.finish(client.ok("POST", f"/applications/{app}/write")["task"])
+    assert done["state"] == "done", done
+    text = pdf_text(client.get(f"/api/applications/{app}/download/cv.pdf").content)
+    assert "Lena Brandt" in text and "Rund 40 Reklamationen" in text and "SAP" not in text
+    bundle = client.get(f"/api/applications/{app}/download/bundle.pdf")
+    assert "Hallo Lars Overbeck" in pdf_text(bundle.content)
+    assert "filename" in bundle.headers["content-disposition"]
+    word = client.get(f"/api/applications/{app}/download/letter.docx").content
+    assert (
+        "Hallo Lars Overbeck"
+        in zipfile.ZipFile(io.BytesIO(word)).read("word/document.xml").decode()
+    )
+    assert client.get(f"/api/applications/{app}/download/letter.txt").text.startswith("Hallo Lars")
+    report = client.ok("GET", f"/applications/{app}/report")
+    assert report["readable"] and report["own"] == 0
+    assert {t["word"]: t["state"] for t in report["terms"]}["SAP IS-U"] == "lacking"
+
+
+def test_lines_can_be_changed_moved_dropped_and_brought_back(client: Client) -> None:
+    _, app = client.with_documents()
+    base = f"/applications/{app}/cv"
+    lines = client.ok("GET", f"{base}/paper")["lines"]
+    line = next(i for i, x in lines.items() if x["text"].startswith("Rund 40"))
+    assert (
+        lines[line]["facts"][0]["quotes"][0]["quote"] == "Reklamationen bearbeitet, rund 40 am Tag"
+    )
+
+    tried = client.ok("POST", f"{base}/preview", json={"line": line, "text": "Nur ein Versuch"})
+    assert client.get(f"/api/paper/{tried['key']}/1.svg").text.startswith("<svg")
+    assert client.ok("GET", f"{base}/paper")["lines"][line]["text"].startswith("Rund 40")
+
+    client.ok("PATCH", f"{base}/line", json={"line": line, "text": "Von mir"})
+    after = client.ok("GET", f"{base}/paper")["lines"][line]
+    assert (after["text"], after["by"]) == ("Von mir", "user")
+    assert client.ok("GET", f"/applications/{app}/report")["own"] == 1
+    client.ok("POST", f"{base}/move", json={"line": line, "by": 1})
+    client.ok("PATCH", f"{base}/line", json={"line": line, "text": ""})
+    assert line not in client.ok("GET", f"{base}/paper")["lines"]
+    for _ in range(3):
+        client.ok("POST", f"{base}/undo")
+    assert client.ok("GET", f"{base}/paper")["lines"] == lines
+    assert client.post(f"/api{base}/undo").status_code == 409
+
+
+def test_unused_facts_can_be_added(client: Client) -> None:
+    _, app = client.with_documents()
+    unused = client.ok("GET", f"/applications/{app}/cv/paper")["unused"]
+    station = next(s for s in unused if s["facts"])
+    client.ok(
+        "POST",
+        f"/applications/{app}/cv/add",
+        json={"station": station["station"], "fact": station["facts"][0]["id"]},
+    )
+    texts = [x["text"] for x in client.ok("GET", f"/applications/{app}/cv/paper")["lines"].values()]
+    assert station["facts"][0]["text"] in texts
+
+
+def test_a_wish_changes_the_document(client: Client, llm: Script) -> None:
+    _, app = client.with_documents()
+    line = next(
+        i
+        for i, x in client.ok("GET", f"/applications/{app}/letter/paper")["lines"].items()
+        if "Team führen" in x["text"]
+    )
+    llm.replies["revise"] = {
+        "edits": [{"id": line, "text": "Bei Lichtblau will ich ein Team führen.", "facts": ["motivation"]}],
+        "additions": [], "learned": "", "reply": "Entschlossener formuliert.",
+    }  # fmt: skip
+    view = client.finish(
+        client.ok(
+            "POST", f"/applications/{app}/letter/revise", json={"request": "Direkter", "line": ""}
+        )["task"]
+    )
+    assert view["live"]["reply"] == "Entschlossener formuliert."
+    assert client.ok("GET", f"/applications/{app}/letter/paper")["lines"][line]["text"].startswith(
+        "Bei Lichtblau will"
+    )
+
+
+@pytest.mark.parametrize("template", ["klar", "kante", "seite", "satz"])
+def test_every_template_sets_both_documents(client: Client, template: str) -> None:
+    _, app = client.with_documents()
+    client.ok(
+        "PATCH", f"/applications/{app}", json={"style": {"template": template, "accent": "#ffee00"}}
+    )
+    for doc in ("cv", "letter"):
+        paper = client.ok("GET", f"/applications/{app}/{doc}/paper")
+        assert paper["pages"] == 1
+        assert {b["id"] for b in paper["boxes"]} >= set(paper["lines"])
+        assert all(
+            b["x"] >= 0 and b["x"] + b["w"] <= 1.001 and b["y"] + b["h"] <= 1
+            for b in paper["boxes"]
+        )
+    assert client.ok("GET", f"/applications/{app}/report")["readable"]
+
+
+def test_what_was_sent_stays_as_it_was(client: Client) -> None:
+    person, app = client.with_documents()
+    sent = client.ok("PATCH", f"/applications/{app}", json={"status": "sent"})
+    file = client.get(f"/api/files/{sent['sent_files'][0]['id']}").content
+    line = next(iter(client.ok("GET", f"/applications/{app}/cv/paper")["lines"]))
+    client.ok(
+        "PATCH", f"/applications/{app}/cv/line", json={"line": line, "text": "Später geändert"}
+    )
+    again = client.get(f"/api/files/{sent['sent_files'][0]['id']}").content
+    assert file == again and "Später" not in pdf_text(again)
+    assert client.ok("GET", f"/people/{person}/applications")[0]["status"] == "sent"
+
+
+def test_a_failing_provider_is_explained_and_can_be_tried_again(
+    client: Client, llm: Script
+) -> None:
+    person = client.with_profile()
+    llm.replies["job"] = LLMError("credit")
+    app = client.ok("POST", f"/people/{person}/applications", data={"text": AD_TEXT})
+    assert client.finish(app["task"])["error"] == "credit"
+    assert client.ok("GET", f"/applications/{app['id']}")["task"] == ""
+    llm.replies["job"] = Script().replies["job"]
+    again = client.ok("POST", f"/applications/{app['id']}/prepare", json={"text": ""})
+    assert client.finish(again["task"])["state"] == "done"
+
+
+def test_a_failed_letter_leaves_the_cv(client: Client, llm: Script) -> None:
+    _, app = client.with_application()
+    llm.replies["letter"] = LLMError("busy")
+    assert client.finish(client.ok("POST", f"/applications/{app}/write")["task"])["error"] == "busy"
+    assert client.ok("GET", f"/applications/{app}")["has"] == {"cv": True, "letter": False}
+
+
+def test_profile_can_be_edited_and_deleted(client: Client) -> None:
+    person, app = client.with_application()
+    base = f"/people/{person}"
+    station = client.ok("GET", base)["profile"]["stations"][0]
+    client.ok(
+        "PATCH",
+        f"{base}/record",
+        json={"id": station["id"], "values": {"title": "Beraterin", "start": "04/2019"}},
+    )
+    client.ok(
+        "POST", f"{base}/facts", json={"station": station["id"], "text": "Dienstpläne geschrieben"}
+    )
+    client.ok("DELETE", f"{base}/record/{station['facts'][0]['id']}")
+    client.ok("PATCH", f"{base}/contact", json={"name": "Lena Brandt-Kaya"})
+    changed = client.ok("GET", base)
+    top = changed["profile"]["stations"][0]
+    assert (top["title"], top["start"], changed["name"]) == (
+        "Beraterin",
+        "2019-04",
+        "Lena Brandt-Kaya",
+    )
+    assert [f["text"] for f in top["facts"]][-1] == "Dienstpläne geschrieben"
+    assert (
+        client.request(
+            "PATCH", f"/api{base}/record", json={"id": station["id"], "values": {"id": "x"}}
+        ).status_code
+        == 422
+    )
+    exported = client.ok("GET", f"{base}/export")
+    assert exported["person"]["name"] == "Lena Brandt-Kaya" and exported["applications"]
+    client.ok("DELETE", base)
+    assert client.get(f"/api/applications/{app}").status_code == 404
+    assert client.get(f"/api{base}").status_code == 404
+
+
+def test_a_restart_leaves_nothing_hanging(client: Client, config: Config) -> None:
+    person, app = client.with_application()
+    store = Store(config.data_dir / "applire.db")
+    stuck = store.application(app)
+    owner = store.person(person)
+    assert stuck and owner
+    stuck.task, stuck.match.questions[0].state, owner.task = "gone", "working", "gone"
+    store.save_application(stuck)
+    store.save_person(owner)
+    with Client(create_app(config)) as fresh:
+        view = fresh.ok("GET", f"/applications/{app}")
+        assert (view["task"], view["match"]["questions"][0]["state"]) == ("", "failed")
+        assert fresh.ok("GET", "/state")["people"][0]["task"] == ""

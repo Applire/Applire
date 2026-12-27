@@ -57,6 +57,7 @@ ignore = ["E501", "RUF001", "RUF002", "RUF003", "RUF012", "B008"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 
 [tool.pyright]
