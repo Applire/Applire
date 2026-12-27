@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { type Application, api, type Card, type Person, type PersonCard, type TaskView, upload } from "../api";
 import { dayMonth } from "../dates";
 import { useLocale, useWords } from "../i18n";
@@ -9,7 +9,9 @@ import { AD_FILES, CV_FILES, FilePick, useData, useDrop, useExplain, useShared, 
 import { DemoButton } from "./Settings";
 
 export function Home({ person }: { person?: PersonCard }) {
-  if (person?.task) return <Importing person={person} />;
+  // The task is in the address as well: reading may be over before the list of people is loaded.
+  const task = new URLSearchParams(useSearch()).get("task") || person?.task;
+  if (person && task) return <Importing person={person} task={task} />;
   return person && !person.empty ? <Desk person={person} /> : <Welcome person={person} />;
 }
 
@@ -23,9 +25,9 @@ function Welcome({ person }: { person?: PersonCard }) {
   const take = (files: File[]) =>
     attempt(async () => {
       const id = person?.id ?? (await api.post<Person>("/people", {})).id;
-      await api.post(`/people/${id}/files`, upload(files, "files"));
+      const { task } = await api.post<{ task: string }>(`/people/${id}/files`, upload(files, "files"));
       await refresh();
-      go(`/p/${id}`);
+      go(`/p/${id}?task=${task}`);
     });
   const drop = useDrop(take);
 
@@ -85,19 +87,19 @@ function Pile() {
   );
 }
 
-function Importing({ person }: { person: PersonCard }) {
+function Importing({ person, task }: { person: PersonCard; task: string }) {
   const t = useWords();
   const { refresh } = useShared();
   const [, go] = useLocation();
   const [failure, setFailure] = useState<TaskView | null>(null);
-  const view = useTask(person.task, async (end) => {
+  const view = useTask(task, async (end) => {
     if (end.state === "failed") {
       setFailure(end);
       return;
     }
     await refresh();
     const added = end.live.added ?? { stations: 0, facts: 0 };
-    go(`/p/${person.id}/profile?new=${added.stations}-${added.facts}`);
+    go(`/p/${person.id}/profile?new=${added.stations}-${added.facts}`, { replace: true });
   });
   const live = view?.live ?? {};
 
@@ -107,7 +109,7 @@ function Importing({ person }: { person: PersonCard }) {
         <p className="problem">{t.errors[failure.error] ?? t.errors.internal}</p>
         {failure.detail && <p className="soft small">{failure.detail}</p>}
         <div>
-          <button type="button" className="button" onClick={refresh}>
+          <button type="button" className="button" onClick={() => refresh().then(() => go(`/p/${person.id}`, { replace: true }))}>
             {t.app.again}
           </button>
         </div>

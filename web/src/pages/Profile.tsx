@@ -91,9 +91,9 @@ export function ProfilePage({ id }: { id: string }) {
                 className="button quiet small"
                 onPick={(picked) =>
                   attempt(async () => {
-                    await api.post(`/people/${id}/files`, upload(picked, "files"));
+                    const { task } = await api.post<{ task: string }>(`/people/${id}/files`, upload(picked, "files"));
                     await refresh();
-                    go(`/p/${id}`);
+                    go(`/p/${id}?task=${task}`);
                   })
                 }
               >

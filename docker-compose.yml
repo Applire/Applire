@@ -1,0 +1,26 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+#   APPLIRE_PASSWORD='at least ten characters' docker compose up -d
+#
+# Put a reverse proxy with HTTPS in front of it before it leaves your own network.
+
+services:
+  applire:
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8484:8484"]
+    volumes: ["applire:/data"]
+    environment:
+      APPLIRE_PASSWORD: ${APPLIRE_PASSWORD:?Set a password of at least ten characters}
+      # Optional: fix the model for everyone who uses this server, instead of choosing it in the app.
+      # APPLIRE_PROVIDER: mistral
+      # APPLIRE_API_KEY: ${APPLIRE_API_KEY}
+      # APPLIRE_MODEL: mistral-large-latest
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  applire:

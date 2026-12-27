@@ -9,7 +9,7 @@ import json
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
@@ -98,12 +98,18 @@ class LLM(ABC):
     async def ask[T: BaseModel](
         self, call: Call, schema: type[T], on_partial: Partial | None = None
     ) -> T:
-        """Ask once; if the reply does not fit the shape, say what is wrong and ask once more."""
+        """Ask once; if the reply is cut off or does not fit the shape, ask once more."""
         problem = ""
-        for _ in range(2):
-            text, usage = await self._stream(
-                call, strict_schema(schema), _snapshots(on_partial), problem
-            )
+        for attempt in range(2):
+            try:
+                text, usage = await self._stream(
+                    call, strict_schema(schema), _snapshots(on_partial), problem
+                )
+            except LLMError as error:
+                if error.code != "length" or attempt:
+                    raise
+                call = replace(call, max_tokens=call.max_tokens * 2)  # some think at length first
+                continue
             if self._on_usage:
                 self._on_usage(call.task, self.model, usage)
             try:

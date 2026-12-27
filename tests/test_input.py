@@ -135,6 +135,19 @@ async def test_a_wrong_shape_is_explained_and_asked_again() -> None:
         await Canned("nein", "nein").ask(CALL, Reply)
 
 
+async def test_a_reply_that_is_cut_off_gets_more_room() -> None:
+    class Wordy(Canned):
+        async def _stream(self, call, schema, on_text, hint):  # type: ignore[no-untyped-def]
+            self.hints.append(call.max_tokens)
+            if len(self.hints) == 1:
+                raise LLMError("length")
+            return '{"text": "", "count": 1}', Usage()
+
+    llm = Wordy()
+    assert (await llm.ask(CALL, Reply)).count == 1
+    assert llm.hints[1] == 2 * llm.hints[0]
+
+
 def test_json_is_found_in_chatter() -> None:
     assert extract_json('Klar! {"a": 1} Viel Erfolg') == '{"a": 1}'
 

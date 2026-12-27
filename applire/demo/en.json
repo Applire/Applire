@@ -27,11 +27,19 @@
      "facts": [
       {
        "id": "f2",
-       "text": "Lead 31 people across front desk, housekeeping and restaurant",
+       "text": "Lead 31 people across front desk, housekeeping and restaurant, including three department heads (front desk, housekeeping and restaurant) who run their own teams",
        "evidence": [
         {
          "source": "q2",
          "quote": "Lead 31 people across front desk, housekeeping and restaurant"
+        },
+        {
+         "source": "q3",
+         "quote": "Three are department heads: front desk, housekeeping and restaurant"
+        },
+        {
+         "source": "q3",
+         "quote": "They run their own teams"
         }
        ]
       },
@@ -51,7 +59,7 @@
        "evidence": [
         {
          "source": "q2",
-         "quote": "Cut agency spend by 38% in two years by training our own people"
+         "quote": "Cut agency spend by 38% in two years by training"
         }
        ]
       },
@@ -67,63 +75,59 @@
       },
       {
        "id": "f6",
-       "text": "Planned the restaurant refurbishment, including the closure, and reopened the restaurant after the eight-month refurbishment, on the planned date, in May 2023",
+       "text": "Reopened the restaurant after an eight-month refurbishment, on the planned date in May 2023",
        "evidence": [
         {
          "source": "q2",
-         "quote": "Reopened the restaurant after an eight-month refurbishment, on the planned date"
+         "quote": "Reopened the restaurant after an eight-month refurbishment"
         },
         {
-         "source": "q3",
-         "quote": "we reopened on the planned day in May 2023"
-        },
-        {
-         "source": "q6",
-         "quote": "I planned the restaurant refurbishment"
-        },
-        {
-         "source": "q7",
-         "quote": "I planned the closure and kept breakfast running"
+         "source": "q4",
+         "quote": "We reopened on the planned day in May 2023"
         }
        ]
       },
       {
-       "id": "f22",
-       "text": "Kept breakfast service running in the ballroom during the restaurant refurbishment",
+       "id": "f23",
+       "text": "Shares and explains the monthly figures to the three department heads (front desk, housekeeping and restaurant) on one page",
        "evidence": [
         {
          "source": "q3",
-         "quote": "kept breakfast running in the ballroom"
+         "quote": "I share the monthly figures with them on one page"
+        },
+        {
+         "source": "q6",
+         "quote": "I explain the monthly figures to the department heads"
         }
        ]
       },
       {
        "id": "f24",
-       "text": "Lead three department heads (front desk, housekeeping and restaurant), who manage their own teams",
+       "text": "Kept breakfast service running in the ballroom during the restaurant refurbishment",
        "evidence": [
         {
          "source": "q4",
-         "quote": "three department heads manage their own teams: front desk, housekeeping and restaurant"
+         "quote": "kept breakfast running in the ballroom"
         }
        ]
       },
       {
        "id": "f25",
-       "text": "Explain the monthly figures to the three department heads",
+       "text": "Worked with the contractor every week on the restaurant refurbishment",
        "evidence": [
         {
          "source": "q4",
-         "quote": "I lead them and explain the monthly figures to them"
+         "quote": "worked with the contractor every week"
         }
        ]
       },
       {
-       "id": "f26",
-       "text": "Run the annual wedding fair (600 people), including the safety plan and stewards",
+       "id": "f28",
+       "text": "Runs the annual wedding fair, with around 600 people, including the safety plan and stewards",
        "evidence": [
         {
          "source": "q5",
-         "quote": "our annual wedding fair, with 600 people"
+         "quote": "our annual wedding fair, with around 600 people"
         },
         {
          "source": "q5",
@@ -132,16 +136,26 @@
        ]
       },
       {
-       "id": "f28",
-       "text": "Food and drink revenue rose from £310,000 in 2022 to £380,000 in 2024; how much of the rise was due to the restaurant refurbishment is not known.",
+       "id": "f30",
+       "text": "Restaurant food and drink revenue rose from £310,000 in 2022 to £380,000 in 2024; the cause of the increase is not known",
        "evidence": [
         {
          "source": "q6",
-         "quote": "Food and drink revenue rose from £310,000 in 2022 to £380,000"
+         "quote": "Restaurant food and drink revenue rose from £310,000 in 2022"
         },
         {
          "source": "q6",
-         "quote": "I can’t say how much of that was due to the refurbishment"
+         "quote": "I can’t say what caused the increase"
+        }
+       ]
+      },
+      {
+       "id": "f31",
+       "text": "Planned the restaurant closure for the refurbishment",
+       "evidence": [
+        {
+         "source": "q8",
+         "quote": "I planned the closure and kept breakfast running"
         }
        ]
       }
@@ -243,10 +257,21 @@
      "start": "2022",
      "end": "now",
      "context": "",
-     "facts": []
+     "facts": [
+      {
+       "id": "f16",
+       "text": "Trustee of a community kitchen in Leeds",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "trustee of a community kitchen in Leeds since 2022"
+        }
+       ]
+      }
+     ]
     },
     {
-     "id": "p16",
+     "id": "p17",
      "kind": "education",
      "title": "BA (Hons) Events Management",
      "aliases": [
@@ -263,20 +288,9 @@
    "general": [],
    "skills": [
     {
-     "id": "k17",
-     "name": "Mews",
-     "group": "Software",
-     "evidence": [
-      {
-       "source": "q1",
-       "quote": "Mews, Excel, first aid at work"
-      }
-     ]
-    },
-    {
      "id": "k18",
-     "name": "Excel",
-     "group": "Software",
+     "name": "Mews",
+     "group": "Systems and software",
      "evidence": [
       {
        "source": "q1",
@@ -285,7 +299,40 @@
      ]
     },
     {
-     "id": "k27",
+     "id": "k19",
+     "name": "Excel",
+     "group": "Systems and software",
+     "evidence": [
+      {
+       "source": "q1",
+       "quote": "Mews, Excel, first aid at work"
+      }
+     ]
+    },
+    {
+     "id": "k20",
+     "name": "First aid at work",
+     "group": "Health and safety",
+     "evidence": [
+      {
+       "source": "q1",
+       "quote": "Excel, first aid at work, food hygiene level 3"
+      }
+     ]
+    },
+    {
+     "id": "k21",
+     "name": "Food hygiene level 3",
+     "group": "Health and safety",
+     "evidence": [
+      {
+       "source": "q1",
+       "quote": "first aid at work, food hygiene level 3"
+      }
+     ]
+    },
+    {
+     "id": "k29",
      "name": "Event safety planning",
      "group": "Health and safety",
      "evidence": [
@@ -299,37 +346,35 @@
    "languages": [],
    "certificates": [
     {
-     "id": "c19",
+     "id": "c22",
      "name": "IOSH Managing Safely",
      "issuer": "IOSH",
      "date": "2023"
-    },
-    {
-     "id": "c20",
-     "name": "First aid at work",
-     "issuer": "",
-     "date": ""
-    },
-    {
-     "id": "c21",
-     "name": "Food hygiene level 3",
-     "issuer": "",
-     "date": ""
     }
    ],
    "limits": [
     {
-     "id": "n23",
-     "text": "Did not look after the budget for the restaurant refurbishment; the owner's surveyor did.",
-     "source": "q3"
+     "id": "n26",
+     "text": "Did not look after the budget for the restaurant refurbishment; the owner's surveyor did",
+     "source": "q4"
+    },
+    {
+     "id": "n27",
+     "text": "Cannot recall having a specific safety role on the restaurant refurbishment",
+     "source": "q4"
+    },
+    {
+     "id": "n32",
+     "text": "Cannot recall a specific change agreed with the contractor on the restaurant refurbishment",
+     "source": "q8"
     }
    ],
    "conflicts": [],
-   "next_id": 29
+   "next_id": 33
   },
   "has_photo": false,
-  "created": "2026-12-27T08:12:41+00:00",
-  "updated": "2026-12-27T08:13:53+00:00"
+  "created": "2026-12-27T08:18:34+00:00",
+  "updated": "2026-12-27T08:19:51+00:00"
  },
  "sources": [
   {
@@ -337,49 +382,56 @@
    "kind": "file",
    "name": "CV 2021.txt",
    "text": "Hannah Okafor\n14 Mill Lane, Leeds LS10 2QF\nhannah.okafor@example.org | 07700 900461\n\nPROFILE\nHospitality manager who likes a full house and a calm kitchen.\n\nEXPERIENCE\nAssistant Manager, The Corn Exchange Hotel, Leeds\nMarch 2018 to present\n- Second in charge of a 64-room hotel and its restaurant\n- Rotas for 22 staff\n- Handled guest complaints\n- Moved bookings from paper diary to a booking system (Mews)\n\nRestaurant Supervisor, Brook & Barley, York\nJune 2015 to February 2018\n- Ran evening shifts with a team of 7\n- Trained new starters\n\nEDUCATION\nBA (Hons) Events Management, Leeds Beckett University, 2012 to 2015\n\nSKILLS\nMews, Excel, first aid at work, food hygiene level 3",
-   "created": "2026-12-27T08:12:41+00:00"
+   "created": "2026-12-27T08:18:34+00:00"
   },
   {
    "id": "q2",
    "kind": "file",
    "name": "CV 2025.txt",
    "text": "HANNAH OKAFOR\nLeeds | hannah.okafor@example.org | 07700 900461\n\nOperations Manager, The Corn Exchange Hotel, Leeds. September 2021 to present\n* Lead 31 people across front desk, housekeeping and restaurant\n* Annual operating budget of £1.4m\n* Cut agency spend by 38% in two years by training our own people for busy weekends\n* Guest review score from 8.1 to 8.9 (Booking.com)\n* Reopened the restaurant after an eight-month refurbishment, on the planned date\n\nAssistant Manager, The Corn Exchange Hotel, Leeds. March 2018 to August 2021\n\nRestaurant Supervisor, Brook & Barley, York. 2015 to 2018\n\nVolunteering: trustee of a community kitchen in Leeds since 2022\n\nBA Events Management, Leeds Beckett University\nIOSH Managing Safely, 2023",
-   "created": "2026-12-27T08:12:41+00:00"
+   "created": "2026-12-27T08:18:34+00:00"
   },
   {
    "id": "q3",
    "kind": "answer",
-   "name": "During the eight-month restaurant refurbishment, what was your own part in the building work? Think contractors, budget, or keeping the hotel running around it.",
-   "text": "I planned the closure, kept breakfast running in the ballroom and worked with the contractor every week. The owner’s surveyor looked after the budget, not me, and we reopened on the planned day in May 2023.",
-   "created": "2026-12-27T08:13:11+00:00"
+   "name": "Of the 31 people you lead, how many are managers or supervisors who run their own teams? What do you hand over to them?",
+   "text": "Three are department heads: front desk, housekeeping and restaurant. They run their own teams, and I share the monthly figures with them on one page.",
+   "created": "2026-12-27T08:19:06+00:00"
   },
   {
    "id": "q4",
    "kind": "answer",
-   "name": "Of the 31 people you lead, do any manage others or run shifts in your place? If so, how many, and what do you do with them?",
-   "text": "Yes, three department heads manage their own teams: front desk, housekeeping and restaurant. I lead them and explain the monthly figures to them; I don’t know how many run shifts in my place.",
-   "created": "2026-12-27T08:13:21+00:00"
+   "name": "What was your own part in the eight-month restaurant refurbishment? Think contractors, budget, safety or keeping the hotel running around the works.",
+   "text": "I planned the closure, kept breakfast running in the ballroom and worked with the contractor every week. We reopened on the planned day in May 2023. The owner’s surveyor looked after the budget, not me; I can’t recall a specific safety role on the refurbishment.",
+   "created": "2026-12-27T08:19:15+00:00"
   },
   {
    "id": "q5",
    "kind": "answer",
-   "name": "What's the biggest crowd you've been responsible for keeping safe, and what was your part? Any size counts.",
-   "text": "The biggest was our annual wedding fair, with 600 people. I run the event, including the safety plan and stewards.",
-   "created": "2026-12-27T08:13:27+00:00"
+   "name": "What's the biggest event or crowd you've had a hand in keeping safe? Roughly how many people, and what was your job on the day?",
+   "text": "The biggest is our annual wedding fair, with around 600 people. I run the event, including the safety plan and stewards.",
+   "created": "2026-12-27T08:19:24+00:00"
   },
   {
    "id": "q6",
    "kind": "answer",
-   "name": "Have you changed something in a bar or restaurant that made it earn more? What happened to the numbers?",
-   "text": "I planned the restaurant refurbishment and kept breakfast running in the ballroom while it was closed. Food and drink revenue rose from £310,000 in 2022 to £380,000 in 2024, although I can’t say how much of that was due to the refurbishment.",
-   "created": "2026-12-27T08:13:36+00:00"
+   "name": "Have you been responsible for making a bar or restaurant earn more, or for talking others through the figures? What did you do, and what changed?",
+   "text": "I explain the monthly figures to the department heads on one page. Restaurant food and drink revenue rose from £310,000 in 2022 to £380,000 in 2024, though I can’t say what caused the increase.",
+   "created": "2026-12-27T08:19:33+00:00"
   },
   {
    "id": "q7",
    "kind": "answer",
-   "name": "In those weekly sessions with the contractor, what was one thing you decided or sorted out yourself?",
-   "text": "I can’t remember a specific decision from one of those meetings. I planned the closure and kept breakfast running in the ballroom, but I wouldn’t want to make up a detail.",
-   "created": "2026-12-27T08:13:48+00:00"
+   "name": "At The Corn Exchange Hotel, what do your three department heads decide or handle on their own, for example rotas, hiring or spending?",
+   "text": "They lead their own teams across front desk, housekeeping and the restaurant. I can’t say which decisions on rotas, hiring or spending they handle independently.",
+   "created": "2026-12-27T08:19:43+00:00"
+  },
+  {
+   "id": "q8",
+   "kind": "answer",
+   "name": "In your weekly work with the contractor on the hotel restaurant refurbishment, what was one thing you decided or got changed?",
+   "text": "I can’t remember a specific change I agreed with the contractor. I planned the closure and kept breakfast running in the ballroom while the work was done.",
+   "created": "2026-12-27T08:19:47+00:00"
   }
  ],
  "applications": [
@@ -390,7 +442,7 @@
     "company": "Hearth Hotels",
     "company_address": "",
     "website": "",
-    "location": "Home-based with travel (Durham to Sheffield)",
+    "location": "Home-based with travel; hotels from Durham to Sheffield",
     "language": "en",
     "formal": true,
     "reference": "",
@@ -399,7 +451,7 @@
      "salutation": "",
      "email": ""
     },
-    "essence": "Keep seven small hotels in old buildings between Durham and Sheffield performing well and safely by supporting their general managers, while opening two new hotels in 2027.",
+    "essence": "Hearth needs someone to keep seven small hotels and their general managers performing well on budget, safety and consistency, while opening two new hotels in 2027.",
     "requirements": [
      {
       "id": "r1",
@@ -413,16 +465,6 @@
      },
      {
       "id": "r2",
-      "label": "Supporting general managers",
-      "text": "Supports seven general managers and visits each hotel at least twice a month.",
-      "quote": "support seven general managers and visit each hotel at least twice a month",
-      "must": true,
-      "keywords": [
-       "general managers"
-      ]
-     },
-     {
-      "id": "r3",
       "label": "Turnaround experience",
       "text": "Has turned around something that was not working.",
       "quote": "turned around something that was not working",
@@ -430,9 +472,19 @@
       "keywords": []
      },
      {
+      "id": "r3",
+      "label": "Leading general managers",
+      "text": "Will support seven general managers and visit each hotel at least twice a month.",
+      "quote": "support seven general managers and visit each hotel at least twice a month",
+      "must": true,
+      "keywords": [
+       "general managers"
+      ]
+     },
+     {
       "id": "r4",
-      "label": "Budget management",
-      "text": "Agrees budgets with managers and helps them keep to them.",
+      "label": "Budget control",
+      "text": "Will agree budgets with managers and help them keep to them.",
       "quote": "agree budgets and help managers keep to them",
       "must": true,
       "keywords": [
@@ -442,7 +494,7 @@
      {
       "id": "r5",
       "label": "Fire and food safety",
-      "text": "Makes sure fire safety and food safety are right every day.",
+      "text": "Will ensure fire safety and food safety are right every day.",
       "quote": "make sure fire safety and food safety are right, every day",
       "must": true,
       "keywords": [
@@ -465,15 +517,13 @@
       "quote": "experience with property management systems such as Mews or Opera",
       "must": true,
       "keywords": [
-       "property management systems",
-       "Mews",
-       "Opera"
+       "property management systems"
       ]
      },
      {
       "id": "r8",
       "label": "Sharing best practice",
-      "text": "Shares what works in one hotel with the other six.",
+      "text": "Will spread what works in one hotel to the other six.",
       "quote": "share what works in one hotel with the other six",
       "must": true,
       "keywords": []
@@ -481,7 +531,7 @@
      {
       "id": "r9",
       "label": "Full driving licence",
-      "text": "Holds a full driving licence for regular travel between hotels.",
+      "text": "Holds a full driving licence, needed for regular travel between hotels.",
       "quote": "a full driving licence",
       "must": true,
       "keywords": [
@@ -490,10 +540,9 @@
      }
     ],
     "hooks": [
-     "Opening two new hotels in 2027",
      "Small hotels in old buildings",
-     "Home-based, Durham to Sheffield patch",
-     "Developing seven general managers",
+     "Opening two new hotels in 2027",
+     "Home-based role across Northern England",
      "£52,000 salary plus car"
     ],
     "asks_salary": false,
@@ -503,74 +552,73 @@
    "url": "",
    "language": "",
    "match": {
-    "summary": "You've got real hotel results: much lower agency spend, a clear jump in guest score and a restaurant reopened on the planned date. They'll wonder whether you can get results through seven general managers at a distance, rather than in one building you're in every day.",
+    "summary": "You've got solid hotel operations experience with real numbers behind it, plus Mews and an on-time restaurant reopening. They'll wonder whether you can make the step from one hotel to coaching seven general managers, and opening two more.",
     "verdicts": [
      {
       "requirement": "r1",
       "status": "yes",
       "facts": [
-       "p1",
        "f2",
        "f3",
-       "f24",
        "f8"
       ],
-      "note": "You run a hotel operation now and were second-in-charge before."
+      "note": "You run a hotel with restaurant, 31 people, £1.4m."
      },
      {
       "requirement": "r2",
       "status": "partly",
       "facts": [
-       "f24",
-       "f25"
+       "f5",
+       "f4",
+       "f30"
       ],
-      "note": "You lead department heads, but no general managers across sites yet."
+      "note": "Good results, but the starting problem and your actions are thin."
      },
      {
       "requirement": "r3",
-      "status": "yes",
+      "status": "partly",
       "facts": [
-       "f4",
-       "f5"
+       "f2",
+       "f23"
       ],
-      "note": "Agency spend and review scores are strong, measurable evidence."
+      "note": "You lead department heads, not general managers across sites."
      },
      {
       "requirement": "r4",
       "status": "partly",
       "facts": [
        "f3",
-       "f25"
+       "f23"
       ],
-      "note": "Budget and monthly figures shown; agreeing budgets with managers isn't."
+      "note": "Budget is clear; agreeing budgets with managers isn't yet."
      },
      {
       "requirement": "r5",
       "status": "partly",
       "facts": [
-       "c19",
-       "c21",
-       "f26",
-       "k27",
-       "c20"
+       "k21",
+       "c22",
+       "f28",
+       "k29"
       ],
-      "note": "Good training and event safety; daily fire and food checks missing."
+      "note": "Training and event safety show; daily responsibility doesn't yet."
      },
      {
       "requirement": "r6",
       "status": "partly",
       "facts": [
        "f6",
-       "f22"
+       "f31",
+       "f24"
       ],
-      "note": "An on-time reopening is close, though not a new hotel."
+      "note": "A restaurant reopening is close, but isn't a hotel opening."
      },
      {
       "requirement": "r7",
       "status": "yes",
       "facts": [
        "f11",
-       "k17"
+       "k18"
       ],
       "note": "You moved bookings from a paper diary to Mews."
      },
@@ -578,7 +626,7 @@
       "requirement": "r8",
       "status": "open",
       "facts": [],
-      "note": "Nothing yet about passing ideas between sites."
+      "note": "Nothing yet about sharing practice between sites."
      },
      {
       "requirement": "r9",
@@ -591,15 +639,14 @@
      {
       "id": "a1",
       "kind": "gap",
-      "text": "Have you ever helped a manager or team at a site other than your own? What did you do there?",
+      "text": "At the Corn Exchange, what's your own part in keeping fire and food safety right day to day?",
       "requirements": [
-       "r2",
-       "r8"
+       "r5"
       ],
       "starters": [
-       "At The Corn Exchange",
-       "At Brook & Barley",
-       "Community kitchen trustee"
+       "As Operations Manager",
+       "In the restaurant",
+       "As Assistant Manager"
       ],
       "state": "open",
       "answer": "",
@@ -608,14 +655,15 @@
      {
       "id": "a2",
       "kind": "gap",
-      "text": "What do you personally check or sign off on fire safety and food safety at the hotel?",
+      "text": "Do your department heads have their own budgets? If so, what happened the last time one was going off track?",
       "requirements": [
-       "r5"
+       "r4",
+       "r3"
       ],
       "starters": [
-       "Daily hotel routine",
-       "Restaurant reopening",
-       "Inspections or audits"
+       "Monthly figures page",
+       "Front desk, housekeeping",
+       "Restaurant head"
       ],
       "state": "open",
       "answer": "",
@@ -624,14 +672,14 @@
      {
       "id": "a3",
       "kind": "detail",
-      "text": "Do your three department heads have their own budgets? If so, what happens when one starts to drift?",
+      "text": "What was going wrong before your review score rose from 8.1 to 8.9, and what did you change?",
       "requirements": [
-       "r4"
+       "r2"
       ],
       "starters": [
-       "Monthly figures meetings",
-       "Annual budget round",
-       "Agency spend cuts"
+       "Guest complaints",
+       "Booking.com reviews",
+       "Department head teams"
       ],
       "state": "open",
       "answer": "",
@@ -639,14 +687,17 @@
      },
      {
       "id": "a4",
-      "kind": "detail",
-      "text": "When the restaurant reopened, which parts of getting it ready were yours?",
+      "kind": "gap",
+      "text": "Have you ever helped another site, for example with an opening or by passing on how you do things?",
       "requirements": [
-       "r6"
+       "r8",
+       "r6",
+       "r3"
       ],
       "starters": [
-       "The eight-month closure",
-       "Reopening in May 2023"
+       "At Brook & Barley",
+       "At Corn Exchange",
+       "During your degree"
       ],
       "state": "open",
       "answer": "",
@@ -655,7 +706,7 @@
      {
       "id": "a5",
       "kind": "practical",
-      "text": "Do you have a full driving licence?",
+      "text": "Do you hold a full driving licence?",
       "requirements": [
        "r9"
       ],
@@ -670,10 +721,9 @@
       "text": "",
       "requirements": [],
       "starters": [
-       "Opening two new hotels in 2027",
        "Small hotels in old buildings",
-       "Home-based, Durham to Sheffield patch",
-       "Developing seven general managers",
+       "Opening two new hotels in 2027",
+       "Home-based role across Northern England",
        "£52,000 salary plus car"
       ],
       "state": "open",
@@ -707,8 +757,8 @@
    },
    "attachments": [],
    "note": "",
-   "created": "2026-12-27T08:14:33+00:00",
-   "updated": "2026-12-27T08:14:52+00:00",
+   "created": "2026-12-27T08:20:45+00:00",
+   "updated": "2026-12-27T08:21:03+00:00",
    "sent": ""
   },
   {
@@ -727,67 +777,52 @@
      "salutation": "",
      "email": ""
     },
-    "essence": "Northlight needs someone to run its busy multi-use arts venue safely and profitably day to day, leading the managers and teams while steering the building side of an upcoming refurbishment.",
+    "essence": "Run a busy multi-space arts venue day to day, keeping it safe and financially sound (especially the café bar) while leading the building side of an upcoming refurbishment.",
     "requirements": [
      {
       "id": "r1",
-      "label": "Busy venue operations",
-      "text": "Experience running a busy public venue, hotel or restaurant, including front of house, café bar, cleaning and security.",
+      "label": "Venue operations experience",
+      "text": "Experience running a busy public venue, hotel or restaurant, covering front of house, café bar, cleaning and security.",
       "quote": "Experience running a busy public venue, hotel or restaurant",
       "must": true,
       "keywords": [
        "front of house",
-       "venue",
-       "hotel",
-       "restaurant"
+       "café bar",
+       "security"
       ]
      },
      {
       "id": "r2",
       "label": "Leading managers",
-      "text": "Experience of leading managers as well as teams, here four duty managers and the teams behind them.",
+      "text": "Has led managers, not only teams, and can lead four duty managers and the teams behind them.",
       "quote": "You've led managers, not only teams",
       "must": true,
-      "keywords": [
-       "duty managers"
-      ]
+      "keywords": []
      },
      {
       "id": "r3",
-      "label": "Budget and café income",
-      "text": "Ability to own a budget of about £2m, explain it to non-financial people and make the café bar earn what the stage needs.",
+      "label": "Budget and revenue",
+      "text": "Can own a budget of about £2m, make the café bar earn what the stage needs, and explain figures to non-financial people.",
       "quote": "You'll own a budget of about £2m and make sure the café bar earns what the stage needs",
       "must": true,
       "keywords": [
-       "budget",
-       "café bar"
+       "budget"
       ]
      },
      {
       "id": "r4",
       "label": "Health and safety",
-      "text": "Good knowledge of health and safety and responsibility for keeping everyone safe, including at events for 900 people.",
+      "text": "Good knowledge of health and safety, including keeping people safe at events for up to 900.",
       "quote": "Good knowledge of health and safety; a NEBOSH or IOSH qualification is welcome",
       "must": true,
       "keywords": [
-       "health and safety",
-       "events"
+       "health and safety"
       ]
      },
      {
       "id": "r5",
-      "label": "Staff rota planning",
-      "text": "Plan staffing around shows that finish late and school groups that arrive early.",
-      "quote": "You'll plan staffing around shows that finish late and school groups that arrive early",
-      "must": true,
-      "keywords": [
-       "staffing"
-      ]
-     },
-     {
-      "id": "r6",
       "label": "Refurbishment leadership",
-      "text": "Lead the building side of the venue's refurbishment, starting in spring.",
+      "text": "Will lead the building side of the refurbishment starting in spring.",
       "quote": "You'll lead the building side of our refurbishment, starting in spring",
       "must": true,
       "keywords": [
@@ -795,9 +830,17 @@
       ]
      },
      {
+      "id": "r6",
+      "label": "Staff scheduling",
+      "text": "Plan staffing around late-finishing shows and early-arriving school groups.",
+      "quote": "You'll plan staffing around shows that finish late and school groups that arrive early",
+      "must": true,
+      "keywords": []
+     },
+     {
       "id": "r7",
       "label": "Personal licence",
-      "text": "Hold a personal licence or be willing to obtain one.",
+      "text": "Holds a personal licence or is willing to get one.",
       "quote": "A personal licence, or willingness to get one",
       "must": true,
       "keywords": [
@@ -807,7 +850,7 @@
      {
       "id": "r8",
       "label": "NEBOSH or IOSH",
-      "text": "A NEBOSH or IOSH health and safety qualification is welcome but not required.",
+      "text": "A NEBOSH or IOSH health and safety qualification is welcome.",
       "quote": "a NEBOSH or IOSH qualification is welcome",
       "must": false,
       "keywords": [
@@ -818,7 +861,7 @@
      {
       "id": "r9",
       "label": "Working with volunteers",
-      "text": "Experience of working with volunteers is a real plus.",
+      "text": "Experience of working with volunteers is a plus.",
       "quote": "Experience of working with volunteers would be a real plus",
       "must": false,
       "keywords": [
@@ -827,10 +870,9 @@
      }
     ],
     "hooks": [
-     "Theatre, cinemas and rooftop together",
-     "Leading the spring refurbishment",
-     "240,000 visitors last year",
-     "Café bar income supports the stage",
+     "Leading the refurbishment's building side",
+     "Theatre, cinemas, café bar, rooftop",
+     "240,000 visitors a year",
      "Charity with 120 volunteers"
     ],
     "asks_salary": false,
@@ -840,80 +882,80 @@
    "url": "",
    "language": "",
    "match": {
-    "summary": "You've run a hotel and restaurant in Leeds, cut agency spend, lifted review scores and reopened after a refurbishment on schedule, which is a very relevant mix. They'll wonder about the step to an arts venue: managers under you, a bigger budget and crowds of up to 900.",
+    "summary": "You've run a hotel and restaurant in Leeds, cut agency spend and reopened after a refurbishment on schedule, which is very relevant here. They'll wonder whether you've managed managers, handled big event crowds and can step up from £1.4m to about £2m.",
     "verdicts": [
      {
       "requirement": "r1",
-      "status": "yes",
+      "status": "partly",
       "facts": [
-       "p1",
        "f2",
        "f8",
        "f5",
-       "f6"
+       "f10",
+       "f13"
       ],
-      "note": "Strong hotel and restaurant background; security isn't shown yet."
+      "note": "Strong hotel and restaurant record; bar and security not shown."
      },
      {
       "requirement": "r2",
       "status": "yes",
       "facts": [
-       "f24",
-       "f2"
+       "f2",
+       "f23"
       ],
-      "note": "Leads three department heads who manage their own teams, within a total of 31 people."
+      "note": "Leads three department heads who each run their own team, within 31 people in total."
      },
      {
       "requirement": "r3",
       "status": "partly",
       "facts": [
        "f3",
-       "f4",
-       "k18"
+       "f4"
       ],
-      "note": "£1.4m and real savings; show bar margins and explaining figures."
+      "note": "£1.4m is solid; show bar margins and explaining figures."
      },
      {
       "requirement": "r4",
       "status": "partly",
       "facts": [
-       "f26",
-       "k27",
-       "c19",
-       "c20"
+       "f28",
+       "k29",
+       "c22",
+       "k20"
       ],
-      "note": "Runs a 600-person event including the safety plan and stewards, and holds IOSH Managing Safely; the role involves events for up to 900."
+      "note": "Runs the safety plan and stewards for an event of around 600 people and holds IOSH Managing Safely; the job involves events for up to 900."
      },
      {
       "requirement": "r5",
       "status": "partly",
       "facts": [
-       "f9",
-       "f4",
-       "f2"
+       "f24",
+       "f25",
+       "f6"
       ],
-      "note": "Rotas and busy weekends help; late and early cover isn't described."
+      "note": "Planned the closure, kept breakfast running, worked weekly with the contractor and reopened on time; did not look after the refurbishment budget, and leading the whole building side is not shown."
      },
      {
       "requirement": "r6",
       "status": "partly",
       "facts": [
-       "f22",
-       "f6"
+       "f9",
+       "f2",
+       "f13"
       ],
-      "note": "Planned the closure, kept breakfast running, worked weekly with the contractor and reopened on time; the refurbishment budget sat with the owner's surveyor, and leading the building work is not shown."
+      "note": "Rotas and evening shifts shown; show-and-school pattern isn't."
      },
      {
       "requirement": "r7",
       "status": "open",
       "facts": [],
-      "note": "No personal licence listed; being willing to get one counts."
+      "note": "No personal licence mentioned."
      },
      {
       "requirement": "r8",
       "status": "yes",
       "facts": [
-       "c19"
+       "c22"
       ],
       "note": "Your IOSH Managing Safely covers this."
      },
@@ -921,79 +963,81 @@
       "requirement": "r9",
       "status": "partly",
       "facts": [
-       "p15"
+       "f16"
       ],
-      "note": "Trustee role is close; working alongside volunteers isn't described."
+      "note": "You're a trustee; working alongside volunteers isn't described."
      }
     ],
     "questions": [
      {
       "id": "a1",
       "kind": "detail",
-      "text": "During the eight-month restaurant refurbishment, what was your own part in the building work? Think contractors, budget, or keeping the hotel running around it.",
-      "requirements": [
-       "r6"
-      ],
-      "starters": [
-       "Corn Exchange refurbishment",
-       "Restaurant reopening"
-      ],
-      "state": "answered",
-      "answer": "I planned the closure, kept breakfast running in the ballroom and worked with the contractor every week. The owner’s surveyor looked after the budget, not me, and we reopened on the planned day in May 2023.",
-      "heard": "You planned the closure, kept breakfast going in the ballroom and worked with the contractor weekly, while the owner's surveyor handled the budget."
-     },
-     {
-      "id": "a2",
-      "kind": "gap",
-      "text": "Of the 31 people you lead, do any manage others or run shifts in your place? If so, how many, and what do you do with them?",
+      "text": "Of the 31 people you lead, how many are managers or supervisors who run their own teams? What do you hand over to them?",
       "requirements": [
        "r2"
       ],
       "starters": [
        "Front desk",
        "Housekeeping",
-       "Restaurant"
+       "Restaurant team"
       ],
       "state": "answered",
-      "answer": "Yes, three department heads manage their own teams: front desk, housekeeping and restaurant. I lead them and explain the monthly figures to them; I don’t know how many run shifts in my place.",
-      "heard": "You lead three department heads for front desk, housekeeping and restaurant, each with their own team, and you explain the monthly figures to them."
+      "answer": "Three are department heads: front desk, housekeeping and restaurant. They run their own teams, and I share the monthly figures with them on one page.",
+      "heard": "You lead three department heads for front desk, housekeeping and restaurant, who run their own teams, and you share the monthly figures with them on one page."
+     },
+     {
+      "id": "a2",
+      "kind": "detail",
+      "text": "What was your own part in the eight-month restaurant refurbishment? Think contractors, budget, safety or keeping the hotel running around the works.",
+      "requirements": [
+       "r5",
+       "r4"
+      ],
+      "starters": [
+       "Corn Exchange restaurant"
+      ],
+      "state": "answered",
+      "answer": "I planned the closure, kept breakfast running in the ballroom and worked with the contractor every week. We reopened on the planned day in May 2023. The owner’s surveyor looked after the budget, not me; I can’t recall a specific safety role on the refurbishment.",
+      "heard": "You planned the restaurant closure, kept breakfast going in the ballroom and worked with the contractor weekly, while the owner's surveyor handled the budget."
      },
      {
       "id": "a3",
       "kind": "gap",
-      "text": "What's the biggest crowd you've been responsible for keeping safe, and what was your part? Any size counts.",
+      "text": "What's the biggest event or crowd you've had a hand in keeping safe? Roughly how many people, and what was your job on the day?",
       "requirements": [
        "r4",
        "r1"
       ],
       "starters": [
-       "Corn Exchange functions",
-       "Community kitchen events",
-       "Events Management degree"
+       "Hotel functions",
+       "Leeds Beckett events",
+       "Community kitchen"
       ],
       "state": "answered",
-      "answer": "The biggest was our annual wedding fair, with 600 people. I run the event, including the safety plan and stewards.",
-      "heard": "You run your annual wedding fair for 600 people, including its safety plan and stewards."
+      "answer": "The biggest is our annual wedding fair, with around 600 people. I run the event, including the safety plan and stewards.",
+      "heard": "You run your annual wedding fair of around 600 people, including its safety plan and stewards."
      },
      {
       "id": "a4",
       "kind": "gap",
-      "text": "Have you changed something in a bar or restaurant that made it earn more? What happened to the numbers?",
+      "text": "Have you been responsible for making a bar or restaurant earn more, or for talking others through the figures? What did you do, and what changed?",
       "requirements": [
-       "r3"
+       "r3",
+       "r1"
       ],
       "starters": [
        "Corn Exchange restaurant",
-       "Brook & Barley"
+       "Brook & Barley",
+       "Community kitchen trustees"
       ],
       "state": "answered",
-      "answer": "I planned the restaurant refurbishment and kept breakfast running in the ballroom while it was closed. Food and drink revenue rose from £310,000 in 2022 to £380,000 in 2024, although I can’t say how much of that was due to the refurbishment.",
-      "heard": "You planned the restaurant refurbishment, and food and drink revenue went from £310,000 in 2022 to £380,000 in 2024, though you can't say how much of that came from the refurbishment."
+      "answer": "I explain the monthly figures to the department heads on one page. Restaurant food and drink revenue rose from £310,000 in 2022 to £380,000 in 2024, though I can’t say what caused the increase.",
+      "heard": "You explain the monthly figures to your department heads on one page, and restaurant food and drink revenue rose from £310,000 to £380,000 between 2022 and 2024, though you can't say why."
      },
      {
       "id": "a5",
       "kind": "practical",
-      "text": "Do you already hold a personal licence, and if not, would you be happy to get one?",
+      "text": "Do you hold a personal licence, and if not, would you be happy to get one?",
       "requirements": [
        "r7"
       ],
@@ -1005,14 +1049,27 @@
      {
       "id": "a1+",
       "kind": "detail",
-      "text": "In those weekly sessions with the contractor, what was one thing you decided or sorted out yourself?",
+      "text": "At The Corn Exchange Hotel, what do your three department heads decide or handle on their own, for example rotas, hiring or spending?",
       "requirements": [
-       "r6"
+       "r2"
       ],
       "starters": [],
       "state": "answered",
-      "answer": "I can’t remember a specific decision from one of those meetings. I planned the closure and kept breakfast running in the ballroom, but I wouldn’t want to make up a detail.",
-      "heard": "You planned the closure and kept breakfast running in the ballroom, but you don't remember a specific decision from the contractor meetings."
+      "answer": "They lead their own teams across front desk, housekeeping and the restaurant. I can’t say which decisions on rotas, hiring or spending they handle independently.",
+      "heard": "Your department heads lead their own front desk, housekeeping and restaurant teams, but you can't say which rota, hiring or spending decisions they make on their own."
+     },
+     {
+      "id": "a2+",
+      "kind": "detail",
+      "text": "In your weekly work with the contractor on the hotel restaurant refurbishment, what was one thing you decided or got changed?",
+      "requirements": [
+       "r5",
+       "r4"
+      ],
+      "starters": [],
+      "state": "answered",
+      "answer": "I can’t remember a specific change I agreed with the contractor. I planned the closure and kept breakfast running in the ballroom while the work was done.",
+      "heard": "You don't remember agreeing a specific change with the contractor, but you planned the restaurant closure and kept breakfast running in the ballroom."
      },
      {
       "id": "a6",
@@ -1020,42 +1077,40 @@
       "text": "",
       "requirements": [],
       "starters": [
-       "Theatre, cinemas and rooftop together",
-       "Leading the spring refurbishment",
-       "240,000 visitors last year",
-       "Café bar income supports the stage",
+       "Leading the refurbishment's building side",
+       "Theatre, cinemas, café bar, rooftop",
+       "240,000 visitors a year",
        "Charity with 120 volunteers"
       ],
       "state": "answered",
-      "answer": "I studied events because of my love of theatre, and I’ve been a Northlight member since I was a student. I’d love to use my experience in a place where the profits go towards something I care about.",
+      "answer": "I studied events because I loved theatre, and I’ve been a Northlight member since I was a student. I’d love to use my experience in a job where the profit goes towards something I care about.",
       "heard": ""
      }
     ]
    },
-   "motivation": "I studied events because of my love of theatre, and I’ve been a Northlight member since I was a student. I’d love to use my experience in a place where the profits go towards something I care about.",
-   "terms": "Do you already hold a personal licence, and if not, would you be happy to get one? Yes, I’ve held a personal licence since 2016.",
+   "motivation": "I studied events because I loved theatre, and I’ve been a Northlight member since I was a student. I’d love to use my experience in a job where the profit goes towards something I care about.",
+   "terms": "Do you hold a personal licence, and if not, would you be happy to get one? Yes, I’ve held a personal licence since 2016.",
    "cv": {
     "language": "en",
-    "angle": "Hannah runs a hotel and restaurant in Leeds through three department heads, with a £1.4m budget, a 600-person event and a refurbishment reopening behind her, which maps closely onto running Northlight's building.",
+    "angle": "She already runs a Leeds hospitality business through three department heads, has run event safety for around 600 people and reopened a restaurant on schedule after a refurbishment, which maps closely onto running Northlight's building.",
     "headline": {
-     "id": "l13",
-     "text": "Operations Manager: hotel, restaurant and events",
+     "id": "l14",
+     "text": "Hotel and restaurant Operations Manager in Leeds",
      "facts": [
       "f2",
-      "f26"
+      "f6"
      ],
      "weight": 2,
      "by": "ai"
     },
     "summary": {
-     "id": "l14",
-     "text": "Operations Manager at The Corn Exchange Hotel, leading 31 people through three department heads, with a £1.4m annual operating budget. Planned a restaurant closure and eight-month refurbishment, reopening on the planned date. In charge of the annual 600-person wedding fair, including its safety plan.",
+     "id": "l15",
+     "text": "Operations Manager at a Leeds hotel, leading 31 people, including three department heads who run their own teams, and managing a £1.4m annual operating budget. Reopened its restaurant on schedule after an eight-month refurbishment, and runs an annual wedding fair for around 600 people, including the safety plan.",
      "facts": [
       "f2",
-      "f24",
       "f3",
       "f6",
-      "f26"
+      "f28"
      ],
      "weight": 2,
      "by": "ai"
@@ -1064,54 +1119,64 @@
      {
       "station": "p15",
       "title": "Trustee",
-      "lines": []
+      "lines": [
+       {
+        "id": "l1",
+        "text": "Serve as a trustee of a community kitchen in Leeds",
+        "facts": [
+         "f16"
+        ],
+        "weight": 2,
+        "by": "ai"
+       }
+      ]
      },
      {
       "station": "p1",
       "title": "Operations Manager",
       "lines": [
        {
-        "id": "l1",
-        "text": "Lead 31 people across front desk, housekeeping and restaurant, through three department heads who manage their own teams",
-        "facts": [
-         "f2",
-         "f24"
-        ],
-        "weight": 3,
-        "by": "ai"
-       },
-       {
         "id": "l2",
-        "text": "Manage a £1.4m annual operating budget and explain the monthly figures to the three department heads",
+        "text": "Lead 31 people across front desk, housekeeping and restaurant, including three department heads who run their own teams",
         "facts": [
-         "f3",
-         "f25"
+         "f2"
         ],
         "weight": 3,
         "by": "ai"
        },
        {
         "id": "l3",
-        "text": "Run the annual wedding fair for 600 people, including the safety plan and stewards",
+        "text": "Manage a £1.4m annual operating budget and explain the monthly figures to the three department heads on one page",
         "facts": [
-         "f26"
+         "f3",
+         "f23"
         ],
         "weight": 3,
         "by": "ai"
        },
        {
         "id": "l4",
-        "text": "Planned the restaurant refurbishment and closure, kept breakfast running in the ballroom and reopened the restaurant after eight months, on the planned date in May 2023",
+        "text": "Run the annual wedding fair for around 600 people, including the safety plan and stewards",
         "facts": [
-         "f6",
-         "f22"
+         "f28"
         ],
         "weight": 3,
         "by": "ai"
        },
        {
         "id": "l5",
-        "text": "Cut agency spend by 38% in two years by training in-house staff to cover busy weekends",
+        "text": "Planned the restaurant closure for an eight-month refurbishment, kept breakfast running in the ballroom and reopened on schedule in May 2023",
+        "facts": [
+         "f31",
+         "f24",
+         "f6"
+        ],
+        "weight": 3,
+        "by": "ai"
+       },
+       {
+        "id": "l6",
+        "text": "Cut agency spend by 38% in two years by training our own people for busy weekends",
         "facts": [
          "f4"
         ],
@@ -1119,11 +1184,10 @@
         "by": "ai"
        },
        {
-        "id": "l6",
-        "text": "Guest review score on Booking.com up from 8.1 to 8.9; food and drink revenue up from £310,000 in 2022 to £380,000 in 2024",
+        "id": "l7",
+        "text": "Worked with the contractor every week on the restaurant refurbishment",
         "facts": [
-         "f5",
-         "f28"
+         "f25"
         ],
         "weight": 2,
         "by": "ai"
@@ -1135,7 +1199,7 @@
       "title": "Assistant Manager",
       "lines": [
        {
-        "id": "l7",
+        "id": "l8",
         "text": "Served as second in charge of a 64-room hotel and its restaurant",
         "facts": [
          "f8"
@@ -1144,8 +1208,8 @@
         "by": "ai"
        },
        {
-        "id": "l8",
-        "text": "Prepared rotas for 22 staff",
+        "id": "l9",
+        "text": "Wrote rotas for 22 staff",
         "facts": [
          "f9"
         ],
@@ -1153,7 +1217,7 @@
         "by": "ai"
        },
        {
-        "id": "l9",
+        "id": "l10",
         "text": "Handled guest complaints",
         "facts": [
          "f10"
@@ -1162,12 +1226,12 @@
         "by": "ai"
        },
        {
-        "id": "l10",
+        "id": "l11",
         "text": "Moved bookings from a paper diary to the Mews booking system",
         "facts": [
          "f11"
         ],
-        "weight": 2,
+        "weight": 1,
         "by": "ai"
        }
       ]
@@ -1177,7 +1241,7 @@
       "title": "Restaurant Supervisor",
       "lines": [
        {
-        "id": "l11",
+        "id": "l12",
         "text": "Ran evening shifts with a team of 7",
         "facts": [
          "f13"
@@ -1186,7 +1250,7 @@
         "by": "ai"
        },
        {
-        "id": "l12",
+        "id": "l13",
         "text": "Trained new starters",
         "facts": [
          "f14"
@@ -1197,59 +1261,65 @@
       ]
      },
      {
-      "station": "p16",
+      "station": "p17",
       "title": "BA (Hons) Events Management",
       "lines": []
      }
     ],
     "skills": [
      {
-      "id": "l15",
-      "label": "Operations",
-      "items": [
-       "Front of house",
-       "Restaurant",
-       "Housekeeping",
-       "Staff rotas",
-       "Operating budgets"
-      ]
-     },
-     {
       "id": "l16",
-      "label": "Safety, licensing",
+      "label": "Health and safety",
       "items": [
        "Event safety planning",
-       "Personal licence (since 2016)"
-      ]
+       "First aid at work",
+       "Food hygiene level 3"
+      ],
+      "facts": [
+       "k29",
+       "f28",
+       "k20",
+       "k21"
+      ],
+      "by": "ai"
      },
      {
       "id": "l17",
-      "label": "Software",
+      "label": "Operations",
+      "items": [
+       "Managing department heads",
+       "Staff rotas",
+       "Operating budget"
+      ],
+      "facts": [
+       "f2",
+       "f9",
+       "f3"
+      ],
+      "by": "ai"
+     },
+     {
+      "id": "l18",
+      "label": "Systems",
       "items": [
        "Excel",
        "Mews"
-      ]
+      ],
+      "facts": [
+       "k19",
+       "k18",
+       "f11"
+      ],
+      "by": "ai"
      }
     ],
     "languages": [],
     "certificates": [
      {
-      "id": "c19",
+      "id": "c22",
       "name": "IOSH Managing Safely",
       "issuer": "IOSH",
       "date": "2023"
-     },
-     {
-      "id": "c20",
-      "name": "First aid at work",
-      "issuer": "",
-      "date": ""
-     },
-     {
-      "id": "c21",
-      "name": "Food hygiene level 3",
-      "issuer": "",
-      "date": ""
      }
     ]
    },
@@ -1272,48 +1342,42 @@
     "paragraphs": [
      {
       "id": "l3",
-      "text": "My love of theatre led me to study Events Management at Leeds Beckett, and I have been a Northlight member since I was a student. I now manage operations at The Corn Exchange Hotel in Leeds, and I want to bring that experience to a place I know from the audience's side.",
+      "text": "I studied Events Management because I loved theatre, and I have been a Northlight member since I was a student. I now run operations at The Corn Exchange Hotel in Leeds, where I lead 31 people. They include the heads of front desk, housekeeping and restaurant, who each run their own team. I manage an annual operating budget of £1.4m and take those three through the monthly figures on one page. I cut agency spend by 38% in two years by training our own people to cover busy weekends.",
       "facts": [
-       "motivation",
-       "p16",
-       "p1"
+       "f2",
+       "f3",
+       "f23",
+       "f4"
       ],
       "weight": 2,
       "by": "ai"
      },
      {
       "id": "l4",
-      "text": "At the hotel I lead 31 people across front desk, housekeeping and restaurant, through three department heads who manage their own teams. I manage an annual operating budget of £1.4m and explain the monthly figures to those department heads. By training our own people to cover busy weekends, I cut agency spend by 38% in two years. Food and drink revenue also rose, from £310,000 in 2022 to £380,000 in 2024.",
+      "text": "When our restaurant closed for an eight-month refurbishment, I planned the closure and kept breakfast running in the ballroom. I worked with the contractor every week, and we reopened on the planned date in May 2023. I would bring that experience to the building side of your refurbishment when it starts in spring.",
       "facts": [
-       "f2",
+       "f31",
        "f24",
-       "f3",
        "f25",
-       "f4",
-       "f28"
+       "f6"
       ],
       "weight": 2,
       "by": "ai"
      },
      {
       "id": "l5",
-      "text": "With your refurbishment starting in spring, you may like to know how ours went. I planned the restaurant refurbishment, including the closure, kept breakfast service running in the ballroom and reopened the restaurant after eight months, on the planned date. I also run our annual wedding fair for 600 people, including the safety plan and stewards. I hold IOSH Managing Safely and have had a personal licence since 2016.",
+      "text": "I also run our annual wedding fair, which draws around 600 people, and I am responsible for its safety plan and stewards. I hold IOSH Managing Safely, and I have held a personal licence since 2016.",
       "facts": [
-       "f6",
-       "f22",
-       "f26",
-       "c19",
-       "terms"
+       "f28"
       ],
       "weight": 2,
       "by": "ai"
      },
      {
       "id": "l6",
-      "text": "Northlight appeals to me because what its café bar earns supports the stage, and that is something I care about. Outside work, I am a trustee of a community kitchen in Leeds. I look forward to talking with you about running your building.",
+      "text": "I would love to use this experience where the profit goes towards something I care about. At Northlight, that means making sure the café bar earns what the stage needs. I would be happy to talk it through with you at an interview.",
       "facts": [
-       "motivation",
-       "p15"
+       "motivation"
       ],
       "weight": 2,
       "by": "ai"
@@ -1332,8 +1396,8 @@
    },
    "attachments": [],
    "note": "",
-   "created": "2026-12-27T08:12:52+00:00",
-   "updated": "2026-12-27T08:14:33+00:00",
+   "created": "2026-12-27T08:18:46+00:00",
+   "updated": "2026-12-27T08:20:45+00:00",
    "sent": ""
   }
  ]

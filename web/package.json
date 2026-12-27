@@ -7,6 +7,7 @@
     "dev": "vite",
     "check": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
+    "test": "node --test test/words.test.ts",
     "e2e": "playwright test"
   },
   "dependencies": {
@@ -17,6 +18,7 @@
     "wouter": "^3.13.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",

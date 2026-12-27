@@ -1,0 +1,9 @@
+.git
+.venv
+**/node_modules
+**/__pycache__
+applire/static
+bench
+docs
+tests
+web/test-results

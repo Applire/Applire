@@ -24,13 +24,14 @@ class Task:
     live: dict[str, Any] = field(default_factory=dict)
     error: str = ""
     detail: str = ""
-    _changed: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    _version: int = 0
+    _news: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
 
     def tell(self, step: str | None = None, **live: Any) -> None:
         if step is not None:
             self.step = step
         self.live.update(live)
-        self._changed.set()
+        self.changed()
 
     def view(self) -> dict[str, Any]:
         return {
@@ -42,16 +43,23 @@ class Task:
             "detail": self.detail,
         }
 
+    def changed(self) -> None:
+        """Wake everyone who is watching. Each of them compares for themselves what they saw last."""
+        self._version += 1
+        self._news.set()
+        self._news = asyncio.Event()
+
     async def follow(self) -> AsyncIterator[dict[str, Any]]:
         while True:
-            self._changed.clear()
-            yield self.view()
-            if self.state != "running":
+            seen, view = self._version, self.view()
+            yield view
+            if view["state"] != "running":  # what was told, not what may be true by now
                 return
-            try:
-                await asyncio.wait_for(self._changed.wait(), 15)
-            except TimeoutError:
-                continue
+            if self._version == seen:
+                try:
+                    await asyncio.wait_for(self._news.wait(), 15)
+                except TimeoutError:
+                    continue
             await asyncio.sleep(0.12)  # let bursts of changes arrive together
 
 
@@ -90,7 +98,7 @@ class Tasks:
             finally:
                 if after:
                     after(task)
-                task._changed.set()
+                task.changed()
 
         handle = asyncio.create_task(run())
         self._running.add(handle)
