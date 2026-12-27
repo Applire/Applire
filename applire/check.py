@@ -122,6 +122,9 @@ def _terms(text: str) -> set[str]:
 
 
 def _contains(haystack: str, term: str) -> bool:
+    if len(term) < 4:  # “PM” must not be found in “development”
+        alone = rf"(?<![^\W_]){re.escape(term)}(?![^\W_])"
+        return term in haystack or bool(re.search(alone, haystack, re.IGNORECASE))
     return re.sub(r"[\W_]+", "", term.casefold()) in re.sub(r"[\W_]+", "", haystack.casefold())
 
 
@@ -141,9 +144,15 @@ def mentions(bare_text: str, word: str) -> bool:
 
 
 def unknown_terms(text: str, support: str) -> list[str]:
-    """Names in a text that its support does not know."""
+    """Names in a text that its support does not know. FMEA/IQ/OQ is three names, not one."""
+
+    def known(name: str) -> bool:
+        return any(_contains(support, part) for part in {name, *name.split("-")})
+
     return sorted(
-        t for t in _terms(text) if all(not _contains(support, p) for p in {t, *t.split("-")})
+        term
+        for term in _terms(text)
+        if not known(term) and not all(map(known, filter(None, term.split("/"))))
     )
 
 

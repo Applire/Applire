@@ -387,13 +387,30 @@ async def write_letter(
         subject=Line(id=ids(), text=out.subject.strip()),
         salutation=Line(id=ids(), text=out.salutation.strip()),
         paragraphs=[
-            Line(id=ids(), text=p.text.strip(), facts=p.facts)
+            Line(id=ids(), text=text, facts=p.facts)
             for p in out.paragraphs
-            if p.text.strip()
+            if (text := _body(p.text))
         ],
         closing=_closing(brief),
     )
     return await finish(llm, brief, letter)
+
+
+_GREETING = re.compile(
+    r"(sehr geehrte|guten tag|hallo|liebe[rs]?|dear|hello|hi)\b[^.!?]{0,80}[,:!]?"
+    r"|(mit )?(freundliche|beste|viele|herzliche|liebe|schöne)n? grü(ß|ss)en?\b[^.!?]{0,60}"
+    r"|((kind|best|warm) )?regards\b[^.!?]{0,60}|(yours )?(sincerely|faithfully)( yours)?\b[^.!?]{0,60}",
+    re.IGNORECASE,
+)
+
+
+def _body(text: str) -> str:
+    """A paragraph without the greetings around it. Those have their own place in the letter."""
+    lines = text.strip().splitlines()
+    while lines and (not lines[0].strip() or _GREETING.fullmatch(lines[0].strip())):
+        lines.pop(0)
+    end = next((i for i, x in enumerate(lines) if _GREETING.fullmatch(x.strip())), len(lines))
+    return "\n".join(lines[:end]).strip()
 
 
 def _closing(brief: Brief) -> str:
@@ -652,11 +669,12 @@ def apply_edits(
             changed += _edit_frame(doc, edit, profile)
         if line is None or (not edit.text.strip() and line.id in fixed):
             continue
-        line.text = (
-            _bullet(edit.text)
-            if isinstance(doc, CV) and edit.id not in fixed
-            else edit.text.strip()
-        )
+        if edit.id in fixed:
+            line.text = edit.text.strip()
+        elif isinstance(doc, CV):
+            line.text = _bullet(edit.text)
+        else:
+            line.text = _body(edit.text) if by == "ai" else edit.text.strip()
         line.facts = edit.facts or line.facts
         line.by = by
         changed += 1
@@ -842,9 +860,9 @@ def apply_revision(doc: Doc, out: RevisionOut, profile: Profile) -> int:
     changed = apply_edits(doc, list(out.edits), profile)
     ids = fresh_ids(doc)
     for add in out.additions:
-        if not add.text.strip():
+        text = _bullet(add.text) if isinstance(doc, CV) else _body(add.text)
+        if not text:
             continue
-        text = _bullet(add.text) if isinstance(doc, CV) else add.text.strip()
         changed += insert(doc, add.after, Line(id=ids(), text=text, facts=add.facts))
     return changed
 

@@ -51,6 +51,7 @@ Gemessen im Dezember 2026 mit drei erfundenen Personen ([so geht das](bench/READ
 | Claude Sonnet 5.6 | 0,35 bis 0,50 $ | die besten Texte, in den letzten drei Läufen nichts Erfundenes gefunden |
 | GPT-6.1 Terra | 0,08 bis 0,13 $ | knapp dahinter |
 | Claude Haiku 5.5 | 0,03 bis 0,05 $ | erstaunlich nah dran, lies das Ergebnis etwas genauer |
+| Mistral 5 Flash | rund 0,02 $ | brauchbare Unterlagen, etwas langsamer, übertreibt gelegentlich ein Verb |
 | Mistral Large 4 | rund 0,25 $ | gute Unterlagen, brauchte über OpenRouter aber mehrere Minuten pro Schritt |
 
 Modelle auf dem eigenen Rechner haben wir nicht gemessen. Rechne bei kleinen mit schwächeren Texten. Die Belegprüfung gilt für alle Modelle gleich. Ob eine Zeile auch richtig *gemeint* ist, kannst am Ende nur du sagen: Lies alles, bevor du es verschickst.
