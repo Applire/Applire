@@ -43,7 +43,15 @@ MIGRATIONS = [
         name TEXT NOT NULL, key TEXT NOT NULL UNIQUE, created TEXT NOT NULL,
         used TEXT NOT NULL DEFAULT '');
     """,
+    """
+    CREATE TABLE journal (
+        n INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
+        person TEXT REFERENCES person(id) ON DELETE CASCADE,
+        application TEXT REFERENCES application(id) ON DELETE CASCADE,
+        what TEXT NOT NULL, data TEXT NOT NULL);
+    """,
 ]
+JOURNAL = 500  # entries kept
 
 
 def new_key() -> str:
@@ -299,6 +307,31 @@ class Store:
                 "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?)",
                 (now(), task, model, tokens_in, tokens_out, cost),
             )
+
+    # --- journal: what happened, for finding out later why ---
+
+    def note(self, what: str, data: Any, person_id: str = "", app_id: str = "") -> None:
+        """Goes with the person or the application it is about when that is deleted."""
+        with self._write() as db:
+            db.execute(
+                "INSERT INTO journal (at, person, application, what, data) "
+                "SELECT ?, (SELECT id FROM person WHERE id = ?), "
+                "(SELECT id FROM application WHERE id = ?), ?, ?",
+                (now(), person_id, app_id, what, json.dumps(data, ensure_ascii=False)),
+            )
+            db.execute(
+                "DELETE FROM journal WHERE n <= (SELECT MAX(n) FROM journal) - ?", (JOURNAL,)
+            )
+
+    def journal(self, person_id: str) -> list[dict[str, Any]]:
+        rows = self._all(
+            "SELECT at, application, what, data FROM journal WHERE person = ? ORDER BY n", person_id
+        )
+        return [dict(row) | {"data": json.loads(row["data"])} for row in rows]
+
+    def versions(self, app_id: str) -> list[dict[str, Any]]:
+        rows = self._all("SELECT doc, data FROM history WHERE application = ? ORDER BY n", app_id)
+        return [{"doc": row["doc"], **json.loads(row["data"])} for row in rows]
 
     def usage(self) -> dict[str, Any]:
         row = self._one(

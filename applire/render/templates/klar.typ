@@ -45,6 +45,11 @@
   whole(text(size: size(9.4), fill: soft, label)), body,
 ))
 
+#let skills() = if has(d.skills) {
+  heading(d.labels.skills)
+  for g in d.skills { v(gap(7.4)); row(g.id, g.label, g.items.join(", ")) }
+}
+
 #head
 #if d.doc == "letter" {
   v(gap(30))
@@ -52,14 +57,12 @@
 } else {
   v(gap(12))
   item(d.summary.id, d.summary.text)
+  if d.skills_first { skills() }
   for s in main-sections {
     heading(s.title)
     for e in s.entries { entry(e) }
   }
-  if has(d.skills) {
-    heading(d.labels.skills)
-    for g in d.skills { v(gap(7.4)); row(g.id, g.label, g.items.join(", ")) }
-  }
+  if not d.skills_first { skills() }
   if has(d.languages) {
     v(gap(7.4))
     row("languages", d.labels.languages, d.languages.join(", "))

@@ -13,10 +13,12 @@ interface Props {
   task: TaskView | null;
   setApp: (app: Application) => void;
   onWrite: (only?: DocName) => void;
+  reply: string;
+  setReply: (reply: string) => void;
 }
 
 /** One document in front, the other one next to it, and a bar for everything that is not a line of text. */
-export function Documents({ app, task, setApp, onWrite }: Props) {
+export function Documents({ app, task, setApp, onWrite, reply, setReply }: Props) {
   const t = useWords();
   const { attempt } = useShared();
   const [doc, setDoc] = useState<DocName>("cv");
@@ -34,6 +36,7 @@ export function Documents({ app, task, setApp, onWrite }: Props) {
 
   const act = (work: () => Promise<Application>) =>
     attempt(async () => {
+      setReply("");
       setApp(await work());
     });
   const revise = (request: string, line = "") =>
@@ -71,7 +74,7 @@ export function Documents({ app, task, setApp, onWrite }: Props) {
           )}
         </aside>
       </main>
-      <Dock app={app} doc={doc} busy={busy} tray={tray} setTray={setTray} act={act} revise={revise} />
+      <Dock app={app} doc={doc} busy={busy} tray={tray} setTray={setTray} act={act} revise={revise} reply={reply} onRead={() => setReply("")} />
     </>
   );
 }

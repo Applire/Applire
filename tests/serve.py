@@ -31,7 +31,9 @@ script = Slow()
 script.replies["revise"] = lambda call: {
     "edits": [{"id": "l1", "text": "Kundenberaterin und Ausbilderin", "facts": ["p1", "f3"]}],
     "additions": [],
-    "learned": "",
+    "learned": [],
+    "skills_place": "as_it_is",
+    "most_pages": 0,
     "reply": "Die Überschrift nennt jetzt die Ausbildung.",
 }
 service.connect = lambda *_: script  # type: ignore[assignment]

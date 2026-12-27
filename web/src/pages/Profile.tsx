@@ -5,7 +5,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { api, type Conflict, type Contact, type Fact, type Person, type Station, type StationKind, upload } from "../api";
 import { dayMonth, longDate, period, shortDate } from "../dates";
 import { useLocale, useWords } from "../i18n";
-import { Confirm, CV_FILES, FilePick, Menu, useData, useShared } from "../ui";
+import { Confirm, copy, CV_FILES, FilePick, Menu, useData, useShared } from "../ui";
 import { Cross, Dots, Plus, Trash } from "../ui/icons";
 
 const KINDS: StationKind[] = ["work", "project", "education", "volunteer", "other"];
@@ -215,7 +215,7 @@ function Agents({ person, reload }: { person: Person; reload: () => Promise<void
           <p>{t.profile.agentKey}</p>
           <pre className="code">{setup}</pre>
           <div>
-            <button type="button" className="button small" onClick={() => navigator.clipboard?.writeText(setup).then(() => setCopied(true))}>
+            <button type="button" className="button small" onClick={() => copy(setup).then(() => setCopied(true))}>
               {copied ? t.docs.copied : t.docs.copy}
             </button>
           </div>
@@ -334,7 +334,7 @@ function Clarify({ conflict, left, sources, onPick }: {
       <div className="choices">
         {conflict.options.map((option) => (
           <button key={option.value} type="button" className="choice paper-ink" onClick={() => onPick(option.value)}>
-            {isDate ? shortDate(option.value, locale) : option.value}
+            {conflict.field === "same" ? (option.value ? t.profile.same : t.profile.different) : isDate ? shortDate(option.value, locale) : option.value}
             <span className="small soft">{sources[option.source]?.name}</span>
           </button>
         ))}

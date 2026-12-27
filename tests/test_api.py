@@ -128,7 +128,7 @@ def test_a_wish_changes_the_document(client: Client, llm: Script) -> None:
     )
     llm.replies["revise"] = {
         "edits": [{"id": line, "text": "Bei Lichtblau will ich ein Team führen.", "facts": ["motivation"]}],
-        "additions": [], "learned": "", "reply": "Entschlossener formuliert.",
+        "additions": [], "learned": [], "skills_place": "as_it_is", "most_pages": 0, "reply": "Entschlossener formuliert.",
     }  # fmt: skip
     view = client.finish(
         client.ok(

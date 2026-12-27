@@ -7,7 +7,8 @@ applire/
   models.py    the domain: profile, job, match, documents
   ingest.py    files in, text out                record.py   the profile, and keeping it honest
   web.py       fetching ads and colours          job.py      reading an ad
-  talk.py      questions and answers             write.py    writing, proofreading, wishes
+  talk.py      questions and answers             write.py    writing, proofreading
+  revise.py    wishes, tried before they count   report.py   what happened, for finding faults
   check.py     what a program can know           ats.py      reading the PDF back like a parser
   render/      Typst templates, PDF, Word        llm/        one question, one typed answer
   prompts/     what the model is told            service.py  the use cases
@@ -33,12 +34,18 @@ What remains is judgement: whether "supported" is a fair word for what somebody 
 
 An answer in the conversation is a source like any file. It becomes facts in the profile, so the next application starts with them. That is the difference to a chat: nobody has to tell the same story twice.
 
+## Wishes happen, or the person hears that they did not
+
+A model that is asked to change something says "done", whether or not the program accepted its change. So `revise.py` tries the changes on a copy first. If anything is refused (a skill that is nowhere in the record, a line that does not exist, a number nobody gave), nothing has happened yet: the model hears why and gets one more go, and its answer to the person is about that. What the person says about themselves in a wish is evidence and goes into the record, so the next application knows it too. That includes "these two are the same thing".
+
+`journal` in the database keeps the last wishes, answers, model replies and failures. It stays there until someone runs `applire report`, and goes with the profile or application it is about.
+
 ## Agents carry words, they are not the source
 
 An agent can do through MCP what a person does in the browser: add a job, read what is missing, have documents written, ask for changes ([MCP.md](MCP.md)). Two things are different, because an agent that wants to be helpful would otherwise become the author of somebody's career:
 
 - **An answer it brings is a note.** `Question.noted` holds it until the person confirms it in Applire. Only then does it become a source, marked with the agent's name (`Source.via`). If the person changes the text, it is theirs alone.
-- **A wish it brings is only a wish.** When a person says "write that I also trained the apprentices", that is evidence. When an agent says it, `only_what_is_known` drops everything that does not rest on known facts, and the proofreader reads the result.
+- **A wish it brings is only a wish.** When a person says "write that I also trained the apprentices", that is evidence. When an agent says it, `_without_hearsay` in `revise.py` refuses everything that does not rest on known facts, and the proofreader reads the result.
 
 An agent has a key for exactly one person. `bench/agent.py` puts real models into that role and pushes them to make something up.
 

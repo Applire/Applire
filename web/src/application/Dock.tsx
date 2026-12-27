@@ -3,8 +3,8 @@
 import { useState } from "react";
 import { type Application, api, type DocName } from "../api";
 import { useWords } from "../i18n";
-import { Menu, useShared } from "../ui";
-import { Down, Send, Undo } from "../ui/icons";
+import { copy, Menu, useShared } from "../ui";
+import { Cross, Down, Send, Undo } from "../ui/icons";
 
 export type Tray = "" | "look" | "check";
 
@@ -16,9 +16,11 @@ interface Props {
   setTray: (tray: Tray) => void;
   act: (work: () => Promise<Application>) => Promise<unknown>;
   revise: (request: string) => Promise<unknown>;
+  reply: string;
+  onRead: () => void;
 }
 
-export function Dock({ app, doc, busy, tray, setTray, act, revise }: Props) {
+export function Dock({ app, doc, busy, tray, setTray, act, revise, reply, onRead }: Props) {
   const t = useWords();
   const [request, setRequest] = useState("");
   const [asking, setAsking] = useState(false);
@@ -34,6 +36,14 @@ export function Dock({ app, doc, busy, tray, setTray, act, revise }: Props) {
       onFocus={(e) => setAsking(e.target instanceof HTMLInputElement || (asking && e.target.classList.contains("chip")))}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setAsking(false)}
     >
+      {reply && !busy && (
+        <div className="reply" role="status">
+          <p>{reply}</p>
+          <button type="button" className="icon-button" aria-label={t.app.close} onClick={onRead}>
+            <Cross />
+          </button>
+        </div>
+      )}
       {asking && !request && (
         <div className="chips">
           {t.docs.ideas[doc].map((idea) => (
@@ -112,7 +122,7 @@ function Download({ app, doc, disabled, act }: { app: Application; doc: DocName;
             onClick={() =>
               attempt(async () => {
                 const text = await (await fetch(`${base}/letter.txt`)).text();
-                await navigator.clipboard.writeText(text);
+                await copy(text);
                 say(t.docs.copied);
               })
             }

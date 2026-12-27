@@ -90,7 +90,10 @@ class Conflict(BaseModel):
 
     id: str
     target: str
-    field: Literal["start", "end", "title", "organisation", "location", "text", "level", "date"]
+    # "same": is `target` the same work as the entry whose id is the value of an option?
+    field: Literal[
+        "start", "end", "title", "organisation", "location", "text", "level", "date", "same"
+    ]
     question: str
     options: list[ConflictOption]
 
@@ -246,6 +249,8 @@ class CV(BaseModel):
     skills: list[SkillGroup] = []
     languages: list[LanguageSkill] = []
     certificates: list[Certificate] = []
+    skills_first: bool = False
+    pages: int = 0  # at most, if the person asked for it
 
 
 class Letter(BaseModel):
@@ -267,6 +272,16 @@ class Style(BaseModel):
 Status = Literal["draft", "sent", "talk", "offer", "closed"]
 
 
+class Wish(BaseModel):
+    """What the person asked to have changed, and what they were told came of it."""
+
+    doc: Literal["cv", "letter"]
+    wish: str
+    line: str = ""
+    via: str = ""
+    reply: str = ""
+
+
 class Application(BaseModel):
     id: str
     person: str
@@ -282,6 +297,7 @@ class Application(BaseModel):
     letter: Letter | None = None
     style: Style = Style()
     attachments: list[str] = []
+    wishes: list[Wish] = []  # the latest, so that "yes, since May" can be understood
     note: str = ""
     task: str = ""
     created: str = Field(default_factory=now)

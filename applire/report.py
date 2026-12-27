@@ -1,0 +1,115 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""What happened, in one file, for someone who is asked to find a fault.
+
+Nothing here is ever sent anywhere. The person makes the file, looks into it and passes it on.
+"""
+
+from __future__ import annotations
+
+import json
+import platform
+import re
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .config import Config
+from .models import Contact, now
+from .store import Store
+
+READ_ME = """\
+This file was made with `applire report` to find out what went wrong.
+
+It holds your career, the job ads, your documents with their earlier versions, what you asked
+for and what the model answered. Your name, street, phone number, mail address, birthday and
+links are replaced, and keys and passwords are not in here. Employers, schools and everything
+else you wrote are.
+
+Give it only to someone who may read that. Never attach it to a public issue.
+"""
+
+
+def write_report(config: Config, folder: Path) -> str:
+    """Returns what to tell the person."""
+    path = config.data_dir / "applire.db"
+    if not path.exists():
+        return f"There is nothing to report: no data in {config.data_dir}."
+    store = Store(path)
+    try:
+        files = _contents(config, store)
+    finally:
+        store.close()
+    target = folder / f"applire-report-{re.sub(r'[^0-9]', '-', now()[:16])}.zip"
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for name, content in files.items():
+            bundle.writestr(name, content)
+    target.chmod(0o600)
+    return f"{target}\nLook into it before you pass it on. READ-ME.txt says what it holds."
+
+
+def _contents(config: Config, store: Store) -> dict[str, str]:
+    chosen = store.setting("llm") or {}
+    about = {
+        "applire": __version__,
+        "python": platform.python_version(),
+        "system": platform.platform(),
+        "provider": config.provider or chosen.get("provider", ""),
+        "model": config.model or chosen.get("model", ""),
+        "usage": store.usage(),
+    }
+    files = {"READ-ME.txt": READ_ME, "about.json": _json(about)}
+    for number, person in enumerate(store.people(), 1):
+        contact = person.profile.contact
+        journal = store.journal(person.id)
+        folder = f"person-{number}"
+        parts: dict[str, Any] = {
+            "profile": person.profile.model_dump(exclude={"contact"}),
+            "sources": [s.model_dump() for s in store.sources(person.id)],
+            "journal": journal,
+        }
+        for count, app in enumerate(reversed(store.applications(person.id)), 1):
+            parts[f"application-{count}"] = {
+                **app.model_dump(),
+                "earlier_versions": store.versions(app.id),
+            }
+        for name, part in parts.items():
+            files[f"{folder}/{name}.json"] = hide(_json(part), contact, person.name)
+    keys = [k for k in (config.api_key, config.password, chosen.get("key", "")) if len(k) > 5]
+    return {name: _without(content, keys) for name, content in files.items()}
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=1)
+
+
+def _without(text: str, keys: list[str]) -> str:
+    for key in keys:
+        text = text.replace(key, "[key]")
+    return text
+
+
+def hide(text: str, contact: Contact, *names: str) -> str:
+    """The text without what would lead a stranger to the person's door."""
+    secrets = [(value, "[link]") for value in contact.links]
+    secrets += [
+        (contact.email, "[mail]"),
+        (contact.street, "[street]"),
+        (contact.birth_place, "[birthplace]"),
+    ]
+    for name in (contact.name, *names):
+        secrets.append((name, "[name]"))
+        secrets += [(part, "[name]") for part in re.split(r"[\s-]+", name) if len(part) > 2]
+    for value, label in secrets:
+        if len(value.strip()) > 2:
+            words = r"[\W_]+".join(map(re.escape, re.findall(r"[^\W_]+", value)))
+            text = re.sub(rf"(?<![^\W_]){words}(?=s?(?![^\W_]))", label, text, flags=re.IGNORECASE)
+    if born := re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", contact.birth_date):
+        year, month, day = (int(x) for x in born.groups())
+        written = rf"0?{day}[ .,/-]+(?:0?{month}|[^\W\d]{{3,9}})[ .,/-]+{year}"
+        text = re.sub(rf"\b(?:{born[0]}|{written})\b", "[birthday]", text)
+    if digits := re.sub(r"\D", "", contact.phone)[-7:]:
+        text = re.sub(r"[+(]?[\d ()/-]*" + r"[ ()/-]*".join(digits), "[phone]", text)
+    text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[mail]", text)
+    return re.sub(r"\+\d[\d ()/-]{7,}\d", "[phone]", text)

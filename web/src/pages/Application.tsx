@@ -19,11 +19,12 @@ export function ApplicationPage({ id }: { id: string }) {
   const { data: app, setData, reload, error } = useData<Application>(`/applications/${id}`);
   const [tab, setTab] = useState<"talk" | "docs" | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [reply, setReply] = useState("");
 
   const task = useTask(app?.task ?? "", (end) => {
     void reload();
     if (end.state === "failed") say(t.errors[end.error] ?? t.errors.internal);
-    else if (end.live.reply) say(end.live.reply);
+    else if (end.live.reply) setReply(end.live.missed ? `${end.live.reply} ${t.docs.missed}` : end.live.reply);
   });
   const writing = Boolean(task && task.state === "running" && ["listen", "cv", "letter"].includes(task.step));
   const written = Boolean(app?.has.cv || app?.has.letter);
@@ -98,7 +99,7 @@ export function ApplicationPage({ id }: { id: string }) {
       {shown === "talk" ? (
         <Talk app={app} task={task} setApp={setData} reload={reload} onWrite={() => write()} />
       ) : (
-        <Documents app={app} task={task} setApp={setData} onWrite={write} />
+        <Documents app={app} task={task} setApp={setData} onWrite={write} reply={reply} setReply={setReply} />
       )}
       {deleting && (
         <Confirm

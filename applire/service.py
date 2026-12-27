@@ -12,12 +12,13 @@ import time
 from collections import defaultdict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from . import record, render, talk, write
+from . import record, render, revise, talk, write
 from .ats import Report, inspect
 from .config import Config
 from .ingest import Document, UnreadableFile, read, tidy
@@ -27,13 +28,13 @@ from .models import (
     CV,
     Application,
     Evidence,
-    Fact,
     Letter,
     Line,
     Person,
     Question,
     Source,
     Style,
+    Wish,
     now,
 )
 from .prompts import LANGUAGE_NAMES, prompt
@@ -69,6 +70,10 @@ class Transcript(BaseModel):
 
 class Greeting(BaseModel):
     sentence: str
+
+
+# Which person and which application the work at hand is about.
+_ABOUT: ContextVar[tuple[str, str]] = ContextVar("about", default=("", ""))
 
 
 class Applire:
@@ -149,6 +154,7 @@ class Applire:
             raise LLMError("unfit", sentence)
 
     def _log(self, task: str, model: str, usage: Usage) -> None:
+        self._note("reply", task=task, model=model, reply=usage.reply)
         self.store.log_usage(task, model, usage.tokens_in, usage.tokens_out, usage.cost)
 
     # --- loading ---
@@ -176,6 +182,31 @@ class Applire:
         yield person
         self.store.save_person(person)
 
+    # --- journal ---
+
+    def _note(self, what: str, app: Application | None = None, **data: Any) -> None:
+        about = (app.person, app.id) if app else _ABOUT.get()
+        self.store.note(what, data, *about)
+
+    def _start(
+        self, work: Any, after: Callable[[Task], None], person_id: str, app_id: str = ""
+    ) -> Task:
+        """Everything that takes a while goes through here, so that the journal knows how it went."""
+
+        async def noted(task: Task) -> None:
+            _ABOUT.set((person_id, app_id))  # a task has its own context, this ends with it
+            began = time.monotonic()
+            try:
+                await work(task)
+            except Exception as error:
+                self._note(
+                    "failed", step=task.step, error=type(error).__name__, detail=str(error)[:600]
+                )
+                raise
+            self._note("done", step=task.step, seconds=round(time.monotonic() - began, 1))
+
+        return self.tasks.start(noted, after)
+
     # --- CVs in ---
 
     def import_files(self, person_id: str, files: list[tuple[str, bytes]]) -> Task:
@@ -190,7 +221,7 @@ class Applire:
             with contextlib.suppress(NotFound), self.editing_person(person_id) as person:
                 person.task = ""
 
-        task = self.tasks.start(work, after)
+        task = self._start(work, after, person_id)
         with self.editing_person(person_id) as person:
             person.task = task.id
         return task
@@ -352,10 +383,11 @@ class Applire:
                 if app.task == task.id:
                     app.task = ""
 
-        running = self.tasks.get(self.application(app_id).task)
+        app = self.application(app_id)
+        running = self.tasks.get(app.task)
         if running and running.state == "running":
             raise Refused("still_working")
-        task = self.tasks.start(work, after)
+        task = self._start(work, after, app.person, app_id)
         with self.editing(app_id) as app:
             app.task = task.id
         return task
@@ -372,6 +404,7 @@ class Applire:
         """Answers that need thought are thought about while the next question is already asked."""
         with self.editing(app_id) as app:
             question = self._question(app, question_id)
+            self._note("answer", app, asked=question.text, said=text.strip(), way=way)
             question.answer = text.strip()
             question.heard = ""
             if way != "say" or question.answer != question.noted:
@@ -468,7 +501,7 @@ class Applire:
                 with contextlib.suppress(NotFound), self.editing(app_id) as app:
                     self._question(app, question.id).state = "failed"
 
-        task = self.tasks.start(work, after)
+        task = self._start(work, after, self.application(app_id).person, app_id)
         self._listening[app_id].add(task.id)
         return task
 
@@ -576,42 +609,58 @@ class Applire:
             task.tell("revise")
             app = self.application(app_id)
             person = self.person(app.person)
-            doc = self.doc(app, name).model_copy(deep=True)
-            brief = self.brief(app, person, told="" if via else request)
-            out = await write.revise(llm, brief, doc, request, only)
-            if via:
-                out = write.only_what_is_known(out, doc, person.profile)
-            if out.learned.strip():
-                self._learn(app.person, request, out)
-                brief = self.brief(app, self.person(app.person), told=request)
-            changed = write.apply_revision(doc, out, person.profile)
-            if changed and via:  # nobody is looking over its shoulder, so the proofreader is
-                self._keep(app_id, name, await write.finish(llm, brief, doc))
-            elif changed:
-                self._keep(app_id, name, write.settle(doc, brief))
-            task.tell(reply=out.reply, changed=changed)
+            doc = self.doc(app, name)
+            wish = Wish(doc=name, wish=request, line=only, via=via)
+            earlier = [w for w in app.wishes if w.doc == name and w.via == via][-4:]
+            source = self.store.add_source(
+                Source(id="", person=person.id, kind="note", text=request)
+            )
+            try:
+                brief = self.brief(app, person)
+                done = await revise.revise(
+                    llm, brief, doc, wish, earlier, source, lambda: self.person(person.id).profile
+                )
+            except BaseException:
+                self.store.delete_source(person.id, source.id)
+                raise
+            if not done.learned:
+                self.store.delete_source(person.id, source.id)
+            else:  # what someone mentions while editing belongs in their record
+                with self.editing_person(person.id) as person:
+                    person.profile = done.profile
+            person = self.person(person.id)  # it may have changed while the model was thinking
+            wish.reply = done.reply.strip()
+            before, new = revise.wording(doc), done.doc
+            if changed := revise.differences(before, revise.wording(new)):
+                brief = self.brief(app, person)
+                if via:  # nobody is looking over an agent's shoulder, so the proofreader is
+                    new = await write.finish(llm, brief, new)
+                else:
+                    new = write.settle(new, brief)
+                if isinstance(new, CV) and new.pages:
+                    photo = self.store.photo(person.id)
+                    new = await asyncio.to_thread(
+                        render.trim, new, app, person.profile, photo, new.pages
+                    )
+                self._keep(app_id, name, new)
+                changed = revise.differences(before, revise.wording(new))
+            with self.editing(app_id) as app:
+                app.wishes = [*app.wishes, wish][-12:]
+            self._note("wish", **wish.model_dump(), refused=done.refused, changes=changed)
+            task.tell(reply=wish.reply, changed=len(changed), missed=bool(done.refused))
 
         return self._run(app_id, work)
-
-    def _learn(self, person_id: str, said: str, out: write.RevisionOut) -> None:
-        """What someone mentions while editing belongs in their record, not just in this document."""
-        source = self.store.add_source(Source(id="", person=person_id, kind="note", text=said))
-        with self.editing_person(person_id) as person:
-            fact = Fact(
-                id=person.profile.new_id("f"),
-                text=out.learned.strip(),
-                evidence=[Evidence(source=source.id, quote=said[:200])],
-            )
-            person.profile.general.append(fact)
-        for change in [*out.edits, *out.additions]:
-            change.facts = [fact.id if f == "told" else f for f in change.facts]
 
     def edit_line(self, app_id: str, name: DocName, line_id: str, text: str) -> Application:
         """The person's own words. Kept exactly as written."""
         app = self.application(app_id)
         doc = self.doc(app, name).model_copy(deep=True)
+        before = revise.wording(doc)
         if not self._put(doc, line_id, text):
             raise NotFound(line_id)
+        self._note(
+            "by_hand", app, doc=name, changes=revise.differences(before, revise.wording(doc))
+        )
         self._keep(app_id, name, doc)
         return self.application(app_id)
 
@@ -674,6 +723,7 @@ class Applire:
         if data is None:
             raise Refused("nothing_to_undo")
         with self.editing(app_id) as app:
+            self._note("undo", app, doc=name)
             setattr(app, name, (CV if name == "cv" else Letter).model_validate_json(data))
         return self.application(app_id)
 

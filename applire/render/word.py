@@ -96,6 +96,8 @@ class _Page:
     def cv(self) -> None:
         data = self.data
         self.text(data["summary"]["text"], before=12)
+        if data["skills_first"]:
+            self.skills()
         for section in data["sections"]:
             self.heading(section["title"])
             for entry in section["entries"]:
@@ -104,11 +106,8 @@ class _Page:
                     self.text(entry["place"], colour=SOFT)
                 for line in entry["lines"]:
                     self.text(line["text"], before=2, style="List Bullet")
-        if data["skills"]:
-            self.heading(data["labels"]["skills"])
-            for group in data["skills"]:
-                paragraph = self.text(f"{group['label']}: ", bold=True, before=2)
-                paragraph.add_run(", ".join(group["items"]))
+        if not data["skills_first"]:
+            self.skills()
         if data["languages"]:
             self.heading(data["labels"]["languages"])
             self.text(", ".join(data["languages"]))
@@ -116,6 +115,13 @@ class _Page:
             self.heading(data["labels"]["certificates"])
             for item in data["certificates"]:
                 self.with_date(item["text"], item["date"], bold=False, before=2)
+
+    def skills(self) -> None:
+        if self.data["skills"]:
+            self.heading(self.data["labels"]["skills"])
+        for group in self.data["skills"]:
+            paragraph = self.text(f"{group['label']}: ", bold=True, before=2)
+            paragraph.add_run(", ".join(group["items"]))
 
     def letter(self) -> None:
         letter = self.data["letter"]

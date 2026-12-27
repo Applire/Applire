@@ -212,6 +212,7 @@ export interface TaskView {
     draft?: number;
     reply?: string;
     changed?: number;
+    missed?: boolean;
   };
 }
 

@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import webbrowser
+from pathlib import Path
 
 import httpx2
 import uvicorn
@@ -45,8 +46,9 @@ def connect_agent(url: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="applire", description="Bewerbungen, die stimmen.")
     parser.add_argument(
-        "command", nargs="?", choices=["mcp"],
-        help="mcp: connect an agent that can only start programs to a running Applire",
+        "command", nargs="?", choices=["mcp", "report"],
+        help="mcp: connect an agent that can only start programs to a running Applire; "
+        "report: put what happened into a file, for finding a fault",
     )  # fmt: skip
     parser.add_argument("--url", default=os.environ.get("APPLIRE_URL", "http://localhost:8484"),
                         help="where that Applire runs (with mcp)")  # fmt: skip
@@ -59,6 +61,10 @@ def main() -> None:
         connect_agent(args.url)
         return
     config = Config.from_env()
+    if args.command == "report":
+        from .report import write_report
+
+        sys.exit(write_report(config, Path.cwd()))
 
     if not is_local(args.host) and not config.password:
         sys.exit(

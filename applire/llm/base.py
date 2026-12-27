@@ -43,6 +43,7 @@ class Usage:
     tokens_in: int = 0
     tokens_out: int = 0
     cost: float | None = None
+    reply: str = ""
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,7 @@ class LLM(ABC):
                     raise
                 call = replace(call, max_tokens=call.max_tokens * 2)  # some think at length first
                 continue
+            usage.reply = text
             if self._on_usage:
                 self._on_usage(call.task, self.model, usage)
             try:

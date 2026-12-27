@@ -91,7 +91,9 @@ class CertificateOut(BaseModel):
 
 class ConflictOut(BaseModel):
     target: str
-    field: Literal["start", "end", "title", "organisation", "location", "text", "level", "date"]
+    field: Literal[
+        "start", "end", "title", "organisation", "location", "text", "level", "date", "same"
+    ]
     question: str
     options: list[QuoteValue]
 
@@ -362,6 +364,9 @@ class _Reader:
 
     def conflict(self, out: ConflictOut) -> None:
         target = self.done.refs.get(out.target, out.target)
+        if out.field == "same":
+            self.same(target, out)
+            return
         is_date = out.field in ("start", "end", "date")
         options: list[ConflictOption] = []
         for option in out.options:
@@ -376,6 +381,21 @@ class _Reader:
                     field=out.field,
                     question=out.question,
                     options=options,
+                )
+            )
+
+    def same(self, target: str, out: ConflictOut) -> None:
+        """Perhaps one piece of work under two names. Only the person knows."""
+        others = [self.done.refs.get(o.value, o.value) for o in out.options]
+        other = next((i for i in others if i != target and find(self.profile, i)), "")
+        if other and find(self.profile, target):
+            self.profile.conflicts.append(
+                Conflict(
+                    id=self.profile.new_id("w"),
+                    target=target,
+                    field="same",
+                    question=out.question,
+                    options=[ConflictOption(value=other), ConflictOption(value="")],
                 )
             )
 
@@ -445,18 +465,50 @@ def remove(profile: Profile, thing_id: str) -> bool:
             if item.id == thing_id:
                 del pool[index]
                 gone = {thing_id, *(f.id for f in getattr(item, "facts", []))}
-                profile.conflicts = [c for c in profile.conflicts if c.target not in gone]
+                profile.conflicts = [
+                    c
+                    for c in profile.conflicts
+                    if c.target not in gone and not gone & {o.value for o in c.options}
+                ]
                 return True
     return False
+
+
+def merge(profile: Profile, gone_id: str, kept_id: str) -> bool:
+    """Two entries are one piece of work: what the first one knows moves to where the second is."""
+    gone, kept = find(profile, gone_id), find(profile, kept_id)
+    facts = profile.facts()
+    home = kept if isinstance(kept, Station) else facts.get(kept_id, (None, None))[1]
+    if gone is None or kept is None or gone in (kept, home):
+        return False
+    place = home.facts if home else profile.general
+    if isinstance(gone, Station):
+        known = {_plain(f.text) for f in place}
+        place += [f for f in gone.facts if _plain(f.text) not in known]
+        if isinstance(kept, Station) and kept.kind == gone.kind:
+            kept.aliases = list(dict.fromkeys([*kept.aliases, gone.title]))
+        gone.facts = []
+    elif isinstance(gone, Fact) and isinstance(kept, Fact):
+        kept.evidence += [e for e in gone.evidence if e not in kept.evidence]
+    elif isinstance(gone, Fact):
+        remove(profile, gone_id)
+        place.append(gone)
+        return True
+    else:
+        return False
+    return remove(profile, gone_id)
 
 
 def resolve(profile: Profile, conflict_id: str, value: str) -> bool:
     conflict = next((c for c in profile.conflicts if c.id == conflict_id), None)
     if conflict is None:
         return False
-    if value and not change(profile, conflict.target, {conflict.field: value}):
+    if value and conflict.field == "same":
+        if not merge(profile, conflict.target, value):
+            return False
+    elif value and not change(profile, conflict.target, {conflict.field: value}):
         return False
-    profile.conflicts.remove(conflict)
+    profile.conflicts = [c for c in profile.conflicts if c is not conflict]
     return True
 
 

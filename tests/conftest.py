@@ -115,7 +115,7 @@ class Script(LLM):
             "absorb": ABSORB, "job": JOB, "match": MATCH, "answer": self.listen, "cv": self.cv,
             "letter": self.letter, "proof": {"corrections": []},
             "try": {"sentence": "Viel Glück bei deiner Bewerbung!"},
-            "revise": {"edits": [], "additions": [], "learned": "", "reply": "Nichts zu tun."},
+            "revise": {"edits": [], "additions": [], "learned": [], "skills_place": "as_it_is", "most_pages": 0, "reply": "Nichts zu tun."},
         }  # fmt: skip
         self.calls: list[Call] = []
 
@@ -185,7 +185,12 @@ class Script(LLM):
 @pytest.fixture
 def llm(monkeypatch: pytest.MonkeyPatch) -> Script:
     script = Script()
-    monkeypatch.setattr(service, "connect", lambda *_: script)
+
+    def connect(*args: Any) -> Script:
+        script._on_usage = args[-1]
+        return script
+
+    monkeypatch.setattr(service, "connect", connect)
     return script
 
 

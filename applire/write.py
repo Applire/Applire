@@ -17,7 +17,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .check import Remark, Statement, Yardstick, bare, examine, mentions, repeated, unknown_terms
+from .check import (
+    Remark,
+    Statement,
+    Yardstick,
+    bare,
+    examine,
+    mentions,
+    numbers,
+    repeated,
+    unknown_terms,
+)
 from .llm import LLM, Call
 from .models import (
     CV,
@@ -132,19 +142,6 @@ class CorrectionOut(EditOut):
 
 class ProofOut(BaseModel):
     corrections: list[CorrectionOut]
-
-
-class AdditionOut(BaseModel):
-    after: str
-    text: str
-    facts: list[str]
-
-
-class RevisionOut(BaseModel):
-    edits: list[EditOut]
-    additions: list[AdditionOut]
-    learned: str
-    reply: str
 
 
 # --- CV -------------------------------------------------------------------------------------------
@@ -617,7 +614,7 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
 # --- Correcting -----------------------------------------------------------------------------------------------
 
 
-def _theirs(doc: Doc) -> set[str]:
+def theirs(doc: Doc) -> set[str]:
     """What the person wrote with their own hands. Nobody else changes that."""
     skills = doc.skills if isinstance(doc, CV) else []
     return {x.id for x in [*lines_of(doc), *skills] if x.by == "user"}
@@ -626,10 +623,10 @@ def _theirs(doc: Doc) -> set[str]:
 async def finish[D: Doc](llm: LLM, brief: Brief, doc: D) -> D:
     """Two readings at most. The second only happens if something is still unsupported."""
     remarks = review(doc, brief)
-    theirs = _theirs(doc)
+    own = theirs(doc)
     for _ in range(2):
         found = await _proofread(llm, brief, doc, remarks)
-        apply_edits(doc, [e for e in found if e.id not in theirs], brief.profile)
+        apply_edits(doc, [e for e in found if e.id not in own], brief.profile)
         remarks = [r for r in review(doc, brief) if r.hard]
         if not remarks:
             break
@@ -696,16 +693,28 @@ def _edit_frame(doc: CV, edit: EditOut, profile: Profile) -> int:
         if station.station == edit.id and edit.text.strip() and (own := profile.station(edit.id)):
             station.title = _title(edit.text, own)
             return 1
-    record = shown_text(profile).casefold()
     for group in doc.skills:
         if group.id == edit.id:
-            head, _, tail = edit.text.rpartition(":")
-            wanted = [x.strip() for x in tail.split(",") if x.strip()]
-            group.label = head.strip() or group.label
-            group.items = [x for x in wanted if x in group.items or x.casefold() in record]
+            label, group.items, _ = row_of_skills(edit, group.items, profile)
+            group.label = label or group.label
             doc.skills = [g for g in doc.skills if g.items]
             return 1
     return 0
+
+
+def row_of_skills(
+    edit: EditOut, already: list[str], profile: Profile
+) -> tuple[str, list[str], list[str]]:
+    """'Software: SAP, Jira' as a label, the skills that hold, and those that do not."""
+    label, _, tail = edit.text.rpartition(":")
+    record = shown_text(profile)
+    good, missing = [], []
+    for name in filter(None, (x.strip() for x in re.split(r",(?![^(]*\))", tail))):
+        holds = name.casefold() in record.casefold() or (
+            skill_holds(name, edit.facts, profile) and numbers(name) <= numbers(record)
+        )
+        (good if holds or name in already else missing).append(name)
+    return label.strip(), good, missing
 
 
 def drop_empty(doc: Doc) -> None:
@@ -817,62 +826,8 @@ def _without_unsupported(line: Line, brief: Brief, doc: Doc) -> str:
     return " ".join(kept)
 
 
-# --- Changing on request -----------------------------------------------------------------------------------------
-
-
-async def revise(llm: LLM, brief: Brief, doc: Doc, request: str, only: str = "") -> RevisionOut:
-    scope = (
-        f"The request is about line {only} only." if only else "The request is about the document."
-    )
-    out = await llm.ask(
-        Call(
-            task="revise",
-            system=prompt(
-                "revise",
-                ui_language=LANGUAGE_NAMES[brief.ui],
-                language=LANGUAGE_NAMES[brief.language],
-                style=brief.style,
-            ),
-            user=(
-                f"{brief.dossier()}\n\n<document>\n{outline(doc, brief.profile)}\n</document>\n\n"
-                f"<request>\n{request}\n</request>\n{scope}"
-            ),
-            schema=RevisionOut,
-            effort="medium",
-            max_tokens=20_000,
-        ),
-        RevisionOut,
-    )
-    if only:
-        out.edits = [e for e in out.edits if e.id == only]
-        out.additions = []
-    return out
-
-
-def only_what_is_known(out: RevisionOut, doc: Doc, profile: Profile) -> RevisionOut:
-    """A wish that came through an agent changes the wording, never the facts.
-
-    What it says about the person is not evidence, and lines they wrote themselves stay.
-    """
-    known = known_ids(profile) | {"motivation", "terms"}
-    theirs = _theirs(doc)
-    return RevisionOut(
-        edits=[e for e in out.edits if set(e.facts) <= known and e.id not in theirs],
-        additions=[a for a in out.additions if a.facts and set(a.facts) <= known],
-        learned="",
-        reply=out.reply,
-    )
-
-
-def apply_revision(doc: Doc, out: RevisionOut, profile: Profile) -> int:
-    changed = apply_edits(doc, list(out.edits), profile)
-    ids = fresh_ids(doc)
-    for add in out.additions:
-        text = _bullet(add.text) if isinstance(doc, CV) else _body(add.text)
-        if not text:
-            continue
-        changed += insert(doc, add.after, Line(id=ids(), text=text, facts=add.facts))
-    return changed
+def tidy_line(doc: Doc, text: str) -> str:
+    return _bullet(text) if isinstance(doc, CV) else _body(text)
 
 
 def insert(doc: Doc, after: str, line: Line) -> bool:

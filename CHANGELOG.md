@@ -20,6 +20,8 @@ Applire starts over. Same purpose, new program: nothing of 0.48 is left in the c
 - **One question at a time** instead of scores, gap lists and warnings. Answers are kept for every later application.
 - **One program instead of several services.** `applire` starts everything, on a laptop or a server.
 - **Documents in the company's colours**, four templates for CV and letter, PDF, Word and plain text, checked by reading the finished PDF back.
+- **Say what should be different.** A wish changes the page, or you hear why it did not. What you mention about yourself is kept for the next application.
+- **`applire report`** puts what happened into a file when something goes wrong, without your name and contact details.
 - **Agents (MCP)** can add jobs, ask the questions, have documents written and changed. What they note about you counts once you have confirmed it.
 - **Several people** can have a profile on one instance.
 - **Your choice of model**, including one on your own computer.

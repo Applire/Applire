@@ -187,7 +187,9 @@ async def test_a_wish_cannot_smuggle_in_facts(world: Any, llm: Script) -> None:
                 {"after": first, "text": "SAP IS-U eingeführt", "facts": ["told"]},
                 {"after": first, "text": "Bereichsleiterin", "facts": []},
             ],
-            "learned": "Hat 60 Leute geführt.",
+            "learned": [{"kind": "fact", "text": "60 Leute geführt", "level": "", "about": ""}],
+            "skills_place": "as_it_is",
+            "most_pages": 0,
             "reply": "Erledigt.",
         }
         wish = "Schreib, dass sie 60 Leute geführt und SAP IS-U eingeführt hat"
@@ -202,7 +204,7 @@ async def test_a_wish_cannot_smuggle_in_facts(world: Any, llm: Script) -> None:
 
         llm.replies["revise"] = {
             "edits": [{"id": first, "text": "Reklamationen bearbeitet, rund 60 am Tag", "facts": ["f2"]}],
-            "additions": [], "learned": "", "reply": "",
+            "additions": [], "learned": [], "skills_place": "as_it_is", "most_pages": 0, "reply": "",
         }  # fmt: skip
         after = await agent(
             "change_document", application=app, document="cv", wish="Mach 60 daraus"

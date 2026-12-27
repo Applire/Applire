@@ -12,7 +12,7 @@ Please report vulnerabilities to **kontakt@applire.de**, not in a public issue. 
 
 **What leaves the computer.** The text of your files, your answers and the job ad go to the model provider you chose, and nowhere else. With Ollama nothing leaves at all. When you paste a link, Applire fetches that page. No telemetry, no update check.
 
-**What is stored.** One SQLite file in the data folder, and your API key in it, both readable for your user account. They are not encrypted, so use disk encryption as for any other private file. Deleting a profile deletes its files, applications and documents.
+**What is stored.** One SQLite file in the data folder, and your API key in it, both readable for your user account. They are not encrypted, so use disk encryption as for any other private file. A journal of the last 500 steps (what was asked, what the model answered, what failed) is in there too. Deleting a profile deletes its files, applications, documents and journal. `applire report` writes journal and documents into a file for whoever helps you find a fault, without your name, contact details and keys. Applire never sends it.
 
 **Links to job ads.** Only public addresses on the usual ports are fetched, and every redirect is checked again. The name is looked up once for the check and once for the request, so someone who controls a domain could in theory answer differently the second time. The page would be shown to you, not to them.
 

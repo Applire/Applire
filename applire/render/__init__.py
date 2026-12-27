@@ -180,6 +180,7 @@ def cv_data(cv: CV, profile: Profile) -> dict[str, Any]:
             if kind in groups
         ],
         "skills": [g.model_dump() for g in cv.skills if g.items],
+        "skills_first": cv.skills_first,
         "languages": [f"{x.name} ({x.level})" if x.level else x.name for x in cv.languages],
         "certificates": [
             {
@@ -319,6 +320,7 @@ _BLANK: dict[str, Any] = {
     "summary": {"id": "", "text": ""},
     "sections": [],
     "skills": [],
+    "skills_first": False,
     "languages": [],
     "certificates": [],
     "protected": "Applire",
@@ -369,7 +371,7 @@ def lay_out(
     style = app.style
     if isinstance(doc, CV):
         data = cv_data(doc, profile)
-        most = 3 if len(profile.stations) > 9 else 2
+        most = doc.pages or (3 if len(profile.stations) > 9 else 2)
         shown = photo if style.photo else None
     else:
         data, most, shown = letter_data(doc, app, profile, day or date.today()), 1, None

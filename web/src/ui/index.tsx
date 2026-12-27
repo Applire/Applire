@@ -230,3 +230,14 @@ export function Confirm({ text, action, onYes, onClose }: {
 
 export const CV_FILES = ".pdf,.docx,.odt,.txt,.md,.html,.png,.jpg,.jpeg,.webp";
 export const AD_FILES = ".pdf,.docx,.txt,.html,.png,.jpg,.jpeg,.webp";
+
+/** Browsers keep the clipboard to secure pages. At home, over plain HTTP, the old way still works. */
+export async function copy(text: string): Promise<void> {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const area = document.createElement("textarea");
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  document.execCommand("copy");
+  area.remove();
+}

@@ -73,6 +73,8 @@ export const de = {
     clarifyLead: (left: number) =>
       `Deine Unterlagen widersprechen sich hier.${left === 0 ? "" : ` Danach noch ${left}.`}`,
     from: "aus",
+    same: "Ja, dasselbe",
+    different: "Nein",
     kinds: {
       work: "Beruf",
       education: "Ausbildung",
@@ -174,6 +176,7 @@ export const de = {
     pdf: "PDF",
     copy: "Text kopieren",
     copied: "Kopiert",
+    missed: "Einen Teil konnte ich nicht übernehmen.",
     line: "Text der Zeile",
     keep: "Übernehmen",
     drop: "Weglassen",

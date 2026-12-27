@@ -49,6 +49,11 @@
   bullets(e.lines, marker: text(fill: accent-text, "–"))
 }
 
+#let skills() = if has(d.skills) {
+  heading(d.labels.skills)
+  for g in d.skills { v(gap(7)); item(g.id, [#strong(g.label): #g.items.join(", ")]) }
+}
+
 #head
 #if d.doc == "letter" {
   v(gap(26))
@@ -56,14 +61,12 @@
 } else {
   v(gap(13))
   item(d.summary.id, text(size: size(10.2), d.summary.text))
+  if d.skills_first { skills() }
   for s in main-sections {
     heading(s.title)
     for e in s.entries { entry(e) }
   }
-  if has(d.skills) {
-    heading(d.labels.skills)
-    for g in d.skills { v(gap(7)); item(g.id, [#strong(g.label): #g.items.join(", ")]) }
-  }
+  if not d.skills_first { skills() }
   if has(d.languages) {
     heading(d.labels.languages)
     v(gap(7)); item("languages", d.languages.join(", "))

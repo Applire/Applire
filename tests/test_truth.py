@@ -265,6 +265,30 @@ def test_overlapping_jobs_count_once() -> None:
     assert career_months(profile, "2026-01") == 36
 
 
+def test_an_import_asks_whether_two_things_are_the_same() -> None:
+    quote = [{"source": "q1", "quote": "Radar gebaut"}]
+    patch = Patch.model_validate({
+        "new_stations": [
+            {"ref": "a", "kind": "work", "title": "Referentin", "organisation": "Klinik", "start": "2022",
+             "facts": [{"ref": "a1", "text": "Radar gebaut", "evidence": quote}]},
+            {"ref": "b", "kind": "project", "title": "Analyser", "start": "2024",
+             "facts": [{"text": "Bericht eingeführt", "evidence": [{"source": "q1", "quote": "Bericht eingeführt"}]}]},
+        ],
+        "conflicts": [
+            {"target": "b", "field": "same", "question": "Ist das dasselbe?", "options": [{"value": "a1"}, {"value": ""}]},
+            {"target": "b", "field": "same", "question": "Und das?", "options": [{"value": "nope"}, {"value": ""}]},
+        ],
+    })  # fmt: skip
+    for answer, stations in (("yes", 1), ("no", 2)):
+        profile = Profile()
+        source = Source(id="q1", person="x", kind="file", text="Radar gebaut. Bericht eingeführt.")
+        apply_patch(profile, patch, [source])
+        (question,) = profile.conflicts
+        assert resolve(profile, question.id, question.options[0].value if answer == "yes" else "")
+        assert len(profile.stations) == stations and not profile.conflicts
+        assert len(profile.facts()) == 2
+
+
 def test_the_person_settles_a_conflict() -> None:
     profile = person()
     profile.conflicts = [
