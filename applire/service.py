@@ -7,8 +7,10 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
+import secrets
+import time
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import date
 from typing import Any, Literal
@@ -45,6 +47,7 @@ from .web import ad_from_html, company_colours, fetch, normal_hex
 DocName = Literal["cv", "letter"]
 MAX_TEXT = 400_000
 MAX_FOLLOW_UPS = 2
+HANDOUT = 15 * 60  # seconds
 PALETTE = ["#1f4e79", "#0f5c4d", "#7a2e3a", "#4a3f7a", "#8a4b14", "#2b2f36"]
 
 
@@ -72,6 +75,7 @@ class Applire:
         self.drafts: dict[str, CV | Letter] = {}
         self._person_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._listening: defaultdict[str, set[str]] = defaultdict(set)
+        self._handouts: dict[str, tuple[str, str, str, float]] = {}
         self._recover()
 
     def _recover(self) -> None:
@@ -342,6 +346,9 @@ class Applire:
             question = self._question(app, question_id)
             question.answer = text.strip()
             question.heard = ""
+            if way != "say" or question.answer != question.noted:
+                question.via = ""  # not what the agent brought, so it is theirs alone
+            question.noted = ""
             if way == "skip" or (way == "say" and not question.answer):
                 question.state = "skipped"
                 return None
@@ -360,6 +367,14 @@ class Applire:
                 return None
             question.state = "working"
         return self._listen(app_id, question)
+
+    def note_answer(self, app_id: str, question_id: str, words: str, via: str) -> None:
+        """An agent brings what the person said. It counts once the person has confirmed it here."""
+        with self.editing(app_id) as app:
+            question = self._question(app, question_id)
+            if question.state not in ("open", "failed", "skipped"):
+                raise Refused("already_answered")
+            question.noted, question.via, question.state = words.strip(), via, "open"
 
     @staticmethod
     def _question(app: Application, question_id: str) -> Question:
@@ -403,6 +418,7 @@ class Applire:
                     kind="answer",
                     name=question.text,
                     text=question.answer,
+                    via=question.via,
                 )
             )
             profile = self.person(app.person).profile
@@ -522,7 +538,9 @@ class Applire:
             raise NotFound(name)
         return doc
 
-    def revise(self, app_id: str, name: DocName, request: str, only: str = "") -> Task:
+    def revise(
+        self, app_id: str, name: DocName, request: str, only: str = "", via: str = ""
+    ) -> Task:
         llm = self.llm()
         self.doc(self.application(app_id), name)
 
@@ -531,13 +549,17 @@ class Applire:
             app = self.application(app_id)
             person = self.person(app.person)
             doc = self.doc(app, name).model_copy(deep=True)
-            brief = self.brief(app, person, told=request)
+            brief = self.brief(app, person, told="" if via else request)
             out = await write.revise(llm, brief, doc, request, only)
+            if via:
+                out = write.only_what_is_known(out, doc, person.profile)
             if out.learned.strip():
                 self._learn(app.person, request, out)
                 brief = self.brief(app, self.person(app.person), told=request)
             changed = write.apply_revision(doc, out, person.profile)
-            if changed:
+            if changed and via:  # nobody is looking over its shoulder, so the proofreader is
+                self._keep(app_id, name, await write.finish(llm, brief, doc))
+            elif changed:
                 self._keep(app_id, name, write.settle(doc, brief))
             task.tell(reply=out.reply, changed=changed)
 
@@ -706,6 +728,41 @@ class Applire:
             blocks.append(f"{letter.closing}\n{self.person(app.person).profile.contact.name}")
             return name, "\n\n".join(blocks).encode()
         return name, self.pdf(app_id, doc)
+
+    def basis(self, person: Person) -> Callable[[list[str]], list[dict[str, Any]]]:
+        """What a claim rests on, down to the words in the person's own file."""
+        facts, sources = person.profile.facts(), {s.id: s for s in self.store.sources(person.id)}
+        known = {i: (fact.text, fact.evidence) for i, (fact, _) in facts.items()}
+        known |= {s.id: (s.name, s.evidence) for s in person.profile.skills}
+
+        def quotes(evidence: list[Evidence]) -> list[dict[str, str]]:
+            found = [(sources.get(e.source), e.quote) for e in evidence]
+            return [
+                {"source": s.name if s else "", "kind": s.kind if s else "",
+                 "via": s.via if s else "", "quote": quote}
+                for s, quote in found
+            ]  # fmt: skip
+
+        return lambda ids: [
+            {"id": i, "text": known[i][0], "quotes": quotes(known[i][1])} for i in ids if i in known
+        ]
+
+    # --- handing a file to someone without a session ---
+
+    def hand_out(self, app_id: str, what: str, ending: str) -> str:
+        """A link that works for a quarter of an hour, for an agent that may not sign in."""
+        moment = time.monotonic()
+        self._handouts = {k: v for k, v in self._handouts.items() if v[3] > moment}
+        ticket = secrets.token_urlsafe(24)
+        self._handouts[ticket] = (app_id, what, ending, moment + HANDOUT)
+        return ticket
+
+    def collect(self, ticket: str) -> tuple[str, str, bytes]:
+        found = self._handouts.get(ticket)
+        if not found or found[3] < time.monotonic():
+            raise NotFound(ticket)
+        app_id, what, ending, _ = found
+        return ending, *self.download(app_id, what, ending)
 
     # --- the rest ---
 

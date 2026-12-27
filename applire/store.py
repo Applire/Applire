@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from .models import Application, Person, Source, now
+from .models import Agent, Application, Person, Source, now
 
 MIGRATIONS = [
     """
@@ -36,6 +36,12 @@ MIGRATIONS = [
     CREATE TABLE usage (
         at TEXT NOT NULL, task TEXT NOT NULL, model TEXT NOT NULL,
         tokens_in INTEGER NOT NULL, tokens_out INTEGER NOT NULL, cost REAL);
+    """,
+    """
+    CREATE TABLE agent (
+        id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES person(id) ON DELETE CASCADE,
+        name TEXT NOT NULL, key TEXT NOT NULL UNIQUE, created TEXT NOT NULL,
+        used TEXT NOT NULL DEFAULT '');
     """,
 ]
 
@@ -127,6 +133,40 @@ class Store:
     def set_photo(self, person_id: str, photo: bytes | None) -> None:
         with self._write() as db:
             db.execute("UPDATE person SET photo = ? WHERE id = ?", (photo, person_id))
+
+    # --- agents ---
+
+    def add_agent(self, person_id: str, name: str, key: str) -> Agent:
+        """`key` is a fingerprint. The key itself is shown once and never stored."""
+        agent = Agent(id=new_key(), person=person_id, name=name)
+        with self._write() as db:
+            db.execute(
+                "INSERT INTO agent (id, person, name, key, created) VALUES (?, ?, ?, ?, ?)",
+                (agent.id, person_id, name, key, agent.created),
+            )
+        return agent
+
+    def agents(self, person_id: str) -> list[Agent]:
+        rows = self._all(
+            "SELECT id, person, name, created, used FROM agent WHERE person = ? ORDER BY rowid",
+            person_id,
+        )
+        return [Agent(**dict(row)) for row in rows]
+
+    def agent(self, key: str) -> Agent | None:
+        row = self._one("SELECT id, person, name, created, used FROM agent WHERE key = ?", key)
+        return Agent(**dict(row)) if row else None
+
+    def agent_was_here(self, agent_id: str) -> None:
+        with self._write() as db:
+            db.execute("UPDATE agent SET used = ? WHERE id = ?", (now(), agent_id))
+
+    def delete_agent(self, person_id: str, agent_id: str) -> bool:
+        with self._write() as db:
+            gone = db.execute(
+                "DELETE FROM agent WHERE id = ? AND person = ?", (agent_id, person_id)
+            )
+            return gone.rowcount > 0
 
     # --- sources ---
 

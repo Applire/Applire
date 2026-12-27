@@ -83,6 +83,12 @@ export interface Person extends Omit<PersonCard, "empty"> {
   };
   sources: Record<string, { kind: "file" | "answer" | "note"; name: string; created: string }>;
   attachments: StoredFile[];
+  agents: Agent[];
+}
+export interface Agent {
+  id: string;
+  name: string;
+  used: string;
 }
 export interface StoredFile {
   id: string;
@@ -102,6 +108,7 @@ export interface Card {
   ready: boolean;
   sent: string;
   questions: number;
+  noted: number;
 }
 
 export interface Requirement {
@@ -126,6 +133,8 @@ export interface Question {
   state: "open" | "working" | "answered" | "no" | "skipped" | "failed";
   answer: string;
   heard: string;
+  noted: string;
+  via: string;
 }
 export type Template = "klar" | "kante" | "seite" | "satz";
 export type Font = "sans" | "plex" | "serif" | "";
@@ -166,7 +175,7 @@ export interface PaperLine {
   text: string;
   by: "ai" | "user";
   fixed?: boolean;
-  facts: { id: string; text: string; quotes: { source: string; kind: string; quote: string }[] }[];
+  facts: { id: string; text: string; quotes: { source: string; kind: string; via: string; quote: string }[] }[];
 }
 export interface Setting {
   key: string;

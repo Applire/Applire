@@ -6,6 +6,8 @@ Please report vulnerabilities to **kontakt@applire.de**, not in a public issue. 
 
 **Who can reach it.** Without a password Applire answers only on the computer it runs on: it refuses to listen on any other address, and refuses requests that arrive under a foreign host name (DNS rebinding). With `APPLIRE_PASSWORD` it can be a server. Then everyone who knows the password sees every profile on it: it is meant for a person, a couple or a small counselling office, not for strangers. Put HTTPS in front of it.
 
+**What an agent can do.** An agent gets its own key, for one profile, made and revoked under Profile. Only a fingerprint of the key is stored. With it an agent can read that person's career, applications and documents (not their phone number, street or date of birth, except inside a finished file), add jobs, and have documents written and changed. It cannot confirm facts, delete anything, see other people or reach the settings. It can cause costs with your model provider, up to 40 paid requests a day. What the agent's own provider does with what it reads is between you and them.
+
 **What other websites can do.** Nothing: state-changing requests from other origins are refused, the session cookie is `HttpOnly` and `SameSite`, and the content security policy allows no foreign scripts, fonts or images.
 
 **What leaves the computer.** The text of your files, your answers and the job ad go to the model provider you chose, and nowhere else. With Ollama nothing leaves at all. When you paste a link, Applire fetches that page. No telemetry, no update check.

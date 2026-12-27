@@ -184,7 +184,9 @@ async def write_cv(
     cv = _build_cv(out, brief)
     if on_written:
         on_written(cv.model_copy(deep=True))
-    return await _finish(llm, brief, cv)
+    cv = await finish(llm, brief, cv)
+    _name_skills(cv, brief)
+    return cv
 
 
 def _build_cv(out: CVOut, brief: Brief) -> CV:
@@ -391,7 +393,7 @@ async def write_letter(
         ],
         closing=_closing(brief),
     )
-    return await _finish(llm, brief, letter)
+    return await finish(llm, brief, letter)
 
 
 def _closing(brief: Brief) -> str:
@@ -590,16 +592,22 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
 # --- Correcting -----------------------------------------------------------------------------------------------
 
 
-async def _finish[D: Doc](llm: LLM, brief: Brief, doc: D) -> D:
+def _theirs(doc: Doc) -> set[str]:
+    """What the person wrote with their own hands. Nobody else changes that."""
+    skills = doc.skills if isinstance(doc, CV) else []
+    return {x.id for x in [*lines_of(doc), *skills] if x.by == "user"}
+
+
+async def finish[D: Doc](llm: LLM, brief: Brief, doc: D) -> D:
     """Two readings at most. The second only happens if something is still unsupported."""
     remarks = review(doc, brief)
+    theirs = _theirs(doc)
     for _ in range(2):
-        apply_edits(doc, await _proofread(llm, brief, doc, remarks), brief.profile)
+        found = await _proofread(llm, brief, doc, remarks)
+        apply_edits(doc, [e for e in found if e.id not in theirs], brief.profile)
         remarks = [r for r in review(doc, brief) if r.hard]
         if not remarks:
             break
-    if isinstance(doc, CV):
-        _name_skills(doc, brief)
     return settle(doc, brief)
 
 
@@ -813,6 +821,21 @@ async def revise(llm: LLM, brief: Brief, doc: Doc, request: str, only: str = "")
         out.edits = [e for e in out.edits if e.id == only]
         out.additions = []
     return out
+
+
+def only_what_is_known(out: RevisionOut, doc: Doc, profile: Profile) -> RevisionOut:
+    """A wish that came through an agent changes the wording, never the facts.
+
+    What it says about the person is not evidence, and lines they wrote themselves stay.
+    """
+    known = known_ids(profile) | {"motivation", "terms"}
+    theirs = _theirs(doc)
+    return RevisionOut(
+        edits=[e for e in out.edits if set(e.facts) <= known and e.id not in theirs],
+        additions=[a for a in out.additions if a.facts and set(a.facts) <= known],
+        learned="",
+        reply=out.reply,
+    )
 
 
 def apply_revision(doc: Doc, out: RevisionOut, profile: Profile) -> int:

@@ -20,8 +20,8 @@ from PIL import Image as Picture
 from pydantic import BaseModel, ValidationError
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, demo, record, render
-from .access import Access, Guard
+from . import __version__, agent, demo, record, render
+from .access import Access, Guard, fingerprint, new_agent_key
 from .config import Config
 from .ingest import MAX_FILE, UnreadableFile, as_portrait
 from .llm import PROVIDERS, LLMError, list_models, suggest_model
@@ -137,6 +137,7 @@ def card_view(app: Application) -> dict[str, Any]:
         "accent": app.style.accent,
         "ready": app.cv is not None,
         "questions": sum(q.state == "open" for q in app.match.questions),
+        "noted": sum(bool(q.noted) for q in app.match.questions),
     }
 
 
@@ -146,10 +147,13 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
     applire = Applire(store, config)
     access = Access(store, config)
 
+    agents = agent.serve(applire)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
-        await applire.tasks.settle()
+        async with agents.router.lifespan_context(agents):
+            yield
+            await applire.tasks.settle()
 
     app = FastAPI(
         title="Applire", version=__version__, lifespan=lifespan, docs_url="/api/docs",
@@ -288,7 +292,23 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
                 s.id: {"kind": s.kind, "name": s.name, "created": s.created} for s in sources
             },
             "attachments": store.files(person_id, "attachment"),
+            "agents": store.agents(person_id),
         }
+
+    @app.post("/api/people/{person_id}/agents")
+    def add_agent(person_id: str, body: NewPerson) -> dict[str, Any]:
+        applire.person(person_id)
+        if not body.name.strip():
+            raise Refused("bad_input")
+        key = new_agent_key()
+        agent = store.add_agent(person_id, body.name.strip()[:40], fingerprint(key))
+        return {"agent": agent, "key": key}
+
+    @app.delete("/api/people/{person_id}/agents/{agent_id}")
+    def delete_agent(person_id: str, agent_id: str) -> dict[str, bool]:
+        if not store.delete_agent(person_id, agent_id):
+            raise NotFound(agent_id)
+        return {"ok": True}
 
     @app.delete("/api/people/{person_id}")
     def delete_person(person_id: str) -> dict[str, bool]:
@@ -472,31 +492,9 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
     def paper_view(app_id: str, doc: DocName, paper: render.Paper) -> dict[str, Any]:
         found = applire.application(app_id)
         person = applire.person(found.person)
-        facts = person.profile.facts()
-        names = {s.id: s.name for s in store.sources(person.id)}
-        kinds = {s.id: s.kind for s in store.sources(person.id)}
+        basis = applire.basis(person)
         lines: dict[str, Any] = {}
         content = found.cv if doc == "cv" else found.letter
-        skills = {s.id: s for s in person.profile.skills}
-
-        def basis(ids: list[str]) -> list[dict[str, Any]]:
-            """What a claim rests on, down to the words in the person's own file."""
-            known = {i: (facts[i][0].text, facts[i][0].evidence) for i in ids if i in facts}
-            known |= {i: (skills[i].name, skills[i].evidence) for i in ids if i in skills}
-            return [
-                {
-                    "id": i,
-                    "text": known[i][0],
-                    "quotes": [
-                        {"source": names.get(e.source, ""), "kind": kinds.get(e.source, ""),
-                         "quote": e.quote}
-                        for e in known[i][1]
-                    ],
-                }
-                for i in ids
-                if i in known
-            ]  # fmt: skip
-
         for line in lines_of(content) if content else []:
             lines[line.id] = {"text": line.text, "by": line.by, "facts": basis(line.facts)}
         for group in found.cv.skills if found.cv and doc == "cv" else []:
@@ -575,6 +573,15 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
     ) -> Response:
         name, content = applire.download(app_id, what, ending)
         return attachment(name, content, MIME[ending])
+
+    @app.get("/api/handout/{ticket}")
+    def handout(ticket: str) -> Response:
+        ending, name, content = applire.collect(ticket)
+        return attachment(name, content, MIME[ending])
+
+    # --- for agents ---
+
+    app.router.routes.extend(agents.routes)
 
     # --- the page itself ---
 

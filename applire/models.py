@@ -194,6 +194,8 @@ class Question(BaseModel):
     state: Literal["open", "working", "answered", "no", "skipped", "failed"] = "open"
     answer: str = ""
     heard: str = ""
+    noted: str = ""  # what an agent passed on, waiting for the person to confirm it
+    via: str = ""  # the agent's name
 
 
 class Match(BaseModel):
@@ -298,7 +300,18 @@ class Source(BaseModel):
     kind: Literal["file", "answer", "note"] = "file"
     name: str = ""
     text: str = ""
+    via: str = ""  # the agent who passed it on; the person has confirmed it
     created: str = Field(default_factory=now)
+
+
+class Agent(BaseModel):
+    """Another program that works for one person. It carries their words; it is never the source."""
+
+    id: str
+    person: str
+    name: str
+    created: str = Field(default_factory=now)
+    used: str = ""
 
 
 class Person(BaseModel):

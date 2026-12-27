@@ -241,10 +241,11 @@ function Basis({ line }: { line: PaperLine }) {
     <ul className="basis">
       <li className="sr">{t.docs.basis}</li>
       {line.facts.map((fact) => {
-        const quotes = fact.quotes.length ? fact.quotes.slice(0, 2) : [{ quote: fact.text, source: "", kind: "typed" }];
+        const quotes = fact.quotes.length ? fact.quotes.slice(0, 2) : [{ quote: fact.text, source: "", kind: "typed", via: "" }];
         return quotes.map((q, i) => (
           <li key={`${fact.id}-${i}`}>
             <mark>{q.quote}</mark> {q.kind === "file" ? `${t.profile.from} ${q.source}` : t.profile.typed}
+            {q.via && `, ${t.profile.through(q.via)}`}
           </li>
         ));
       })}

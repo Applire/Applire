@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import ipaddress
 import logging
 import os
@@ -12,6 +13,7 @@ import sys
 import threading
 import webbrowser
 
+import httpx2
 import uvicorn
 
 from . import __version__
@@ -25,13 +27,37 @@ def is_local(host: str) -> bool:
         return host == "localhost"
 
 
+def connect_agent(url: str) -> None:
+    """Standard output belongs to the protocol here, so whatever goes wrong is said elsewhere."""
+    key = os.environ.get("APPLIRE_KEY", "")
+    if not key:
+        sys.exit("Set APPLIRE_KEY to the key that Applire showed under Profile, Agents.")
+    try:
+        state = httpx2.get(f"{url.rstrip('/')}/api/state", timeout=5)
+        state.raise_for_status()
+    except httpx2.HTTPError:
+        sys.exit(f"Applire does not answer at {url}. Start it first, or set APPLIRE_URL.")
+    from .agent import bridge
+
+    asyncio.run(bridge(url, key))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="applire", description="Bewerbungen, die stimmen.")
+    parser.add_argument(
+        "command", nargs="?", choices=["mcp"],
+        help="mcp: connect an agent that can only start programs to a running Applire",
+    )  # fmt: skip
+    parser.add_argument("--url", default=os.environ.get("APPLIRE_URL", "http://localhost:8484"),
+                        help="where that Applire runs (with mcp)")  # fmt: skip
     parser.add_argument("--host", default=os.environ.get("APPLIRE_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("APPLIRE_PORT", "8484")))
     parser.add_argument("--no-browser", action="store_true", help="do not open a browser tab")
     parser.add_argument("--version", action="version", version=f"Applire {__version__}")
     args = parser.parse_args()
+    if args.command == "mcp":
+        connect_agent(args.url)
+        return
     config = Config.from_env()
 
     if not is_local(args.host) and not config.password:

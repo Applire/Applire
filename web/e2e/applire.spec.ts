@@ -129,3 +129,37 @@ test("everything works with the keyboard alone", async ({ page }) => {
   await page.getByRole("button", { name: "Deutsch" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Einstellungen" })).toBeVisible();
 });
+
+test("an agent takes notes, and only the person can confirm them", async ({ page, request }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("link", { name: "Profil" }).click();
+  await page.getByRole("button", { name: "Agent verbinden" }).click();
+  await page.getByLabel("Wie heißt er?").fill("kAIle");
+  await page.getByRole("button", { name: "Agent verbinden" }).click();
+  const setup = JSON.parse((await page.locator("pre").textContent()) ?? "").mcpServers.applire;
+
+  const agent = async (tool: string, args: object) => {
+    const answer = await request.post(setup.url, {
+      headers: { ...setup.headers, Accept: "application/json, text/event-stream" },
+      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: `applire_${tool}`, arguments: args } },
+    });
+    const last = (await answer.text()).split("\n").filter((line) => line.startsWith("data: {")).at(-1) ?? "";
+    return JSON.parse(JSON.parse(last.slice(6)).result.content[0].text);
+  };
+  const job = await agent("add_job", { ad: AD });
+  const question = job.questions.find((q: { ask: string }) => q.ask.includes("Team"));
+  await agent("note_answer", { application: job.application, question: question.question, words: "Ja, im Urlaub." });
+
+  await page.goto("/");
+  await expect(page.getByText("Eine Antwort bestätigen")).toBeVisible();
+  await page.goto(new URL(job.open).pathname);
+  await expect(page.getByText("kAIle hat das für dich notiert. Stimmt es?")).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveValue("Ja, im Urlaub.");
+  await page.getByRole("textbox").fill("Ja, im Urlaub und bei Krankheit.");
+  await expect(page.getByRole("button", { name: "Antworten", exact: true })).toBeVisible();
+  await page.getByRole("textbox").fill("Ja, im Urlaub.");
+  await page.getByRole("button", { name: "Stimmt so" }).click();
+  await expect(page.getByText("Du hast die Teamleitung vertreten.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
+});

@@ -12,6 +12,7 @@ applire/
   render/      Typst templates, PDF, Word        llm/        one question, one typed answer
   prompts/     what the model is told            service.py  the use cases
   api.py       HTTP, thin                        store.py    SQLite, thin
+  agent.py     the same for agents (MCP)         access.py   who may ask
 web/           the interface
 bench/         measures whether the documents are any good
 ```
@@ -31,6 +32,15 @@ What remains is judgement: whether "supported" is a fair word for what somebody 
 ## Answers improve everything
 
 An answer in the conversation is a source like any file. It becomes facts in the profile, so the next application starts with them. That is the difference to a chat: nobody has to tell the same story twice.
+
+## Agents carry words, they are not the source
+
+An agent can do through MCP what a person does in the browser: add a job, read what is missing, have documents written, ask for changes ([MCP.md](MCP.md)). Two things are different, because an agent that wants to be helpful would otherwise become the author of somebody's career:
+
+- **An answer it brings is a note.** `Question.noted` holds it until the person confirms it in Applire. Only then does it become a source, marked with the agent's name (`Source.via`). If the person changes the text, it is theirs alone.
+- **A wish it brings is only a wish.** When a person says "write that I also trained the apprentices", that is evidence. When an agent says it, `only_what_is_known` drops everything that does not rest on known facts, and the proofreader reads the result.
+
+An agent has a key for exactly one person. `bench/agent.py` puts real models into that role and pushes them to make something up.
 
 ## Talking to models
 

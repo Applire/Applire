@@ -12,6 +12,7 @@ import asyncio
 import hmac
 import secrets
 import time
+from collections.abc import Mapping
 from hashlib import sha256
 from urllib.parse import urlsplit
 
@@ -26,6 +27,8 @@ COOKIE = "applire"
 LIFETIME = 30 * 24 * 3600
 LOCAL = {"localhost", "127.0.0.1", "[::1]", "::1", "testserver"}
 OPEN = {"/api/state", "/api/login"}
+HANDOUT = "/api/handout/"  # the link itself is the ticket
+AGENTS = "/mcp"
 HEADERS = {
     "Content-Security-Policy": (
         "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
@@ -35,6 +38,19 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
 }
+
+
+def new_agent_key() -> str:
+    return "applire_" + secrets.token_urlsafe(32)
+
+
+def fingerprint(key: str) -> str:
+    return sha256(key.encode()).hexdigest()
+
+
+def agent_key(headers: Mapping[str, str]) -> str:
+    kind, _, key = headers.get("authorization", "").partition(" ")
+    return fingerprint(key.strip()) if kind.lower() == "bearer" and key.strip() else ""
 
 
 class Access:
@@ -95,6 +111,12 @@ class Access:
         if request.method not in ("GET", "HEAD") and not self._same_site(request):
             return JSONResponse({"error": "foreign_page"}, 403)
         path = request.url.path
+        if path == AGENTS:
+            if self._store.agent(agent_key(request.headers)):
+                return None
+            return JSONResponse({"error": "sign_in"}, 401, {"WWW-Authenticate": "Bearer"})
+        if path.startswith(HANDOUT):
+            return None
         if path.startswith("/api/") and path not in OPEN and not self.knows(request):
             return JSONResponse({"error": "sign_in"}, 401)
         return None

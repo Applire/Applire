@@ -55,6 +55,12 @@ Measured in December 2026 with three invented people ([this is how](bench/README
 
 We have not measured models running on your own computer. Expect weaker writing from small ones. The evidence check is the same for every model. Whether a line is also *meant* right, only you can say in the end: read everything before you send it.
 
+## With an AI agent
+
+Applire speaks MCP. Your agent can add jobs, ask you the open questions in a chat and have documents written. Connect it in your profile under "Agents", where Applire shows you what to paste.
+
+Your agent carries your words, it is never their source: what it notes about you counts once you have confirmed it in Applire. More in [docs/MCP.md](docs/MCP.md).
+
 ## Your data
 
 Everything is in one file on the computer Applire runs on. The text of your documents, your answers and the ad go to the provider you chose, and nowhere else. With Ollama it all stays with you. No statistics, no update check. More in [SECURITY.md](SECURITY.md).

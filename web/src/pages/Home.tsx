@@ -258,6 +258,10 @@ function Cards({ cards }: { cards: Card[] }) {
             <span className="soft">{card.company || card.url}</span>
             {card.status !== "draft" ? (
               <span className={`stamp ${card.status}`}>{stamp(card)}</span>
+            ) : card.noted > 0 ? (
+              <span className="state">
+                <span className="mark">{t.home.noted(card.noted)}</span>
+              </span>
             ) : card.ready ? (
               <span className="state soft">{t.home.ready}</span>
             ) : card.questions > 0 ? (

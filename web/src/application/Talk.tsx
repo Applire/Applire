@@ -24,7 +24,9 @@ export function Talk({ app, task, setApp, reload, onWrite }: Props) {
   const preparing = Boolean(app.task) || task?.state === "running";
   const questions = app.match.questions;
   // Stay with the question on screen, even if a follow-up to an earlier answer comes in meanwhile.
-  const waiting = questions.filter((q) => q.state === "open" || q.state === "failed");
+  // What an agent has noted only needs a nod, so it comes first.
+  const open = questions.filter((q) => q.state === "open" || q.state === "failed");
+  const waiting = [...open.filter((q) => q.noted), ...open.filter((q) => !q.noted)];
   const current = questions.find((q) => q.id === at) ?? waiting[0];
   const past = questions.filter((q) => q !== current && q.state !== "open").reverse();
   useEffect(() => setAt(current?.id ?? ""), [current?.id]);
@@ -67,9 +69,9 @@ export function Talk({ app, task, setApp, reload, onWrite }: Props) {
           <>
             {current ? (
               <Ask
-                key={current.id}
+                key={current.id + current.noted}
                 question={current}
-                draft={drafts.current.get(current.id) ?? current.answer}
+                draft={drafts.current.get(current.id) || current.noted || current.answer}
                 onDraft={(text) => drafts.current.set(current.id, text)}
                 onAnswer={answer}
               />
@@ -226,7 +228,8 @@ function Ask({ question, draft, onDraft, onAnswer }: {
       }}
     >
       <h2 className={title.length > 110 ? "long" : ""}>{title}</h2>
-      {question.starters.length > 0 && (
+      {question.noted && <p>{t.job.noted(question.via)}</p>}
+      {question.starters.length > 0 && !question.noted && (
         <div className="chips">
           {question.starters.map((words) => (
             <button
@@ -257,7 +260,7 @@ function Ask({ question, draft, onDraft, onAnswer }: {
       />
       <div className="row wrap">
         <button type="submit" className="button" disabled={!full}>
-          {t.job.answer}
+          {question.noted && full === question.noted ? t.job.confirm : t.job.answer}
         </button>
         {!personal && (
           <button type="button" className="button quiet" onClick={() => onAnswer(question, "", "no")}>

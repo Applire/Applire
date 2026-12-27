@@ -100,6 +100,7 @@ a { color: var(--link); text-underline-offset: 0.28em; }
 
 .field { display: grid; gap: 0.35rem; }
 .field > span { font-size: 0.9375rem; color: var(--soft); }
+.code { overflow-x: auto; margin: 0; padding: 0.9rem 1rem; border-radius: 4px; background: var(--deep); font-size: 0.8125rem; line-height: 1.5; }
 .input {
   width: 100%; min-height: 3rem; padding: 0.6rem 1rem; border: 0; border-radius: 4px; background: #fff; color: var(--deep); font-weight: 500;
 }

@@ -55,6 +55,12 @@ Gemessen im Dezember 2026 mit drei erfundenen Personen ([so geht das](bench/READ
 
 Modelle auf dem eigenen Rechner haben wir nicht gemessen. Rechne bei kleinen mit schwächeren Texten. Die Belegprüfung gilt für alle Modelle gleich. Ob eine Zeile auch richtig *gemeint* ist, kannst am Ende nur du sagen: Lies alles, bevor du es verschickst.
 
+## Mit einem KI-Agenten
+
+Applire spricht MCP. Dein Agent kann Stellen anlegen, dir die offenen Fragen im Chat stellen und Unterlagen schreiben lassen. Verbinde ihn im Profil unter „Agenten“, Applire zeigt dir dort, was du bei ihm einfügst.
+
+Dein Agent überbringt deine Worte, er ist nie ihre Quelle: Was er über dich notiert, zählt erst, wenn du es in Applire bestätigt hast. Mehr dazu in [docs/MCP.md](docs/MCP.md).
+
 ## Deine Daten
 
 Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleibt alles bei dir. Keine Statistik, keine Update-Abfrage. Mehr dazu in [SECURITY.md](SECURITY.md).

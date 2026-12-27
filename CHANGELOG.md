@@ -13,13 +13,14 @@ Applire starts over. Same purpose, new program: nothing of 0.48 is left in the c
 ### Upgrade notes
 - **This is not an update of an existing installation.** An installation of 0.48 or older keeps running as it is, but `docker compose pull` brings it nothing new: the images `applire-backend`, `applire-frontend` and `applire-nginx` end with 0.48, the new one is `ghcr.io/applire/applire`.
 - **Data is not carried over.** Set up 0.50 in a new folder and give it your CVs again. Your old installation and its database are not touched.
-- **Not carried over:** the MCP server, user accounts and administration, and all settings in `.env`. MCP is planned to return in a smaller form.
+- **Not carried over:** user accounts and administration, and all settings in `.env`. The MCP server is a new one: agents need a new key and find other tools ([docs/MCP.md](docs/MCP.md)).
 
 ### New
 - **Every line has its evidence.** CVs, letters and skills cite what they rest on, down to the sentence in your own file. What has no evidence does not reach the paper.
 - **One question at a time** instead of scores, gap lists and warnings. Answers are kept for every later application.
 - **One program instead of several services.** `applire` starts everything, on a laptop or a server.
 - **Documents in the company's colours**, four templates for CV and letter, PDF, Word and plain text, checked by reading the finished PDF back.
+- **Agents (MCP)** can add jobs, ask the questions, have documents written and changed. What they note about you counts once you have confirmed it.
 - **Several people** can have a profile on one instance.
 - **Your choice of model**, including one on your own computer.
 

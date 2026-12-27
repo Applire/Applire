@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { api, type Conflict, type Contact, type Fact, type Person, type Station, type StationKind, upload } from "../api";
-import { longDate, period, shortDate } from "../dates";
+import { dayMonth, longDate, period, shortDate } from "../dates";
 import { useLocale, useWords } from "../i18n";
 import { Confirm, CV_FILES, FilePick, Menu, useData, useShared } from "../ui";
 import { Cross, Dots, Plus, Trash } from "../ui/icons";
@@ -124,6 +124,7 @@ export function ProfilePage({ id }: { id: string }) {
               </FilePick>
             </div>
           </section>
+          <Agents person={person} reload={reload} />
           <section className="row wrap between">
             <a href={`/api/people/${id}/export`}>{t.profile.export}</a>
             <button type="button" className="link" onClick={() => setDeleting(true)}>
@@ -171,6 +172,84 @@ export function ProfilePage({ id }: { id: string }) {
         />
       )}
     </main>
+  );
+}
+
+/** Keys for other programs that work for this person. Each is shown once and can be taken back. */
+function Agents({ person, reload }: { person: Person; reload: () => Promise<void> }) {
+  const t = useWords();
+  const locale = useLocale();
+  const { attempt } = useShared();
+  const [name, setName] = useState<string | null>(null);
+  const [setup, setSetup] = useState("");
+  const [copied, setCopied] = useState(false);
+  const connect = () =>
+    attempt(async () => {
+      const { key } = await api.post<{ key: string }>(`/people/${person.id}/agents`, { name });
+      const applire = { type: "http", url: `${window.location.origin}/mcp`, headers: { Authorization: `Bearer ${key}` } };
+      setSetup(JSON.stringify({ mcpServers: { applire } }, null, 2));
+      setCopied(false);
+      setName(null);
+      await reload();
+    });
+  return (
+    <section className="stack-s">
+      <h3>{t.profile.agents}</h3>
+      <p className="soft">{t.profile.agentsLead}</p>
+      {person.agents.length > 0 && (
+        <ul>
+          {person.agents.map((agent) => (
+            <li key={agent.id} className="list-line">
+              <span>
+                {agent.name} {agent.used && <span className="soft">{t.profile.agentUsed(dayMonth(agent.used, locale))}</span>}
+              </span>
+              <button type="button" className="icon-button" aria-label={`${t.app.remove}: ${agent.name}`} onClick={() => attempt(() => api.delete(`/people/${person.id}/agents/${agent.id}`)).then(() => { setSetup(""); return reload(); })}>
+                <Cross />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {setup && (
+        <div className="stack-s" role="status">
+          <p>{t.profile.agentKey}</p>
+          <pre className="code">{setup}</pre>
+          <div>
+            <button type="button" className="button small" onClick={() => navigator.clipboard?.writeText(setup).then(() => setCopied(true))}>
+              {copied ? t.docs.copied : t.docs.copy}
+            </button>
+          </div>
+        </div>
+      )}
+      {name === null ? (
+        <div>
+          <button type="button" className="button quiet small" onClick={() => setName("")}>
+            {t.profile.agentAdd}
+          </button>
+        </div>
+      ) : (
+        <form
+          className="stack-s"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void connect();
+          }}
+        >
+          <label className="field">
+            <span>{t.profile.agentName}</span>
+            <input className="input" autoFocus maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <div className="row">
+            <button type="submit" className="button small" disabled={!name.trim()}>
+              {t.profile.agentAdd}
+            </button>
+            <button type="button" className="button bare small" onClick={() => setName(null)}>
+              {t.app.cancel}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 

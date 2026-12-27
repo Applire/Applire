@@ -69,6 +69,15 @@ export function useData<T>(path: string | null) {
     setError(null);
     void reload();
   }, [reload]);
+  useEffect(() => {
+    // Coming back to this tab, perhaps from an agent's chat: show what has changed meanwhile.
+    const look = () => {
+      if (document.visibilityState !== "visible" || !path) return;
+      api.get<T>(path).then((fresh) => current.current === path && setData(fresh), () => {});
+    };
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [path]);
 
   return { data, error, reload, setData };
 }
