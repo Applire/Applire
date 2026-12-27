@@ -11,13 +11,14 @@ import pypdfium2 as pdfium
 import pytest
 from pypdf import PdfReader, PdfWriter
 
+from applire import service
 from applire.api import create_app
 from applire.config import Config
 from applire.llm import LLMError
 from applire.render.pdf import label
 from applire.store import Store
 
-from .conftest import AD_TEXT, Client, Script
+from .conftest import AD_TEXT, JOB, Client, Script
 
 
 def pdf_text(data: bytes) -> str:
@@ -248,3 +249,31 @@ def test_the_label_claims_only_what_is_so() -> None:
     info = PdfReader(io.BytesIO(label(page.getvalue()))).trailer["/Root"]["/Metadata"].get_data()
     assert b"aiGenerated>true" in info
     assert b"pdfuaid" not in info
+
+
+def test_from_a_link_only_the_ad_is_kept(
+    client: Client, llm: Script, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ad = ["Teamleitung Kundenservice", "Erste Führungserfahrung", "Wir mögen Menschen. " * 20]
+    page = "<p>".join(["Cookies akzeptieren", *ad, "Ähnliche Stellen: Koch"])
+
+    async def fetch(url: str) -> tuple[str, str]:
+        return page, url
+
+    async def colours(_: str) -> list[str]:
+        raise AssertionError("a recruiter's colours are not wanted")
+
+    monkeypatch.setattr(service, "fetch", fetch)
+    monkeypatch.setattr(service, "company_colours", colours)
+    llm.replies["job"] = JOB | {
+        "ad": [{"first": 2, "last": 4}], "client": "ein Stadtwerk", "website": "x.example",
+    }  # fmt: skip
+    url = f"/people/{client.with_profile()}/applications"
+    app = client.ok("POST", url, data={"text": "https://jobs.example/1"})
+    view = client.finish(app["task"])
+    assert view["state"] == "done", view
+    app = client.ok("GET", f"/applications/{app['id']}")
+    assert app["job_text"].startswith("Teamleitung") and "Führungserfahrung" in app["job_text"]
+    assert app["job_text"] == view["live"]["ad"]
+    assert "Cookies" not in app["job_text"] and "Koch" not in app["job_text"]
+    assert app["job"]["client"] == "ein Stadtwerk"

@@ -48,8 +48,13 @@ def job_text(job: Job) -> str:
 
     return "\n".join(
         [
-            f"{job.title} at {job.company}, {job.location}"
+            f"{job.title} at {job.client or job.company}, {job.location}"
             + (f" (reference number: {job.reference})" if job.reference else ""),
+            *(
+                [f"The ad was placed by {job.company}, a recruiter, who is not the employer."]
+                if job.client
+                else []
+            ),
             f"What it is really about: {job.essence}",
             "Requirements, most decisive first:",
             *map(requirement, job.requirements),

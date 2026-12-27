@@ -139,6 +139,7 @@ export const en: Words = {
     delete: "Delete application",
     deleteSure: "This application will be deleted for good.",
     openAd: "Ad on the web",
+    via: (recruiter: string) => `via ${recruiter}`,
   },
   docs: {
     cv: "CV",

@@ -159,6 +159,7 @@ class JobContact(BaseModel):
 class Job(BaseModel):
     title: str = ""
     company: str = ""
+    client: str = ""  # who the job is with, if the company is only the recruiter
     company_address: str = ""
     website: str = ""
     location: str = ""

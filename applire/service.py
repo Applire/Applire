@@ -19,7 +19,7 @@ from . import record, render, talk, write
 from .ats import Report, inspect
 from .config import Config
 from .ingest import Document, UnreadableFile, read, tidy
-from .job import read_ad
+from .job import cut, read_ad
 from .llm import LLM, Call, LLMError, Usage, connect
 from .models import (
     CV,
@@ -306,11 +306,12 @@ class Applire:
             url = app.url if "://" in app.url else f"https://{app.url}"
             page, _ = await fetch(url)
             text = ad_from_html(page)
-        with self.editing(app_id) as app:
-            app.job_text = text[:60_000]
+        text = text[:60_000]
         task.tell("read_ad")
 
         def show(partial: dict[str, Any]) -> None:
+            if "title" in partial and "ad" not in task.live:
+                task.tell(ad=cut(text, partial.get("ad", [])))
             labels = [
                 r.get("label", "") for r in partial.get("requirements", []) if isinstance(r, dict)
             ]
@@ -320,11 +321,12 @@ class Applire:
                 requirements=[x for x in labels if x],
             )
 
-        job = await read_ad(llm, text[:60_000], self.ui, show)
+        job, ad = await read_ad(llm, text, self.ui, show)
         with self.editing(app_id) as app:
-            app.job = job
+            app.job, app.job_text = job, ad
             app.style.accent = PALETTE[sum(map(ord, job.company)) % len(PALETTE)]
-        colours = await company_colours(job.website)
+        # A recruiter's colours say nothing about where the person will work.
+        colours = [] if job.client else await company_colours(job.website)
         if colours:
             with self.editing(app_id) as app:
                 app.style.palette, app.style.accent = colours, colours[0]

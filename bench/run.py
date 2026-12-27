@@ -102,7 +102,7 @@ async def case(name: str, args: argparse.Namespace) -> None:
         ]
         profile = Profile()
         ad = (folder / "ad.txt").read_text()
-        patch, job = await asyncio.gather(absorb(llm, profile, sources, ui), read_ad(llm, ad, ui))
+        patch, (job, _) = await asyncio.gather(absorb(llm, profile, sources, ui), read_ad(llm, ad, ui))
         done = apply_patch(profile, patch, sources)
         print(f"[{name}] {done.stations} Stationen, {done.facts} Belege, verworfen: {done.dropped}")
         match = await assess(llm, profile, job, ui)

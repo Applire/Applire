@@ -14,9 +14,11 @@ from pydantic import BaseModel
 
 from applire import web
 from applire.ingest import UnreadableFile, read
-from applire.job import locate
+from applire.job import cut, locate, read_ad
 from applire.llm.base import LLM, Call, LLMError, Usage, extract_json, strict_schema
 from applire.llm.providers import suggest_model
+
+from .conftest import JOB, Script
 
 
 def test_word_with_table_and_header() -> None:
@@ -64,6 +66,57 @@ def test_job_page_with_structured_data() -> None:
     text = web.ad_from_html(PAGE)
     assert "Du führst ein Team." in text and "Beschwerden" in text and "Lichtblau" in text
     assert "Menü" not in text
+
+
+NOISE = [
+    "Diese Seite nutzt Cookies", "Akzeptieren", "", "Einloggen", "Passwort vergessen?", "",
+]  # fmt: skip
+AD = [
+    "Head of Data", "Nordwind Personal", "", "Our client, a fintech company, is looking for you.",
+    "You lead a team of data engineers across Europe and own the budget. " + "It is a new team. " * 9, "",
+    "Experience with Snowflake is essential. " + "We care about people. " * 8,
+]  # fmt: skip
+OTHERS = ["", "Similar jobs", "SAP Consultant", "Kubernetes Engineer"]
+
+
+def board(**changes: object) -> dict[str, object]:
+    asked = {"label": "Snowflake", "text": "Snowflake", "must": True, "keywords": ["Snowflake"]}
+    first = len(NOISE) + 1
+    return JOB | {
+        "ad": [{"first": first, "last": first + len(AD) - 1}],
+        "company": "Nordwind Personal",
+        "client": "a fintech company",
+        "language": "en",
+        "requirements": [asked | {"quote": f"{first + 6}| Experience with Snowflake is essential"}],
+    } | changes  # fmt: skip
+
+
+async def test_the_ad_is_cut_out_of_the_page_word_for_word() -> None:
+    llm = Script()
+    llm.replies["job"] = board()
+    job, ad = await read_ad(llm, "\n".join(NOISE + AD + OTHERS), "de")
+    assert ad == "\n".join(AD).strip()
+    assert job.requirements[0].quote == "Experience with Snowflake is essential"
+    assert "7| Head of Data" in llm.calls[0].user
+    twice = [*NOISE[:5], "Head of Data", "", *AD]
+    assert cut("\n".join(twice), [{"first": 6, "last": 99}]) == ad.replace("Data\n", "Data\n\n", 1)
+
+
+@pytest.mark.parametrize(
+    "ad", [[], [{"first": 900, "last": 950}], [{"first": 1, "last": 2}], [{"first": 7, "last": 11}]]
+)
+async def test_a_wrong_cut_leaves_the_page_as_it_was(ad: list[dict[str, int]]) -> None:
+    llm = Script()
+    llm.replies["job"] = board(ad=ad)
+    page = "\n".join(NOISE + AD + OTHERS)
+    assert (await read_ad(llm, page, "de"))[1] == page
+
+
+def test_menus_and_footers_go_before_anyone_reads_the_page() -> None:
+    ad = f"<h1>Teamleitung</h1><p>{ABOUT}</p>"
+    text = web.ad_from_html(f"<body><nav>Menü</nav>{ad}<footer>Impressum</footer></body>")
+    assert "Teamleitung" in text and "Menü" not in text and "Impressum" not in text
+    assert "Teamleitung" in web.ad_from_html(f"<body><nav>{ad}</nav></body>")
 
 
 def test_company_colours() -> None:

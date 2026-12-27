@@ -224,6 +224,18 @@ async def test_the_letter_gets_the_reference_number() -> None:
     assert "LB-7 is missing" in seen[0]
 
 
+async def test_a_recruiter_is_not_mistaken_for_the_employer() -> None:
+    llm = Script()
+    job = Job(title="Teamleitung", company="Nordwind Personal", client="ein Stadtwerk")
+    await write_letter(llm, Brief(person(), job, Match(), "de", "de"), None)
+    letter, proof = llm.calls[0], llm.calls[1]
+    assert "goes to a recruiter" in letter.system and "Ihr Mandant" in letter.system
+    for call in (letter, proof):
+        assert "Teamleitung at ein Stadtwerk" in call.user
+        assert "who is not the employer" in call.user
+    assert "never names the company" not in proof.user
+
+
 def test_stock_phrases_and_repetition_are_noticed() -> None:
     assert cliches("Mit großem Interesse habe ich Ihre Anzeige gelesen", "de")
     assert cliches("I am passionate about leveraging synergies", "en")

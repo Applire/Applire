@@ -23,9 +23,16 @@ class RequirementOut(BaseModel):
     keywords: list[str]
 
 
+class Passage(BaseModel):
+    first: int
+    last: int
+
+
 class JobOut(BaseModel):
+    ad: list[Passage]  # comes first, so that everything after it is read from the ad alone
     title: str
     company: str
+    client: str
     company_address: str
     website: str
     location: str
@@ -42,12 +49,14 @@ class JobOut(BaseModel):
 
 async def read_ad(
     llm: LLM, text: str, ui: str, on_partial: Callable[[dict[str, Any]], None] | None = None
-) -> Job:
+) -> tuple[Job, str]:
+    """What the ad says, and the ad itself without the page it was found on."""
+    numbered = "\n".join(f"{n}| {x}" if x else "" for n, x in enumerate(text.splitlines(), 1))
     out = await llm.ask(
         Call(
             task="job",
             system=prompt("job", ui_language=LANGUAGE_NAMES[ui]),
-            user=f"<ad>\n{text}\n</ad>",
+            user=f"<page>\n{numbered}\n</page>",
             schema=JobOut,
             effort="low",
             max_tokens=12_000,
@@ -55,13 +64,40 @@ async def read_ad(
         JobOut,
         on_partial,
     )
-    job = Job.model_validate(out.model_dump(exclude={"requirements"}))
+    job = Job.model_validate(out.model_dump(exclude={"ad", "requirements"}))
     job.website = re.sub(r"^https?://", "", job.website.strip()).split("/")[0]
+    quotes = [re.sub(r"(?m)^\s*\d+\| ?", "", r.quote) for r in out.requirements]
+    ad = cut(text, [p.model_dump() for p in out.ad])
+    if sum(bool(locate(q, ad)) for q in quotes) < sum(bool(locate(q, text)) for q in quotes) * 0.7:
+        ad = text  # what matters lies outside, so the cut was wrong
     job.requirements = [
-        Requirement(id=f"r{n}", **{**r.model_dump(), "quote": locate(r.quote, text)})
-        for n, r in enumerate(out.requirements, start=1)
+        Requirement(id=f"r{n}", **{**r.model_dump(), "quote": locate(quote, ad)})
+        for n, (r, quote) in enumerate(zip(out.requirements, quotes, strict=True), start=1)
     ]
-    return job
+    return job, ad
+
+
+def cut(text: str, passages: list[dict[str, Any]]) -> str:
+    """The lines that belong to the ad, word for word. All of them if that leaves next to nothing."""
+    lines = text.splitlines()
+    wanted = {
+        n
+        for p in passages
+        if isinstance(p.get("first"), int) and isinstance(p.get("last"), int)
+        for n in range(max(1, p["first"]), min(len(lines), p["last"]) + 1)
+    }
+    kept: list[str] = []
+    last = ""
+    for n, line in enumerate(lines, 1):
+        if n in wanted and line and line == last:
+            continue  # a name under its own picture
+        if n in wanted:
+            kept.append(line)
+            last = line or last
+        elif kept and kept[-1]:
+            kept.append("")
+    found = "\n".join(kept).strip()
+    return found if len(found) > 200 else text
 
 
 def locate(quote: str, text: str) -> str:

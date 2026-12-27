@@ -152,6 +152,7 @@ export const de = {
     delete: "Bewerbung löschen",
     deleteSure: "Diese Bewerbung wird endgültig gelöscht.",
     openAd: "Anzeige im Netz",
+    via: (recruiter: string) => `über ${recruiter}`,
   },
   docs: {
     cv: "Lebenslauf",
