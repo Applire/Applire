@@ -51,6 +51,7 @@ Measured in December 2026 with three invented people ([this is how](bench/README
 | Claude Sonnet 5.6 | $0.35 to $0.50 | the best writing, nothing invented found in the last three runs |
 | GPT-6.1 Terra | $0.08 to $0.13 | close behind |
 | Claude Haiku 5.5 | $0.03 to $0.05 | surprisingly close, read the result a little more carefully |
+| Mistral 5 Flash | about 0.02 $ | usable documents, a little slower, now and then a verb too strong |
 | Mistral Large 4 | about $0.25 | good documents, but took several minutes per step through OpenRouter |
 
 We have not measured models running on your own computer. Expect weaker writing from small ones. The evidence check is the same for every model. Whether a line is also *meant* right, only you can say in the end: read everything before you send it.

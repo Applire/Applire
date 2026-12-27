@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from applire import prompts
-from applire.check import Statement, Yardstick, cliches, examine, numbers, repeated
+from applire.check import Statement, Yardstick, cliches, examine, numbers, repeated, unknown_terms
 from applire.llm import Call
 from applire.models import (
     CV,
@@ -166,6 +166,25 @@ def test_a_letter_loses_only_the_sentence_that_does_not_hold() -> None:
     assert (
         settle(letter, brief()).paragraphs[0].text == "Ich bearbeite rund 40 Reklamationen am Tag."
     )
+
+
+def test_names_are_looked_up_one_by_one_and_as_words() -> None:
+    record = "Risikoanalyse (FMEA) und Testprotokolle (IQ/OQ/PQ), software development, PowerBI"
+    assert not unknown_terms("FMEA/IQ/OQ/PQ erstellt, Berichte in Power BI", record)
+    assert unknown_terms("FMEA/GAMP erstellt", record) == ["FMEA/GAMP"]
+    assert unknown_terms("PM für zwei Teams", record) == ["PM"]
+
+
+async def test_a_letter_greets_and_closes_once() -> None:
+    llm = Script()
+    said = Script.letter(Call("letter", "", "", {}))["paragraphs"]
+    said[0]["text"] = "Guten Tag Herr Overbeck,\n\n" + said[0]["text"]
+    said[-1]["text"] += "\n\nViele Grüße\nMiriam Aksoy"
+    llm.replies["letter"] = lambda call: Script.letter(call) | {"paragraphs": said}
+    letter = await write_letter(llm, brief(), None)
+    text = "\n".join(p.text for p in letter.paragraphs)
+    assert text
+    assert not re.search("Guten Tag|Grüße|Aksoy", text)
 
 
 def test_lines_the_person_wrote_are_left_alone() -> None:
