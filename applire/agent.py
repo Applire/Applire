@@ -249,6 +249,7 @@ class Desk:
             "ad": {
                 "title": app.job.title,
                 "company": app.job.company,
+                "recruiting_for": app.job.client,  # empty: the company itself
                 "place": app.job.location,
                 "requirements": [
                     {
