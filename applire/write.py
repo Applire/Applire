@@ -39,6 +39,7 @@ from .models import (
     Line,
     Match,
     Profile,
+    Skill,
     SkillGroup,
     Station,
 )
@@ -489,6 +490,30 @@ def _spans(profile: Profile, stations: list[Station], whole: bool) -> frozenset[
     return frozenset(years)
 
 
+def on_page(doc: Doc, profile: Profile) -> list[Line]:
+    """The lines that get printed. A station the person has removed since takes its lines along."""
+    if isinstance(doc, Letter):
+        return lines_of(doc)
+    gone = {x.id for s in doc.stations if not profile.station(s.station) for x in s.lines}
+    return [x for x in lines_of(doc) if x.id not in gone]
+
+
+def unbacked(doc: Doc, brief: Brief) -> list[str]:
+    """What is still on paper although the person has corrected or removed it in the record since."""
+    removed = {x.id: bare(x.text) for x in brief.profile.removed}
+    hard = {r.line for r in review(doc, brief) if r.hard}
+    found = [
+        x.text
+        for x in on_page(doc, brief.profile)
+        if x.by == "ai" and (x.id in hard or not removed.keys().isdisjoint(x.facts))
+    ]
+    if isinstance(doc, CV):
+        record = bare(shown_text(brief.profile))
+        items = [x for g in doc.skills if g.by == "ai" for x in g.items]
+        found += [x for x in items if bare(x) in removed.values() and bare(x) not in record]
+    return found
+
+
 def statements(doc: Doc, brief: Brief) -> list[Statement]:
     profile = brief.profile
     facts = profile.facts()
@@ -559,17 +584,48 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
     lines = lines_of(doc)
     if isinstance(doc, CV):
         remarks += repeated([(x.id, x.text) for x in lines[2:]])
-        row = doc.skills[-1].id if doc.skills else doc.summary.id
-        remarks += [
-            Remark(row, f"the ad asks for “{word}”, the record has it, this page does not say so")
-            for word in _unsaid(doc, brief)
-        ]
+        for word in _unsaid(doc, brief):
+            row, there = _row_for(doc, word, brief.profile)
+            skill = _skill_called(word, brief.profile)
+            where = f" ({skill.id})" if skill else ""
+            text = f"the ad asks for “{word}”, the record has it{where}, this page does not say so"
+            if there:
+                text = f"has “{word}” under another name; call it what the ad calls it, only once"
+            remarks.append(Remark(row.id if row else doc.summary.id, text))
     else:
         remarks += _letter_remarks(doc, brief)
+    rows = doc.skills if isinstance(doc, CV) else []
+    claims = [(x.id, x.text, x.facts) for x in lines]
+    claims += [(g.id, ", ".join(g.items), g.facts) for g in rows]
+    remarks += _old_counts(claims, brief.profile)
     dashes = [x.id for x in lines if re.search(r"\s[–—]\s", x.text)]
     remarks += [Remark(i, "another dash; restructure the sentence") for i in dashes[1:]]
     mine = {x.id for x in lines if x.by == "user"}
     return [r for r in remarks if r.line not in mine]
+
+
+def _old_counts(claims: list[tuple[str, str, list[str]]], profile: Profile) -> list[Remark]:
+    """'13+ years' was true when that CV was written. The dates know better."""
+    today = career_months(profile, f"{date.today():%Y-%m}") // 12
+    facts = profile.facts()
+    remarks = []
+    for claim, text, cited in claims:
+        for count in re.findall(r"\b(\d{1,2})\s*\+?\s*(?:Jahre|years)", text):
+            said = rf"\b{count}\s*\+?\s*(?:Jahre|years)"
+            old = any(
+                facts[i][1] is None and re.search(said, facts[i][0].text)
+                for i in cited
+                if i in facts
+            )
+            if old and 3 < int(count) < today:
+                remarks.append(
+                    Remark(
+                        claim,
+                        f"“{count} years” comes from an older CV. By the dates of their jobs it is"
+                        f" {today} years by now; say so, if all of those jobs count here",
+                    )
+                )
+    return remarks
 
 
 def _unsaid(doc: CV, brief: Brief) -> list[str]:
@@ -584,11 +640,27 @@ def _name_skills(doc: CV, brief: Brief) -> None:
     """A tool the ad asks for and the person has must not be missing because a model forgot it."""
     ruled_out = bare(" ".join(x.text for x in brief.profile.limits))
     for word in _unsaid(doc, brief):
-        for skill in brief.profile.skills:
-            if doc.skills and bare(word) in bare(skill.name) and bare(word) not in ruled_out:
-                doc.skills[-1].items.append(skill.name)
-                doc.skills[-1].facts.append(skill.id)
-                break
+        row, there = _row_for(doc, word, brief.profile)
+        skill = _skill_called(word, brief.profile)
+        if row and skill and not there and bare(word) not in ruled_out:
+            row.items.append(skill.name)
+            row.facts.append(skill.id)
+
+
+def _skill_called(word: str, profile: Profile) -> Skill | None:
+    return next((s for s in profile.skills if bare(word) in bare(s.name)), None)
+
+
+def _row_for(doc: CV, word: str, profile: Profile) -> tuple[SkillGroup | None, bool]:
+    """Where a skill belongs, and whether it is there already, perhaps in another language."""
+    skill = _skill_called(word, profile)
+    if not doc.skills or skill is None:
+        return (doc.skills[-1] if doc.skills else None), False
+    for row in doc.skills:
+        if skill.id in row.facts:
+            return row, True
+    kin = {s.id for s in profile.skills if s.group == skill.group}
+    return max(reversed(doc.skills), key=lambda g: len(kin & set(g.facts))), False
 
 
 def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
@@ -727,6 +799,8 @@ def drop_empty(doc: Doc) -> None:
 
 def settle[D: Doc](doc: D, brief: Brief) -> D:
     """Last line of defence, without a model: what is still unsupported says only the fact, or goes."""
+    if isinstance(doc, Letter):
+        _unsign(doc, brief.profile.contact.name)
     hard = {r.line: r.text for r in review(doc, brief) if r.hard}
     fixed = {x.id for x in (lines_of(doc)[:2])}
     for line in lines_of(doc):
@@ -747,6 +821,16 @@ def settle[D: Doc](doc: D, brief: Brief) -> D:
             line.facts = [fact.id] if fact else []
     drop_empty(doc)
     return doc
+
+
+def _unsign(letter: Letter, name: str) -> None:
+    """The signature comes with the layout. Some models put the name under their text as well."""
+    for paragraph in letter.paragraphs:
+        lines = paragraph.text.splitlines()
+        while lines and paragraph.by == "ai" and bare(lines[-1]) in ("", bare(name)):
+            lines.pop()
+        if paragraph.by == "ai":
+            paragraph.text = "\n".join(lines)
 
 
 def speaks(text: str) -> str:

@@ -771,6 +771,14 @@ class Applire:
     def pdf(self, app_id: str, name: DocName) -> bytes:
         return label(render.to_pdf(self.paper(app_id, name)))
 
+    def unbacked(self, app: Application) -> list[str]:
+        """What the documents say and the profile no longer does. What was sent stays as it was."""
+        if app.sent:
+            return []
+        brief = self.brief(app, self.person(app.person))
+        docs = [doc for doc in (app.cv, app.letter) if doc]
+        return [text for doc in docs for text in write.unbacked(doc, brief)]
+
     def report(self, app_id: str) -> Report:
         app = self.application(app_id)
         cv = self.doc(app, "cv")

@@ -150,10 +150,24 @@ export function Check({ app, paper, act, onClose }: { app: Application; paper: P
   return (
     <Tray title={t.docs.check} onClose={onClose}>
       <ul className="ticks">
-        <li>
-          <i className="tick" />
-          {t.docs.truth(report.own)}
-        </li>
+        {app.unbacked.length > 0 ? (
+          <li>
+            <i className="tick bad" />
+            <span>
+              {t.docs.unbacked}
+              {app.unbacked.map((text) => (
+                <span key={text} className="excerpt soft small">
+                  {text}
+                </span>
+              ))}
+            </span>
+          </li>
+        ) : (
+          <li>
+            <i className="tick" />
+            {t.docs.truth(report.own)}
+          </li>
+        )}
         {(report.readable ? [""] : report.problems).map((problem) => (
           <li key={problem}>
             <i className={`tick ${problem ? "bad" : ""}`} />
@@ -163,6 +177,7 @@ export function Check({ app, paper, act, onClose }: { app: Application; paper: P
         <li>
           <i className="tick" />
           {t.docs.found(words("found").length, report.terms.length)}
+          {report.other_language && ` ${t.docs.otherLanguage}`}
         </li>
       </ul>
       {(["could", "lacking"] as const).map((state) => {

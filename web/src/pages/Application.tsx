@@ -6,7 +6,7 @@ import { type Application, api, type Status } from "../api";
 import { Documents } from "../application/Documents";
 import { Talk } from "../application/Talk";
 import { useWords } from "../i18n";
-import { Confirm, Menu, useData, useShared, useTask } from "../ui";
+import { Confirm, Lost, Menu, useData, useShared, useTask } from "../ui";
 import { Dots, Logo } from "../ui/icons";
 import { People } from "./People";
 
@@ -39,14 +39,7 @@ export function ApplicationPage({ id }: { id: string }) {
     }
   }, [app, refresh]);
 
-  if (error) {
-    return (
-      <main className="page narrow">
-        <p>{t.errors.not_found}</p>
-      </main>
-    );
-  }
-  if (!app) return null;
+  if (!app) return error ? <Lost error={error} reload={reload} /> : null;
 
   const shown = tab ?? (written ? "docs" : "talk");
   const write = (only?: "cv" | "letter") =>

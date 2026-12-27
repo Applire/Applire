@@ -11,7 +11,7 @@ Return the ad's facts, and:
   - `text`: the requirement in one plain sentence, in {{ui_language}}, with the level that is asked for (years, degree, language level).
   - `quote`: the passage of the ad this comes from, copied character for character without line numbers, one continuous passage of at most 25 words. A program marks it in the text.
   - `must`: false if the ad calls it a plus, desirable, ideally.
-  - `keywords`: up to four exact terms from the ad that an applicant tracking system would search for and that an applicant can have or not have: tools, standards, methods, qualifications, subject areas. No generic words, no alternatives of which one would do.
+  - `keywords`: up to four exact terms from the ad that an applicant tracking system would search for and that an applicant can have or not have: tools, standards, methods, qualifications, subject areas. A requirement about how someone has worked can have one as well, in the ad's words ("virtual team leadership"). No generic words, no alternatives of which one would do.
 - `hooks`: three to five concrete things about this job or company that could honestly attract someone, two to six words each, in {{ui_language}}. Specific to this ad ("Aufbau eines neuen Teams in Graz"), not general ("attractive employer").
 - `language`: the language the application should be written in. `formal`: whether the company addresses people formally (German "Sie"); true if unclear.
 - `contact`: the person to address, only if named. `salutation` only if the ad makes it clear.

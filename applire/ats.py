@@ -13,7 +13,7 @@ from .check import bare as _bare
 from .check import mentions
 from .models import CV, Job, Letter, Profile
 from .record import shown_text
-from .write import lines_of
+from .write import lines_of, on_page
 
 # In the CV; in the record, but not in the CV; nowhere.
 Standing = Literal["found", "could", "lacking"]
@@ -28,6 +28,7 @@ class Report(BaseModel):
     readable: bool
     problems: list[str]
     terms: list[Term]
+    other_language: bool = False  # the ad's words then have little chance to be found
     own: int = 0  # lines the person wrote, which nobody has checked
 
 
@@ -50,7 +51,7 @@ def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
         )
         if value and _bare(value) not in bare
     ]
-    lost = [line.id for line in lines_of(doc) if _bare(line.text) not in bare]
+    lost = [line.id for line in on_page(doc, profile) if _bare(line.text) not in bare]
     if lost:
         problems.append("text")
     if isinstance(doc, CV):
@@ -68,4 +69,10 @@ def inspect(pdf: bytes, doc: CV | Letter, profile: Profile, job: Job) -> Report:
                 terms[key] = Term(word=word, state=state)
     skills = doc.skills if isinstance(doc, CV) else []
     own = sum(x.by == "user" for x in [*lines_of(doc), *skills])
-    return Report(readable=not problems, problems=problems, terms=list(terms.values()), own=own)
+    return Report(
+        readable=not problems,
+        problems=problems,
+        terms=list(terms.values()),
+        other_language=doc.language != job.language,
+        own=own,
+    )

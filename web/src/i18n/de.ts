@@ -215,6 +215,8 @@ export const de = {
       no_phone: "Deine Telefonnummer fehlt im Profil.",
     } as Record<string, string>,
     found: (n: number, all: number) => `${n} von ${all} Suchbegriffen der Anzeige kommen vor.`,
+    otherLanguage: "Die Anzeige hat eine andere Sprache.",
+    unbacked: "Dein Profil belegt das nicht mehr:",
     could: "Belegt, kommt aber nicht vor:",
     lacking: "Kommen in deinem Profil nicht vor:",
     truth: (own: number) =>

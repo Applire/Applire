@@ -18,7 +18,7 @@ from applire.llm import LLMError
 from applire.render.pdf import label
 from applire.store import Store
 
-from .conftest import AD_TEXT, JOB, Client, Script
+from .conftest import AD_TEXT, CV_TEXT, JOB, Client, Script
 
 
 def pdf_text(data: bytes) -> str:
@@ -78,6 +78,7 @@ def test_from_ad_to_download(client: Client, llm: Script) -> None:
     report = client.ok("GET", f"/applications/{app}/report")
     assert report["readable"] and report["own"] == 0
     assert {t["word"]: t["state"] for t in report["terms"]}["SAP IS-U"] == "lacking"
+    assert not report["other_language"]
 
 
 def test_lines_can_be_changed_moved_dropped_and_brought_back(client: Client) -> None:
@@ -277,3 +278,47 @@ def test_from_a_link_only_the_ad_is_kept(
     assert app["job_text"] == view["live"]["ad"]
     assert "Cookies" not in app["job_text"] and "Koch" not in app["job_text"]
     assert app["job"]["client"] == "ein Stadtwerk"
+
+
+def test_what_was_taken_out_is_reported_on_paper_and_stays_out(client: Client) -> None:
+    person, app = client.with_documents()
+    assert client.ok("GET", f"/applications/{app}")["unbacked"] == []
+    profile = client.ok("GET", f"/people/{person}")["profile"]
+    job = profile["stations"][0]
+    fact = next(f for f in job["facts"] if f["text"].startswith("Rund 40"))
+    client.ok("DELETE", f"/people/{person}/record/{fact['id']}")
+    client.ok("DELETE", f"/people/{person}/record/{profile['skills'][0]['id']}")
+    unbacked = client.ok("GET", f"/applications/{app}")["unbacked"]
+    assert any("40 Reklamationen" in x for x in unbacked), unbacked
+
+    files = [("files", ("alt.txt", CV_TEXT.encode(), "text/plain"))]
+    client.finish(client.ok("POST", f"/people/{person}/files", files=files)["task"])
+    again = client.ok("GET", f"/people/{person}")["profile"]
+    assert not any(f["text"] == fact["text"] for s in again["stations"] for f in s["facts"])
+    assert not again["skills"], "the old file must not bring it back"
+
+    line = next(
+        i
+        for i, x in client.ok("GET", f"/applications/{app}/cv/paper")["lines"].items()
+        if "40 Reklamationen" in x["text"]
+    )
+    client.ok("PATCH", f"/applications/{app}/cv/line", json={"line": line, "text": ""})
+    left = client.ok("GET", f"/applications/{app}")["unbacked"]
+    assert len(left) < len(unbacked)
+
+
+def test_a_station_taken_out_leaves_the_page_without_an_alarm(client: Client) -> None:
+    person, app = client.with_documents()
+    stations = client.ok("GET", f"/people/{person}")["profile"]["stations"]
+    client.ok("DELETE", f"/people/{person}/record/{stations[1]['id']}")
+    text = pdf_text(client.get(f"/api/applications/{app}/download/cv.pdf").content)
+    assert stations[1]["organisation"] not in text
+    assert client.ok("GET", f"/applications/{app}/report")["readable"]
+
+
+def test_the_cost_is_only_told_if_it_is_known(client: Client) -> None:
+    store = client.app.state.applire.store  # type: ignore[attr-defined]
+    store.log_usage("cv", "m", 1, 1, 0.5)
+    assert store.usage()["cost"] == 0.5
+    store.log_usage("cv", "m", 1, 1, None)
+    assert store.usage()["cost"] is None

@@ -82,6 +82,28 @@ export function useData<T>(path: string | null) {
   return { data, error, reload, setData };
 }
 
+/** Instead of an empty page: what is wrong, and a way on. If Applire was only restarted, it goes on by itself. */
+export function Lost({ error, reload }: { error: unknown; reload: () => Promise<void> }) {
+  const t = useWords();
+  const explain = useExplain();
+  const offline = error instanceof Problem && error.code === "offline";
+  useEffect(() => {
+    if (!offline) return;
+    const timer = window.setInterval(() => void reload(), 3000);
+    return () => window.clearInterval(timer);
+  }, [offline, reload]);
+  return (
+    <main className="page narrow stack" role="alert">
+      <p>{explain(error)}</p>
+      <div>
+        <button type="button" className="button" onClick={() => void reload()}>
+          {t.app.again}
+        </button>
+      </div>
+    </main>
+  );
+}
+
 /** Follow a running task. `onEnd` is called once, when it is over. */
 export function useTask(taskId: string, onEnd: (view: TaskView) => void, onStep?: (view: TaskView) => void) {
   const [view, setView] = useState<TaskView | null>(null);

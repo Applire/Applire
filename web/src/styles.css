@@ -132,6 +132,8 @@ textarea { resize: none; field-sizing: content; line-height: 1.5; }
 .mark.no { background: none; color: var(--soft); text-decoration: line-through 1.5px; }
 .mark.asked { outline: 3px solid var(--blue); outline-offset: 4px; border-radius: 3px; }
 
+.count { margin-left: 0.45rem; min-width: 1.35rem; padding: 0 0.35rem; border-radius: 999px; background: var(--bad); color: #fff; font-size: 0.8125rem; line-height: 1.35rem; text-align: center; }
+.excerpt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 0.4rem; }
 .ticks { display: grid; gap: 0.35rem; }
 .ticks > li, .tick-line { display: grid; grid-template-columns: 1.15rem minmax(0, 1fr); gap: 0.9rem; }
 .tick { width: 1.1rem; height: 1.1rem; margin-top: 0.22rem; background: var(--marker); }

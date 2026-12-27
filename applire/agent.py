@@ -324,6 +324,7 @@ class Desk:
             view["check"] = {
                 "software_can_read_it": report.readable,
                 "problems": report.problems,
+                "no_longer_backed_by_the_profile": self._applire.unbacked(app),
                 "in_the_profile_but_not_in_the_cv": [
                     t.word for t in report.terms if t.state == "could"
                 ],

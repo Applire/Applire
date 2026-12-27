@@ -5,7 +5,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { api, type Conflict, type Contact, type Fact, type Person, type Station, type StationKind, upload } from "../api";
 import { dayMonth, longDate, period, shortDate } from "../dates";
 import { useLocale, useWords } from "../i18n";
-import { Confirm, copy, CV_FILES, FilePick, Menu, useData, useShared } from "../ui";
+import { Confirm, copy, CV_FILES, FilePick, Lost, Menu, useData, useShared } from "../ui";
 import { Cross, Dots, Plus, Trash } from "../ui/icons";
 
 const KINDS: StationKind[] = ["work", "project", "education", "volunteer", "other"];
@@ -15,10 +15,10 @@ export function ProfilePage({ id }: { id: string }) {
   const { attempt, refresh } = useShared();
   const [, go] = useLocation();
   const fresh = new URLSearchParams(useSearch()).get("new");
-  const { data: person, setData, reload } = useData<Person>(`/people/${id}`);
+  const { data: person, setData, reload, error } = useData<Person>(`/people/${id}`);
   const [deleting, setDeleting] = useState(false);
   const [photo, setPhoto] = useState(0);
-  if (!person) return null;
+  if (!person) return error ? <Lost error={error} reload={reload} /> : null;
 
   const { profile } = person;
   // The server answers every change with the new record; files and sources stay as they were.

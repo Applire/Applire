@@ -5,7 +5,7 @@ import { Link, useLocation, useSearch } from "wouter";
 import { type Application, api, type Card, type Person, type PersonCard, type TaskView, upload } from "../api";
 import { dayMonth } from "../dates";
 import { useLocale, useWords } from "../i18n";
-import { AD_FILES, CV_FILES, FilePick, useData, useDrop, useExplain, useShared, useTask } from "../ui";
+import { AD_FILES, CV_FILES, FilePick, Lost, useData, useDrop, useExplain, useShared, useTask } from "../ui";
 import { DemoButton } from "./Settings";
 
 export function Home({ person }: { person?: PersonCard }) {
@@ -153,7 +153,7 @@ function Desk({ person }: { person: PersonCard }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const { data: cards } = useData<Card[]>(`/people/${person.id}/applications`);
+  const { data: cards, error: lost, reload } = useData<Card[]>(`/people/${person.id}/applications`);
   const { data: full } = useData<Person>(`/people/${person.id}`);
   const explain = useExplain();
   const [error, setError] = useState("");
@@ -188,6 +188,7 @@ function Desk({ person }: { person: PersonCard }) {
   const active = cards?.filter((c) => c.status !== "closed") ?? [];
   const older = cards?.filter((c) => c.status === "closed") ?? [];
 
+  if (lost && !cards) return <Lost error={lost} reload={reload} />;
   return (
     <main className="page">
       <section className="ask-job">

@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { useState } from "react";
 import { Link } from "wouter";
 import type { PersonCard } from "../api";
 import { useWords } from "../i18n";
@@ -11,8 +12,9 @@ export function Face({ person }: { person: PersonCard }) {
     .map((w) => w[0])
     .filter((_, i, all) => i === 0 || i === all.length - 1)
     .join("");
-  return person.has_photo ? (
-    <img className="face" src={`/api/people/${person.id}/photo`} alt="" />
+  const [broken, setBroken] = useState(false);
+  return person.has_photo && !broken ? (
+    <img className="face" src={`/api/people/${person.id}/photo`} alt="" onError={() => setBroken(true)} />
   ) : (
     <span className="face">{initials || "?"}</span>
   );

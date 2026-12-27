@@ -110,6 +110,13 @@ class Contact(BaseModel):
     nationality: str = ""
 
 
+class Removed(BaseModel):
+    """What the person took out. The next old CV must not bring it back."""
+
+    id: str
+    text: str
+
+
 class Profile(BaseModel):
     contact: Contact = Contact()
     stations: list[Station] = []
@@ -119,6 +126,7 @@ class Profile(BaseModel):
     certificates: list[Certificate] = []
     limits: list[Limit] = []
     conflicts: list[Conflict] = []
+    removed: list[Removed] = []
     next_id: int = 1
 
     def new_id(self, prefix: str) -> str:

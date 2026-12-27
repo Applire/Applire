@@ -336,6 +336,8 @@ class Store:
     def usage(self) -> dict[str, Any]:
         row = self._one(
             "SELECT COUNT(*) AS calls, COALESCE(SUM(tokens_in), 0) AS tokens_in, "
-            "COALESCE(SUM(tokens_out), 0) AS tokens_out, SUM(cost) AS cost FROM usage"
+            "COALESCE(SUM(tokens_out), 0) AS tokens_out, "
+            # Some providers do not say what a call cost, and half a sum is a wrong one.
+            "CASE WHEN COUNT(cost) = COUNT(*) THEN SUM(cost) END AS cost FROM usage"
         )
         return dict(row) if row else {}

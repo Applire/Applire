@@ -163,3 +163,15 @@ test("an agent takes notes, and only the person can confirm them", async ({ page
   await expect(page.getByText("Du hast die Teamleitung vertreten.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
 });
+
+test("an unreachable Applire says so and comes back by itself", async ({ page }) => {
+  await page.goto("/new");
+  await page.locator("input[type=file]").setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });
+  await page.getByRole("link", { name: "Weiter zur Stelle" }).click();
+  await expect(page.getByRole("textbox")).toBeVisible();
+  await page.route("**/api/people/*", (route) => route.abort());
+  await page.getByRole("link", { name: "Lena Brandt" }).click();
+  await expect(page.getByText("Applire antwortet nicht. Läuft es noch?")).toBeVisible();
+  await page.unroute("**/api/people/*");
+  await expect(page.getByText("Drei Auszubildende angeleitet")).toBeVisible();
+});

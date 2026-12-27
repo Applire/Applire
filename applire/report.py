@@ -24,8 +24,8 @@ This file was made with `applire report` to find out what went wrong.
 
 It holds your career, the job ads, your documents with their earlier versions, what you asked
 for and what the model answered. Your name, street, phone number, mail address, birthday and
-links are replaced, and keys and passwords are not in here. Employers, schools and everything
-else you wrote are.
+links are replaced, and keys and passwords are not in here. Employers, schools, other people's
+names and everything else you wrote are.
 
 Give it only to someone who may read that. Never attach it to a public issue.
 """
@@ -75,7 +75,7 @@ def _contents(config: Config, store: Store) -> dict[str, str]:
                 "earlier_versions": store.versions(app.id),
             }
         for name, part in parts.items():
-            files[f"{folder}/{name}.json"] = hide(_json(part), contact, person.name)
+            files[f"{folder}/{name}.json"] = _json(_hidden(part, contact, person.name))
     keys = [k for k in (config.api_key, config.password, chosen.get("key", "")) if len(k) > 5]
     return {name: _without(content, keys) for name, content in files.items()}
 
@@ -88,6 +88,17 @@ def _without(text: str, keys: list[str]) -> str:
     for key in keys:
         text = text.replace(key, "[key]")
     return text
+
+
+def _hidden(value: Any, contact: Contact, name: str) -> Any:
+    """Text by text: in JSON a line break is written as a letter and would hide where a name begins."""
+    if isinstance(value, str):
+        return hide(value, contact, name)
+    if isinstance(value, list):
+        return [_hidden(x, contact, name) for x in value]
+    if isinstance(value, dict):
+        return {k: _hidden(v, contact, name) for k, v in value.items()}
+    return value
 
 
 def hide(text: str, contact: Contact, *names: str) -> str:
@@ -103,7 +114,7 @@ def hide(text: str, contact: Contact, *names: str) -> str:
         secrets += [(part, "[name]") for part in re.split(r"[\s-]+", name) if len(part) > 2]
     for value, label in secrets:
         if len(value.strip()) > 2:
-            words = r"[\W_]+".join(map(re.escape, re.findall(r"[^\W_]+", value)))
+            words = r"[\W_]*".join(map(re.escape, re.findall(r"[^\W_]+", value)))
             text = re.sub(rf"(?<![^\W_]){words}(?=s?(?![^\W_]))", label, text, flags=re.IGNORECASE)
     if born := re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", contact.birth_date):
         year, month, day = (int(x) for x in born.groups())

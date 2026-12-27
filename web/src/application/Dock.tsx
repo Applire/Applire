@@ -82,6 +82,7 @@ export function Dock({ app, doc, busy, tray, setTray, act, revise, reply, onRead
         {(["look", "check"] as const).map((name) => (
           <button key={name} type="button" className="button bare" aria-expanded={tray === name} disabled={busy} onClick={() => setTray(tray === name ? "" : name)}>
             {t.docs[name]}
+            {name === "check" && app.unbacked.length > 0 && <span className="count">{app.unbacked.length}</span>}
           </button>
         ))}
         <Download app={app} doc={doc} disabled={busy || !app.has.cv} act={act} />

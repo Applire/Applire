@@ -252,7 +252,10 @@ def test_the_report_tells_what_happened_but_not_to_whom(
     desk.applire.store.set_setting(
         "llm", {"provider": "openai", "key": "sk-geheim-123", "model": "m"}
     )
-    desk.wish("Lena Brandt will Jira, ruf an: +49 171/2345678", {"reply": "Kennst du Jira?"})
+    desk.wish(
+        "Lena Brandt will Jira, ruf an: +49 171/2345678\nLena Brandt, CV_LenaBrandt.pdf",
+        {"reply": "Kennst du Jira?"},
+    )
     told = write_report(config, tmp_path)
     path = next(tmp_path.glob("applire-report-*.zip"))
     assert str(path) in told

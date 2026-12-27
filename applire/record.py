@@ -27,6 +27,7 @@ from .models import (
     LanguageSkill,
     Limit,
     Profile,
+    Removed,
     Skill,
     Source,
     Station,
@@ -197,15 +198,24 @@ async def absorb(
     ui: str,
     on_partial: Callable[[dict[str, Any]], None] | None = None,
 ) -> Patch:
+    known = f"<record>\n{record_text(profile)}\n</record>"
+    if removed := _removed(profile, sources):
+        known += "\n\n<taken_out>\n" + "\n".join(f"- {x}" for x in removed) + "\n</taken_out>"
     call = Call(
         task="absorb",
         system=prompt("absorb", ui_language=LANGUAGE_NAMES[ui]),
-        user=f"<record>\n{record_text(profile)}\n</record>\n\n{sources_text(sources)}",
+        user=f"{known}\n\n{sources_text(sources)}",
         schema=Patch,
         effort="low",
         max_tokens=48_000,
     )
     return await llm.ask(call, Patch, on_partial)
+
+
+def _removed(profile: Profile, sources: list[Source]) -> list[str]:
+    """What an old file must not bring back. What the person says themselves always counts."""
+    files_only = all(s.kind == "file" for s in sources)
+    return [x.text for x in profile.removed] if files_only else []
 
 
 # --- Checking what came back ---------------------------------------------------------------------
@@ -241,6 +251,7 @@ class _Reader:
     def __init__(self, profile: Profile, sources: list[Source]) -> None:
         self.profile = profile
         self.texts = {s.id: s.text for s in sources}
+        self.removed = {_plain(x) for x in _removed(profile, sources)}
         self.done = Applied()
 
     def evidence(self, quotes: list[QuoteOut]) -> list[Evidence]:
@@ -262,7 +273,8 @@ class _Reader:
 
     def fact(self, out: FactOut) -> Fact | None:
         evidence = self.evidence(out.evidence)
-        if not out.text.strip() or not self.supported(out.text, evidence):
+        unwanted = _plain(out.text) in self.removed
+        if not out.text.strip() or unwanted or not self.supported(out.text, evidence):
             self.done.dropped.append(out.text)
             return None
         fact = Fact(id=self.profile.new_id("f"), text=out.text.strip(), evidence=evidence)
@@ -308,7 +320,8 @@ class _Reader:
         known = {_plain(s.name): s.id for s in profile.skills}
         for out in patch.skills:
             key = _plain(out.name)
-            if key and key not in known and (evidence := self.evidence(out.evidence)):
+            new = key and key not in known and key not in self.removed
+            if new and (evidence := self.evidence(out.evidence)):
                 known[key] = profile.new_id("k")
                 profile.skills.append(
                     Skill(id=known[key], name=out.name, group=out.group, evidence=evidence)
@@ -335,14 +348,14 @@ class _Reader:
 
     def simple(self, patch: Patch) -> None:
         profile = self.profile
-        languages = {_plain(x.name) for x in profile.languages}
+        languages = {_plain(x.name) for x in profile.languages} | self.removed
         for out in patch.languages:
             if _plain(out.name) not in languages:
                 languages.add(_plain(out.name))
                 profile.languages.append(
                     LanguageSkill(id=profile.new_id("s"), name=out.name, level=out.level)
                 )
-        certificates = {_plain(x.name) for x in profile.certificates}
+        certificates = {_plain(x.name) for x in profile.certificates} | self.removed
         for out in patch.certificates:
             if _plain(out.name) not in certificates:
                 certificates.add(_plain(out.name))
@@ -450,7 +463,7 @@ def change(profile: Profile, thing_id: str, values: dict[str, Any]) -> bool:
     return True
 
 
-def remove(profile: Profile, thing_id: str) -> bool:
+def remove(profile: Profile, thing_id: str, for_good: bool = True) -> bool:
     pools: list[list[Any]] = [
         profile.stations,
         profile.general,
@@ -464,7 +477,10 @@ def remove(profile: Profile, thing_id: str) -> bool:
         for index, item in enumerate(pool):
             if item.id == thing_id:
                 del pool[index]
-                gone = {thing_id, *(f.id for f in getattr(item, "facts", []))}
+                parts = [item, *getattr(item, "facts", [])]
+                gone = {x.id for x in parts}
+                if for_good and not isinstance(item, Limit):
+                    profile.removed += [Removed(id=x.id, text=_label(x)) for x in parts]
                 profile.conflicts = [
                     c
                     for c in profile.conflicts
@@ -472,6 +488,12 @@ def remove(profile: Profile, thing_id: str) -> bool:
                 ]
                 return True
     return False
+
+
+def _label(thing: Thing) -> str:
+    if isinstance(thing, Station):
+        return ", ".join(x for x in (thing.title, thing.organisation) if x)
+    return thing.text if isinstance(thing, Fact | Limit) else thing.name
 
 
 def merge(profile: Profile, gone_id: str, kept_id: str) -> bool:
@@ -491,12 +513,12 @@ def merge(profile: Profile, gone_id: str, kept_id: str) -> bool:
     elif isinstance(gone, Fact) and isinstance(kept, Fact):
         kept.evidence += [e for e in gone.evidence if e not in kept.evidence]
     elif isinstance(gone, Fact):
-        remove(profile, gone_id)
+        remove(profile, gone_id, for_good=False)
         place.append(gone)
         return True
     else:
         return False
-    return remove(profile, gone_id)
+    return remove(profile, gone_id, for_good=False)
 
 
 def resolve(profile: Profile, conflict_id: str, value: str) -> bool:

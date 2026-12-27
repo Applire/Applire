@@ -136,7 +136,7 @@ def _line(line: Line) -> dict[str, str]:
 def _contact(profile: Profile, language: str, with_birth: bool) -> list[dict[str, str]]:
     c = profile.contact
     place = ", ".join(x for x in (c.street, c.city) if x)
-    parts = [{"text": place, "url": ""}, {"text": c.phone, "url": ""}]
+    parts = [{"text": place, "url": ""}, {"text": _phone(c.phone), "url": ""}]
     parts.append({"text": c.email, "url": f"mailto:{c.email}" if c.email else ""})
     for link in c.links:
         bare = link.removeprefix("https://").removeprefix("http://").rstrip("/")
@@ -148,8 +148,18 @@ def _contact(profile: Profile, language: str, with_birth: bool) -> list[dict[str
     return [p for p in parts if p["text"]]
 
 
-def _place(station: Station) -> str:
+def _phone(number: str) -> str:
+    """+491701234567 is hard to dial from paper."""
+    if found := re.fullmatch(r"(\+49|0)(1[5-7]\d)(\d{6,9})", number.strip()):
+        country, network, rest = found.groups()
+        return f"0{network} {rest}" if country == "0" else f"+49 {network} {rest}"
+    return number
+
+
+def _place(station: Station, language: str) -> str:
     where = station.location
+    if language == "de":  # nobody in Germany needs to be told where Bonn is
+        where = re.sub(r",\s*(Germany|Deutschland)$", "", where)
     if where and where.split(",")[0].casefold() in station.organisation.casefold():
         where = ""
     return ", ".join(x for x in (station.organisation, where) if x)
@@ -158,6 +168,7 @@ def _place(station: Station) -> str:
 def cv_data(cv: CV, profile: Profile) -> dict[str, Any]:
     language = cv.language
     chosen = {s.station: s for s in cv.stations}
+    kept = {x.id for x in [*profile.languages, *profile.certificates]}
     groups: dict[str, list[dict[str, Any]]] = {}
     for station in in_order(profile.stations):
         if pick := chosen.get(station.id):
@@ -165,7 +176,7 @@ def cv_data(cv: CV, profile: Profile) -> dict[str, Any]:
                 {
                     "id": station.id,
                     "title": pick.title or station.title,
-                    "place": _place(station),
+                    "place": _place(station, language),
                     "dates": period(station.start, station.end, language),
                     "lines": [_line(x) for x in pick.lines],
                 }
@@ -181,7 +192,9 @@ def cv_data(cv: CV, profile: Profile) -> dict[str, Any]:
         ],
         "skills": [g.model_dump() for g in cv.skills if g.items],
         "skills_first": cv.skills_first,
-        "languages": [f"{x.name} ({x.level})" if x.level else x.name for x in cv.languages],
+        "languages": [
+            f"{x.name} ({x.level})" if x.level else x.name for x in cv.languages if x.id in kept
+        ],
         "certificates": [
             {
                 "id": c.id,
@@ -189,6 +202,7 @@ def cv_data(cv: CV, profile: Profile) -> dict[str, Any]:
                 "date": short_date(c.date),
             }
             for c in cv.certificates
+            if c.id in kept
         ],
         "contact": _contact(profile, language, with_birth=True),
     }

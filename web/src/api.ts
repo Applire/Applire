@@ -159,6 +159,7 @@ export interface Application {
   attachments: string[];
   task: string;
   has: Record<DocName, boolean>;
+  unbacked: string[];
   undo: Record<DocName, number>;
   sent_files: StoredFile[];
 }
@@ -190,6 +191,7 @@ export interface Report {
   readable: boolean;
   problems: string[];
   terms: { word: string; state: "found" | "could" | "lacking" }[];
+  other_language: boolean;
   own: number;
 }
 

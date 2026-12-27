@@ -429,6 +429,7 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
             **found.model_dump(exclude={"cv", "letter"}),
             "lang": found.lang,
             "has": {"cv": found.cv is not None, "letter": found.letter is not None},
+            "unbacked": applire.unbacked(found),
             "undo": {d: store.undo_depth(app_id, d) for d in ("cv", "letter")},
             "swatches": applire.swatches(found),
             "sent_files": store.files(found.person, "sent", app_id),

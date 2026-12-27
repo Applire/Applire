@@ -40,6 +40,7 @@ from applire.record import (
     quote_holds,
     resolve,
 )
+from applire.render import _phone, _place
 from applire.write import Brief, review, settle, skill_holds, write_cv, write_letter
 
 from .conftest import CV_TEXT, Client, Script
@@ -185,6 +186,49 @@ async def test_a_letter_greets_and_closes_once() -> None:
     text = "\n".join(p.text for p in letter.paragraphs)
     assert text
     assert not re.search("Guten Tag|Grüße|Aksoy", text)
+
+
+async def test_the_name_is_not_signed_twice() -> None:
+    llm, mine = Script(), brief()
+    mine.profile.contact.name = "Miriam Aksoy"
+    said = [
+        {"text": "Bei Lichtblau möchte ich ein Team führen.", "facts": ["motivation"]},
+        {"text": "Miriam Aksoy", "facts": []},
+    ]
+    llm.replies["letter"] = lambda call: Script.letter(call) | {"paragraphs": said}
+    letter = await write_letter(llm, mine, None)
+    assert [p.text for p in letter.paragraphs] == [said[0]["text"]]
+    letter.paragraphs[-1].text += "\n\nMiriam Aksoy"
+    assert "Aksoy" not in settle(letter, mine).paragraphs[-1].text
+
+
+def test_years_counted_in_an_old_cv_are_questioned() -> None:
+    mine = brief()
+    mine.profile.general.append(Fact(id="f9", text="Has 7+ years of experience in service"))
+    said = [r.text for r in review(paper("Mehr als 7 Jahre Erfahrung im Service", ["f9"]), mine)]
+    assert any("older CV" in x for x in said)
+    mine.profile.general[-1].text = "Has 40 years of experience in service"
+    said = [r.text for r in review(paper("40 Jahre Erfahrung im Service", ["f9"]), mine)]
+    assert not any("older CV" in x for x in said)
+
+
+@pytest.mark.parametrize(
+    ("number", "shown"),
+    [
+        ("+491701234567", "+49 170 1234567"),
+        ("01701234567", "0170 1234567"),
+        ("0221 / 55 01-00", "0221 / 55 01-00"),
+        ("+436641234567", "+436641234567"),
+    ],
+)
+def test_a_phone_number_can_be_dialled_from_paper(number: str, shown: str) -> None:
+    assert _phone(number) == shown
+
+
+def test_a_german_cv_does_not_say_germany() -> None:
+    station = Station(id="s", title="x", organisation="Muster AG", location="Bonn, Germany")
+    assert _place(station, "de") == "Muster AG, Bonn"
+    assert _place(station, "en") == "Muster AG, Bonn, Germany"
 
 
 def test_lines_the_person_wrote_are_left_alone() -> None:
@@ -357,11 +401,29 @@ async def test_a_skill_the_ad_asks_for_is_not_forgotten() -> None:
     llm = Script()
     llm.replies["cv"] = lambda call: (
         Script.cv(call)
-        | {"skills": [{"label": "Tools", "items": [{"name": "Zendesk", "facts": ["k9"]}]}]}
+        | {"skills": [{"label": "Tools", "items": [{"name": "Zendesk", "facts": ["f2"]}]}]}
     )
     cv = await write_cv(llm, known)
     assert cv.skills[-1].items[-1] == "SAP IS-U"
-    assert "k9: SAP IS-U" in next(c for c in llm.calls if c.task == "proof").user
+    assert (
+        "“SAP IS-U”, the record has it (k9)" in next(c for c in llm.calls if c.task == "proof").user
+    )
 
     known.profile.limits.append(Limit(id="x1", text="SAP IS-U nur in einer Schulung gesehen"))
     assert "SAP IS-U" not in (await write_cv(llm, known)).skills[-1].items
+
+
+async def test_a_skill_is_not_listed_twice_in_two_languages() -> None:
+    known = brief()
+    known.job.requirements[0].keywords = ["Complaint handling"]
+    known.profile.skills.append(Skill(id="k9", name="Complaint handling", evidence=[]))
+    rows = [
+        {"label": "Service", "items": [{"name": "Reklamationen", "facts": ["k9"]}]},
+        {"label": "Tools", "items": [{"name": "Zendesk", "facts": ["f2"]}]},
+    ]
+    llm = Script()
+    llm.replies["cv"] = lambda call: Script.cv(call) | {"skills": rows}
+    cv = await write_cv(llm, known)
+    assert [g.items for g in cv.skills] == [["Reklamationen"], ["Zendesk"]]
+    told = [r for r in review(cv, known) if "another name" in r.text]
+    assert [r.line for r in told] == [cv.skills[0].id]
