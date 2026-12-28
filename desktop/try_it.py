@@ -253,6 +253,7 @@ def main() -> None:
     until("the example is still there", lambda: ask(f"/api/people/{person}"))
     until("a browser opens", browser)
     if not (MAC or WINDOWS):
+        time.sleep(1)  # no browser to wait for here, and the double click may still be looking
         ask("/api/quit", {})
         return
 
@@ -271,6 +272,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as empty:
-        os.chdir(empty)
-        main()
+    os.chdir(tempfile.mkdtemp())  # what we serve on the port must not be this repository
+    main()
