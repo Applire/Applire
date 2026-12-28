@@ -130,6 +130,7 @@ async def case(name: str, args: argparse.Namespace) -> None:
                 Answer,
             )
             talk.append(f"**{text}**\n(Hilfen: {question.starters})\n> {reply.text}")
+            question.answer, question.state = reply.text, "answered"
             if question.kind == "motivation":
                 motivation = reply.text
                 continue

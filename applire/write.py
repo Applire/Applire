@@ -39,6 +39,7 @@ from .models import (
     Line,
     Match,
     Profile,
+    Question,
     Skill,
     SkillGroup,
     Station,
@@ -77,8 +78,31 @@ class Brief:
             f"<record>\n{record_text(self.profile)}\n</record>\n\n"
             f"<ad>\n{self.ad}\n</ad>\n\n<job>\n{job_text(self.job)}\n</job>\n\n"
             f"<fit>\n{self.match.summary}\n{verdicts_text(self.match)}\n</fit>\n\n"
+            f"<answers>\n{self.answers()}\n</answers>\n\n"
             f"<motivation>\n{wishes}\n</motivation>{terms}"
         )
+
+    def answers(self) -> str:
+        """What the person was asked for this very job, with the facts it became."""
+        facts = self.profile.facts()
+        rows = [
+            f"Q: {q.text}\nA: {q.answer}\n   in the record: "
+            + (", ".join(i for i in answered(q, self.profile) if i in facts) or "nothing new")
+            for q in self.match.questions
+            if q.state == "answered" and q.text and q.answer
+            if q.kind in ("gap", "detail")
+        ]
+        return "\n\n".join(rows) or "(none)"
+
+
+def answered(question: Question, profile: Profile) -> list[str]:
+    """The facts that rest on what the person said to this question."""
+    said = bare(question.answer) if question.state == "answered" else ""
+    return [
+        i
+        for i, (fact, _) in profile.facts().items()
+        if any(e.quote and bare(e.quote) in said for e in fact.evidence)
+    ]
 
 
 # --- What the model returns ---------------------------------------------------------------------
@@ -557,6 +581,7 @@ def statements(doc: Doc, brief: Brief) -> list[Statement]:
         letter = isinstance(doc, Letter)
         if letter:
             texts += [job, brief.terms, *(f"{r.text} {r.quote}" for r in brief.job.requirements)]
+            texts.append(_said_of_them(line.text, brief))
         formal = letter and line.id in (doc.subject.id, doc.salutation.id)
         result.append(
             Statement(
@@ -572,6 +597,59 @@ def statements(doc: Doc, brief: Brief) -> list[Statement]:
     return result
 
 
+_THEM = re.compile(
+    r"\b([Yy]ours?|[Yy]ou|Ihr(e[mnrs]?)?|Ihnen|Sie|[Ee]uch|[Ee]uer|[Ee]ure[mnrs]?)\b"
+)
+_SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ„“\"])")
+
+
+def _said_of_them(text: str, brief: Brief) -> str:
+    """Figures and names from the ad in sentences that speak to the employer about the employer.
+
+    "Your 2032 target" is theirs. The same figure in a sentence about the person needs a fact.
+    """
+    name = _core_name(brief.job.client or brief.job.company).casefold()
+    theirs, own = [], []
+    for sentence in _SENTENCE.split(text):
+        to_them = _THEM.search(sentence) or (name and name in sentence.casefold())
+        (theirs if to_them else own).append(sentence)
+    about, rest = " ".join(theirs), " ".join(own)
+    figures = (numbers(about) & numbers(brief.ad)) - numbers(rest)
+    names = set(unknown_terms(about, "")) - set(unknown_terms(about, brief.ad))
+    names -= set(unknown_terms(rest, ""))
+    return " ".join([*(f"{n:g}" for n in sorted(figures) if n < 1e6), *sorted(names)])
+
+
+def _untold(doc: CV, brief: Brief) -> list[Remark]:
+    """The person took the trouble to answer, and no line says it. The last reader decides."""
+    facts = brief.profile.facts()
+    used = {i for x in [*lines_of(doc), *doc.skills] for i in x.facts}
+
+    def words(*texts: str) -> set[str]:
+        return set(re.findall(r"\w{4,}", " ".join(texts).casefold()))
+
+    def closeness(line: Line, about: set[str]) -> int:
+        return len(about & words(line.text, *(facts[i][0].text for i in line.facts if i in facts)))
+
+    remarks = []
+    for question in brief.match.questions:
+        for i in answered(question, brief.profile):
+            fact, home = facts[i]
+            lines = [x for s in doc.stations if home and s.station == home.id for x in s.lines]
+            if i in used or not lines:
+                continue
+            about = words(fact.text, question.text)
+            near = max(lines, key=lambda x: closeness(x, about))
+            remarks.append(
+                Remark(
+                    near.id,
+                    f"asked about this for this job, the person said ({i}): {fact.text} No line"
+                    " says so. Work it in here if it is about the same thing and helps",
+                )
+            )
+    return remarks
+
+
 def review(doc: Doc, brief: Brief) -> list[Remark]:
     """Everything a program can object to in this document. Lines the person wrote are theirs."""
     record = shown_text(brief.profile) + " " + brief.motivation + " " + brief.told
@@ -584,6 +662,7 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
     lines = lines_of(doc)
     if isinstance(doc, CV):
         remarks += repeated([(x.id, x.text) for x in lines[2:]])
+        remarks += _untold(doc, brief)
         for word in _unsaid(doc, brief):
             row, there = _row_for(doc, word, brief.profile)
             skill = _skill_called(word, brief.profile)
@@ -678,6 +757,12 @@ def _row_for(doc: CV, word: str, profile: Profile) -> tuple[SkillGroup | None, b
     return max(reversed(doc.skills), key=lambda g: len(kin & set(g.facts))), False
 
 
+def _core_name(company: str) -> str:
+    """The word people know a company by, without GmbH and the like."""
+    name = re.sub(r"\b(GmbH|AG|SE|KGaA|Ltd|Inc|KG|e\.V\.|& Co\.?)(?=\W|$)", "", company)
+    return next((w for w in re.findall(r"[\w-]{3,}", name)), "")
+
+
 def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
     remarks = []
     text = " ".join(p.text for p in letter.paragraphs)
@@ -690,8 +775,7 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
         remarks.append(
             Remark(letter.subject.id, f"the reference number {brief.job.reference} is missing")
         )
-    name = re.sub(r"\b(GmbH|AG|SE|KGaA|Ltd|Inc|KG|e\.V\.|& Co\.?)(?=\W|$)", "", brief.job.company)
-    core = next((w for w in re.findall(r"[\w-]{3,}", name)), "")
+    core = _core_name(brief.job.company)
     known = core and not brief.job.client  # a recruiter need not be named
     if known and core.casefold() not in text.casefold() and letter.paragraphs:
         remarks.append(Remark(letter.paragraphs[0].id, f"never names the company ({core})"))
@@ -934,7 +1018,7 @@ def _without_unsupported(line: Line, brief: Brief, doc: Doc) -> str:
     statement = next(s for s in statements(doc, brief) if s.id == line.id)
     rule = Yardstick(brief.language, shown_text(brief.profile))
     kept = []
-    for sentence in re.split(r"(?<=[.!?])\s+(?=[A-ZÄÖÜ„“\"])", line.text):
+    for sentence in _SENTENCE.split(line.text):
         part = Statement(statement.id, sentence, statement.support, True, "", statement.spans)
         if not any(r.hard for r in examine(part, rule)):
             kept.append(sentence)

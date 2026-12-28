@@ -34,6 +34,7 @@ from applire.models import (
     Line,
     Match,
     Profile,
+    Question,
     Requirement,
     Skill,
     Source,
@@ -327,6 +328,48 @@ async def test_the_letter_gets_the_reference_number() -> None:
     job = Job(title="Teamleitung", company="Lichtblau", reference="LB-7")
     await write_letter(llm, Brief(person(), job, Match(), "de", "de"), None)
     assert "LB-7 is missing" in seen[0]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "stays"),
+    [
+        ("Ihr Ziel, bis 2032 klimaneutral zu sein, passt zu meiner Arbeit.", True),
+        ("Lichtblau will bis 2032 klimaneutral sein.", True),
+        ("Lichtblau will bis 2045 klimaneutral sein.", False),  # not what the ad says
+        ("Ich habe 430 Menschen geführt.", False),  # the ad's number, but not the person's
+    ],
+)
+def test_what_the_ad_says_about_the_employer_may_be_said(sentence: str, stays: bool) -> None:
+    ad = "Wir sind 430 Leute und wollen bis 2032 klimaneutral sein."
+    letter = Letter(
+        subject=Line(id="l1", text="Bewerbung"),
+        salutation=Line(id="l2", text="Guten Tag,"),
+        paragraphs=[Line(id="l3", text=f"Bei Rheinstrom berate ich Kunden. {sentence}")],
+    )
+    settled = settle(letter, brief(ad=ad)).paragraphs[0].text
+    assert (sentence in settled) is stays
+    assert "berate ich Kunden" in settled
+
+
+async def test_an_answer_that_no_line_uses_is_pointed_out() -> None:
+    said = "Die neuen Kollegen nutzen meinen Leitfaden jeden Tag."
+    known = person()
+    known.stations[0].facts.append(
+        Fact(
+            id="f9",
+            text="Leitfaden für neue Kollegen",
+            evidence=[Evidence(source="q7", quote=said)],
+        )
+    )
+    asked = Question(id="a1", text="Wer nutzt den Leitfaden?", state="answered", answer=said)
+    told = Brief(known, brief().job, Match(questions=[asked]), "de", "de")
+    assert f"A: {said}\n   in the record: f9" in told.dossier()
+
+    def pointed_out(facts: list[str]) -> bool:
+        return any("f9" in r.text for r in review(paper("Kunden beraten", facts), told))
+
+    assert pointed_out(["f1"])
+    assert not pointed_out(["f1", "f9"])
 
 
 async def test_a_recruiter_is_not_mistaken_for_the_employer() -> None:
