@@ -15,7 +15,7 @@ applire/
   prompts/     what the model is told            service.py  the use cases
   api.py       HTTP, thin                        store.py    SQLite, thin
   agent.py     the same for agents (MCP)         access.py   who may ask
-  suggest.py   what agents would correct
+  suggest.py   what agents would correct         grounds.py  and what it rests on
   cli.py       started from a terminal           desktop.py  started with a double click
 web/           the interface
 desktop/       makes the app for Mac and Windows, and tries it out
@@ -50,7 +50,7 @@ An agent can do through MCP what a person does in the browser: add a job, read w
 
 - **An answer it brings is a note.** `Question.noted` holds it until the person confirms it in Applire. Only then does it become a source, marked with the agent's name (`Source.via`). If the person changes the text, it is theirs alone.
 - **A wish it brings is only a wish.** When a person says "write that I also trained the apprentices", that is evidence. When an agent says it, `_without_hearsay` in `revise.py` refuses everything that does not rest on known facts, and the proofreader reads the result.
-- **A correction it brings is a suggestion.** It lies beside the profile (`Person.suggestions`), not in it. `suggest.py` tries it on a copy, with the same `merge`, `disagree` and date checks as an import, and refuses what neither the evidence nor the person's words carry (`overstated` in `check.py`). The person's click names suggestions by id and turns their words into a source. If before or after would no longer be what they were shown, nothing happens.
+- **A correction it brings is a suggestion.** It lies beside the profile (`Person.suggestions`), not in it. `suggest.py` tries it on a copy, with the same `merge`, `disagree` and date checks as an import, and `grounds.py` compares the text with the evidence and the person's words: a new number, name, tool or title and a bigger part are refused, other new words are kept as the agent's (`Suggestion.own`), underlined for the person and never accepted in bulk. The person's click names suggestions by id and turns their words into a source. If before or after would no longer be what they were shown, nothing happens.
 
 An agent has a key for exactly one person. `bench/agent.py` puts real models into that role and pushes them to make something up.
 

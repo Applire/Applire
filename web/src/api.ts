@@ -91,6 +91,7 @@ export interface Suggestion {
   place: string;
   before: Shown[];
   after: Shown[];
+  own: string[];
 }
 export interface Person extends Omit<PersonCard, "empty"> {
   profile: {

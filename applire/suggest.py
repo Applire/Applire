@@ -15,7 +15,8 @@ import unicodedata
 from collections.abc import Iterable, Sequence
 from itertools import combinations
 
-from .check import affirmed, disagree, mentions, overstated
+from .check import disagree, mentions
+from .grounds import affirmed, nod, overstated
 from .models import (
     Certificate,
     Evidence,
@@ -76,7 +77,7 @@ def suggest(person: Person, new: Suggestion) -> list[Suggestion]:
     new.entries = [t.id if (t := find(profile, i)) else i for i in new.entries]
     if any(_same(new, old) for old in person.declined):
         raise Unfounded("The person has turned this down. Leave it, unless they bring it up again.")
-    new.place, new.before, new.after = _preview(profile, new)
+    _preview(profile, new)
     kept = waiting(person)
     replaced = [old for old in kept if _collide(profile, old, new)]
     kept = [old for old in kept if old not in replaced]
@@ -136,25 +137,27 @@ def _touched(profile: Profile, suggestion: Suggestion) -> set[str]:
 
 
 def _holds(profile: Profile, suggestion: Suggestion) -> bool:
+    again = suggestion.model_copy()
     try:
-        _, before, after = _preview(profile, suggestion)
+        _preview(profile, again)
     except Unfounded:
         return False
-    return (before, after) == (suggestion.before, suggestion.after)
+    return again.model_copy(update={"place": suggestion.place}) == suggestion
 
 
-def _preview(profile: Profile, suggestion: Suggestion) -> tuple[str, list[Shown], list[Shown]]:
-    """Tried on a copy."""
+def _preview(profile: Profile, suggestion: Suggestion) -> None:
+    """Fill in what the person will be shown. Tried on a copy."""
     copy = profile.model_copy(deep=True)
     whole = suggestion.change != "reword"
     things = [find(copy, i) for i in suggestion.entries] if suggestion.change != "add" else []
-    before = [_shown(t, whole) for t in things if t]
+    suggestion.before = [_shown(t, whole) for t in things if t]
     home = copy.facts().get(suggestion.entries[0], (None, None))[1] if things else None
     if suggestion.change == "add" and suggestion.entries:
         home = copy.station(suggestion.entries[0])
-    place = label(home) if home else ""
+    suggestion.place = label(home) if home else ""
+    suggestion.own = []
     result = _carry_out(copy, suggestion, "")
-    return place, before, [_shown(result, whole)] if result else []
+    suggestion.after = [_shown(result, whole)] if result else []
 
 
 def _shown(thing: Thing, whole: bool) -> Shown:
@@ -224,7 +227,7 @@ def _reword(profile: Profile, thing: Thing, s: Suggestion) -> None:
     if not given:
         raise Unfounded("That is what it says already. Put what is to be different into `values`.")
     _set(profile, thing, given)
-    _check(profile, thing, given, [old], s.words, _around(profile, old))
+    _check(profile, thing, given, [old], s, _around(profile, old))
 
 
 def _merge(profile: Profile, things: Sequence[Thing], s: Suggestion) -> Thing:
@@ -270,7 +273,7 @@ def _merge(profile: Profile, things: Sequence[Thing], s: Suggestion) -> Thing:
             _agreed(old, name, given[name], s.words)
     given = {k: v for k, v in given.items() if v}
     _set(profile, kept, given)
-    _check(profile, kept, given, old, s.words, around)
+    _check(profile, kept, given, old, s, around)
     return kept
 
 
@@ -318,7 +321,9 @@ def _add(profile: Profile, s: Suggestion) -> Thing:
         if _shown(known, False).text.casefold() == _shown(new, False).text.casefold():
             raise Unfounded(f"That is there already ({known.id}).")
     around = _head(station) if isinstance(station, Station) else ""
-    _check(profile, new, given, [], s.words, around)
+    if nod(s.words):
+        raise Unfounded("A yes is not what they said. Ask the person to tell it, and pass that on.")
+    _check(profile, new, given, [], s, around)
     new.id = profile.new_id(
         {"fact": "f", "skill": "k", "language": "s", "certificate": "c"}[s.kind]
     )
@@ -358,9 +363,10 @@ def _check(
     thing: Thing,
     given: dict[str, str],
     old: Sequence[Thing],
-    words: str,
+    s: Suggestion,
     around: str,
 ) -> None:
+    words, own = s.words, list[str]()
     for name, value in given.items():
         before = "\n".join(v for t in old if (v := str(getattr(t, name, "") or "")))
         if name in DATES:
@@ -377,13 +383,16 @@ def _check(
         texts = before
         if isinstance(thing, Fact):
             before = f"{before}\n{_quotes(old)}"
-        if reason := overstated(value, before, words, around):
+        if reason := overstated(
+            value, before, words, around, own if isinstance(thing, Fact) else None
+        ):
             raise Unfounded(
                 f"Neither the record nor the person's words say this: {reason}. Stay with their words, "
                 "or ask them."
             )
         if isinstance(thing, Fact) and (lost := dropped(texts, value, words)):
             raise Unfounded(f"This would get lost: {', '.join(lost)}. Keep it, or ask the person whether it is wrong.")  # fmt: skip
+    s.own = own
 
 
 def _date_said(value: str, before: str, said: str) -> bool:

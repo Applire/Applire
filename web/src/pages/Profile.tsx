@@ -726,7 +726,7 @@ function EntryForm({ fields, start, origin, groups, onSave, onJoin, onRemove, on
             required={i === 0}
             // Anything else would be stored as no date at all.
             pattern={name === "date" ? "\\d{4}(-\\d{1,2})?|\\d{1,2}[.\\/]\\d{4}" : undefined}
-            placeholder={name === "date" ? t.profile.month : ""}
+            placeholder={name === "date" ? "2021-04" : ""}
             value={values[name]}
             onChange={(e) => setValues({ ...values, [name]: e.target.value })}
           />

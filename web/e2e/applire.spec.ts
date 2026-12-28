@@ -218,9 +218,17 @@ test("an agent suggests corrections, and only the person takes them over @phone"
 
   await suggest({ change: "add", kind: "certificate", words: "Den Ausbilderschein habe ich 2021 gemacht.", values: { name: "Ausbilderschein", date: "2021" } });
   await suggest({ change: "add", entries: ["p1"], words: "Ich habe auch Urlaubspläne gemacht.", values: { text: "Urlaubspläne gemacht" } });
+  const own = "Rund 60 Reklamationen am Tag erfolgreich bearbeitet";
+  await suggest({ change: "reword", entries: ["f2"], words: "Ja, lief gut.", values: { text: own } });
   await page.reload();
+  await expect(cards.last().locator(".own")).toHaveText("erfolgreich (kAIle)"); // the name is for screen readers
+  await expect(cards.last()).toContainText("Unterstrichen: Worte von kAIle, einzeln übernehmen.");
   await page.getByRole("button", { name: "Alle übernehmen" }).click();
+  await expect(cards).toHaveCount(1);
+  await expect(page.locator(".fact", { hasText: own })).toHaveCount(0);
+  await cards.getByRole("button", { name: "Übernehmen" }).click();
   await expect(cards).toHaveCount(0);
+  await expect(page.locator(".fact", { hasText: own })).toBeVisible();
   await expect(page.locator(".fact", { hasText: "Urlaubspläne gemacht" })).toBeVisible();
   await expect(page.locator(".tag", { hasText: "Ausbilderschein, 2021" })).toBeVisible();
 });

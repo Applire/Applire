@@ -83,6 +83,7 @@ export const de = {
     after: "Nachher",
     decline: "Ablehnen",
     all: "Alle übernehmen",
+    own: (agent: string) => `Unterstrichen: Worte von ${agent}, einzeln übernehmen.`,
     kinds: {
       work: "Beruf",
       education: "Ausbildung",
@@ -125,7 +126,6 @@ export const de = {
       level: "Niveau",
     },
     dates: "JJJJ-MM oder „heute“",
-    month: "JJJJ-MM",
     export: "Alle Daten herunterladen",
     delete: "Profil löschen",
     deleteSure: "Profil, Unterlagen und Bewerbungen werden endgültig gelöscht.",

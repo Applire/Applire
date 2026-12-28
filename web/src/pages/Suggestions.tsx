@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { ReactNode } from "react";
 import type { Shown, Suggestion } from "../api";
 import { period } from "../dates";
 import { useLocale, useWords } from "../i18n";
@@ -11,13 +12,15 @@ export function Suggestions({ suggestions, decide }: {
 }) {
   const t = useWords();
   const agents = [...new Set(suggestions.map((s) => s.via))].join(", ");
+  // Words that are not theirs are agreed to one by one. The server sees to that as well.
+  const plain = suggestions.filter((s) => !s.own.length).map((s) => s.id);
   return (
     <section className="stack suggestions" aria-label={t.profile.suggests(agents)}>
       <div className="row wrap between">
         <h2>{t.profile.suggests(agents)}</h2>
-        {suggestions.length > 1 && (
+        {plain.length > 1 && (
           // By id: what arrives after this page was drawn has not been seen by anyone.
-          <button type="button" className="button quiet small" onClick={() => decide({ accept: suggestions.map((s) => s.id) })}>
+          <button type="button" className="button quiet small" onClick={() => decide({ accept: plain })}>
             {t.profile.all}
           </button>
         )}
@@ -28,8 +31,9 @@ export function Suggestions({ suggestions, decide }: {
             <Heading suggestion={s} />
             <div className="compare">
               <Side title={t.profile.before} entries={s.before} />
-              <Side title={t.profile.after} entries={s.after} />
+              <Side title={t.profile.after} entries={s.after} own={s.own} agent={s.via} />
             </div>
+            {s.own.length > 0 && <p className="small soft">{t.profile.own(s.via)}</p>}
             <p className="basis">
               <span>
                 <mark>{s.words}</mark> {`${t.profile.typed}, ${t.profile.through(s.via)}`}
@@ -63,7 +67,24 @@ function Heading({ suggestion: s }: { suggestion: Suggestion }) {
   );
 }
 
-function Side({ title, entries }: { title: string; entries: Shown[] }) {
+/** The text with the agent's own words underlined, and named for whoever listens instead of looking. */
+function marked(text: string, own: string[], agent: string): ReactNode {
+  if (!own.length) return text;
+  const words = [...own].sort((a, b) => b.length - a.length).join("|"); // letters only, the server split them
+  const one = `(?<![\\p{L}])(?:${words})(?![\\p{L}])`;
+  return text.split(new RegExp(`(${one}(?:\\s+${one})*)`, "u")).map((part, i) =>
+    i % 2 ? (
+      <span key={`${i}-${part}`} className="own">
+        {part}
+        <span className="sr">{` (${agent})`}</span>
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+function Side({ title, entries, own = [], agent = "" }: { title: string; entries: Shown[]; own?: string[]; agent?: string }) {
   const locale = useLocale();
   if (!entries.length) return null;
   return (
@@ -72,7 +93,7 @@ function Side({ title, entries }: { title: string; entries: Shown[] }) {
       <ul className="stack-s">
         {entries.map((entry, i) => (
           <li key={`${i}-${entry.text}`}>
-            <span>{entry.text}</span>
+            <span>{marked(entry.text, own, agent)}</span>
             {entry.start || entry.end ? <span className="soft">{` ${period(entry.start, entry.end, locale)}`}</span> : null}
             {entry.lines.length > 0 && (
               <ul className="small">

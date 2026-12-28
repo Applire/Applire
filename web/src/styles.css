@@ -268,6 +268,7 @@ dialog::backdrop { background: rgb(8 14 54 / 0.6); }
 .suggestion { display: grid; gap: 1.1rem; padding: 1.4rem clamp(1.2rem, 3vw, 1.9rem); box-shadow: var(--lift); overflow-wrap: anywhere; }
 .compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 2.2rem; }
 .compare .small li { margin-top: 0.3rem; }
+.suggestion .own { text-decoration: underline dashed 2px; text-underline-offset: 0.28em; text-decoration-skip-ink: none; }
 .suggestion .basis { max-height: none; }
 
 /* --- Application --- */

@@ -395,6 +395,7 @@ class Suggestion(BaseModel):
     place: str = ""
     before: list[Shown] = []
     after: list[Shown] = []
+    own: list[str] = []  # words in `after` that are the agent's, neither known nor said
 
 
 class Person(BaseModel):

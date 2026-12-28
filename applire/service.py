@@ -227,13 +227,18 @@ class Applire:
         return replaced
 
     def decide(self, person_id: str, accepted: list[str], declined: list[str]) -> bool:
-        """What the person says to suggestions they have seen, each by its id. False: some were void."""
+        """What the person says to suggestions they have seen, each by its id. False: some were left."""
         with self.editing_person(person_id) as person:
             sources: dict[tuple[str, str], str] = {}
             missed = False
             for chosen, taken in [(i, True) for i in accepted] + [(i, False) for i in declined]:
                 # Asked again each time: the one before may have changed what this one is about.
                 one = next((s for s in suggest.waiting(person) if s.id == chosen), None)
+                if one and one.own and taken and len(accepted) > 1:
+                    missed = (
+                        True  # words that are not theirs are agreed to one by one, never in bulk
+                    )
+                    continue
                 person.suggestions = [s for s in person.suggestions if s.id != chosen]
                 if one is None:
                     missed = True

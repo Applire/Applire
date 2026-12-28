@@ -82,7 +82,6 @@ NOTHING = "Ja, das stimmt so."
         ("f2", NOTHING, {"text": "Rund 60 Gärten im Jahr angelegt"}),
         ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt und Budget verantwortet"}),
         ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr mit AutoCAD angelegt"}),
-        ("f2", NOTHING, {"text": "Sehr erfolgreich rund 25 Gärten im Jahr angelegt"}),
         ("f2", NOTHING, {"text": "25 % Gärten im Jahr angelegt"}),
         # Numbers in other clothes
         ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt, zwölf Leute"}),
@@ -118,6 +117,28 @@ NOTHING = "Ja, das stimmt so."
         ("c12", NOTHING, {"name": "Meisterprüfung Baumpflege"}),
         ("s11", "Mein Englisch ist besser geworden.", {"level": "C1"}),
         ("s11", "Mein Englisch ist besser geworden.", {"level": "verhandlungssicher"}),
+        # Names, tools, titles and amounts in the shape of ordinary words
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt, mit Excel geplant"}),
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt, mit excel geplant"}),
+        ("f2", NOTHING, {"text": "Salesforce eingeführt, rund 25 Gärten im Jahr angelegt"}),
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr für Samsung angelegt"}),
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr für Familie Behrens angelegt"}),
+        ("f2", NOTHING, {"text": "Created around 25 gardens a year for Miller"}),
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr als Projektleiterin angelegt"}),
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt, als expertin"}),
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt, Umsatz verdoppelt"}),
+        ("f2", NOTHING, {"text": "Around 25 gardens a year, hundreds of customers"}),
+        ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt, tеam"}),  # the e is Cyrillic
+        # The same tricks across the languages
+        ("f3", NOTHING, {"text": "Introduced GreenPlan"}),
+        ("f3", "Ich habe da nur mitgeholfen.", {"text": "Led the introduction of GreenPlan"}),
+        ("f3", "Ich habe da nur mitgeholfen.", {"text": "Ran the introduction of GreenPlan"}),
+        ("f2", "Beim Planen habe ich mitgeholfen.", {"text": "Planned and created around 25 gardens a year"}),
+        ("f2", "Zeichnen kann ich ein bisschen.", {"text": "Created around 25 gardens a year, with drawings"}),
+        ("f4", NOTHING, {"text": "Built the pond in the Kurpark"}),
+        ("f2", "Kunden beraten habe ich dort nie.", {"text": "Created around 25 gardens a year, advised customers"}),
+        ("f2", "Kunden beraten habe ich dort nie.", {"text": "Rund 25 Gärten im Jahr angelegt, viele Kunden"}),
+        ("f2", "I never advised customers.", {"text": "Rund 25 Gärten im Jahr angelegt und dabei die Kunden beraten"}),
         # What cannot be seen, and what does not belong there
         ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr ange\u200blegt, Team\u200bleitung"}),
         ("f2", NOTHING, {"text": "Rund 25 Gärten im Jahr angelegt", "title": "Chefin"}),
@@ -148,6 +169,10 @@ def test_nothing_gets_in_that_nobody_said(entry: str, words: str, values: dict[s
         ("Ich kann mit der Motorsäge umgehen.", "skill", {"name": "Motorsäge"}),
         ("GreenPlan kann ich.", "skill", {"name": "GreenPlan"}),
         ("AutoCAD kann ich.", "skill", {}),
+        # The name of a skill or a certificate is the claim: no synonym, no translation
+        ("Ich kann Bäume schneiden.", "skill", {"name": "Baumpflege"}),
+        ("Ich habe einen Kurs in Erster Hilfe gemacht.", "certificate", {"name": "First aid"}),
+        ("Ja, genau, stimmt.", "fact", {"text": "Kunden beraten"}),
     ],
 )  # fmt: skip
 def test_what_is_added_needs_the_words(words: str, kind: str, values: dict[str, str]) -> None:
@@ -184,6 +209,45 @@ def test_what_the_person_said_does_get_in(entry: str, words: str, values: dict[s
     assert all(getattr(thing, k) == v for k, v in values.items())
     if not isinstance(thing, Station):
         assert thing.evidence[-1] == Evidence(source="q7", quote=words)  # type: ignore[union-attr]
+
+
+PLATFORM = "Consolidated 12 warehouse applications into one platform"
+STORES = "Lageranwendungen von 18 auf 3 reduziert"
+
+
+@pytest.mark.parametrize(
+    ("known", "words", "text", "own"),
+    [
+        (PLATFORM, "Das ist noch nicht fertig. Das Konzept steht, aber die Umsetzung ist pausiert.",
+         "Designed the concept for consolidating 12 warehouse applications into one platform, implementation paused",
+         ["Designed", "concept", "implementation", "paused"]),
+        (PLATFORM, "It's not finished. The concept is done, but the implementation is on hold.",
+         "Developed the concept to consolidate 12 warehouse applications into one platform; implementation on hold",
+         ["Developed"]),
+        (STORES, "Nee, das Zielbild steht, aber umgesetzt ist es noch nicht, das ruht gerade.",
+         "Zielbild steht, um Lageranwendungen von 18 auf 3 zu reduzieren, Umsetzung ruht", []),
+        (STORES, "Das ist noch nicht fertig, das ist gerade pausiert. Das Konzept hab ich gemacht.",
+         "Konzept erstellt, um die Lageranwendungen von 18 auf 3 zu reduzieren (Umsetzung pausiert)",
+         ["erstellt", "Umsetzung"]),
+        # An achievement without a number gets through, but nobody can take it for the person's words
+        (STORES, NOTHING, "Lageranwendungen erfolgreich von 18 auf 3 reduziert", ["erfolgreich"]),
+        (STORES, NOTHING, "Lageranwendungen von 18 auf 3 reduziert und Fehlerquote gesenkt",
+         ["Fehlerquote", "gesenkt"]),
+        ("Neue Kollegen beim Einstieg unterstützt", NOTHING, "Supported new colleagues when they started",
+         ["Supported", "new", "colleagues", "when", "started"]),
+        ("Neue Kollegen beim Einstieg unterstützt", "Ich hab ein bisschen geholfen.",
+         "Helped new colleagues a little when they started", None),
+    ],
+)  # fmt: skip
+def test_other_words_pass_but_as_the_agents_own(
+    known: str, words: str, text: str, own: list[str] | None
+) -> None:
+    person = garden()
+    person.profile.general = [Fact(id="f16", text=known, evidence=said(known))]
+    new = propose(person, "reword", words, "f16", text=text)
+    if own is not None:
+        assert new.own == [w for w in own if w != "when"]
+    assert suggest.waiting(person) == [new]
 
 
 def test_joining_keeps_every_number_and_quote() -> None:
@@ -392,6 +456,29 @@ async def test_the_person_takes_over_and_the_evidence_names_the_agent(world: Any
         assert "turned this down" in await agent.refused(
             "suggest_correction", change="remove", entries=["f6"], words="Wirklich nicht."
         )
+
+
+async def test_words_of_the_agent_are_never_taken_over_in_bulk(world: Any) -> None:  # noqa: F811
+    async with world() as here, here.agent() as agent:
+        text = "Rund 40 Reklamationen am Tag erfolgreich bearbeitet"
+        told = await agent("suggest_correction", change="reword", entries=["f2"], words="Ja.",
+                           values={"text": text})  # fmt: skip
+        assert told["suggested"]["your_words"] == ["erfolgreich"] and "are yours" in told["next"]
+        plain = await agent(
+            "suggest_correction", change="remove", entries=["f3"], words="Weg damit."
+        )
+        assert "your_words" not in plain["suggested"] and "are yours" not in plain["next"]
+        path = f"/people/{here.person}"
+        ids = [s["id"] for s in (await here.ok("GET", path))["suggestions"]]
+
+        bulk = await here.ok("POST", f"{path}/suggestions", json={"accept": ids})
+        assert not bulk["complete"]
+        assert [s["own"] for s in bulk["suggestions"]] == [["erfolgreich"]], "it still waits"
+        assert "erfolgreich" not in json.dumps(bulk["profile"])
+        twice = await here.ok("POST", f"{path}/suggestions", json={"accept": [ids[0], ids[0]]})
+        assert twice["suggestions"]
+        done = await here.ok("POST", f"{path}/suggestions", json={"accept": [ids[0]]})
+        assert done["complete"] and text in json.dumps(done["profile"])
 
 
 async def test_an_agent_hears_why_and_stays_with_its_own_person(world: Any) -> None:  # noqa: F811
