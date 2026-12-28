@@ -5,6 +5,7 @@ import { Link, Redirect, Route, Switch, useLocation } from "wouter";
 import { api, type PersonCard, Problem, type State } from "./api";
 import { browserLocale, Language, type Locale, useWords, words } from "./i18n";
 import { ApplicationPage } from "./pages/Application";
+import { Feedback } from "./pages/Feedback";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { Face, People } from "./pages/People";
@@ -67,6 +68,7 @@ export function App() {
 
 function Inside({ state, refresh, onQuit }: { state: State; refresh: () => Promise<void>; onQuit: () => void }) {
   const [toast, setToast] = useState<Toast>(null);
+  const [writing, setWriting] = useState<{ about?: PersonCard } | null>(null);
   const timer = useRef(0);
   const explain = useExplain();
 
@@ -87,11 +89,13 @@ function Inside({ state, refresh, onQuit }: { state: State; refresh: () => Promi
     [say, explain],
   );
   const quit = useCallback(() => void attempt(() => api.post("/quit").then(onQuit)), [attempt, onQuit]);
-  const shared = useMemo(() => ({ state, refresh, say, attempt, quit }), [state, refresh, say, attempt, quit]);
+  const feedback = useCallback((about?: PersonCard) => setWriting({ about }), []);
+  const shared = useMemo(() => ({ state, refresh, say, attempt, quit, feedback }), [state, refresh, say, attempt, quit, feedback]);
 
   return (
     <SharedContext value={shared}>
       <Pages />
+      {writing && <Feedback person={writing.about} onClose={() => setWriting(null)} />}
       {toast && (
         <div className={`toast deep-ink ${document.querySelector(".dock") ? "high" : ""}`} role="status">
           <span>{toast.text}</span>

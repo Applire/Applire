@@ -7,6 +7,7 @@ Nothing here is ever sent anywhere. The person makes the file, looks into it and
 
 from __future__ import annotations
 
+import io
 import json
 import platform
 import re
@@ -20,10 +21,10 @@ from .models import Contact, now
 from .store import Store
 
 READ_ME = """\
-This file was made with `applire report` to find out what went wrong.
+Applire made this file to help find out what went wrong. It has not been sent to anyone.
 
 It holds your career, the job ads, your documents with their earlier versions, what you asked
-for and what the model answered. Your name, street, phone number, mail address, birthday and
+for and what the model answered. Your name, address, phone number, mail address, birthday and
 links are replaced, and keys and passwords are not in here. Employers, schools, other people's
 names and everything else you wrote are.
 
@@ -38,18 +39,36 @@ def write_report(config: Config, folder: Path) -> str:
         return f"There is nothing to report: no data in {config.data_dir}."
     store = Store(path)
     try:
-        files = _contents(config, store)
+        content = report(config, store)
     finally:
         store.close()
-    target = folder / f"applire-report-{re.sub(r'[^0-9]', '-', now()[:16])}.zip"
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as bundle:
-        for name, content in files.items():
-            bundle.writestr(name, content)
+    target = folder / file_name()
+    target.write_bytes(content)
     target.chmod(0o600)
     return f"{target}\nLook into it before you pass it on. READ-ME.txt says what it holds."
 
 
-def _contents(config: Config, store: Store) -> dict[str, str]:
+def file_name() -> str:
+    return f"applire-report-{re.sub(r'[^0-9]', '-', now()[:16])}.zip"
+
+
+def system() -> str:
+    """What to know about the computer when something looks wrong on it, and no more."""
+    name = "macOS" if platform.system() == "Darwin" else platform.system()
+    version = platform.mac_ver()[0] if name == "macOS" else platform.release().split("-")[0]
+    return f"{name} {version} ({platform.machine()})"
+
+
+def report(config: Config, store: Store, only: str = "") -> bytes:
+    """`only` one person: whoever asks for help with their own should not hand out the others."""
+    content = io.BytesIO()
+    with zipfile.ZipFile(content, "w", zipfile.ZIP_DEFLATED) as bundle:
+        for name, text in _contents(config, store, only).items():
+            bundle.writestr(name, text)
+    return content.getvalue()
+
+
+def _contents(config: Config, store: Store, only: str) -> dict[str, str]:
     chosen = store.setting("llm") or {}
     about = {
         "applire": __version__,
@@ -60,7 +79,8 @@ def _contents(config: Config, store: Store) -> dict[str, str]:
         "usage": store.usage(),
     }
     files = {"READ-ME.txt": READ_ME, "about.json": _json(about)}
-    for number, person in enumerate(store.people(), 1):
+    people = [p for p in store.people() if not only or p.id == only]
+    for number, person in enumerate(people, 1):
         contact = person.profile.contact
         journal = store.journal(person.id)
         folder = f"person-{number}"
@@ -110,6 +130,10 @@ def hide(text: str, contact: Contact, *names: str) -> str:
         (contact.street, "[street]"),
         (contact.birth_place, "[birthplace]"),
     ]
+    if re.search(
+        r"\d", contact.city
+    ):  # with a postcode it is an address, without one a place to work
+        secrets.append((contact.city, "[city]"))
     for name in (contact.name, *names):
         secrets.append((name, "[name]"))
         secrets += [(part, "[name]") for part in re.split(r"[\s-]+", name) if len(part) > 2]

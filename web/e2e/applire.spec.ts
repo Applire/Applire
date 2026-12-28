@@ -294,6 +294,29 @@ test("mistakes in the profile are put right by hand @phone", async ({ page }) =>
   await expect(page.locator(".station")).toContainText("Kasse und Beratung");
 });
 
+test("feedback is a mail of one's own, and the report comes only if wanted @phone", async ({ page }) => {
+  await page.goto("/new");
+  await page.locator("input[type=file]").setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });
+  await page.getByRole("link", { name: "Weiter zur Stelle" }).click();
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Feedback" }).click();
+
+  const mail = page.getByRole("link", { name: "Mail öffnen" });
+  const address = decodeURIComponent((await mail.getAttribute("href")) ?? "");
+  expect(address).toMatch(/^mailto:kontakt@applire\.de\?subject=Applire \d/);
+  expect(address).toContain("scripted"); // the model, and nothing about the person
+  expect(address).not.toContain("Brandt");
+  await expect(page.getByRole("checkbox")).not.toBeChecked();
+  await noSideScroll(page);
+
+  await page.getByRole("checkbox").check();
+  const download = page.waitForEvent("download");
+  await mail.click();
+  expect((await download).suggestedFilename()).toMatch(/^applire-report-[\d-]+\.zip$/);
+  await page.getByRole("button", { name: "Schließen" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("the app can be quit from its page", async ({ page }) => {
   await page.goto("/settings");
   await page.getByRole("button", { name: "Menü" }).click();

@@ -284,13 +284,34 @@ def test_the_report_tells_what_happened_but_not_to_whom(
     assert json.loads(files["person-1/application-1.json"])["cv"]
 
 
+def test_a_report_about_one_person_leaves_the_others_out(client: Client) -> None:
+    mine, other = client.with_profile(), client.with_profile()
+    client.ok("PATCH", f"/people/{other}/contact", json={"name": "Ottokar Fremd"})
+    client.ok("POST", f"/people/{other}/facts", json={"station": "", "text": "Imkerei Wabenglück"})
+    client.ok("POST", f"/people/{mine}/facts", json={"station": "", "text": "Chor Morgenrot"})
+    response = client.get(f"/api/people/{mine}/report")
+    assert "applire-report-" in response.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as bundle:
+        names = bundle.namelist()
+        everything = "".join(bundle.read(n).decode() for n in names)
+    assert "Morgenrot" in everything
+    assert "Wabenglück" not in everything and "Fremd" not in everything
+    assert not any(n.startswith("person-2") for n in names)
+    assert client.get("/api/people/nobody/report").status_code == 404
+
+
 def test_birthdays_and_files_named_after_people_are_hidden(desk: Desk) -> None:
     contact = desk.record.contact.model_copy(
-        update={"name": "Anna-Lena Groß", "birth_date": "1985-03-09", "street": "Am Ring 5"}
+        update={
+            "name": "Anna-Lena Groß",
+            "birth_date": "1985-03-09",
+            "street": "Am Ring 5",
+            "city": "50667 Köln",
+        }
     )
-    text = "CV_Anna-Lena_Groß.pdf, geb. 9.3.1985 (09.03.1985, 9. März 1985), Am Ring 5, Großkunden, Annahme"
+    text = "CV_Anna-Lena_Groß.pdf, geb. 9.3.1985 (09.03.1985, 9. März 1985), Am Ring 5, 50667 Köln, Messe Köln, Großkunden, Annahme"
     assert hide(text, contact) == (
-        "CV_[name].pdf, geb. [birthday] ([birthday], [birthday]), [street], Großkunden, Annahme"
+        "CV_[name].pdf, geb. [birthday] ([birthday], [birthday]), [street], [city], Messe Köln, Großkunden, Annahme"
     )
 
 

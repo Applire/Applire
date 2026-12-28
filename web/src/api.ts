@@ -32,6 +32,7 @@ export interface State {
   providers: Provider[];
   people: PersonCard[];
   usage: { calls: number; cost: number | null };
+  system: string;
 }
 
 export interface Evidence {
@@ -268,7 +269,7 @@ export class Problem extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function answered(method: string, path: string, body?: unknown): Promise<Response> {
   const form = body instanceof FormData;
   let response: Response;
   try {
@@ -280,12 +281,24 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   } catch {
     throw new Problem("offline");
   }
-  const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
     if (response.status === 401 && data.error === "sign_in") window.location.reload();
     throw new Problem(data.error ?? "internal", data.detail ?? "");
   }
-  return data as T;
+  return response;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await answered(method, path, body);
+  return (await response.json().catch(() => ({}))) as T;
+}
+
+/** A download that can fail with an explanation, which a plain link cannot. */
+async function file(path: string): Promise<{ name: string; content: Blob }> {
+  const response = await answered("GET", path);
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "applire";
+  return { name, content: await response.blob() };
 }
 
 export const api = {
@@ -294,6 +307,7 @@ export const api = {
   put: <T>(path: string, body: unknown) => call<T>("PUT", path, body),
   patch: <T>(path: string, body: unknown) => call<T>("PATCH", path, body),
   delete: <T>(path: string) => call<T>("DELETE", path),
+  file,
 };
 
 export function upload(files: Iterable<File>, field = "file"): FormData {
