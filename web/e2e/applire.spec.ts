@@ -164,6 +164,13 @@ test("an agent takes notes, and only the person can confirm them", async ({ page
   await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
 });
 
+test("the app can be quit from its page", async ({ page }) => {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Applire beenden" }).click();
+  await expect(page.getByText("Applire ist beendet. Du kannst diese Seite schließen.")).toBeVisible();
+});
+
 test("an unreachable Applire says so and comes back by itself", async ({ page }) => {
   await page.goto("/new");
   await page.locator("input[type=file]").setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });

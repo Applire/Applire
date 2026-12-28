@@ -21,6 +21,8 @@ interface Shared {
   say: (text: string, action?: { label: string; run: () => void }) => void;
   /** Run something the person asked for and explain it if it fails. */
   attempt: <T>(work: () => Promise<T>) => Promise<T | undefined>;
+  /** End the program itself. Only the desktop app can. */
+  quit: () => void;
 }
 
 export const SharedContext = createContext<Shared | null>(null);

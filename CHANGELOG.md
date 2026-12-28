@@ -19,6 +19,7 @@ Applire starts over. Same purpose, new program: nothing of 0.48 is left in the c
 - **Every line has its evidence.** CVs, letters and skills cite what they rest on, down to the sentence in your own file. What has no evidence does not reach the paper.
 - **One question at a time** instead of scores, gap lists and warnings. Answers are kept for every later application.
 - **One program instead of several services.** `applire` starts everything, on a laptop or a server.
+- **An app for Mac and Windows.** Download, double click, done: no terminal, no Python. It is not signed yet, the [README](README.md#as-an-app-for-mac-and-windows) says how to open it.
 - **Documents in the company's colours**, four templates for CV and letter, PDF, Word and plain text, checked by reading the finished PDF back.
 - **Say what should be different.** A wish changes the page, or you hear why it did not. What you mention about yourself is kept for the next application.
 - **`applire report`** puts what happened into a file when something goes wrong, without your name and contact details.

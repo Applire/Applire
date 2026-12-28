@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .venv
 dist/
+/build/
 node_modules/
 /applire/static/
 /data/

@@ -22,6 +22,8 @@ claude mcp add --transport http applire http://localhost:8484/mcp --header "Auth
 }
 ```
 
+With the app for Mac or Windows, the command is the program inside it: `/Applications/Applire.app/Contents/MacOS/Applire`, or on Windows `%LOCALAPPDATA%\Programs\Applire\Applire.exe`, written out in full.
+
 If Applire runs elsewhere, add `"APPLIRE_URL": "https://jobs.example.org"`. Services that insist on OAuth instead of a key in a header cannot connect yet.
 
 ## The tools

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -141,7 +141,13 @@ def card_view(app: Application) -> dict[str, Any]:
     }
 
 
-def create_app(config: Config | None = None, store: Store | None = None) -> FastAPI:
+def create_app(
+    config: Config | None = None,
+    store: Store | None = None,
+    leave: Callable[[], None] | None = None,
+) -> FastAPI:
+    """`leave` ends the program. Only the desktop app has it: elsewhere, whoever started Applire
+    has a terminal or a server to stop it with."""
     config = config or Config.from_env()
     store = store or Store(config.data_dir / "applire.db")
     applire = Applire(store, config)
@@ -203,6 +209,8 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
             view |= {
                 "configured": applire.configured,
                 "fixed": bool(config.provider),
+                "app": leave is not None,
+                "home": "" if config.password else str(config.data_dir.absolute()),
                 "llm": {k: chosen.get(k, "") for k in ("provider", "model", "base_url")},
                 "providers": [
                     {"id": p.id, "name": p.name, "needs_key": p.needs_key, "region": p.region}
@@ -228,6 +236,13 @@ def create_app(config: Config | None = None, store: Store | None = None) -> Fast
     @app.put("/api/settings")
     def settings(body: Settings) -> dict[str, bool]:
         store.set_setting("ui", body.ui)
+        return {"ok": True}
+
+    @app.post("/api/quit")
+    def leave_now() -> dict[str, bool]:
+        if leave is None:
+            raise NotFound("quit")
+        leave()
         return {"ok": True}
 
     def with_key(body: ModelChoice) -> ModelChoice:

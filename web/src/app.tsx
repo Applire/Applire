@@ -18,6 +18,7 @@ type Toast = { text: string; action?: { label: string; run: () => void } } | nul
 export function App() {
   const [state, setState] = useState<State | null>(null);
   const [failed, setFailed] = useState("");
+  const [closed, setClosed] = useState(false);
   const locale: Locale = state?.ui || browserLocale();
 
   const refresh = useCallback(async () => {
@@ -38,8 +39,15 @@ export function App() {
     document.documentElement.lang = locale;
   }, [locale]);
 
+  const t = words[locale];
+  if (closed) {
+    return (
+      <main className="page narrow" role="status">
+        <p>{t.app.closed}</p>
+      </main>
+    );
+  }
   if (failed) {
-    const t = words[locale];
     return (
       <main className="page narrow stack">
         <p>{t.errors[failed] ?? t.errors.internal}</p>
@@ -53,11 +61,11 @@ export function App() {
   }
   if (!state) return null;
   return (
-    <Language value={locale}>{state.inside ? <Inside state={state} refresh={refresh} /> : <Login />}</Language>
+    <Language value={locale}>{state.inside ? <Inside state={state} refresh={refresh} onQuit={() => setClosed(true)} /> : <Login />}</Language>
   );
 }
 
-function Inside({ state, refresh }: { state: State; refresh: () => Promise<void> }) {
+function Inside({ state, refresh, onQuit }: { state: State; refresh: () => Promise<void>; onQuit: () => void }) {
   const [toast, setToast] = useState<Toast>(null);
   const timer = useRef(0);
   const explain = useExplain();
@@ -78,7 +86,8 @@ function Inside({ state, refresh }: { state: State; refresh: () => Promise<void>
     },
     [say, explain],
   );
-  const shared = useMemo(() => ({ state, refresh, say, attempt }), [state, refresh, say, attempt]);
+  const quit = useCallback(() => void attempt(() => api.post("/quit").then(onQuit)), [attempt, onQuit]);
+  const shared = useMemo(() => ({ state, refresh, say, attempt, quit }), [state, refresh, say, attempt, quit]);
 
   return (
     <SharedContext value={shared}>

@@ -10,7 +10,7 @@ import { Logo } from "../ui/icons";
 /** The very first screen: choose who writes, or look around first. */
 export function Setup() {
   const t = useWords();
-  const { refresh, attempt } = useShared();
+  const { state, refresh, attempt, quit } = useShared();
   const [, go] = useLocation();
   return (
     <main className="page narrow stack" style={{ gap: "1.6rem" }}>
@@ -30,6 +30,13 @@ export function Setup() {
           if (demo) go(`/a/${demo.application}`);
         }}
       />
+      {state.app && (
+        <footer className="small soft">
+          <button type="button" className="link" onClick={quit}>
+            {t.app.quit}
+          </button>
+        </footer>
+      )}
     </main>
   );
 }

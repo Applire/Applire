@@ -17,6 +17,8 @@ export const de = {
     again: "Noch einmal",
     back: "Zurück",
     menu: "Menü",
+    quit: "Applire beenden",
+    closed: "Applire ist beendet. Du kannst diese Seite schließen.",
   },
   login: { title: "Willkommen zurück", password: "Passwort", go: "Anmelden" },
   setup: {
