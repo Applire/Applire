@@ -4,25 +4,39 @@ Applire has an MCP endpoint at `/mcp`. An agent that connects there works for on
 
 ## Connecting
 
-In Applire: Profile, Agents, "Connect an agent". Give it a name; its notes will carry it. Applire shows a configuration with the address and the key, once. Most agents accept it as it is.
+In Applire: Profile, Agents, "Connect an agent". Give it a name; its notes will carry it. Then choose which agent it is, and Applire shows what to paste there. The key is shown once.
 
-**Claude Code:**
+**Claude Code and others that take an address:**
 
 ```bash
 claude mcp add --transport http applire http://localhost:8484/mcp --header "Authorization: Bearer applire_…"
 ```
 
-**Agents that can only start programs**, such as Claude Desktop with a local server, use the `applire` command as a bridge. Applire itself has to be running.
+**Claude Desktop, and other agents that start a program,** take a `command` instead of an address. The program is Applire itself, as a bridge: it passes messages on and opens neither a second Applire nor a browser. Applire has to be running.
 
 ```json
 {
   "mcpServers": {
-    "applire": { "command": "applire", "args": ["mcp"], "env": { "APPLIRE_KEY": "applire_…" } }
+    "applire": {
+      "command": "/Applications/Applire.app/Contents/MacOS/Applire",
+      "args": ["mcp"],
+      "env": { "APPLIRE_URL": "http://localhost:8484", "APPLIRE_KEY": "applire_…" }
+    }
   }
 }
 ```
 
-If Applire runs elsewhere, add `"APPLIRE_URL": "https://jobs.example.org"`. Services that insist on OAuth instead of a key in a header cannot connect yet.
+In Claude Desktop: Settings, Developer, "Edit Config". If the file already has `mcpServers`, add only the `applire` part to it. Then quit Claude Desktop and open it again.
+
+The `command` is the full path, because these agents often do not find programs by name. Applire fills in its own. **If Applire runs in Docker or on another computer,** that path would not exist where the agent is, so Applire leaves it to you. Install Applire on the agent's computer as well, the app or the package, and enter its path:
+
+| | |
+| --- | --- |
+| App on a Mac | `/Applications/Applire.app/Contents/MacOS/Applire` |
+| App on Windows | `C:\\Users\\you\\AppData\\Local\\Programs\\Applire\\Applire.exe`, with double backslashes in the file |
+| Package | what `which applire` says, or on Windows `where applire` |
+
+`APPLIRE_URL` is the address of the Applire that has your data. Services that insist on OAuth instead of a key in a header cannot connect yet.
 
 ## The tools
 

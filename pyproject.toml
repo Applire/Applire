@@ -36,6 +36,7 @@ Source = "https://github.com/Applire/Applire"
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=1", "ruff>=0.14", "pyright>=1.1"]
+desktop = ["pyinstaller>=6.16"]
 
 [tool.hatch.version]
 path = "applire/__init__.py"

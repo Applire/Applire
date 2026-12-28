@@ -23,7 +23,7 @@ export function Face({ person }: { person: PersonCard }) {
 /** Where to go from anywhere: the profile, somebody else, the settings. */
 export function People({ person }: { person?: PersonCard }) {
   const t = useWords();
-  const { state } = useShared();
+  const { state, quit } = useShared();
   return (
     <>
       {person && !person.empty && <Link href={`/p/${person.id}/profile`}>{t.app.profile}</Link>}
@@ -38,6 +38,11 @@ export function People({ person }: { person?: PersonCard }) {
       {state.people.length > 0 && <Link href="/new">{t.app.newPerson}</Link>}
       <hr />
       <Link href="/settings">{t.app.settings}</Link>
+      {state.app && (
+        <button type="button" onClick={quit}>
+          {t.app.quit}
+        </button>
+      )}
     </>
   );
 }

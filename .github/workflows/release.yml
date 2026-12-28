@@ -60,3 +60,17 @@ jobs:
           sed "s#^    build: \.\$#    image: $IMAGE:${TAG#v}#" docker-compose.yml > dist/docker-compose.yml
           grep -q "image: $IMAGE:${TAG#v}" dist/docker-compose.yml
           gh release upload "$TAG" dist/*.whl dist/docker-compose.yml --clobber
+
+  # On their own, so that a runner that is out of order does not hold up the image.
+  apps:
+    uses: ./.github/workflows/desktop.yml
+    permissions:
+      contents: read
+
+  attach-apps:
+    needs: apps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: dist, pattern: "Applire-*", merge-multiple: true }
+      - run: gh release upload "$TAG" dist/Applire-* --clobber --repo "$GITHUB_REPOSITORY"

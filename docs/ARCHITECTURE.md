@@ -15,7 +15,9 @@ applire/
   prompts/     what the model is told            service.py  the use cases
   api.py       HTTP, thin                        store.py    SQLite, thin
   agent.py     the same for agents (MCP)         access.py   who may ask
+  cli.py       started from a terminal           desktop.py  started with a double click
 web/           the interface
+desktop/       makes the app for Mac and Windows, and tries it out
 bench/         measures whether the documents are any good
 ```
 
@@ -59,6 +61,12 @@ The model streams. `on_partial` turns half a reply into half a document, which i
 ## Work that takes longer than a click
 
 `tasks.py` runs it in the background and tells its progress over server-sent events. Tasks live in memory. If the process stops, what was half done is offered again at the next start; what the person entered was saved before the work began.
+
+## A double click
+
+The app is the same program with Python packed in by PyInstaller, as a folder, because a single file would unpack itself at every start. A double click runs `desktop.py` for a moment: it looks for an Applire with this person's data on the port, starts the server as a process of its own if there is none, opens the browser and ends. So every double click does the same thing, on a Mac too, where the system would otherwise only bring a running program to the front. Because the server has no window, the page has a way to quit it (`/api/quit`, which exists only in the app). If the server does not come up, its last words are shown in a message. After that it writes no log: errors can quote a career.
+
+`desktop/try_it.py` installs the finished package on a clean Mac and Windows for every pull request and uses it like a person: start, PDF, second double click, quit, update, delete.
 
 ## Deliberately not here
 

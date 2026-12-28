@@ -38,4 +38,5 @@ script.replies["revise"] = lambda call: {
 }
 service.connect = lambda *_: script  # type: ignore[assignment]
 config = Config(Path(tempfile.mkdtemp()), provider="custom", model="scripted")
-uvicorn.run(create_app(config), port=int(sys.argv[1]), log_level="warning")
+app = create_app(config, leave=lambda: None)  # as in the desktop app, but it stays
+uvicorn.run(app, port=int(sys.argv[1]), log_level="warning")

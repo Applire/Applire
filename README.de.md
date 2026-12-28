@@ -20,6 +20,22 @@ Applire ist noch eine Beta. Es gibt Version 0.48 und älter weiterhin auf dem Br
 
 ## Loslegen
 
+### Als App für Mac und Windows
+
+Lade unter [Releases](https://github.com/Applire/Applire/releases) bei „Assets“ die Datei für deinen Rechner herunter.
+
+- **Mac:** `Mac-Apple-Silicon` passt ab dem M1 (ab macOS 13), `Mac-Intel` für ältere (ab macOS 15). Öffne die Datei und zieh Applire in den Ordner „Programme“.
+- **Windows:** Öffne die Datei und folge der Installation.
+
+**Beim ersten Mal zögert dein System.** Applire hat noch kein bezahltes Zertifikat von Apple oder Microsoft, deshalb kennen sie den Absender nicht. Mach nur weiter, wenn die Datei von der Seite oben stammt.
+
+- **Mac:** Öffne Applire und schließ die Meldung. Geh dann in die Systemeinstellungen zu „Datenschutz & Sicherheit“, scroll nach unten und wähl „Dennoch öffnen“.
+- **Windows:** Wähl „Weitere Informationen“, dann „Trotzdem ausführen“.
+
+Applire öffnet sich im Browser. Es läuft weiter, wenn du die Seite schließt, und ein erneutes Öffnen der App bringt dich zurück. Beenden kannst du es im Menü oben rechts. Deine Daten liegen nicht in der App: Wenn du sie aktualisierst oder löschst, bleiben sie, wo sie sind (`~/.local/share/applire` auf dem Mac, `%LOCALAPPDATA%\applire` unter Windows). Beende Applire auf dem Mac, bevor du es ersetzt.
+
+### Mit einem Terminal
+
 Lade dieses Repository herunter und öffne darin ein Terminal.
 
 **Mit Docker:**

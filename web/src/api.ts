@@ -27,6 +27,7 @@ export interface State {
   inside: boolean;
   configured: boolean;
   fixed: boolean;
+  app: boolean;
   llm: { provider: string; model: string; base_url: string };
   providers: Provider[];
   people: PersonCard[];

@@ -24,6 +24,12 @@ uv run applire
 
 While you work on the interface, `npm run dev` in `web/` serves it with live reload and passes API calls on to a running `applire`.
 
+The app for Mac and Windows, built on the system it is for (the workflow `desktop` does the same and wraps it up):
+
+```bash
+uv sync --group desktop && uv run python desktop/licences.py build/licences && uv run pyinstaller --noconfirm desktop/applire.spec
+```
+
 ## Before you open a pull request
 
 ```bash

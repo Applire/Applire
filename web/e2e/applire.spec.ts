@@ -137,7 +137,12 @@ test("an agent takes notes, and only the person can confirm them", async ({ page
   await page.getByRole("button", { name: "Agent verbinden" }).click();
   await page.getByLabel("Wie heißt er?").fill("kAIle");
   await page.getByRole("button", { name: "Agent verbinden" }).click();
-  const setup = JSON.parse((await page.locator("pre").textContent()) ?? "").mcpServers.applire;
+  const shown = async () => JSON.parse((await page.locator("pre").textContent()) ?? "").mcpServers.applire;
+  const setup = await shown();
+  await page.getByRole("button", { name: "Claude Desktop" }).click();
+  const program = await shown();
+  expect(program.command).toMatch(/[\\/]applire(\.exe)?$/);
+  expect(program.env).toEqual({ APPLIRE_URL: new URL(setup.url).origin, APPLIRE_KEY: setup.headers.Authorization.slice(7) });
 
   const agent = async (tool: string, args: object) => {
     const answer = await request.post(setup.url, {
@@ -162,6 +167,13 @@ test("an agent takes notes, and only the person can confirm them", async ({ page
   await page.getByRole("button", { name: "Stimmt so" }).click();
   await expect(page.getByText("Du hast die Teamleitung vertreten.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
+});
+
+test("the app can be quit from its page", async ({ page }) => {
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Applire beenden" }).click();
+  await expect(page.getByText("Applire ist beendet. Du kannst diese Seite schließen.")).toBeVisible();
 });
 
 test("an unreachable Applire says so and comes back by itself", async ({ page }) => {

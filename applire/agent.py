@@ -12,9 +12,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import functools
+import sys
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from datetime import date
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import httpx2
@@ -470,6 +472,18 @@ class Desk:
         self._mine(self._agent(ctx), application)
         app = self._applire.set_status(application, {"interview": "talk"}.get(status, status))
         return {"application": app.id, "status": status, "sent": app.sent[:10]}
+
+
+def program() -> str:
+    """Where agents on this computer find the bridge. In full: they often have no search path."""
+    if getattr(sys, "frozen", False):
+        # An app opened straight from the download runs from a place that is gone the next time.
+        if sys.executable.startswith(("/Volumes/", "/private/var/", "/var/")):
+            return "/Applications/Applire.app/Contents/MacOS/Applire"
+        return sys.executable
+    name = "applire.exe" if sys.platform == "win32" else "applire"
+    beside = Path(sys.executable).with_name(name)
+    return str(beside) if beside.exists() else name
 
 
 async def bridge(url: str, key: str) -> None:

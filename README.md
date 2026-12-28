@@ -20,6 +20,22 @@ Applire is still a beta. Version 0.48 and older remain available on the branch [
 
 ## Getting started
 
+### As an app, for Mac and Windows
+
+Download the file for your computer from the [releases](https://github.com/Applire/Applire/releases), under "Assets".
+
+- **Mac:** `Mac-Apple-Silicon` is for M1 and newer (from macOS 13), `Mac-Intel` for older ones (from macOS 15). Open the file and drag Applire into Applications.
+- **Windows:** Open the file and follow the installer.
+
+**The first time, your system will hesitate.** Applire does not carry a paid certificate from Apple or Microsoft yet, so they do not know who made it. Only go on if the file comes from the page above.
+
+- **Mac:** Open Applire and dismiss the message. Then go to System Settings, Privacy & Security, scroll down and choose "Open Anyway".
+- **Windows:** Choose "More info", then "Run anyway".
+
+Applire opens in your browser. It keeps running when you close the page, and opening the app again takes you back. To quit, use the menu at the top right. Your data is not in the app: updating or deleting it leaves your data where it is (`~/.local/share/applire` on a Mac, `%LOCALAPPDATA%\applire` on Windows). Quit Applire before you replace it on a Mac.
+
+### With a terminal
+
 Download this repository and open a terminal in it.
 
 **With Docker:**
