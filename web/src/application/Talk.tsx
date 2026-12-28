@@ -149,7 +149,7 @@ function Failed({ app, setApp }: { app: Application; setApp: (app: Application) 
       {!app.job.title && (
         <label className="field">
           <span>{page ? reason : t.errors.no_ad}</span>
-          <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="input" style={{ minHeight: "14rem" }} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
       )}
       <div>
