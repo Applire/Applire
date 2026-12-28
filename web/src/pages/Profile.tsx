@@ -181,17 +181,25 @@ function Agents({ person, reload }: { person: Person; reload: () => Promise<void
   const locale = useLocale();
   const { attempt } = useShared();
   const [name, setName] = useState<string | null>(null);
-  const [setup, setSetup] = useState("");
+  const [made, setMade] = useState<{ key: string; program: string } | null>(null);
+  const [desktop, setDesktop] = useState(false);
   const [copied, setCopied] = useState(false);
   const connect = () =>
     attempt(async () => {
-      const { key } = await api.post<{ key: string }>(`/people/${person.id}/agents`, { name });
-      const applire = { type: "http", url: `${window.location.origin}/mcp`, headers: { Authorization: `Bearer ${key}` } };
-      setSetup(JSON.stringify({ mcpServers: { applire } }, null, 2));
+      setMade(await api.post<{ key: string; program: string }>(`/people/${person.id}/agents`, { name }));
       setCopied(false);
       setName(null);
       await reload();
     });
+  const { origin } = window.location;
+  const applire = desktop
+    ? { command: made?.program || "applire", args: ["mcp"], env: { APPLIRE_URL: origin, APPLIRE_KEY: made?.key } }
+    : { type: "http", url: `${origin}/mcp`, headers: { Authorization: `Bearer ${made?.key}` } };
+  const setup = JSON.stringify({ mcpServers: { applire } }, null, 2);
+  const choose = (way: boolean) => {
+    setDesktop(way);
+    setCopied(false);
+  };
   return (
     <section className="stack-s">
       <h3>{t.profile.agents}</h3>
@@ -203,16 +211,25 @@ function Agents({ person, reload }: { person: Person; reload: () => Promise<void
               <span>
                 {agent.name} {agent.used && <span className="soft">{t.profile.agentUsed(dayMonth(agent.used, locale))}</span>}
               </span>
-              <button type="button" className="icon-button" aria-label={`${t.app.remove}: ${agent.name}`} onClick={() => attempt(() => api.delete(`/people/${person.id}/agents/${agent.id}`)).then(() => { setSetup(""); return reload(); })}>
+              <button type="button" className="icon-button" aria-label={`${t.app.remove}: ${agent.name}`} onClick={() => attempt(() => api.delete(`/people/${person.id}/agents/${agent.id}`)).then(() => { setMade(null); return reload(); })}>
                 <Cross />
               </button>
             </li>
           ))}
         </ul>
       )}
-      {setup && (
+      {made && (
         <div className="stack-s" role="status">
           <p>{t.profile.agentKey}</p>
+          <div className="row">
+            <button type="button" className="chip" aria-pressed={!desktop} onClick={() => choose(false)}>
+              {t.profile.agentByAddress}
+            </button>
+            <button type="button" className="chip" aria-pressed={desktop} onClick={() => choose(true)}>
+              {t.profile.agentByProgram}
+            </button>
+          </div>
+          {desktop && !made.program && <p className="soft">{t.profile.agentElsewhere}</p>}
           <pre className="code">{setup}</pre>
           <div>
             <button type="button" className="button small" onClick={() => copy(setup).then(() => setCopied(true))}>

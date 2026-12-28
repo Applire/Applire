@@ -194,14 +194,17 @@ def main() -> None:
     print("  has a PDF and a Word file")
 
     print("An agent that starts programs")
-    key = json.loads(ask(f"/api/people/{person}/agents", {"name": "Test"}))["key"]
+    made = json.loads(ask(f"/api/people/{person}/agents", {"name": "Test"}))
+    assert Path(made["program"]) == PROGRAM or not (MAC or WINDOWS), made["program"]
+    before = running()
+    browser(close=True)
     hello = {
         "protocolVersion": "2025-06-18",
         "capabilities": {},
         "clientInfo": {"name": "t", "version": "1"},
     }
     agent = subprocess.Popen(
-        [str(PROGRAM), "mcp"], env=os.environ | {"APPLIRE_KEY": key},
+        [made["program"], "mcp"], env=os.environ | {"APPLIRE_KEY": made["key"]},
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
     )  # fmt: skip
     assert agent.stdin and agent.stdout
@@ -214,6 +217,9 @@ def main() -> None:
     assert b'"serverInfo"' in said, said
     guard.cancel()
     agent.kill()
+    agent.wait()
+    until("and starts nothing else", lambda: running() == before)
+    assert not (MAC or WINDOWS) or not browser(), "it opened a browser"
     print("  gets an answer")
 
     print("The second double click")

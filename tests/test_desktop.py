@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import http.server
 import socket
+import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from applire import desktop
+from applire.agent import program
 from applire.api import create_app
 from applire.config import Config
 
@@ -103,3 +105,24 @@ def test_an_applire_with_other_data_is_not_ours(config: Config, tmp_path: Path) 
     locked = dataclasses.replace(config, password="ein langes Passwort")
     assert not desktop.is_ours(there, locked)
     assert desktop.is_ours(Client(create_app(locked)).ok("GET", "/state"), locked)
+
+
+def test_agents_get_a_program_they_can_find(
+    client: Client, config: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = f"/people/{client.with_profile()}/agents"
+    shown = Path(client.ok("POST", path, json={"name": "a"})["program"])
+    assert shown.is_absolute()
+    assert shown.exists()
+
+    # A server's own path would mislead: the agent runs on another computer.
+    locked = dataclasses.replace(config, password="ein langes Passwort")
+    server = Client(create_app(locked))
+    server.ok("POST", "/login", json={"password": locked.password})
+    assert server.ok("POST", path, json={"name": "b"})["program"] == ""
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(
+        sys, "executable", "/private/var/folders/x/AppTranslocation/y/d/Applire.app"
+    )
+    assert program() == "/Applications/Applire.app/Contents/MacOS/Applire"

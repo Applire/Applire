@@ -22,6 +22,7 @@ from starlette.middleware.gzip import GZipMiddleware
 
 from . import __version__, agent, demo, record, render
 from .access import Access, Guard, fingerprint, new_agent_key
+from .agent import program
 from .config import Config
 from .ingest import MAX_FILE, UnreadableFile, as_portrait
 from .llm import PROVIDERS, LLMError, list_models, suggest_model
@@ -319,7 +320,8 @@ def create_app(
             raise Refused("bad_input")
         key = new_agent_key()
         agent = store.add_agent(person_id, body.name.strip()[:40], fingerprint(key))
-        return {"agent": agent, "key": key}
+        # With a password this may be a server, and its paths mean nothing where the agent runs.
+        return {"agent": agent, "key": key, "program": "" if config.password else program()}
 
     @app.delete("/api/people/{person_id}/agents/{agent_id}")
     def delete_agent(person_id: str, agent_id: str) -> dict[str, bool]:
