@@ -58,12 +58,15 @@ jobs:
               "dist/Applire-$VERSION-${{ matrix.name }}.dmg" && break
             sleep 5
           done
-      - name: Which macOS it needs
+      - name: It asks for the macOS that its libraries need
         if: runner.os == 'macOS'
         run: |
-          find dist/Applire.app -type f \( -name '*.so' -o -name '*.dylib' -o -perm +111 \) -print0 |
-            xargs -0 -n1 sh -c 'echo "$(vtool -show-build "$0" 2>/dev/null | awk "/minos|version/ {print \$2; exit}") $0"' |
-            sort -V | tail -5
+          needed=$(find dist/Applire.app -type f \( -name '*.so' -o -name '*.dylib' -o -perm +111 \) -print0 |
+            xargs -0 -n1 vtool -show-build 2>/dev/null |
+            awk '/minos/ {print $2} /VERSION_MIN/ {old=1} old && /^ *version/ {print $2; old=0}' | sort -V | tail -1)
+          asked=$(plutil -extract LSMinimumSystemVersion raw dist/Applire.app/Contents/Info.plist)
+          echo "needed $needed, asked $asked"
+          test "$needed" = "$asked"
 
       - name: Put it into an installer
         if: runner.os == 'Windows'

@@ -93,11 +93,13 @@ def main(target: Path) -> None:
     stdlib = Path(sysconfig.get_path("stdlib"))
     python = next(p for p in (stdlib / "LICENSE.txt", stdlib.parent / "LICENSE.txt") if p.exists())
     shutil.copyfile(python, target / "Python.txt")
+    # Compiled into Python, whose own licence file does not mention them.
+    shutil.copytree(ROOT / "desktop/c-libraries", target / "c-libraries")
     lines = python_libraries(target / "python") + web_libraries(target / "web")
     (target / "README.txt").write_text(
         "Applire is free software under the AGPL-3.0 (Applire.txt).\n"
         "Its source code: https://github.com/Applire/Applire\n\n"
-        "It contains Python (Python.txt), typefaces under the SIL Open Font License\n"
+        "It contains Python (Python.txt, c-libraries), typefaces under the SIL Open Font License\n"
         "(applire/render/fonts) and these libraries, each with its own licence:\n\n"
         + "\n".join(lines)
         + "\n",
