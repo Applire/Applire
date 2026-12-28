@@ -15,6 +15,7 @@ from lxml import etree  # pyright: ignore[reportAttributeAccessIssue]
 from PIL import Image as Picture
 from PIL import ImageOps, UnidentifiedImageError
 
+from .columns import page_text
 from .llm import Image
 
 MAX_FILE = 20 * 1024 * 1024
@@ -101,7 +102,7 @@ def _pdf(name: str, content: bytes) -> Document:
     pdf = pdfium.PdfDocument(content)
     try:
         pages = [pdf[i] for i in range(min(len(pdf), MAX_PAGES))]
-        text = tidy("\n\n".join(page.get_textpage().get_text_bounded() for page in pages))
+        text = tidy("\n\n".join(page_text(page) for page in pages))
         document = Document(name, text, portrait=_pdf_portrait(pages[0]) if pages else None)
         if len(text) < 80 * len(pages):
             document.text = ""

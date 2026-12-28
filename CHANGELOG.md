@@ -17,6 +17,7 @@ Applire starts over. Same purpose, new program: nothing of 0.48 is left in the c
 
 ### New
 - **Every line has its evidence.** CVs, letters and skills cite what they rest on, down to the sentence in your own file. What has no evidence does not reach the paper.
+- **Several old CVs become one profile.** What agrees is joined with every detail kept. If two entries look like the same thing but differ, you are asked once. Columns in a PDF are read one after the other, and an answer that contradicts your old CVs corrects them.
 - **One question at a time** instead of scores, gap lists and warnings. Answers are kept for every later application.
 - **One program instead of several services.** `applire` starts everything, on a laptop or a server.
 - **Documents in the company's colours**, four templates for CV and letter, PDF, Word and plain text, checked by reading the finished PDF back.

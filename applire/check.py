@@ -53,6 +53,45 @@ def _value(digits: str) -> float:
     return float(f"{head.replace('.', '')}.{tail}") if sep else float(digits)
 
 
+# --- Do two texts disagree? ------------------------------------------------------------------------
+
+_UNFINISHED = re.compile(
+    r"\b(?:geplant|planung läuft|pausier\w*|ruht|unterbrochen|in arbeit|laufend\w*|läuft"
+    r"|noch nicht|noch offen|angefangen|begonnen|vorgesehen|unfertig|nicht (?:fertig|abgeschlossen)"
+    r"|planned|paused?|on hold|in progress|not yet|ongoing|unfinished|under way|underway"
+    r"|not (?:finished|complete\w*)|started to)\b",
+    re.IGNORECASE,
+)
+_HELPED = re.compile(
+    r"unterstütz|begleitet|mitgewirkt|mitgearbeitet|mitgeholfen|beteiligt|mitarbeit\b|zugearbeitet"
+    r"|\b(?:support(?:ed|ing)|assist|contribut|helped|participat|took part)",
+    re.IGNORECASE,
+)
+_LED = re.compile(
+    r"geleitet|\bleitung|verantwort|geführt|\bführung|\b(?:led|lead|headed|managed|responsible|in charge)\b",
+    re.IGNORECASE,
+)
+
+
+def unfinished(text: str) -> bool:
+    """Says that something is planned, under way or on hold, not done."""
+    return bool(_UNFINISHED.search(text))
+
+
+def disagree(a: str, b: str) -> bool:
+    """Two accounts of one thing that cannot both be told without asking.
+
+    Each has a number the other does not know, one says done and the other does not, or one led
+    where the other helped. More detail on one side only is no disagreement.
+    """
+    if numbers(a) - numbers(b) and numbers(b) - numbers(a):
+        return True
+    if unfinished(a) != unfinished(b):
+        return True
+    helped, led = (bool(p.search(a)) - bool(p.search(b)) for p in (_HELPED, _LED))
+    return helped * led < 0
+
+
 # --- Phrases that give a text away ----------------------------------------------------------------
 
 _CLICHES = {

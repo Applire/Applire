@@ -1,0 +1,109 @@
+# What the record must look like after the import. See bench/README.md.
+
+[[one]]
+what = "team lead"
+find = "(Team ?lead|Teamleiter).*Hessenlab"
+kind = "work"
+keep = ["2019-0[67]"]
+ask = true
+
+[[one]]
+what = "developer"
+find = "^(Software ?(developer|entwickler)).*Hessenlab"
+kind = "work"
+keep = ["2014"]
+ask = true
+
+[[one]]
+what = "junior"
+find = "Brückner"
+kind = "work"
+keep = ["2011", "2014-08"]
+
+[[one]]
+what = "release cycle"
+find = "\\b12\\b.*\\b3\\b"
+keep = ["12", "3"]
+
+[[one]]
+what = "people hired"
+find = "\\b(5|fünf|five)\\b.*(Mitarbeit|eingestellt|hire)|(Einstell|hire).*\\b(5|fünf|five)\\b"
+keep = ["5|fünf|five"]
+
+[[one]]
+what = "budget"
+find = "400[.,]000"
+keep = ["400[.,]000"]
+
+[[one]]
+what = "audits"
+find = "\\bFDA.*(inspe|audit)|(inspe|audit).*\\bFDA"
+keep = ["4", "2022"]
+
+[[one]]
+what = "effort for re-validation"
+find = "\\b60 ?%"
+keep = ["60"]
+
+[[one]]
+what = "search assistant"
+find = "14[.,]000"
+keep = ["14[.,]000"]
+
+[[one]]
+what = "users of the assistant"
+find = "\\b250\\b"
+keep = ["250"]
+
+[[one]]
+what = "image classification"
+find = "Pipettier"
+keep = ["2023", "2024", "2"]
+
+[[one]]
+what = "Delphi migration"
+find = "Delphi.*(300|team)"
+keep = ["300", "4"]
+
+[[one]]
+what = "pilot customers"
+find = "Pilotkunden|pilot customer"
+keep = ["3"]
+
+[[one]]
+what = "certificate: GAMP"
+find = "GAMP 5 (Basic|Grund)"
+kind = "certificate"
+keep = ["Concept Heidelberg", "2017"]
+
+[[one]]
+what = "certificate: data integrity"
+find = "Data Integrity"
+kind = "certificate"
+keep = ["2020"]
+
+[[one]]
+what = "certificate: deep learning"
+find = "Deep Learning"
+kind = "certificate"
+keep = ["Coursera", "2020"]
+
+[[one]]
+what = "certificate: Azure"
+find = "Azure AI"
+kind = "certificate"
+keep = ["Microsoft", "2024"]
+
+[[one]]
+what = "certificate: trainer"
+find = "AEVO|Ausbildereignung"
+kind = "certificate"
+keep = ["IHK", "2021"]
+
+[[apart]]
+what = "GAMP and data integrity"
+both = ["GAMP 5 Basic", "Data Integrity|2020"]
+
+[[apart]]
+what = "Coursera and Microsoft"
+both = ["Deep Learning Spec", "Microsoft|2024"]
