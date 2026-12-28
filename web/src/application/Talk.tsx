@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Application, api, follow, type Question, type TaskView } from "../api";
+import { type Application, api, follow, PAGE_PROBLEMS, type Question, type TaskView } from "../api";
 import { useWords } from "../i18n";
 import { useShared } from "../ui";
 import { Ad } from "./Ad";
@@ -132,6 +132,8 @@ function Failed({ app, setApp }: { app: Application; setApp: (app: Application) 
   const t = useWords();
   const { attempt } = useShared();
   const [text, setText] = useState(app.job_text);
+  const reason = t.errors[app.problem];
+  const page = PAGE_PROBLEMS.includes(app.problem);
   return (
     <form
       className="question"
@@ -139,19 +141,20 @@ function Failed({ app, setApp }: { app: Application; setApp: (app: Application) 
         event.preventDefault();
         void attempt(async () => {
           const { task } = await api.post<{ task: string }>(`/applications/${app.id}/prepare`, { text });
-          setApp({ ...app, job_text: text, task });
+          setApp({ ...app, problem: "", task });
         });
       }}
     >
+      {reason && !page && <p>{reason}</p>}
       {!app.job.title && (
         <label className="field">
-          <span>{t.errors.no_ad}</span>
-          <textarea className="input" value={text} onChange={(e) => setText(e.target.value)} />
+          <span>{page ? reason : t.errors.no_ad}</span>
+          <textarea className="input" rows={10} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
       )}
       <div>
         <button type="submit" className="button" disabled={!text.trim() && !app.url}>
-          {t.app.again}
+          {page && text.trim() ? t.home.go : t.app.again}
         </button>
       </div>
     </form>

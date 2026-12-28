@@ -164,6 +164,9 @@ def card_view(app: Application) -> dict[str, Any]:
         "company": app.job.company,
         "accent": app.style.accent,
         "ready": app.cv is not None,
+        # Before the first comparison there is nothing to do but wait for it, or start it again.
+        "stuck": not (app.task or app.match.verdicts or app.cv),
+        "problem": app.problem,
         "questions": sum(q.state == "open" for q in app.match.questions),
         "noted": sum(bool(q.noted) for q in app.match.questions),
     }

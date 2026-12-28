@@ -133,6 +133,9 @@ export interface Card {
   sent: string;
   questions: number;
   noted: number;
+  /** Nothing is under way and there is nothing to show: reading or comparing did not work out. */
+  stuck: boolean;
+  problem: string;
 }
 
 export interface Requirement {
@@ -182,6 +185,7 @@ export interface Application {
   swatches: string[];
   attachments: string[];
   task: string;
+  problem: string;
   has: Record<DocName, boolean>;
   unbacked: string[];
   undo: Record<DocName, number>;
@@ -240,6 +244,18 @@ export interface TaskView {
     changed?: number;
     missed?: boolean;
   };
+}
+
+/** What went wrong with the page of the ad, not with the model: its text put in by hand helps. */
+export const PAGE_PROBLEMS = ["blocked", "gone", "no_text", "bad_url"];
+
+/** "jobs.example.org" instead of an address that is longer than any card. */
+export function siteOf(url: string): string {
+  try {
+    return new URL(url.includes("://") ? url : `https://${url}`).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
 }
 
 /** An error with a code that `errors` in the word list can explain. */
