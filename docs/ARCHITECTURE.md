@@ -6,6 +6,7 @@ One Python process, one SQLite file, one browser tab. The interface is a React a
 applire/
   models.py    the domain: profile, job, match, documents
   ingest.py    files in, text out                record.py   the profile, and keeping it honest
+  columns.py   PDF columns, read one by one      compare.py  twice or run together? a second look
   web.py       fetching ads and colours          job.py      reading an ad
   talk.py      questions and answers             write.py    writing, proofreading
   revise.py    wishes, tried before they count   report.py   what happened, for finding faults
@@ -23,7 +24,7 @@ bench/         measures whether the documents are any good
 People bring several CVs that contradict each other, and a language model that wants to please. Both produce sentences that fall apart in an interview. So the truth has a chain that code can check, link by link:
 
 1. **Evidence.** Everything the model takes from a file or an answer comes with a quote. `record.py` looks for the quote in the source. Not there: the fact is dropped.
-2. **Facts.** The profile is a list of stations, facts, skills and limits (things the person said they do not have), each with its evidence. Contradictions between files, such as two start dates, become one question to the person instead of a silent choice.
+2. **Facts.** The profile is a list of stations, facts, skills and limits (things the person said they do not have), each with its evidence. Contradictions between files, such as two start dates, become one question to the person instead of a silent choice. After an import, `compare.py` has a model look at the record alone for entries that are there twice or were run together. The model only points; code decides. What agrees is joined with every number and quote kept, what differs (other numbers, done or on hold, led or helped) is asked, and a "no" is remembered.
 3. **Lines.** Every line in a CV or letter names the facts it rests on. So does every skill. Employers and dates are not written by the model at all: they are copied from the profile. A job title may be translated, never upgraded.
 4. **Checks.** `check.py` compares each line with its facts: numbers, names of tools and norms, words such as "led" or "responsible for". What does not add up goes to a proofreader, a second call that sees line, facts and remark. What is still wrong after that is taken out by code (`settle` in `write.py`).
 5. **The person.** Clicking a line shows the words it came from. Lines they write themselves are theirs, and are counted as such.
@@ -32,7 +33,7 @@ What remains is judgement: whether "supported" is a fair word for what somebody 
 
 ## Answers improve everything
 
-An answer in the conversation is a source like any file. It becomes facts in the profile, so the next application starts with them. That is the difference to a chat: nobody has to tell the same story twice.
+An answer in the conversation is a source like any file. It becomes facts in the profile, so the next application starts with them. That is the difference to a chat: nobody has to tell the same story twice. An answer that contradicts the record corrects it, if code finds the correction in the person's own words. Otherwise it becomes a question.
 
 ## Wishes happen, or the person hears that they did not
 

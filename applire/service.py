@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from . import record, render, revise, talk, write
+from . import compare, record, render, revise, talk, write
 from .ats import Report, inspect
 from .config import Config
 from .ingest import Document, UnreadableFile, read, tidy
@@ -275,10 +275,32 @@ class Applire:
             done = record.apply_patch(person.profile, patch, sources)
             person.name = person.name or person.profile.contact.name
             task.tell(added={"stations": done.stations, "facts": done.facts})
+        await self._compare(llm, person_id)
         if not self.store.photo(person_id) and (
             portrait := next((d.portrait for d in documents if d.portrait), None)
         ):
             self.store.set_photo(person_id, portrait)
+
+    async def _compare(self, llm: LLM, person_id: str) -> None:
+        """What is now in the record twice or run together. Without it, the import still counts."""
+        sources = self.store.sources(person_id)
+        try:
+            found = await compare.compare(llm, self.person(person_id).profile, sources, self.ui)
+        except LLMError as error:
+            self._note(
+                "failed", step="compare", error=type(error).__name__, detail=str(error)[:600]
+            )
+            found = compare.Comparison()
+        with self.editing_person(person_id) as person:
+            done = compare.sort_out(person.profile, found, sources, self.ui)
+        self._note(
+            "compared",
+            joined=done.joined,
+            split=done.split,
+            completed=done.completed,
+            asked=done.asked,
+            left=done.left,
+        )
 
     async def _transcribe(self, llm: LLM, document: Document) -> None:
         call = Call(
@@ -490,7 +512,7 @@ class Applire:
                 current = self._question(app, question.id)
                 current.state, current.heard = "answered", heard.heard
                 talk.update_verdicts(app.match, heard.verdicts, person.profile, done.refs)
-                if heard.limits and not done.facts:
+                if heard.limits and not (done.facts or done.corrected):
                     talk.rule_out(app.match, question)
                     current.state = "no"
                 self._follow_up(app, current, heard.follow_up)

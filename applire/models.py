@@ -70,6 +70,7 @@ class Certificate(BaseModel):
     name: str
     issuer: str = ""
     date: str = ""
+    evidence: list[Evidence] = []
 
 
 class Limit(BaseModel):
@@ -85,6 +86,14 @@ class ConflictOption(BaseModel):
     source: str = ""
 
 
+class Twin(BaseModel):
+    """Two facts that become one if the person says yes. `text` is a proposal for both together."""
+
+    gone: str
+    kept: str
+    text: str = ""
+
+
 class Conflict(BaseModel):
     """Two sources disagree. Only the person can settle it, with one tap."""
 
@@ -96,6 +105,8 @@ class Conflict(BaseModel):
     ]
     question: str
     options: list[ConflictOption]
+    text: str = ""  # for "same": how both together could be worded
+    twins: list[Twin] = []  # for "same": what else becomes one with it
 
 
 class Contact(BaseModel):
@@ -128,6 +139,7 @@ class Profile(BaseModel):
     conflicts: list[Conflict] = []
     removed: list[Removed] = []
     merged: dict[str, str] = {}  # facts that became part of another one; documents still cite them
+    apart: list[list[str]] = []  # pairs the person said are two things; never asked again
     next_id: int = 1
 
     def new_id(self, prefix: str) -> str:

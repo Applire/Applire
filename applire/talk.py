@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from .llm import LLM, Call
 from .models import Job, Match, Profile, Question, Requirement, Source, Verdict, VerdictStatus
 from .prompts import LANGUAGE_NAMES, prompt
-from .record import Patch, record_text, sources_text
+from .record import Said, record_text, sources_text
 
 
 class VerdictOut(BaseModel):
@@ -36,7 +36,7 @@ class MatchOut(BaseModel):
     why: str = ""
 
 
-class AnswerOut(Patch):
+class AnswerOut(Said):
     heard: str
     verdicts: list[VerdictOut] = []
     follow_up: str = ""

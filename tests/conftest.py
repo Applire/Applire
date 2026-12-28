@@ -112,7 +112,7 @@ class Script(LLM):
     def __init__(self) -> None:
         super().__init__()
         self.replies: dict[str, Any] = {
-            "absorb": ABSORB, "job": JOB, "match": MATCH, "answer": self.listen, "cv": self.cv,
+            "absorb": ABSORB, "compare": {}, "job": JOB, "match": MATCH, "answer": self.listen, "cv": self.cv,
             "letter": self.letter, "proof": {"corrections": []},
             "try": {"sentence": "Viel Glück bei deiner Bewerbung!"},
             "revise": {"edits": [], "additions": [], "learned": [], "skills_place": "as_it_is", "most_pages": 0, "reply": "Nichts zu tun."},
