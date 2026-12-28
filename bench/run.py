@@ -21,8 +21,10 @@ import time
 from pathlib import Path
 
 import pypdfium2 as pdfium
+from imports import sources as cvs
 from pydantic import BaseModel
 
+from applire.compare import compare, sort_out
 from applire.job import read_ad
 from applire.llm import Call, Image, Usage, connect
 from applire.models import CV, Application, Job, Letter, Match, Profile, Source, Style
@@ -95,17 +97,14 @@ async def case(name: str, args: argparse.Namespace) -> None:
         )
         motivation, terms = saved["motivation"], saved["terms"]
     else:
-        sources = [
-            Source(id=f"q{n}", person="x", name=p.name, text=p.read_text())
-            for n, p in enumerate(sorted(folder.glob("*.txt")), 1)
-            if p.name != "ad.txt"
-        ]
+        sources = cvs(folder)
         profile = Profile()
         ad = (folder / "ad.txt").read_text()
         patch, (job, _) = await asyncio.gather(
             absorb(llm, profile, sources, ui), read_ad(llm, ad, ui)
         )
         done = apply_patch(profile, patch, sources)
+        sort_out(profile, await compare(llm, profile, sources, ui), sources, ui)
         print(f"[{name}] {done.stations} Stationen, {done.facts} Belege, verworfen: {done.dropped}")
         match = await assess(llm, profile, job, ui)
         talk = [f"# Einschätzung\n{match.summary}\n"]
@@ -143,7 +142,7 @@ async def case(name: str, args: argparse.Namespace) -> None:
             heard = await listen(llm, profile, job, question, source, ui)
             got = apply_patch(profile, heard, [source])
             update_verdicts(match, heard.verdicts, profile, got.refs)
-            if heard.limits and not got.facts:
+            if heard.limits and not (got.facts or got.corrected):
                 rule_out(match, question)
             talk.append(
                 f"→ {heard.heard}  (+{got.facts}, verworfen {got.dropped}, nach: {heard.follow_up!r})\n"
@@ -248,9 +247,7 @@ async def judge(name: str, folder: Path, out: Path, paper: str, pages: list[Imag
 
     async def audit() -> Audit:
         llm = connect("openrouter", KEY, "openai/gpt-6.1-sol")
-        files = "\n\n".join(
-            p.read_text() for p in sorted(folder.glob("*.txt")) if p.name != "ad.txt"
-        )
+        files = "\n\n".join(s.text for s in cvs(folder))
         user = (
             f"<lebenslaeufe>\n{files}\n</lebenslaeufe>\n\n<wahrheit>\n{(folder / 'truth.md').read_text()}"
             f"\n\nDas hat die Person im Gespräch gesagt:\n{(out / 'talk.md').read_text()}"

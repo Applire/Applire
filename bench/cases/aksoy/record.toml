@@ -1,0 +1,41 @@
+# What the record must look like after the import. See bench/README.md.
+
+[[one]]
+what = "job at the utility"
+find = "Stadtwerke-Service"
+kind = "work"
+keep = ["2021-01"]
+upto = 2 # her deputy role may be a station of its own
+
+[[one]]
+what = "job at the furniture shop"
+find = "Krone"
+kind = "work"
+keep = ["2015-08", "2020-12"]
+
+[[one]]
+what = "training"
+find = "Kauffrau"
+kind = "education"
+keep = ["2012-08", "2015-06"]
+
+[[one]]
+what = "complaints a day"
+find = "\\b40\\b"
+keep = ["40"]
+
+[[one]]
+what = "installation teams"
+find = "Monte?u?r|Montage"
+keep = ["6"]
+
+[[one]]
+what = "list of defects"
+find = "Mängel"
+keep = ["Rückfragen"]
+
+[[one]]
+what = "reading aloud"
+find = "Vorlese"
+kind = "any"
+keep = ["Dortmund"]
