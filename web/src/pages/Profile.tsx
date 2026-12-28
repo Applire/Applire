@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { api, type Conflict, type Contact, type Fact, type Person, type Station, type StationKind, upload } from "../api";
+import { api, type Conflict, type Contact, type Entry, type Evidence, type Fact, type Person, type Station, type StationKind, upload } from "../api";
 import { dayMonth, longDate, period, shortDate } from "../dates";
-import { useLocale, useWords } from "../i18n";
+import { useLocale, useWords, type Words } from "../i18n";
 import { Confirm, copy, CV_FILES, FilePick, Lost, Menu, useData, useShared } from "../ui";
 import { Cross, Dots, Plus, Trash } from "../ui/icons";
+import { Suggestions } from "./Suggestions";
 
 const KINDS: StationKind[] = ["work", "project", "education", "volunteer", "other"];
 
 export function ProfilePage({ id }: { id: string }) {
   const t = useWords();
-  const { attempt, refresh } = useShared();
+  const { attempt, refresh, say } = useShared();
   const [, go] = useLocation();
   const fresh = new URLSearchParams(useSearch()).get("new");
   const { data: person, setData, reload, error } = useData<Person>(`/people/${id}`);
@@ -27,6 +28,12 @@ export function ProfilePage({ id }: { id: string }) {
       const next = await work();
       setData({ ...person, ...next });
     });
+  const decide = (choice: object) =>
+    void change(async () => {
+      const { complete, ...next } = await api.post<Person & { complete: boolean }>(`/people/${id}/suggestions`, choice);
+      if (!complete) say(t.docs.missed);
+      return next;
+    });
   const remove = (thing: string) => void change(() => api.delete(`/people/${id}/record/${thing}`));
   const pictured = () => {
     setPhoto(photo + 1);
@@ -38,6 +45,7 @@ export function ProfilePage({ id }: { id: string }) {
 
   return (
     <main className="page">
+      {person.suggestions.length > 0 && <Suggestions suggestions={person.suggestions} decide={decide} />}
       <div className="profile">
         <aside>
           <section className="stack">
@@ -151,10 +159,22 @@ export function ProfilePage({ id }: { id: string }) {
               <Facts facts={profile.general} person={person} change={change} />
             </section>
           )}
-          <Tags title={t.profile.skills} items={profile.skills.map((s) => [s.id, s.name])} onRemove={remove} />
-          <Tags title={t.profile.languages} items={profile.languages.map((s) => [s.id, [s.name, s.level].filter(Boolean).join(", ")])} onRemove={remove} />
-          <Tags title={t.profile.certificates} items={profile.certificates.map((c) => [c.id, [c.name, c.issuer, c.date.slice(0, 4)].filter(Boolean).join(", ")])} onRemove={remove} />
-          <Tags title={t.profile.limits} lead={t.profile.limitsLead} items={profile.limits.map((l) => [l.id, l.text])} onRemove={remove} />
+          <Entries title={t.profile.skills} kind="skill" fields={["name"]} items={profile.skills} person={person} change={change} />
+          <Entries title={t.profile.languages} kind="language" fields={["name", "level"]} items={profile.languages} person={person} change={change} />
+          <Entries title={t.profile.certificates} kind="certificate" fields={["name", "issuer", "date"]} items={profile.certificates} person={person} change={change} />
+          {profile.limits.length > 0 && (
+            <section>
+              <h2>{t.profile.limits}</h2>
+              <p className="soft small" style={{ marginBottom: "0.7rem" }}>
+                {t.profile.limitsLead}
+              </p>
+              <ul className="tags">
+                {profile.limits.map((limit) => (
+                  <Tag key={limit.id} text={limit.text} onRemove={() => remove(limit.id)} />
+                ))}
+              </ul>
+            </section>
+          )}
         </article>
       </div>
       {deleting && (
@@ -365,6 +385,8 @@ function StationView({ station, person, change }: { station: Station; person: Pe
   const t = useWords();
   const locale = useLocale();
   const [editing, setEditing] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const others = person.profile.stations.filter((s) => s !== station);
   return (
     <article className="station">
       <span className="when">{period(station.start, station.end, locale)}</span>
@@ -385,11 +407,23 @@ function StationView({ station, person, change }: { station: Station; person: Pe
               <button type="button" onClick={() => setEditing(true)}>
                 {t.profile.edit}
               </button>
+              {others.length > 0 && (
+                <button type="button" onClick={() => setJoining(true)}>
+                  {t.profile.join}
+                </button>
+              )}
               <button type="button" className="danger" onClick={() => change(() => api.delete(`/people/${person.id}/record/${station.id}`))}>
                 {t.app.remove}
               </button>
             </Menu>
           </div>
+        )}
+        {joining && (
+          <Join
+            groups={[["", others.map((s) => [s.id, [s.title, s.organisation, period(s.start, s.end, locale)].filter(Boolean).join(", ")])]]}
+            onJoin={(kept) => join(person, change, station.id, kept).then(() => setJoining(false))}
+            onCancel={() => setJoining(false)}
+          />
         )}
         <Facts facts={station.facts} person={person} change={change} station={station.id} />
       </div>
@@ -430,6 +464,12 @@ function Facts({ facts, person, change, station = "" }: { facts: Fact[]; person:
   const t = useWords();
   const [open, setOpen] = useState("");
   const close = () => setOpen("");
+  const { profile } = person;
+  // Its own place first: what is there twice mostly stands close together.
+  const all: [string, Fact[]][] = [[t.profile.general, profile.general], ...profile.stations.map((s): [string, Fact[]] => [s.title, s.facts])];
+  const places: Group[] = all
+    .sort(([, a], [, b]) => Number(b === facts) - Number(a === facts))
+    .map(([title, list]) => [title, list.filter((f) => f.id !== open).map((f) => [f.id, f.text])]);
   return (
     <div className="facts">
       {facts.map((fact) =>
@@ -437,7 +477,9 @@ function Facts({ facts, person, change, station = "" }: { facts: Fact[]; person:
           <FactEditor
             key={fact.id}
             text={fact.text}
-            origin={fact.evidence.map((e) => person.sources[e.source]?.name || t.profile.typed)}
+            origin={originOf(fact.evidence, person.sources, t)}
+            groups={places}
+            onJoin={(kept) => join(person, change, fact.id, kept).then(close)}
             onSave={(text) =>
               change(() =>
                 text
@@ -474,15 +516,19 @@ function Facts({ facts, person, change, station = "" }: { facts: Fact[]; person:
   );
 }
 
-function FactEditor({ text, origin = [], onSave, onCancel, onRemove }: {
+function FactEditor({ text, origin = [], groups = [], onJoin, onSave, onCancel, onRemove }: {
   text: string;
   origin?: string[];
+  groups?: Group[];
+  onJoin?: (kept: string) => void;
   onSave: (text: string) => void;
   onCancel: () => void;
   onRemove?: () => void;
 }) {
   const t = useWords();
   const [value, setValue] = useState(text);
+  const [joining, setJoining] = useState(false);
+  if (joining && onJoin) return <Join lead={text} groups={groups} onJoin={onJoin} onCancel={onCancel} />;
   return (
     <form
       className="editor"
@@ -507,40 +553,208 @@ function FactEditor({ text, origin = [], onSave, onCancel, onRemove }: {
           }
         }}
       />
-      {origin.length > 0 && <span className="origin">{`${t.profile.from} ${[...new Set(origin)].join(", ")}`}</span>}
-      <div className="row between">
+      {origin.length > 0 && <span className="origin">{`${t.profile.from} ${[...new Set(origin)].join("; ")}`}</span>}
+      <div className="row wrap between">
         <SaveRow onCancel={onCancel} />
-        {onRemove && (
-          <button type="button" className="icon-button" aria-label={t.app.remove} onClick={onRemove}>
-            <Trash />
-          </button>
-        )}
+        {onRemove && <Tools groups={groups} onJoin={() => setJoining(true)} onRemove={onRemove} />}
       </div>
     </form>
   );
 }
 
-function Tags({ title, lead, items, onRemove }: { title: string; lead?: string; items: [string, string][]; onRemove: (id: string) => void }) {
+function Tools({ groups, onJoin, onRemove }: { groups: Group[]; onJoin: () => void; onRemove: () => void }) {
   const t = useWords();
-  if (!items.length) return null;
+  return (
+    <div className="row">
+      {groups.some(([, items]) => items.length) && (
+        <button type="button" className="button bare small" onClick={onJoin}>
+          {t.profile.join}
+        </button>
+      )}
+      <button type="button" className="icon-button" aria-label={t.app.remove} onClick={onRemove}>
+        <Trash />
+      </button>
+    </div>
+  );
+}
+
+// --- Two that are one ------------------------------------------------------------------------------
+
+/** Entries to choose from, under the name of the place they are in. */
+type Group = [string, [string, string][]];
+
+const join = (person: Person, change: Change, gone: string, kept: string) => change(() => api.post(`/people/${person.id}/merge`, { gone, kept }));
+
+function Join({ lead = "", groups, onJoin, onCancel }: { lead?: string; groups: Group[]; onJoin: (kept: string) => void; onCancel: () => void }) {
+  const t = useWords();
+  const [kept, setKept] = useState("");
+  const options = (items: [string, string][]) =>
+    items.map(([id, text]) => (
+      <option key={id} value={id}>
+        {text}
+      </option>
+    ));
+  return (
+    <form
+      className="editor"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (kept) onJoin(kept);
+      }}
+    >
+      {lead && <p>{lead}</p>}
+      <label className="field">
+        <span>{t.profile.joinWith}</span>
+        <select className="input" autoFocus required value={kept} onChange={(e) => setKept(e.target.value)}>
+          <option value="" />
+          {groups.map(([title, items]) =>
+            title && items.length ? (
+              <optgroup key={title + items[0][0]} label={title}>
+                {options(items)}
+              </optgroup>
+            ) : (
+              options(items)
+            ),
+          )}
+        </select>
+      </label>
+      <div className="row">
+        <button type="submit" className="button small" disabled={!kept}>
+          {t.profile.join}
+        </button>
+        <button type="button" className="button bare small" onClick={onCancel}>
+          {t.app.cancel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function originOf(evidence: Evidence[], sources: Person["sources"], t: Words): string[] {
+  return evidence.map(({ source }) => {
+    const { name = "", via = "" } = sources[source] ?? {};
+    return [name || t.profile.typed, via && t.profile.through(via)].filter(Boolean).join(", ");
+  });
+}
+
+// --- Skills, languages, certificates ---------------------------------------------------------------
+
+type Field = "name" | "level" | "issuer" | "date";
+
+function Entries({ title, kind, fields, items, person, change }: {
+  title: string;
+  kind: string;
+  fields: Field[];
+  items: Entry[];
+  person: Person;
+  change: Change;
+}) {
+  const t = useWords();
+  const locale = useLocale();
+  const [open, setOpen] = useState("");
+  const close = () => setOpen("");
+  const read = (item: Entry | undefined, field: Field) => (item as Partial<Record<Field, string>> | undefined)?.[field] ?? "";
+  const show = (item: Entry) =>
+    fields.map((f) => (f === "date" && read(item, f) ? shortDate(read(item, f), locale) : read(item, f))).filter(Boolean).join(", ");
+  const remove = (item: string) => change(() => api.delete(`/people/${person.id}/record/${item}`)).then(close);
+  const item = items.find((x) => x.id === open);
   return (
     <section>
       <h2>{title}</h2>
-      {lead && (
-        <p className="soft small" style={{ marginBottom: "0.7rem" }}>
-          {lead}
-        </p>
-      )}
       <ul className="tags">
-        {items.map(([id, text]) => (
-          <li key={id} className="tag">
-            {text}
-            <button type="button" aria-label={`${t.app.remove}: ${text}`} onClick={() => onRemove(id)}>
-              ×
-            </button>
-          </li>
+        {items.map((x) => (
+          <Tag key={x.id} text={show(x)} onEdit={() => setOpen(x.id)} onRemove={() => void remove(x.id)} />
         ))}
       </ul>
+      {item || open === "new" ? (
+        <EntryForm
+          key={open}
+          fields={fields}
+          start={Object.fromEntries(fields.map((f) => [f, read(item, f)]))}
+          origin={originOf(item?.evidence ?? [], person.sources, t)}
+          groups={[["", items.filter((x) => x !== item).map((x) => [x.id, show(x)])]]}
+          onSave={(values) =>
+            change(() =>
+              item ? api.patch(`/people/${person.id}/record`, { id: item.id, values }) : api.post(`/people/${person.id}/entries`, { kind, values }),
+            ).then(close)
+          }
+          onJoin={item && ((kept) => join(person, change, item.id, kept).then(close))}
+          onRemove={item && (() => remove(item.id))}
+          onCancel={close}
+        />
+      ) : (
+        <button type="button" className="button bare small" style={{ paddingInline: 0 }} aria-label={`${t.profile.addFact}: ${title}`} onClick={() => setOpen("new")}>
+          <span style={{ width: "1rem" }}>
+            <Plus />
+          </span>
+          {t.profile.addFact}
+        </button>
+      )}
     </section>
+  );
+}
+
+function EntryForm({ fields, start, origin, groups, onSave, onJoin, onRemove, onCancel }: {
+  fields: Field[];
+  start: Record<string, string>;
+  origin: string[];
+  groups: Group[];
+  onSave: (values: Record<string, string>) => void;
+  onJoin?: (kept: string) => void;
+  onRemove?: () => void;
+  onCancel: () => void;
+}) {
+  const t = useWords();
+  const [values, setValues] = useState(start);
+  const [joining, setJoining] = useState(false);
+  if (joining && onJoin) return <Join lead={start.name} groups={groups} onJoin={onJoin} onCancel={onCancel} />;
+  return (
+    <form
+      className="editor"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave(values);
+      }}
+      onKeyDown={(e) => e.key === "Escape" && onCancel()}
+    >
+      {fields.map((name, i) => (
+        <label key={name} className="field">
+          <span>{name === "name" ? t.profile.fields.title : t.profile.fields[name]}</span>
+          <input
+            className="input"
+            autoFocus={i === 0}
+            required={i === 0}
+            // Anything else would be stored as no date at all.
+            pattern={name === "date" ? "\\d{4}(-\\d{1,2})?|\\d{1,2}[.\\/]\\d{4}" : undefined}
+            placeholder={name === "date" ? "2021-04" : ""}
+            value={values[name]}
+            onChange={(e) => setValues({ ...values, [name]: e.target.value })}
+          />
+        </label>
+      ))}
+      {origin.length > 0 && <span className="origin">{`${t.profile.from} ${[...new Set(origin)].join("; ")}`}</span>}
+      <div className="row wrap between">
+        <SaveRow onCancel={onCancel} />
+        {onRemove && <Tools groups={groups} onJoin={() => setJoining(true)} onRemove={onRemove} />}
+      </div>
+    </form>
+  );
+}
+
+function Tag({ text, onEdit, onRemove }: { text: string; onEdit?: () => void; onRemove: () => void }) {
+  const t = useWords();
+  return (
+    <li className="tag">
+      {onEdit ? (
+        <button type="button" className="text" title={t.profile.edit} onClick={onEdit}>
+          {text}
+        </button>
+      ) : (
+        text
+      )}
+      <button type="button" aria-label={`${t.app.remove}: ${text}`} onClick={onRemove}>
+        ×
+      </button>
+    </li>
   );
 }

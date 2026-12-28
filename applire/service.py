@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import re
 import secrets
+import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable, Iterator
@@ -18,7 +19,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from . import compare, record, render, revise, talk, write
+from . import compare, record, render, revise, suggest, talk, write
 from .ats import Report, inspect
 from .config import Config
 from .ingest import Document, UnreadableFile, read, tidy
@@ -34,6 +35,7 @@ from .models import (
     Question,
     Source,
     Style,
+    Suggestion,
     Wish,
     now,
 )
@@ -82,6 +84,7 @@ class Applire:
         self.config = config
         self.tasks = Tasks()
         self.drafts: dict[str, CV | Letter] = {}
+        self._editing = threading.RLock()  # the browser's requests run in threads of their own
         self._person_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._listening: defaultdict[str, set[str]] = defaultdict(set)
         self._handouts: dict[str, tuple[str, str, str, float]] = {}
@@ -178,9 +181,10 @@ class Applire:
 
     @contextmanager
     def editing_person(self, person_id: str) -> Iterator[Person]:
-        person = self.person(person_id)
-        yield person
-        self.store.save_person(person)
+        with self._editing:
+            person = self.person(person_id)
+            yield person
+            self.store.save_person(person)
 
     # --- journal ---
 
@@ -206,6 +210,52 @@ class Applire:
             self._note("done", step=task.step, seconds=round(time.monotonic() - began, 1))
 
         return self.tasks.start(noted, after)
+
+    # --- corrections to the profile ---
+
+    def merge(self, person_id: str, gone: str, kept: str) -> None:
+        with self.editing_person(person_id) as person:
+            if not record.merge(person.profile, gone, kept):
+                raise NotFound(gone)
+
+    def suggest(self, person_id: str, new: Suggestion) -> list[Suggestion]:
+        """An agent prepares a correction. The profile stays as it is until the person decides."""
+        new.id = new_key()
+        with self.editing_person(person_id) as person:
+            replaced = suggest.suggest(person, new)
+        self.store.note("suggested", new.model_dump(exclude_defaults=True), person_id)
+        return replaced
+
+    def decide(self, person_id: str, accepted: list[str], declined: list[str]) -> bool:
+        """What the person says to suggestions they have seen, each by its id. False: some were left."""
+        with self.editing_person(person_id) as person:
+            sources: dict[tuple[str, str], str] = {}
+            missed = False
+            for chosen, taken in [(i, True) for i in accepted] + [(i, False) for i in declined]:
+                # Asked again each time: the one before may have changed what this one is about.
+                one = next((s for s in suggest.waiting(person) if s.id == chosen), None)
+                if one and one.own and taken and len(accepted) > 1:
+                    missed = (
+                        True  # words that are not theirs are agreed to one by one, never in bulk
+                    )
+                    continue
+                person.suggestions = [s for s in person.suggestions if s.id != chosen]
+                if one is None:
+                    missed = True
+                elif not taken:
+                    suggest.decline(person, one)
+                elif one.change == "remove":
+                    suggest.accept(person, one, "")
+                else:
+                    said = (one.via, one.words)
+                    if said not in sources:
+                        source = Source(
+                            id="", person=person_id, kind="note", text=one.words, via=one.via
+                        )
+                        sources[said] = self.store.add_source(source).id
+                    suggest.accept(person, one, sources[said])
+        self.store.note("decided", {"accepted": accepted, "declined": declined}, person_id)
+        return not missed
 
     # --- CVs in ---
 

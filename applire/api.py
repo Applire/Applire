@@ -20,13 +20,22 @@ from PIL import Image as Picture
 from pydantic import BaseModel, ValidationError
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, agent, demo, record, render
+from . import __version__, agent, demo, record, render, suggest
 from .access import Access, Guard, fingerprint, new_agent_key
 from .agent import program
 from .config import Config
 from .ingest import MAX_FILE, UnreadableFile, as_portrait
 from .llm import PROVIDERS, LLMError, list_models, suggest_model
-from .models import Application, Contact, Fact, Person, now
+from .models import (
+    Application,
+    Certificate,
+    Contact,
+    Fact,
+    LanguageSkill,
+    Person,
+    Skill,
+    now,
+)
 from .service import Applire, DocName, NotFound, Refused
 from .store import Store
 from .tasks import Task
@@ -70,6 +79,23 @@ class Change(BaseModel):
 class NewFact(BaseModel):
     station: str = ""
     text: str
+
+
+class NewEntry(BaseModel):
+    kind: Literal["skill", "language", "certificate"]
+    values: dict[str, str]
+
+
+class Join(BaseModel):
+    gone: str
+    kept: str
+
+
+class Decision(BaseModel):
+    """By id, never "all": something may have arrived that the person has not seen."""
+
+    accept: list[str] = []
+    decline: list[str] = []
 
 
 class Resolution(BaseModel):
@@ -122,7 +148,8 @@ class ApplicationChange(BaseModel):
 def person_view(person: Person) -> dict[str, Any]:
     profile = person.profile
     return {
-        **person.model_dump(exclude={"profile"}),
+        **person.model_dump(exclude={"profile", "suggestions", "declined"}),
+        "suggestions": [s.model_dump() for s in suggest.waiting(person)],
         "profile": {
             **profile.model_dump(exclude={"next_id"}),
             "stations": [s.model_dump() for s in record.in_order(profile.stations)],
@@ -307,7 +334,8 @@ def create_app(
         sources = store.sources(person_id)
         return person_view(person) | {
             "sources": {
-                s.id: {"kind": s.kind, "name": s.name, "created": s.created} for s in sources
+                s.id: {"kind": s.kind, "name": s.name, "via": s.via, "created": s.created}
+                for s in sources
             },
             "attachments": store.files(person_id, "attachment"),
             "agents": store.agents(person_id),
@@ -407,6 +435,34 @@ def create_app(
             facts = station.facts if station else person.profile.general
             facts.append(Fact(id=person.profile.new_id("f"), text=body.text.strip()))
         return person_view(applire.person(person_id))
+
+    @app.post("/api/people/{person_id}/entries")
+    def add_entry(person_id: str, body: NewEntry) -> dict[str, Any]:
+        if not body.values.get("name", "").strip():
+            raise Refused("bad_input")
+        with applire.editing_person(person_id) as person:
+            profile = person.profile
+            if body.kind == "skill":
+                new = Skill(id=profile.new_id("k"), name="")
+                profile.skills.append(new)
+            elif body.kind == "language":
+                new = LanguageSkill(id=profile.new_id("s"), name="")
+                profile.languages.append(new)
+            else:
+                new = Certificate(id=profile.new_id("c"), name="")
+                profile.certificates.append(new)
+            record.change(profile, new.id, {k: v.strip() for k, v in body.values.items()})
+        return person_view(applire.person(person_id))
+
+    @app.post("/api/people/{person_id}/merge")
+    def merge(person_id: str, body: Join) -> dict[str, Any]:
+        applire.merge(person_id, body.gone, body.kept)
+        return person_view(applire.person(person_id))
+
+    @app.post("/api/people/{person_id}/suggestions")
+    def decide(person_id: str, body: Decision) -> dict[str, Any]:
+        complete = applire.decide(person_id, body.accept, body.decline)
+        return get_person(person_id) | {"complete": complete}  # their words are a new source
 
     @app.post("/api/people/{person_id}/conflicts")
     def settle(person_id: str, body: Resolution) -> dict[str, Any]:

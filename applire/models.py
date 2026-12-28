@@ -63,6 +63,7 @@ class LanguageSkill(BaseModel):
     id: str
     name: str
     level: str = ""
+    evidence: list[Evidence] = []
 
 
 class Certificate(BaseModel):
@@ -353,10 +354,56 @@ class Agent(BaseModel):
     used: str = ""
 
 
+class Values(BaseModel, extra="forbid"):
+    """What an entry is to say. Which of these fit depends on what kind of entry it is."""
+
+    text: str = ""
+    name: str = ""
+    title: str = ""
+    organisation: str = ""
+    location: str = ""
+    start: str = ""
+    end: str = ""
+    issuer: str = ""
+    date: str = ""
+    level: str = ""
+
+
+class Shown(BaseModel):
+    """An entry as the person sees it in a suggestion."""
+
+    text: str
+    start: str = ""
+    end: str = ""
+    lines: list[str] = []
+
+
+class Suggestion(BaseModel):
+    """A correction an agent has prepared. It is not in the profile, and only the person can put it there.
+
+    `before` and `after` are what they are shown. If the profile has changed meanwhile so that this
+    is no longer what would happen, the suggestion is void.
+    """
+
+    id: str
+    change: Literal["reword", "merge", "remove", "add"]
+    entries: list[str] = []  # merge: the first one stays. add: the station it belongs to, if any
+    kind: Literal["fact", "skill", "language", "certificate"] = "fact"  # of what is added
+    values: Values = Values()
+    words: str  # what the person said
+    via: str  # the agent
+    place: str = ""
+    before: list[Shown] = []
+    after: list[Shown] = []
+    own: list[str] = []  # words in `after` that are the agent's, neither known nor said
+
+
 class Person(BaseModel):
     id: str
     name: str = ""
     profile: Profile = Profile()
+    suggestions: list[Suggestion] = []
+    declined: list[Suggestion] = []  # so that nobody asks again
     has_photo: bool = False
     task: str = ""
     created: str = Field(default_factory=now)

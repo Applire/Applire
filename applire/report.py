@@ -66,6 +66,7 @@ def _contents(config: Config, store: Store) -> dict[str, str]:
         folder = f"person-{number}"
         parts: dict[str, Any] = {
             "profile": person.profile.model_dump(exclude={"contact"}),
+            "suggestions": [s.model_dump() for s in [*person.suggestions, *person.declined]],
             "sources": [s.model_dump() for s in store.sources(person.id)],
             "journal": journal,
         }

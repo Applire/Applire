@@ -259,8 +259,17 @@ dialog::backdrop { background: rgb(8 14 54 / 0.6); }
 .tags { display: flex; flex-wrap: wrap; gap: 0.45rem; }
 .tag { display: inline-flex; align-items: center; gap: 0.1rem; padding: 0.25rem 0.3rem 0.25rem 0.75rem; border-radius: 3px; background: var(--hover); }
 .tag button { border: 0; background: none; color: var(--soft); cursor: pointer; line-height: 1; padding: 0.35rem 0.45rem; }
-.tag button:hover { color: var(--bad-fg); }
+.tag .text { color: inherit; line-height: inherit; padding: 0; text-align: left; overflow-wrap: anywhere; }
+.tag .text:hover { text-decoration: underline; }
+.tag button:not(.text):hover { color: var(--bad-fg); }
 .list-line { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; overflow-wrap: anywhere; }
+
+.suggestions { margin-bottom: 3.4rem; }
+.suggestion { display: grid; gap: 1.1rem; padding: 1.4rem clamp(1.2rem, 3vw, 1.9rem); box-shadow: var(--lift); overflow-wrap: anywhere; }
+.compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 2.2rem; }
+.compare .small li { margin-top: 0.3rem; }
+.suggestion .own { text-decoration: underline dashed 2px; text-underline-offset: 0.28em; text-decoration-skip-ink: none; }
+.suggestion .basis { max-height: none; }
 
 /* --- Application --- */
 

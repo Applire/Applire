@@ -185,6 +185,7 @@ function Desk({ person }: { person: PersonCard }) {
   const file = (files: File[]) => void attempt(() => start(upload(files.slice(0, 1))));
   const drop = useDrop(file);
   const open = full?.profile.conflicts.length ?? 0;
+  const suggested = full?.suggestions.length ?? 0;
   const active = cards?.filter((c) => c.status !== "closed") ?? [];
   const older = cards?.filter((c) => c.status === "closed") ?? [];
 
@@ -226,6 +227,11 @@ function Desk({ person }: { person: PersonCard }) {
           </div>
         </form>
         {error && <p className="problem">{error}</p>}
+        {suggested > 0 && (
+          <p>
+            <Link href={`/p/${person.id}/profile`}>{t.home.suggested(suggested)}</Link>
+          </p>
+        )}
         {open > 0 && (
           <p>
             <Link href={`/p/${person.id}/profile`}>{t.home.clarify(open)}</Link>

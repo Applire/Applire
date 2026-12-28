@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from functools import cache
 
-_WORDS = {
+NUMBER_WORDS = {
     "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9,
     "zehn": 10, "elf": 11, "zwölf": 12, "fünfzehn": 15, "zwanzig": 20, "dreißig": 30,
     "vierzig": 40, "fünfzig": 50, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
@@ -39,7 +39,7 @@ def numbers(text: str) -> frozenset[float]:
     for digits, scale in _NUMBER.findall(text):
         found.add(_value(digits) * _SCALE.get(scale.casefold(), 1))
     lower = text.casefold()
-    for word, value in _WORDS.items():
+    for word, value in NUMBER_WORDS.items():
         if re.search(rf"\b{word}(?:{_COMPOUND}\w*)?\b", lower):
             found.add(float(value))
     return frozenset(found)
@@ -55,19 +55,19 @@ def _value(digits: str) -> float:
 
 # --- Do two texts disagree? ------------------------------------------------------------------------
 
-_UNFINISHED = re.compile(
+UNFINISHED = re.compile(
     r"\b(?:geplant|planung läuft|pausier\w*|ruht|unterbrochen|in arbeit|laufend\w*|läuft"
     r"|noch nicht|noch offen|angefangen|begonnen|vorgesehen|unfertig|nicht (?:fertig|abgeschlossen)"
     r"|planned|paused?|on hold|in progress|not yet|ongoing|unfinished|under way|underway"
     r"|not (?:finished|complete\w*)|started to)\b",
     re.IGNORECASE,
 )
-_HELPED = re.compile(
+HELPED = re.compile(
     r"unterstütz|begleitet|mitgewirkt|mitgearbeitet|mitgeholfen|beteiligt|mitarbeit\b|zugearbeitet"
     r"|\b(?:support(?:ed|ing)|assist|contribut|helped|participat|took part)",
     re.IGNORECASE,
 )
-_LED = re.compile(
+LED = re.compile(
     r"geleitet|\bleitung|verantwort|geführt|\bführung|\b(?:led|lead|headed|managed|responsible|in charge)\b",
     re.IGNORECASE,
 )
@@ -75,7 +75,7 @@ _LED = re.compile(
 
 def unfinished(text: str) -> bool:
     """Says that something is planned, under way or on hold, not done."""
-    return bool(_UNFINISHED.search(text))
+    return bool(UNFINISHED.search(text))
 
 
 def disagree(a: str, b: str) -> bool:
@@ -88,7 +88,7 @@ def disagree(a: str, b: str) -> bool:
         return True
     if unfinished(a) != unfinished(b):
         return True
-    helped, led = (bool(p.search(a)) - bool(p.search(b)) for p in (_HELPED, _LED))
+    helped, led = (bool(p.search(a)) - bool(p.search(b)) for p in (HELPED, LED))
     return helped * led < 0
 
 
