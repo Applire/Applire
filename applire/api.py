@@ -20,7 +20,7 @@ from PIL import Image as Picture
 from pydantic import BaseModel, ValidationError
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, agent, demo, record, render, suggest
+from . import __version__, agent, demo, record, render, report, suggest
 from .access import Access, Guard, fingerprint, new_agent_key
 from .agent import program
 from .config import Config
@@ -253,6 +253,7 @@ def create_app(
                     for p in store.people()
                 ],
                 "usage": store.usage(),
+                "system": report.system(),
             }  # fmt: skip
         return view
 
@@ -365,6 +366,12 @@ def create_app(
         applire.person(person_id)
         store.delete_person(person_id)
         return {"ok": True}
+
+    @app.get("/api/people/{person_id}/report")
+    def fault_report(person_id: str) -> Response:
+        """Made here and looked into by the person. Whether it goes to anyone is up to them."""
+        content = report.report(config, store, applire.person(person_id).id)
+        return attachment(report.file_name(), content, "application/zip")
 
     @app.get("/api/people/{person_id}/export")
     def export(person_id: str) -> Response:
@@ -565,7 +572,7 @@ def create_app(
     # --- documents ---
 
     @app.get("/api/applications/{app_id}/report")
-    def report(app_id: str) -> dict[str, Any]:
+    def ats_report(app_id: str) -> dict[str, Any]:
         return applire.report(app_id).model_dump()
 
     def paper_view(app_id: str, doc: DocName, paper: render.Paper) -> dict[str, Any]:
