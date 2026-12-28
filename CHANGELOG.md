@@ -26,6 +26,7 @@ Applire starts over. Same purpose, new program: nothing of 0.48 is left in the c
 - **`applire report`** puts what happened into a file when something goes wrong, without your name and contact details.
 - **Agents (MCP)** can add jobs, ask the questions, have documents written and changed. What they note about you counts once you have confirmed it. Claude Desktop connects through a `command` that Applire shows.
 - **Mistakes in the profile are quick to fix.** Skills, languages and certificates can be edited and added, and two entries joined. An agent can prepare corrections: you see before and after, with words that are not yours underlined, and accept or decline.
+- **A job page that lets no program in** is no dead end: the application says what went wrong and takes the text of the ad or another link.
 - **Several people** can have a profile on one instance.
 - **Your choice of model**, including one on your own computer.
 

@@ -78,6 +78,12 @@ class Greeting(BaseModel):
 _ABOUT: ContextVar[tuple[str, str]] = ContextVar("about", default=("", ""))
 
 
+def _link_or_text(typed: str) -> tuple[str, str]:
+    """There is one box for both. Returns the text and the address, one of them empty."""
+    found = re.fullmatch(r"\s*(https?://\S+|www\.\S+)\s*", typed)
+    return ("", found[1]) if found else (typed, "")
+
+
 class Applire:
     def __init__(self, store: Store, config: Config) -> None:
         self.store = store
@@ -370,9 +376,8 @@ class Applire:
     ) -> Application:
         self.person(person_id)
         llm = self.llm()
-        found = re.fullmatch(r"\s*(https?://\S+|www\.\S+)\s*", text)
-        if found and not url:
-            text, url = "", found[1]
+        if not url:
+            text, url = _link_or_text(text)
         if not (text.strip() or url or file):
             raise Refused("no_ad")
         app = Application(id=new_key(), person=person_id, job_text=tidy(text), url=url)
@@ -384,7 +389,8 @@ class Applire:
         """After something went wrong, possibly with the ad's text put in by hand."""
         with self.editing(app_id) as app:
             if text.strip() and not app.job.title:
-                app.job_text = tidy(text)
+                text, url = _link_or_text(text)
+                app.job_text, app.url = tidy(text), url or app.url
         return self._prepare(app_id, self.llm(), None)
 
     def _prepare(self, app_id: str, llm: LLM, file: tuple[str, bytes] | None) -> Task:
@@ -454,6 +460,8 @@ class Applire:
             with contextlib.suppress(NotFound), self.editing(app_id) as app:
                 if app.task == task.id:
                     app.task = ""
+                if not app.job.title:
+                    app.problem = task.error
 
         app = self.application(app_id)
         running = self.tasks.get(app.task)
@@ -461,7 +469,7 @@ class Applire:
             raise Refused("still_working")
         task = self._start(work, after, app.person, app_id)
         with self.editing(app_id) as app:
-            app.task = task.id
+            app.task, app.problem = task.id, ""
         return task
 
     # --- conversation ---

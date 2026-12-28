@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { type CSSProperties, useEffect, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { type Application, api, type Status } from "../api";
+import { type Application, api, type Status, siteOf } from "../api";
 import { Documents } from "../application/Documents";
 import { Talk } from "../application/Talk";
 import { useWords } from "../i18n";
@@ -56,8 +56,8 @@ export function ApplicationPage({ id }: { id: string }) {
           <Logo />
         </Link>
         <div className="grow" style={{ flexBasis: "18rem" }}>
-          <h1>{app.job.title || task?.live.title || t.home.reading}</h1>
-          <p className="soft">{[app.job.client ? t.job.via(app.job.company) : app.job.company || task?.live.company, app.job.location].filter(Boolean).join(", ")}</p>
+          <h1>{app.job.title || task?.live.title || (app.task ? t.home.reading : t.home.unread)}</h1>
+          <p className="soft">{[app.job.client ? t.job.via(app.job.company) : app.job.company || task?.live.company || siteOf(app.url), app.job.location].filter(Boolean).join(", ")}</p>
         </div>
         <nav>
           <div className="row" role="tablist" style={{ gap: "1.6rem" }}>

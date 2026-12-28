@@ -323,6 +323,7 @@ class Application(BaseModel):
     wishes: list[Wish] = []  # the latest, so that "yes, since May" can be understood
     note: str = ""
     task: str = ""
+    problem: str = ""  # why the ad could not be read, as a code the interface can explain
     created: str = Field(default_factory=now)
     updated: str = Field(default_factory=now)
     sent: str = ""

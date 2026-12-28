@@ -102,6 +102,28 @@ test("from old files to a sent application @phone", async ({ page }) => {
   await expect(page.locator(".stamp").first()).toContainText("Verschickt");
 });
 
+test("an ad that cannot be opened says so and takes the text instead @phone", async ({ page }) => {
+  await page.goto("/new");
+  await page.locator("input[type=file]").setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });
+  await page.getByRole("link", { name: "Weiter zur Stelle" }).click();
+  // Nobody is at home there, and the address is as long as those of the job boards.
+  await page.getByRole("textbox").fill(`https://www.jobs.invalid/anzeige?id=${"0123456789abcdef".repeat(12)}&seite=2`);
+  await page.getByRole("button", { name: "Anzeige lesen" }).click();
+  await expect(page.getByRole("heading", { name: "Anzeige nicht gelesen" })).toBeVisible();
+  await page.getByRole("link", { name: "Zur Übersicht" }).click();
+
+  const card = page.getByRole("link", { name: /Anzeige nicht gelesen/ });
+  await expect(card).toContainText("jobs.invalid");
+  await expect(card).toContainText("Text einfügen");
+  expect(await card.evaluate((x) => x.scrollWidth - x.clientWidth)).toBeLessThanOrEqual(0);
+  await noSideScroll(page);
+
+  await card.click();
+  await page.getByLabel("Diese Adresse kann ich nicht öffnen.").fill(AD);
+  await page.getByRole("button", { name: "Anzeige lesen" }).click();
+  await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
+});
+
 test("a wish, a new look and a step back", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: /Teamleitung Kundenservice/ }).first().click();

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
-import { type Application, api, type Card, type Person, type PersonCard, type TaskView, upload } from "../api";
+import { type Application, api, type Card, PAGE_PROBLEMS, type Person, type PersonCard, siteOf, type TaskView, upload } from "../api";
 import { dayMonth } from "../dates";
 import { useLocale, useWords } from "../i18n";
 import { AD_FILES, CV_FILES, FilePick, Lost, useData, useDrop, useExplain, useShared, useTask } from "../ui";
@@ -189,6 +189,14 @@ function Desk({ person }: { person: PersonCard }) {
   const active = cards?.filter((c) => c.status !== "closed") ?? [];
   const older = cards?.filter((c) => c.status === "closed") ?? [];
 
+  // Something is being read: the card should not go on saying so when it is over.
+  const reading = cards?.some((c) => c.task) ?? false;
+  useEffect(() => {
+    if (!reading) return;
+    const timer = window.setInterval(() => void reload(), 3000);
+    return () => window.clearInterval(timer);
+  }, [reading, reload]);
+
   if (lost && !cards) return <Lost error={lost} reload={reload} />;
   return (
     <main className="page">
@@ -261,13 +269,17 @@ function Cards({ cards }: { cards: Card[] }) {
       {cards.map((card) => (
         <li key={card.id}>
           <Link href={`/a/${card.id}`} className="card paper-ink" style={{ "--accent": card.accent } as CSSProperties} lang={locale}>
-            <h3>{card.title || t.home.reading}</h3>
-            <span className="soft">{card.company || card.url}</span>
+            <h3>{card.title || (card.stuck ? t.home.unread : t.home.reading)}</h3>
+            <span className="soft">{card.company || siteOf(card.url)}</span>
             {card.status !== "draft" ? (
               <span className={`stamp ${card.status}`}>{stamp(card)}</span>
             ) : card.noted > 0 ? (
               <span className="state">
                 <span className="mark">{t.home.noted(card.noted)}</span>
+              </span>
+            ) : card.stuck ? (
+              <span className="state">
+                <span className="mark">{PAGE_PROBLEMS.includes(card.problem) ? t.home.paste : t.app.again}</span>
               </span>
             ) : card.ready ? (
               <span className="state soft">{t.home.ready}</span>

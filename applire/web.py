@@ -43,7 +43,7 @@ async def _check_public(url: str) -> None:
             parts.hostname, parts.port or 443, type=socket.SOCK_STREAM
         )
     except socket.gaierror as error:
-        raise Unreachable("not_found") from error
+        raise Unreachable("bad_url") from error
     if not all(ipaddress.ip_address(item[4][0]).is_global for item in found):
         raise Unreachable("bad_url")
 
@@ -60,16 +60,17 @@ async def fetch(url: str, client: httpx2.AsyncClient | None = None) -> tuple[str
                     url = urljoin(url, response.headers.get("location", ""))
                     continue
                 if response.status_code >= 400:
-                    raise Unreachable("blocked" if response.status_code in (401, 403) else "gone")
+                    # Job boards turn programs away with all kinds of codes. Only two mean that it is gone.
+                    raise Unreachable("gone" if response.status_code in (404, 410) else "blocked")
                 body = b""
                 async for chunk in response.aiter_bytes():
                     body += chunk
                     if len(body) > MAX_BYTES:
                         break
                 return body.decode(response.encoding or "utf-8", "replace"), url
-        raise Unreachable("not_found")
+        raise Unreachable("bad_url")
     except httpx2.HTTPError as error:
-        raise Unreachable("not_found") from error
+        raise Unreachable("bad_url") from error
     finally:
         if own:
             await client.aclose()

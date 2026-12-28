@@ -17,6 +17,7 @@ from applire.config import Config
 from applire.llm import LLMError
 from applire.render.pdf import label
 from applire.store import Store
+from applire.web import Unreachable
 
 from .conftest import AD_TEXT, CV_TEXT, JOB, MATCH, Client, Script
 
@@ -278,6 +279,40 @@ def test_from_a_link_only_the_ad_is_kept(
     assert app["job_text"] == view["live"]["ad"]
     assert "Cookies" not in app["job_text"] and "Koch" not in app["job_text"]
     assert app["job"]["client"] == "ein Stadtwerk"
+
+
+def test_a_page_that_turns_us_away_is_no_dead_end(
+    client: Client, llm: Script, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pages = {"https://open.example/1": "<p>" + "Teamleitung Kundenservice. " * 30}
+
+    async def fetch(url: str) -> tuple[str, str]:
+        if url not in pages:
+            raise Unreachable("blocked")
+        return pages[url], url
+
+    monkeypatch.setattr(service, "fetch", fetch)
+    path = f"/people/{client.with_profile()}/applications"
+    app = client.ok("POST", path, data={"text": "https://www.closed.example/view?id=1"})
+    assert client.finish(app["task"])["error"] == "blocked"
+    [card] = client.ok("GET", path)
+    assert (card["title"], card["task"], card["stuck"], card["problem"]) == (
+        "",
+        "",
+        True,
+        "blocked",
+    )
+    assert client.ok("GET", f"/applications/{app['id']}")["problem"] == "blocked"
+
+    # The box takes a link as well, so a link in it is opened and not read as if it were the ad.
+    again = {"text": " https://open.example/1 "}
+    view = client.finish(
+        client.ok("POST", f"/applications/{app['id']}/prepare", json=again)["task"]
+    )
+    assert view["state"] == "done", view
+    [card] = client.ok("GET", path)
+    assert card["title"] and not card["stuck"] and not card["problem"]
+    assert card["url"] == "https://open.example/1"
 
 
 def test_what_was_taken_out_is_reported_on_paper_and_stays_out(client: Client) -> None:

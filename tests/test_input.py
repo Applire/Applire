@@ -150,6 +150,17 @@ async def test_a_redirect_into_the_home_network_is_refused() -> None:
             await web.fetch("https://93.184.215.14/", client)
 
 
+@pytest.mark.parametrize(
+    ("status", "code"), [(403, "blocked"), (429, "blocked"), (503, "blocked"), (404, "gone")]
+)
+async def test_turned_away_is_not_the_same_as_gone(status: int, code: str) -> None:
+    async with httpx2.AsyncClient(
+        transport=httpx2.MockTransport(lambda _: httpx2.Response(status))
+    ) as client:
+        with pytest.raises(web.Unreachable, match=code):
+            await web.fetch("https://93.184.215.14/", client)
+
+
 def test_a_quote_is_found_in_the_ad_even_if_it_is_not_exact() -> None:
     ad = "Du bringst mit:\n– Erste Führungs-\nerfahrung, gern als Stellvertretung"
     assert locate("Erste Führungserfahrung", ad) in ("", "Erste Führungs-\nerfahrung")
