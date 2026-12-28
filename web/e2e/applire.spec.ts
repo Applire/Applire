@@ -306,10 +306,14 @@ test("feedback is a mail of one's own, and the report comes only if wanted @phon
   expect(address).toMatch(/^mailto:kontakt@applire\.de\?subject=Applire \d/);
   expect(address).toContain("scripted"); // the model, and nothing about the person
   expect(address).not.toContain("Brandt");
+  expect(address).not.toContain("willige");
   await expect(page.getByRole("checkbox")).not.toBeChecked();
   await noSideScroll(page);
 
   await page.getByRole("checkbox").check();
+  await expect(page.getByRole("dialog")).toContainText("Ich willige ausdrücklich ein");
+  expect(decodeURIComponent((await mail.getAttribute("href")) ?? "")).toContain("Ich willige ausdrücklich ein");
+  await noSideScroll(page);
   const download = page.waitForEvent("download");
   await mail.click();
   expect((await download).suggestedFilename()).toMatch(/^applire-report-[\d-]+\.zip$/);

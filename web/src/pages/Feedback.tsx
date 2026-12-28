@@ -18,7 +18,9 @@ export function Feedback({ person, onClose }: { person?: PersonCard; onClose: ()
   useEffect(() => dialog.current?.showModal(), []);
 
   const about = [`Applire ${state.version}`, state.system, state.llm.model].filter(Boolean).join(", ");
-  const mail = `mailto:${ADDRESS}?subject=${encodeURIComponent(`Applire ${state.version}`)}&body=${encodeURIComponent(`\r\n\r\n\r\n${about}`)}`;
+  // A CV can tell of health or religion. Reading that takes consent, and their own mail is where they give it.
+  const below = report ? [about, t.feedback.consent] : [about];
+  const mail = `mailto:${ADDRESS}?subject=${encodeURIComponent(`Applire ${state.version}`)}&body=${encodeURIComponent(`\r\n\r\n\r\n${below.join("\r\n\r\n")}`)}`;
 
   /** First the file, then the mail: opening the mail would break off a download that has only begun. */
   const withReport = async (id: string) => {
@@ -52,10 +54,17 @@ export function Feedback({ person, onClose }: { person?: PersonCard; onClose: ()
               {t.feedback.report}
               <span className="soft small" style={{ display: "block" }}>{t.feedback.holds}</span>
             </span>
-            <input type="checkbox" checked={report} onChange={(e) => setReport(e.target.checked)} />
+            <input type="checkbox" checked={report} onChange={(e) => {
+                setReport(e.target.checked);
+                setCopied(false);
+              }} />
           </label>
         )}
-        <p className="soft small">{about}</p>
+        {below.map((text) => (
+          <p key={text} className="soft small">
+            {text}
+          </p>
+        ))}
         <div className="row wrap">
           <a
             className="button"
@@ -68,7 +77,7 @@ export function Feedback({ person, onClose }: { person?: PersonCard; onClose: ()
           >
             {t.feedback.go}
           </a>
-          <button type="button" className="button quiet" onClick={() => copy(`${ADDRESS}\n\n${about}`).then(() => setCopied(true))}>
+          <button type="button" className="button quiet" onClick={() => copy([ADDRESS, ...below].join("\n\n")).then(() => setCopied(true))}>
             {copied ? t.docs.copied : t.docs.copy}
           </button>
         </div>
