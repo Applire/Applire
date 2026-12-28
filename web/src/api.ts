@@ -71,18 +71,40 @@ export interface Conflict {
   question: string;
   options: { value: string; source: string }[];
 }
+export interface Entry {
+  id: string;
+  name: string;
+  evidence: Evidence[];
+}
+export interface Shown {
+  text: string;
+  start: string;
+  end: string;
+  lines: string[];
+}
+export interface Suggestion {
+  id: string;
+  change: "reword" | "merge" | "remove" | "add";
+  kind: "fact" | "skill" | "language" | "certificate";
+  words: string;
+  via: string;
+  place: string;
+  before: Shown[];
+  after: Shown[];
+}
 export interface Person extends Omit<PersonCard, "empty"> {
   profile: {
     contact: Contact;
     stations: Station[];
     general: Fact[];
-    skills: { id: string; name: string; group: string }[];
-    languages: { id: string; name: string; level: string }[];
-    certificates: { id: string; name: string; issuer: string; date: string }[];
+    skills: (Entry & { group: string })[];
+    languages: (Entry & { level: string })[];
+    certificates: (Entry & { issuer: string; date: string })[];
     limits: { id: string; text: string }[];
     conflicts: Conflict[];
   };
-  sources: Record<string, { kind: "file" | "answer" | "note"; name: string; created: string }>;
+  sources: Record<string, { kind: "file" | "answer" | "note"; name: string; via: string; created: string }>;
+  suggestions: Suggestion[];
   attachments: StoredFile[];
   agents: Agent[];
 }

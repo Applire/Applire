@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { expect, type Page, test } from "@playwright/test";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 
 const CV = `Lena Brandt
 lena.brandt@example.org, 0151 5550100
@@ -35,6 +35,27 @@ test.beforeEach(({ page }) => {
 
 async function noSideScroll(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+}
+
+/** An agent as it comes in from outside, with the setup Applire shows for it. */
+function agentOf(request: APIRequestContext, setup: { url: string; headers: Record<string, string> }) {
+  return async (tool: string, args: object) => {
+    const answer = await request.post(setup.url, {
+      headers: { ...setup.headers, Accept: "application/json, text/event-stream" },
+      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: `applire_${tool}`, arguments: args } },
+    });
+    const last = (await answer.text()).split("\n").filter((line) => line.startsWith("data: {")).at(-1) ?? "";
+    const { content, isError } = JSON.parse(last.slice(6)).result;
+    return isError ? { refused: content[0].text } : JSON.parse(content[0].text);
+  };
+}
+
+/** A new person with the CV above, on their profile page. */
+async function freshProfile(page: Page) {
+  await page.goto("/new");
+  await page.locator("input[type=file]").setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });
+  await expect(page.getByRole("link", { name: "Weiter zur Stelle" })).toBeVisible();
+  await expect(page.getByText("Drei Auszubildende angeleitet")).toBeVisible();
 }
 
 test("from old files to a sent application @phone", async ({ page }) => {
@@ -144,14 +165,7 @@ test("an agent takes notes, and only the person can confirm them", async ({ page
   expect(program.command).toMatch(/[\\/]applire(\.exe)?$/);
   expect(program.env).toEqual({ APPLIRE_URL: new URL(setup.url).origin, APPLIRE_KEY: setup.headers.Authorization.slice(7) });
 
-  const agent = async (tool: string, args: object) => {
-    const answer = await request.post(setup.url, {
-      headers: { ...setup.headers, Accept: "application/json, text/event-stream" },
-      data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: `applire_${tool}`, arguments: args } },
-    });
-    const last = (await answer.text()).split("\n").filter((line) => line.startsWith("data: {")).at(-1) ?? "";
-    return JSON.parse(JSON.parse(last.slice(6)).result.content[0].text);
-  };
+  const agent = agentOf(request, setup);
   const job = await agent("add_job", { ad: AD });
   const question = job.questions.find((q: { ask: string }) => q.ask.includes("Team"));
   await agent("note_answer", { application: job.application, question: question.question, words: "Ja, im Urlaub." });
@@ -167,6 +181,87 @@ test("an agent takes notes, and only the person can confirm them", async ({ page
   await page.getByRole("button", { name: "Stimmt so" }).click();
   await expect(page.getByText("Du hast die Teamleitung vertreten.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
+});
+
+test("an agent suggests corrections, and only the person takes them over @phone", async ({ page, request }) => {
+  await freshProfile(page);
+  await page.getByRole("button", { name: "Agent verbinden" }).click();
+  await page.getByLabel("Wie heißt er?").fill("kAIle");
+  await page.getByRole("button", { name: "Agent verbinden" }).click();
+  const agent = agentOf(request, JSON.parse((await page.locator("pre").textContent()) ?? "").mcpServers.applire);
+  const suggest = (args: object) => agent("suggest_correction", args);
+
+  const invented = await suggest({ change: "reword", entries: ["f3"], words: "Ja, genau.", values: { text: "30 Auszubildende geführt" } });
+  expect(invented.refused).toContain("30");
+  const words = "Es waren eher 60 am Tag.";
+  const { open } = await suggest({ change: "reword", entries: ["f2"], words, values: { text: "Rund 60 Reklamationen am Tag bearbeitet" } });
+  await suggest({ change: "remove", entries: ["f3"], words: "Das war eine Kollegin." });
+
+  await page.goto("/");
+  await page.getByRole("link", { name: "2 Vorschläge ansehen" }).click();
+  await expect(page).toHaveURL(new RegExp(new URL(open).pathname));
+  await expect(page.getByRole("heading", { name: "Vorschläge von kAIle" })).toBeVisible();
+  const cards = page.locator(".suggestion");
+  await expect(cards.first()).toContainText("Rund 40 Reklamationen am Tag bearbeitet");
+  await expect(cards.first()).toContainText("Rund 60 Reklamationen am Tag bearbeitet");
+  await expect(cards.first().locator("mark")).toHaveText(words);
+  await expect(page.locator(".fact", { hasText: "Rund 40 Reklamationen" })).toBeVisible(); // nothing has changed
+  await noSideScroll(page);
+
+  await cards.first().getByRole("button", { name: "Übernehmen" }).click();
+  await page.locator(".fact", { hasText: "Rund 60 Reklamationen am Tag bearbeitet" }).click();
+  await expect(page.locator(".origin")).toHaveText("aus cv.txt; von dir, über kAIle");
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.getByRole("button", { name: "Ablehnen" }).click();
+  await expect(cards).toHaveCount(0);
+  await expect(page.locator(".fact", { hasText: "Drei Auszubildende angeleitet" })).toBeVisible();
+
+  await suggest({ change: "add", kind: "certificate", words: "Den Ausbilderschein habe ich 2021 gemacht.", values: { name: "Ausbilderschein", date: "2021" } });
+  await suggest({ change: "add", entries: ["p1"], words: "Ich habe auch Urlaubspläne gemacht.", values: { text: "Urlaubspläne gemacht" } });
+  await page.reload();
+  await page.getByRole("button", { name: "Alle übernehmen" }).click();
+  await expect(cards).toHaveCount(0);
+  await expect(page.locator(".fact", { hasText: "Urlaubspläne gemacht" })).toBeVisible();
+  await expect(page.locator(".tag", { hasText: "Ausbilderschein, 2021" })).toBeVisible();
+});
+
+test("mistakes in the profile are put right by hand @phone", async ({ page }) => {
+  await freshProfile(page);
+  const tag = (text: string) => page.locator(".tag", { hasText: text });
+  const add = async (section: string, values: Record<string, string>) => {
+    await page.getByRole("button", { name: `Ergänzen: ${section}` }).click();
+    for (const [name, value] of Object.entries(values)) await page.getByLabel(name).fill(value);
+    await page.getByRole("button", { name: "Speichern" }).click();
+  };
+  await add("Weiterbildung", { Bezeichnung: "Ersthelferin", Datum: "03/2021" });
+  await expect(tag("Ersthelferin, 03/2021")).toBeVisible();
+  await add("Weiterbildung", { Bezeichnung: "Erste Hilfe", Aussteller: "Rotes Kreuz" });
+  await add("Sprachen", { Bezeichnung: "Englisch", Niveau: "B1" });
+  await page.getByRole("button", { name: "Englisch, B1", exact: true }).click();
+  await page.getByLabel("Niveau").fill("B2");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(tag("Englisch, B2")).toBeVisible();
+
+  await page.getByRole("button", { name: "Ersthelferin, 03/2021", exact: true }).click();
+  await page.getByRole("button", { name: "Zusammenlegen" }).click();
+  await page.getByLabel("Zusammenlegen mit").selectOption({ label: "Erste Hilfe, Rotes Kreuz" });
+  await page.getByRole("button", { name: "Zusammenlegen" }).click();
+  await expect(tag("Erste Hilfe, Rotes Kreuz, 03/2021")).toBeVisible();
+  await expect(tag("Ersthelferin")).toHaveCount(0);
+
+  await page.locator(".fact", { hasText: "Einführung von Zendesk" }).click();
+  await page.getByRole("button", { name: "Zusammenlegen" }).click();
+  await page.getByLabel("Zusammenlegen mit").selectOption({ label: "Drei Auszubildende angeleitet" });
+  await noSideScroll(page);
+  await page.getByRole("button", { name: "Zusammenlegen" }).click();
+  await expect(page.locator(".fact", { hasText: "Drei Auszubildende angeleitet; Einführung von Zendesk begleitet" })).toBeVisible();
+
+  await page.locator(".station", { hasText: "Modehaus Linde" }).getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Zusammenlegen" }).click();
+  await page.getByLabel("Zusammenlegen mit").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Zusammenlegen" }).click();
+  await expect(page.locator(".station")).toHaveCount(1);
+  await expect(page.locator(".station")).toContainText("Kasse und Beratung");
 });
 
 test("the app can be quit from its page", async ({ page }) => {

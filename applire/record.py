@@ -461,15 +461,11 @@ class _Reader:
         if value == before:
             return
         said = "\n".join(self.texts[e.source] for e in evidence)
-        if _heard_right(thing, out.field, before, value, said):
+        if heard_right(thing, out.field, before, value, said):
             change(self.profile, out.id, {out.field: value})
             if isinstance(thing, Fact):
                 thing.evidence += [e for e in evidence if e not in thing.evidence]
-            self.profile.conflicts = [
-                c
-                for c in self.profile.conflicts
-                if (c.target, c.field) != (getattr(thing, "id", ""), out.field)
-            ]
+            settled(self.profile, getattr(thing, "id", ""), out.field)
             self.done.corrected += 1
         elif before and out.question.strip():
             self.conflict(
@@ -528,7 +524,7 @@ def _year_in(date: str, text: str) -> bool:
     return bool(date) and bool(re.search(rf"{date[:4]}|['’/.]{date[2:4]}\b", text))
 
 
-def _heard_right(thing: Any, name: str, before: str, value: str, said: str) -> bool:
+def heard_right(thing: Any, name: str, before: str, value: str, said: str) -> bool:
     """Nothing in the correction that nobody said, and no number that quietly went missing."""
     if name in ("start", "end", "date"):
         start = value if name == "start" else getattr(thing, "start", "")
@@ -544,6 +540,15 @@ def _heard_right(thing: Any, name: str, before: str, value: str, said: str) -> b
             and not unknown_terms(value, f"{said} {before}")
         )
     return quote_holds(value, said)
+
+
+def dropped(before: str, value: str, said: str) -> list[str]:
+    """Numbers and names that would go missing although nobody said that they are wrong."""
+    told, new = numbers(said), numbers(value)
+    lost = sorted(numbers(before) - new - told)
+    if len(lost) <= len(told & new):  # another number was said to be the right one
+        lost = []
+    return [f"{n:g}" for n in lost] + unknown_terms(before, f"{value} {said}")
 
 
 def apply_patch(profile: Profile, patch: Patch, sources: list[Source]) -> Applied:
@@ -596,6 +601,11 @@ def change(profile: Profile, thing_id: str, values: dict[str, Any]) -> bool:
     return True
 
 
+def settled(profile: Profile, thing_id: str, name: str) -> None:
+    """The person has said it, so a question about it is answered."""
+    profile.conflicts = [c for c in profile.conflicts if (c.target, c.field) != (thing_id, name)]
+
+
 def remove(profile: Profile, thing_id: str, for_good: bool = True) -> bool:
     pools: list[list[Any]] = [
         profile.stations,
@@ -613,7 +623,7 @@ def remove(profile: Profile, thing_id: str, for_good: bool = True) -> bool:
                 parts = [item, *getattr(item, "facts", [])]
                 gone = {x.id for x in parts}
                 if for_good and not isinstance(item, Limit):
-                    profile.removed += [Removed(id=x.id, text=_label(x)) for x in parts]
+                    profile.removed += [Removed(id=x.id, text=label(x)) for x in parts]
                 profile.conflicts = [
                     c
                     for c in profile.conflicts
@@ -623,7 +633,7 @@ def remove(profile: Profile, thing_id: str, for_good: bool = True) -> bool:
     return False
 
 
-def _label(thing: Thing) -> str:
+def label(thing: Thing) -> str:
     if isinstance(thing, Station):
         return ", ".join(x for x in (thing.title, thing.organisation) if x)
     return thing.text if isinstance(thing, Fact | Limit) else thing.name

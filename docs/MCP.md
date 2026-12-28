@@ -43,6 +43,8 @@ The `command` is the full path, because these agents often do not find programs 
 | Tool | What it does |
 | --- | --- |
 | `applire_overview` | the person's career and all applications |
+| `applire_read_profile` | every entry with its id and the words it rests on, and which suggestions wait |
+| `applire_suggest_correction` | prepares a correction to the profile, for the person to take over |
 | `applire_add_job` | starts an application from a link or the text of an ad |
 | `applire_read_application` | what the ad asks for, what is shown, what is still open |
 | `applire_note_answer` | passes on what the person said, for them to confirm |
@@ -52,8 +54,21 @@ The `command` is the full path, because these agents often do not find programs 
 | `applire_download` | a link to the file that works for 15 minutes |
 | `applire_set_status` | sent, interview, offer, closed |
 
+## Correcting the profile
+
+An agent that finds a mistake clears it up with the person and prepares the correction: reword an entry, join entries that are one, remove one, or add a fact, skill, language or certificate. It passes on what the person said (`words`). On the profile page they see before, after and those words, and accept or decline, one by one or all at once. Until then neither the profile nor a document changes.
+
+- **New text may only say what the entry's evidence or the person's words say.** Code compares numbers, names, dates and the other words, and notices when a "helped", a "not yet" or a "never" has gone missing. If something does not hold, the suggestion is refused and the agent hears why. This is strict on purpose: a synonym nobody used is refused as well, and so is a translation. It cannot notice everything, which is why the person sees both versions.
+- **Entries that differ,** say in their year, are joined only if the person's words settle which is right.
+- **A wording of the agent's own has to be named as such** when it talks to the person. It never belongs into `words`.
+- **What was shown is what happens.** If the entry has changed since, the suggestion lapses. A later suggestion for the same entry replaces the earlier one. What was declined is not taken again.
+
+After that, the evidence names the agent, as with answers.
+
 ## What an agent cannot do
 
-It cannot answer for the person. What it passes to `applire_note_answer` waits in Applire until the person presses "That's right". A wish in `applire_change_document` can change how something is said, not what is claimed. There is no tool to confirm, to delete, or to send an application.
+It cannot answer for the person. What it passes to `applire_note_answer` waits in Applire until the person presses "That's right". A wish in `applire_change_document` can change how something is said, not what is claimed. What it suggests with `applire_suggest_correction` waits in the same way. There is no tool to confirm, to accept a suggestion, to delete, or to send an application.
+
+This holds for what comes in through the MCP endpoint. Without a password, any program that runs on your computer can open Applire like your browser does. If your agent may run commands of its own there, set `APPLIRE_PASSWORD`.
 
 The rules an agent should follow arrive with the connection (`GUIDE` in `applire/agent.py`). They help, but nothing depends on an agent obeying them.
