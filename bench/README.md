@@ -3,10 +3,12 @@
 `run.py` plays through invented people from start to finish with a real model. A simulated applicant, who knows more than their CVs say, answers the questions. Then two readers who are not told that a tool was involved, someone from HR and someone from the department, judge the finished documents. A fact checker who knows the whole truth looks for anything invented.
 
 ```bash
-OPENROUTER_API_KEY=… python bench/run.py reuter aksoy nair --model anthropic/claude-sonnet-5.6
+OPENROUTER_API_KEY=… python bench/run.py reuter aksoy nair vossberg --model anthropic/claude-sonnet-5.6
 ```
 
 This costs money: up to 0.50 $ per person, most of it for the judges. Documents and verdicts land in `bench/out`.
+
+Katrin Vossberg in `vossberg` is made of traps for the letter: what the job is about is only a side of her present work, she likes to tell of two projects she stopped, her best proof comes up only in the conversation, and she says about her motivation what the ad says. `--reuse` keeps record and conversation of the last run and only writes again.
 
 The readers are models too, and four people are few. Read the result as "better or worse than yesterday", not as a promise about real employers.
 
