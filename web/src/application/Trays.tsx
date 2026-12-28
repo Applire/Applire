@@ -168,12 +168,28 @@ export function Check({ app, paper, act, onClose }: { app: Application; paper: P
             {t.docs.truth(report.own)}
           </li>
         )}
-        {(report.readable ? [""] : report.problems).map((problem) => (
-          <li key={problem}>
-            <i className={`tick ${problem ? "bad" : ""}`} />
-            {problem ? (t.docs.unreadable[problem] ?? problem) : t.docs.readable}
-          </li>
-        ))}
+        {report.problems.map((problem) => {
+          const absent = problem.startsWith("no_");
+          return (
+            <li key={problem}>
+              <i className="tick bad" />
+              <span>
+                {absent ? t.docs.absent : t.docs.lost} {t.docs.unreadable[absent ? problem.slice(3) : problem] ?? problem}
+              </span>
+            </li>
+          );
+        })}
+        <li>
+          <i className={`tick ${report.readable ? "" : "bad"}`} />
+          <span>
+            {t.docs.readable}
+            {report.entries.map((x) => (
+              <span key={`${x.title}${x.dates}${x.place}`} className="soft small" style={{ display: "block", marginTop: "0.4rem", color: x.whole ? undefined : "var(--bad)" }}>
+                {[x.title, x.place, x.dates].filter(Boolean).join(" | ")}
+              </span>
+            ))}
+          </span>
+        </li>
         <li>
           <i className="tick" />
           {t.docs.found(words("found").length, report.terms.length)}
@@ -181,7 +197,7 @@ export function Check({ app, paper, act, onClose }: { app: Application; paper: P
         </li>
       </ul>
       {app.job.papers && <p className="small">{app.job.papers}</p>}
-      {(["could", "lacking"] as const).map((state) => {
+      {(["could", "met", "lacking"] as const).map((state) => {
         const found = words(state);
         return found.length ? (
           <p key={state} className="small">

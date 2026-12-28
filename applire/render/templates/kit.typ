@@ -37,15 +37,21 @@
 
 #let base(font, body-size, leading, body) = {
   set document(title: d.title, author: d.name)
-  set text(font: font, size: size(body-size), fill: ink, lang: d.lang, hyphenate: true,
+  set text(font: font, size: size(body-size), fill: ink, lang: d.lang, hyphenate: d.doc != "cv",
     costs: (hyphenation: 260%, runt: 300%))
   set par(leading: leading * d.air_line * 1em, spacing: 0pt, justify: false,
     linebreaks: "optimized")
   set block(spacing: 0pt)
   set strong(delta: 200)
-  show regex(d.protected): set text(hyphenate: false)
-  body
+  // Software that searches a CV does not find a word that a hyphen cut in two.
+  if d.doc == "cv" { body } else {
+    show regex(d.protected): set text(hyphenate: false)
+    body
+  }
 }
+
+/// For a narrow column: only what would not fit on a line may be broken.
+#let narrow(content) = text(hyphenate: content.contains(regex("\w{24}")), content)
 
 /// Text that must not be broken: names, addresses, labels.
 #let whole(body) = text(hyphenate: false, body)

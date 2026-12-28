@@ -4,12 +4,16 @@
 
 from __future__ import annotations
 
+import io
 import re
 from pathlib import Path
+from typing import Any
 
 import pytest
+from pypdf import PdfReader
 
 from applire import prompts
+from applire.ats import entries_of, inspect
 from applire.check import (
     Statement,
     Yardstick,
@@ -23,8 +27,10 @@ from applire.check import (
 from applire.llm import Call
 from applire.models import (
     CV,
+    Application,
     Conflict,
     ConflictOption,
+    Contact,
     CVStation,
     Evidence,
     Fact,
@@ -37,8 +43,11 @@ from applire.models import (
     Question,
     Requirement,
     Skill,
+    SkillGroup,
     Source,
     Station,
+    Style,
+    Verdict,
 )
 from applire.record import (
     Patch,
@@ -50,7 +59,7 @@ from applire.record import (
     quote_holds,
     resolve,
 )
-from applire.render import _phone, _place
+from applire.render import _line, _phone, _place, lay_out, to_pdf
 from applire.write import Brief, review, settle, skill_holds, write_cv, write_letter
 
 from .conftest import CV_TEXT, Client, Script
@@ -531,3 +540,67 @@ async def test_a_skill_is_not_listed_twice_in_two_languages() -> None:
     assert [g.items for g in cv.skills] == [["Reklamationen"], ["Zendesk"]]
     told = [r for r in review(cv, known) if "another name" in r.text]
     assert [r.line for r in told] == [cv.skills[0].id]
+
+
+@pytest.mark.parametrize("template", ["klar", "kante", "satz", "seite"])
+@pytest.mark.parametrize("language", ["de", "en"])
+def test_software_finds_every_field_in_every_template(template: Any, language: Any) -> None:
+    known = person()
+    known.contact = Contact(name="Lena Brandt", email="lena@example.org", phone="0171 2345678",
+                            street="Am Ring 5", city="50667 Köln")  # fmt: skip
+    cv = paper("Rund 40 Reklamationen am Tag bearbeitet", ["f1"])
+    cv.language = language
+    cv.stations[0].title = "Kundenberaterin für Reklamationsbearbeitung und Qualitätssicherung"
+    cv.stations.append(CVStation(station="s2", title="Verkäuferin"))
+    long = ["Reklamationsbearbeitung", "Verhandlungsführung", "Einsatzplanung", "Terminplanung"]
+    cv.skills = [SkillGroup(id="l9", label="Kundenservice", items=long, facts=["f1"])]
+    app = Application(id="a", person="x", job=brief().job, style=Style(template=template))
+    pdf = to_pdf(lay_out(cv, app, known))
+    report = inspect(pdf, cv, known, brief().job, Match())
+    assert report.readable, report.problems
+    assert [x.title for x in report.entries][1] == "Verkäuferin"
+    # A second reader, because no employer uses ours.
+    text = "\n".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages)
+    assert text.splitlines()[0].strip() == "Lena Brandt"
+    for whole in (*long, "Rheinstrom AG", "Modehaus Linde"):
+        assert whole in text, f"{whole} is cut in two"
+
+
+def test_a_station_torn_apart_or_without_dates_is_reported() -> None:
+    known, cv = person(), paper("Kunden beraten", ["f1"])
+    known.contact = Contact(name="Lena Brandt", email="lena@example.org", phone="0171 2345678")
+    cv.stations[0].title = "Kundenberaterin"
+    beside = "kundenberaterin032019heuterheinstromag"
+    assert entries_of(beside, cv, known)[0].whole
+    assert not entries_of("kundenberaterinverkäuferinrheinstromag032019heute", cv, known)[0].whole
+    known.stations[0].start = known.stations[0].end = ""
+    app = Application(id="a", person="x", job=brief().job)
+    report = inspect(to_pdf(lay_out(cv, app, known)), cv, known, brief().job, Match())
+    assert report.problems == ["no_dates"]
+
+
+def test_words_of_the_ad_for_what_someone_can_do() -> None:
+    needs = [
+        Requirement(id="r1", label="", text="", keywords=["Personalführung"]),
+        Requirement(id="r2", label="", text="", keywords=["Handel / Energiewirtschaft"]),
+        Requirement(id="r3", label="", text="", keywords=["Cybersecurity"]),
+    ]
+    job = Job(title="Teamleitung", company="Lichtblau", requirements=needs)
+    known = person()
+    known.stations[0].facts.append(
+        Fact(id="f5", text="Team mit 5 Leuten in der Energiewirtschaft geleitet")
+    )
+    match = Match(verdicts=[Verdict(requirement="r1", status="yes", facts=["f5"])])
+    cv = paper("Team mit 5 Leuten geleitet", ["f5"])
+    app = Application(id="a", person="x", job=job)
+    report = inspect(to_pdf(lay_out(cv, app, known)), cv, known, job, match)
+    assert [t.state for t in report.terms] == ["met", "could", "lacking"]
+    asked = [
+        r.text for r in review(cv, Brief(known, job, match, "de", "de")) if "search for" in r.text
+    ]
+    assert len(asked) == 1 and "Personalführung" in asked[0]
+
+
+def test_no_line_ends_between_a_number_and_its_unit() -> None:
+    shown = _line(Line(id="l1", text="Um 60 % gesenkt, z. B. bei 3 Mio. € p. a. Einkauf"))["text"]
+    assert shown == "Um 60\u00a0% gesenkt, z.\u00a0B. bei 3\u00a0Mio. € p.\u00a0a. Einkauf"
