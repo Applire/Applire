@@ -285,6 +285,13 @@ def test_a_german_cv_does_not_say_germany() -> None:
     assert _place(station, "en") == "Muster AG, Bonn, Germany"
 
 
+@pytest.mark.parametrize("where", ["Bonn, Nordrhein-Westfalen, Deutschland", "Bonn, Deutschland"])
+def test_an_english_cv_does_not_say_deutschland(where: str) -> None:
+    station = Station(id="s", title="x", organisation="Muster AG", location=where)
+    assert _place(station, "en") == "Muster AG, Bonn, Germany"
+    assert _place(station, "de") == "Muster AG, Bonn"
+
+
 def test_lines_the_person_wrote_are_left_alone() -> None:
     doc = paper("Ich weiß es besser: 99 %", [])
     doc.stations[0].lines[0].by = "user"
