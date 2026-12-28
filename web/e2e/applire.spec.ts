@@ -262,6 +262,8 @@ test("mistakes in the profile are put right by hand @phone", async ({ page }) =>
     await page.getByRole("button", { name: `Ergänzen: ${section}` }).click();
     for (const [name, value] of Object.entries(values)) await page.getByLabel(name).fill(value);
     await page.getByRole("button", { name: "Speichern" }).click();
+    // The form closes once it is saved. Until then the next one would be a second one.
+    await expect(page.getByRole("button", { name: "Speichern" })).toHaveCount(0);
   };
   await add("Weiterbildung", { Bezeichnung: "Ersthelferin", Datum: "03/2021" });
   await expect(tag("Ersthelferin, 03/2021")).toBeVisible();

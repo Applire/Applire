@@ -158,10 +158,19 @@ def _phone(number: str) -> str:
     return number
 
 
+# LinkedIn writes "Mainz, Rheinland-Pfalz, Deutschland", in every language of the CV.
+STATES = (
+    "Baden-Württemberg|Bayern|Brandenburg|Hessen|Mecklenburg-Vorpommern|Niedersachsen|"
+    "Nordrhein-Westfalen|Rheinland-Pfalz|Saarland|Sachsen|Sachsen-Anhalt|Schleswig-Holstein|Thüringen"
+)
+
+
 def _place(station: Station, language: str) -> str:
-    where = station.location
+    where = re.sub(rf",\s*(?:{STATES})(?=,|$)", "", station.location)
+    where = re.sub(r"(^|,\s*)Deutschland$", r"\1Germany", where)
     if language == "de":  # nobody in Germany needs to be told where Bonn is
-        where = re.sub(r",\s*(Germany|Deutschland)$", "", where)
+        where = re.sub(r",\s*Germany$", "", where)
+        where = re.sub(r"^Germany$", "Deutschland", where)
     if where and where.split(",")[0].casefold() in station.organisation.casefold():
         where = ""
     return ", ".join(x for x in (station.organisation, where) if x)

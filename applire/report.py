@@ -122,6 +122,10 @@ def _hidden(value: Any, contact: Contact, name: str) -> Any:
     return value
 
 
+# A narrow column in a PDF breaks an address or a link anywhere, even inside a word.
+BREAK = r"(?:-?[ \t]*\r?\n[ \t]*)?"
+
+
 def hide(text: str, contact: Contact, *names: str) -> str:
     """The text without what would lead a stranger to the person's door."""
     secrets = [(value, "[link]") for value in contact.links]
@@ -130,22 +134,25 @@ def hide(text: str, contact: Contact, *names: str) -> str:
         (contact.street, "[street]"),
         (contact.birth_place, "[birthplace]"),
     ]
-    if re.search(
-        r"\d", contact.city
-    ):  # with a postcode it is an address, without one a place to work
+    # With a postcode it is an address, without one a place to work.
+    if re.search(r"\d", contact.city):
         secrets.append((contact.city, "[city]"))
     for name in (contact.name, *names):
         secrets.append((name, "[name]"))
         secrets += [(part, "[name]") for part in re.split(r"[\s-]+", name) if len(part) > 2]
     for value, label in secrets:
         if len(value.strip()) > 2:
-            words = r"[\W_]*".join(map(re.escape, re.findall(r"[^\W_]+", value)))
+            words = r"[\W_]*".join(BREAK.join(word) for word in re.findall(r"[^\W_]+", value))
             text = re.sub(rf"(?<![^\W_]){words}(?=s?(?![^\W_]))", label, text, flags=re.IGNORECASE)
     if born := re.fullmatch(r"(\d{4})-(\d\d)-(\d\d)", contact.birth_date):
         year, month, day = (int(x) for x in born.groups())
         written = rf"0?{day}[ .,/-]+(?:0?{month}|[^\W\d]{{3,9}})[ .,/-]+{year}"
         text = re.sub(rf"\b(?:{born[0]}|{written})\b", "[birthday]", text)
-    if digits := re.sub(r"\D", "", contact.phone)[-7:]:
-        text = re.sub(r"[+(]?[\d ()/-]*" + r"[ ()/-]*".join(digits), "[phone]", text)
+    if digits := re.sub(r"\D", "", contact.phone):
+        between = r"[\s()./-]*"
+        # Only the number's own digits may stand on the line above. A year there is not part of it.
+        area = "".join(digit + between for digit in digits[-10:-7])
+        number = rf"[+(]?[\d ()/-]*(?:{area})?" + between.join(digits[-7:])
+        text = re.sub(number, "[phone]", text)
     text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[mail]", text)
     return re.sub(r"\+\d[\d ()/-]{7,}\d", "[phone]", text)

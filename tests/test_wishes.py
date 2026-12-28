@@ -15,7 +15,7 @@ import pypdfium2 as pdfium
 import pytest
 
 from applire.config import Config
-from applire.models import Evidence, Fact, Station
+from applire.models import Contact, Evidence, Fact, Station
 from applire.record import merge
 from applire.report import hide, write_report
 from applire.store import Store
@@ -313,6 +313,31 @@ def test_birthdays_and_files_named_after_people_are_hidden(desk: Desk) -> None:
     assert hide(text, contact) == (
         "CV_[name].pdf, geb. [birthday] ([birthday], [birthday]), [street], [city], Messe Köln, Großkunden, Annahme"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "left"),
+    [
+        ("a@b, kundenpost77@example.or\ng, x", "a@b, [mail], x"),
+        ("kunden-\npost77@example.org", "[mail]"),
+        ("www.netz.example/in/lena-\nbrandt-7", "[link]"),
+        ("Am Lin-\ndenring 5", "[street]"),
+        ("0171 234\n5678", "[phone]"),
+        ("0171\n2345678", "[phone]"),
+        ("+49 (0)171-\n2345678", "[phone]"),
+        ("0171.234.5678", "[phone]"),
+        ("2019\n0171 2345678", "2019\n[phone]"),
+    ],
+)
+def test_a_line_break_does_not_give_the_address_away(text: str, left: str) -> None:
+    contact = Contact(
+        name="Lena Brandt",
+        email="kundenpost77@example.org",
+        phone="+49 171 2345678",
+        street="Am Lindenring 5",
+        links=["www.netz.example/in/lena-brandt-7"],
+    )
+    assert hide(text, contact) == left
 
 
 def test_the_journal_goes_when_the_person_or_the_application_goes(
