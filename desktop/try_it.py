@@ -81,7 +81,8 @@ def running() -> list[str]:
     if WINDOWS:
         command = ["tasklist", "/fo", "csv", "/nh", "/fi", "imagename eq Applire.exe"]
         said = subprocess.run(command, capture_output=True, text=True).stdout
-        return [line for line in said.splitlines() if "Applire.exe" in line]
+        # The number only. The line also has the memory in use, which never stays the same.
+        return [line.split('","')[1] for line in said.splitlines() if "Applire.exe" in line]
     said = subprocess.run(["pgrep", "-f", str(PROGRAM)], capture_output=True, text=True).stdout
     return [pid for pid in said.split() if int(pid) != os.getpid()]
 
@@ -217,6 +218,7 @@ def main() -> None:
 
     print("The second double click")
     first = running()
+    print(f"  so far there is {first}")
     browser(close=True)
     until("the browser is closed", lambda: not (MAC or WINDOWS) or not browser())
     double_click()
