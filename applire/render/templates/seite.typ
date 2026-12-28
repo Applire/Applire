@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // Seite: a tinted side column for what is looked up, a main column for what is read.
-// Read by software in this order: name, contact and skills, then the career.
+// Read by software in this order: name and headline, contact and skills, then the career.
 
 #import "kit.typ": *
 
@@ -40,7 +40,7 @@
       heading(d.labels.skills)
       for g in d.skills {
         v(gap(8))
-        item(g.id, [#whole(text(fill: soft, size: size(8.8), g.label)) \ #g.items.join(", ")])
+        item(g.id, [#whole(text(fill: soft, size: size(8.8), g.label)) \ #narrow(g.items.join(", "))])
       }
     }
     if has(d.languages) {
@@ -51,20 +51,22 @@
       heading(d.labels.certificates)
       for c in d.certificates {
         v(gap(7))
-        item(c.id, [#c.text#if c.date != "" [ #text(fill: soft, c.date)]])
+        item(c.id, [#narrow(c.text)#if c.date != "" [ #text(fill: soft, c.date)]])
       }
     }
   }
 }))
 
 #text(size: size(25), weight: 600, tracking: -0.2pt, d.name)
-#aside
+// The side column comes after the headline: right after the name, software reads "Lena Brandt Contact".
 #if d.doc == "letter" {
+  aside
   v(gap(34))
   letter-body()
 } else {
   v(gap(11))
   item(d.headline.id, whole(text(size: size(12.8), fill: accent-text, d.headline.text)))
+  aside
   v(gap(15))
   item(d.summary.id, d.summary.text)
   for s in main-sections {

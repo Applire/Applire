@@ -219,7 +219,8 @@ export interface Paper extends Setting {
 export interface Report {
   readable: boolean;
   problems: string[];
-  terms: { word: string; state: "found" | "could" | "lacking" }[];
+  entries: { title: string; place: string; dates: string; whole: boolean }[];
+  terms: { word: string; state: "found" | "could" | "met" | "lacking" }[];
   other_language: boolean;
   own: number;
 }

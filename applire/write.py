@@ -21,6 +21,7 @@ from .check import (
     Remark,
     Statement,
     Yardstick,
+    alternatives,
     bare,
     examine,
     mentions,
@@ -656,13 +657,21 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
     rule = Yardstick(
         language=brief.language,
         record=record,
-        keywords=[k for r in brief.job.requirements for k in r.keywords],
+        # Where the person meets a requirement, its words are no borrowed feathers.
+        keywords=[
+            x
+            for r in brief.job.requirements
+            if r.id not in _met(brief)
+            for k in r.keywords
+            for x in alternatives(k)
+        ],
     )
     remarks = [r for s in statements(doc, brief) for r in examine(s, rule)]
     lines = lines_of(doc)
     if isinstance(doc, CV):
         remarks += repeated([(x.id, x.text) for x in lines[2:]])
         remarks += _untold(doc, brief)
+        remarks += _other_words(doc, brief)
         for word in _unsaid(doc, brief):
             row, there = _row_for(doc, word, brief.profile)
             skill = _skill_called(word, brief.profile)
@@ -726,8 +735,41 @@ def _unsaid(doc: CV, brief: Brief) -> list[str]:
     """Keywords of the ad that the record can back and the page forgot."""
     page = " ".join([outline(doc), *(s.title for s in doc.stations)])
     record = shown_text(brief.profile)
-    wanted = dict.fromkeys(k for r in brief.job.requirements for k in r.keywords)
-    return [k for k in wanted if mentions(record, k) and not mentions(page, k)]
+    unsaid = []
+    for term in dict.fromkeys(k for r in brief.job.requirements for k in r.keywords):
+        words = alternatives(term)
+        if not any(mentions(page, x) for x in words):
+            unsaid += [x for x in words if mentions(record, x)][:1]
+    return unsaid
+
+
+def _met(brief: Brief) -> dict[str, list[str]]:
+    """The requirements the person meets, with the facts that show it."""
+    return {v.requirement: v.facts for v in brief.match.verdicts if v.status == "yes"}
+
+
+def _other_words(doc: CV, brief: Brief) -> list[Remark]:
+    """What the person can do but calls something else. Whoever searches types the ad's word."""
+    page = " ".join([outline(doc), *(s.title for s in doc.stations)])
+    record = shown_text(brief.profile)
+    met = _met(brief)
+    remarks = []
+    for requirement in brief.job.requirements:
+        shown = set(met.get(requirement.id, []))
+        line = next((x for x in lines_of(doc)[1:] if shown & set(x.facts)), None)
+        for term in requirement.keywords if line else []:
+            if line and not any(
+                mentions(page, x) or mentions(record, x) for x in alternatives(term)
+            ):
+                remarks.append(
+                    Remark(
+                        line.id,
+                        f"the ad says “{term}”, and people search for that word. If the facts of this"
+                        " line are exactly that, call it so here, or in the summary if it is about"
+                        " the person as a whole. If not, or if it sounds forced, leave it",
+                    )
+                )
+    return remarks
 
 
 def _name_skills(doc: CV, brief: Brief) -> None:

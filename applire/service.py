@@ -862,7 +862,8 @@ class Applire:
     def report(self, app_id: str) -> Report:
         app = self.application(app_id)
         cv = self.doc(app, "cv")
-        return inspect(self.pdf(app_id, "cv"), cv, self.person(app.person).profile, app.job)
+        profile = self.person(app.person).profile
+        return inspect(self.pdf(app_id, "cv"), cv, profile, app.job, app.match)
 
     def file_name(self, app: Application, what: str, ending: str) -> str:
         words = {

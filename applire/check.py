@@ -167,6 +167,11 @@ def _contains(haystack: str, term: str) -> bool:
     return re.sub(r"[\W_]+", "", term.casefold()) in re.sub(r"[\W_]+", "", haystack.casefold())
 
 
+def alternatives(term: str) -> list[str]:
+    """ "chemical / biotechnology": the ad is content with either."""
+    return [x.strip() for x in term.split(" / ") if x.strip()]
+
+
 def bare(text: str) -> str:
     """Without spaces, hyphens and case, so that a word broken at a line end still counts."""
     return re.sub(r"[\W_]+", "", text.replace("\ufffe", "").casefold())
