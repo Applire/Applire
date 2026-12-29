@@ -1,7 +1,7 @@
 ; Copyright (C) 2026 Tobias Rosenbaum
 ; SPDX-License-Identifier: AGPL-3.0-or-later
 ;
-; The installer for Windows: iscc /DVersion=0.50.0-beta desktop\windows.iss
+; The installer for Windows: iscc /DVersion=0.50.0 desktop\windows.iss
 ; For one user, so it needs no administrator. The data is elsewhere (%LOCALAPPDATA%\applire) and
 ; neither an update nor removing the app touches it.
 ; A certificate would go into SignTool here, and Applire.exe would be signed before this runs.

@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.50.0-beta] – unreleased
+## [0.50.0] – unreleased
 
 Applire starts over. Same purpose, new program: nothing of 0.48 is left in the code except the experience with it. The version before stays available on the branch [`0.x`](https://github.com/Applire/Applire/tree/0.x).
 
@@ -28,7 +28,8 @@ Applire starts over. Same purpose, new program: nothing of 0.48 is left in the c
 - **Mistakes in the profile are quick to fix.** Skills, languages and certificates can be edited and added, and two entries joined. An agent can prepare corrections: you see before and after, with words that are not yours underlined, and accept or decline.
 - **A job page that lets no program in** is no dead end: the application says what went wrong and takes the text of the ad or another link.
 - **Several people** can have a profile on one instance.
-- **Your choice of model**, including one on your own computer.
+- **Your choice of model**, including one on your own computer. OpenRouter and Anthropic have been used for whole applications. The other providers carry a small "Beta": they should work, but have not been tried enough.
+- **Word of new versions**, if you allow it. Applire then asks GitHub once a day and links the right download.
 
 ## [0.48.0-beta] – 2026-12-26 (Sorbet, interim release)
 

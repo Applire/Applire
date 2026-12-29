@@ -80,7 +80,7 @@ Dein Agent überbringt deine Worte, er ist nie ihre Quelle: Was er über dich no
 
 ## Deine Daten
 
-Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleibt alles bei dir. Keine Statistik, keine Update-Abfrage. Mehr dazu in [SECURITY.md](SECURITY.md).
+Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleibt alles bei dir. Keine Statistik. Wenn du es erlaubst, fragt Applire einmal am Tag bei GitHub nach einer neueren Version; GitHub sieht dabei deine IP-Adresse. Mehr dazu in [SECURITY.md](SECURITY.md).
 
 PDF- und Word-Dateien tragen in ihren Metadaten den Hinweis, dass KI beim Schreiben geholfen hat. So verlangt es Artikel 50 der EU-KI-Verordnung von Programmen wie diesem. Auf der Seite selbst steht nichts.
 

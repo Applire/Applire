@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { api, type State } from "../api";
 import { type Locale, useLocale, useWords } from "../i18n";
-import { useExplain, useShared } from "../ui";
+import { useData, useExplain, useShared } from "../ui";
 import { Logo } from "../ui/icons";
 
 /** The very first screen: choose who writes, or look around first. */
@@ -52,6 +52,36 @@ export function DemoButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+/** One line on the first page: may Applire look, and if so, what did it find? */
+export function NewVersion() {
+  const t = useWords();
+  const { state, refresh, attempt } = useShared();
+  const { data, reload } = useData<{ newer: { version: string; url: string } | null }>("/update");
+  // biome-ignore lint: a new answer is the reason to look again
+  useEffect(() => void reload(), [state.updates, reload]);
+  if (state.updates === "") {
+    const answer = (updates: "on" | "off") => attempt(() => api.put("/settings", { updates })).then(refresh);
+    return (
+      <div className="row wrap small">
+        <span className="soft">{t.settings.updates}?</span>
+        <button type="button" className="link" onClick={() => answer("on")}>
+          {t.settings.allow}
+        </button>
+        <button type="button" className="link" onClick={() => answer("off")}>
+          {t.profile.decline}
+        </button>
+      </div>
+    );
+  }
+  return data?.newer ? (
+    <p>
+      <a href={data.newer.url} target="_blank" rel="noreferrer">
+        {t.settings.newer(data.newer.version)}
+      </a>
+    </p>
+  ) : null;
+}
+
 export function SettingsPage() {
   const t = useWords();
   const locale = useLocale();
@@ -80,8 +110,20 @@ export function SettingsPage() {
           </button>
         </div>
       </section>
+      <section className="stack-s">
+        <h2>Applire {state.version}</h2>
+        <label className="switch">
+          {t.settings.updates}
+          <input
+            type="checkbox"
+            checked={state.updates === "on"}
+            onChange={(e) => attempt(() => api.put("/settings", { updates: e.target.checked ? "on" : "off" })).then(refresh)}
+          />
+        </label>
+        {state.updates === "on" && <NewVersion />}
+      </section>
       <footer className="row between small soft">
-        <a href="https://github.com/Applire/Applire">Applire {state.version}</a>
+        <a href="https://github.com/Applire/Applire">GitHub</a>
         {state.password && (
           <button type="button" className="link" onClick={() => api.post("/logout").then(() => window.location.assign("/"))}>
             {t.settings.signOut}
@@ -147,11 +189,15 @@ function ModelPicker({ onDone }: { onDone: () => void }) {
       <div className="providers">
         {state.providers.map((p) => (
           <button key={p.id} type="button" className="provider" aria-pressed={p.id === choice.provider} onClick={() => pick(p.id)}>
-            <strong>{p.name}</strong>
+            <strong>
+              {p.name}
+              {p.beta && <sup className="beta">{t.setup.beta}*</sup>}
+            </strong>
             <span className="small soft">{t.setup.region[p.region]}</span>
           </button>
         ))}
       </div>
+      <p className="small soft">* {t.setup.betaMeans}</p>
       {provider && (
         <>
           {(provider.id === "custom" || provider.id === "ollama") && (

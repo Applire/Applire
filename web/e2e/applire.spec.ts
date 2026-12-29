@@ -349,3 +349,20 @@ test("an unreachable Applire says so and comes back by itself", async ({ page })
   await page.unroute("**/api/people/*");
   await expect(page.getByText("Drei Auszubildende angeleitet")).toBeVisible();
 });
+
+test("a newer version is offered to whoever wants to know", async ({ page }) => {
+  let asked = 0;
+  await page.route("**/api/update", (route) => {
+    asked += 1;
+    return route.fulfill({ json: { newer: { version: "99.0.1", url: "https://github.com/Applire/Applire/releases/tag/v99.0.1" } } });
+  });
+  await page.goto("/settings");
+  const wants = page.getByRole("checkbox", { name: "Täglich bei GitHub nach neuen Versionen sehen" });
+  await expect(wants).not.toBeChecked();
+  expect(asked).toBe(0);
+  await wants.click();
+  await expect(wants).toBeChecked();
+  await expect(page.getByRole("link", { name: "Applire 99.0.1 herunterladen" })).toHaveAttribute("href", /releases\/tag\/v99/);
+  await wants.click();
+  await expect(page.getByRole("link", { name: "Applire 99.0.1 herunterladen" })).toHaveCount(0);
+});
