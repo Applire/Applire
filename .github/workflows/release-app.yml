@@ -27,7 +27,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
-        with: { path: dist, pattern: "Applire-*-${{ inputs.name }}.*", merge-multiple: true }
+        with: { path: dist, pattern: "Applire-${{ inputs.name }}.*", merge-multiple: true }
       - run: gh release upload "$TAG" dist/Applire-* --clobber --repo "$GITHUB_REPOSITORY"
         env:
           TAG: ${{ github.event.release.tag_name }}
