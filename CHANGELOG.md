@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.50.1] – unreleased
+## [0.50.1] – 2026-12-29
 
 The first full release of the new Applire. Everything under 0.50.0 belongs to it, including the upgrade notes.
 
