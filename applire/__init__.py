@@ -2,4 +2,4 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Applire: truthful, tailored job applications."""
 
-__version__ = "0.50.2"
+__version__ = "0.50.3"

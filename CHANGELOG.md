@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.3] – 2026-12-29
+
 - **Words with a hyphen stay on one line in the CV.** At the end of a line, software read "Key-User" as "KeyUser" and could miss it. Only words too wide for their column are still broken.
 - **The letter says why this job, and not just anyone's words.** It now settles first which thing you did meets which thing in the ad, and builds on that. If your answer about your motivation is general, it is no longer handed back or translated.
 - **The question about your motivation starts from your own work**, so that the answer is one only you can give.
@@ -16,6 +18,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **A file that could not be read is still named after the import**, not only while it runs.
 - **If you change the person a letter goes to, Applire asks whether the greeting still fits.** The change can be undone.
 - **Smaller things:** a long answer survives reloading the page. A link to something deleted leads back to the overview. The example can be opened even after a first file that did not work. A dead link stays in the field, so that a typo can be put right. Escape closes the sheets beside the document. Word files carry the date they were made.
+- **The apps are called the same in every release**, without the version in the name, so that a link to the latest one stays right. And the pre-release you tried is the very file that becomes the release.
 - **The readme is corrected**, after an agent followed it word by word: a password for Docker, backup and restore, and how to update.
 
 ## [0.50.2] – 2026-12-29

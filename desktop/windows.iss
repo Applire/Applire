@@ -24,7 +24,7 @@ WizardStyle=modern
 SetupIconFile=..\build\applire.ico
 UninstallDisplayIcon={app}\Applire.exe
 OutputDir=..\dist
-OutputBaseFilename=Applire-{#Version}-Windows
+OutputBaseFilename=Applire-Windows
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"

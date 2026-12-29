@@ -6,6 +6,8 @@
 #
 #   "pre-release" ticked    the image gets its version only
 #   "pre-release" unticked  the image is also :latest
+#
+# A pre-release that becomes the latest one is not built again: what was tried is what people get.
 name: release
 
 on:
@@ -22,7 +24,29 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  missing:
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.look.outputs.image }}
+      apps: ${{ steps.look.outputs.apps }}
+    steps:
+      - id: look
+        env:
+          ACTION: ${{ github.event.action }}
+        run: |
+          there=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | select(.state == "uploaded") | .name')
+          missing() { [ "$ACTION" != released ] || ! grep -qxF "$1" <<< "$there"; }
+          image=false
+          missing docker-compose.yml && image=true # it is attached last, after the image
+          apps=()
+          missing Applire-Mac-Apple-Silicon.dmg && apps+=('{"os": "macos-15", "name": "Mac-Apple-Silicon"}')
+          missing Applire-Windows.exe && apps+=('{"os": "windows-latest", "name": "Windows"}')
+          echo "image=$image" | tee -a "$GITHUB_OUTPUT"
+          echo "apps=[$(IFS=,; echo "${apps[*]}")]" | tee -a "$GITHUB_OUTPUT"
+
   release:
+    needs: missing
+    if: needs.missing.outputs.image == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -46,9 +70,7 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           flavor: latest=false
-          tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=latest,enable=${{ github.event.action == 'released' }}
+          tags: type=semver,pattern={{version}}
       - uses: docker/build-push-action@v6
         with:
           push: true
@@ -61,18 +83,31 @@ jobs:
           grep -q "image: $IMAGE:${TAG#v}" dist/docker-compose.yml
           gh release upload "$TAG" dist/*.whl dist/docker-compose.yml --clobber
 
+  latest:
+    needs: release
+    if: ${{ !cancelled() && github.event.action == 'released' && needs.release.result != 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:${TAG#v}"
+
   # On their own, so that a runner that is out of order does not hold up the image.
   app:
+    needs: missing
+    if: needs.missing.outputs.apps != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-15, name: Mac-Apple-Silicon }
-          - { os: windows-latest, name: Windows }
-    name: ${{ matrix.name }}
+        app: ${{ fromJSON(needs.missing.outputs.apps) }}
+    name: ${{ matrix.app.name }}
     uses: ./.github/workflows/release-app.yml
     permissions:
       contents: write
     with:
-      os: ${{ matrix.os }}
-      name: ${{ matrix.name }}
+      os: ${{ matrix.app.os }}
+      name: ${{ matrix.app.name }}

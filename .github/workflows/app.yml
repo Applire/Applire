@@ -38,6 +38,7 @@ jobs:
       - run: uv run --no-sync pyinstaller --noconfirm desktop/applire.spec
       - run: echo "VERSION=$(uv run --no-sync python -c 'import applire; print(applire.__version__)')" >> "$GITHUB_ENV"
 
+      # The files are called the same in every release, so that a link to the latest one stays right.
       - name: Put it into a .dmg
         if: runner.os == 'macOS'
         run: |
@@ -46,7 +47,7 @@ jobs:
           # Now and then the runner still holds the disk image it has just written.
           for _ in 1 2 3; do
             hdiutil create -volname Applire -srcfolder dist/dmg -ov -format UDZO \
-              "dist/Applire-$VERSION-${{ inputs.name }}.dmg" && break
+              "dist/Applire-${{ inputs.name }}.dmg" && break
             sleep 5
           done
       - name: It asks for the macOS that its libraries need
@@ -68,12 +69,12 @@ jobs:
 
       - run: ls -l dist
       - name: Install it and use it
-        run: uv run --no-sync python desktop/try_it.py dist/Applire-$VERSION-${{ inputs.name }}.* build/seen
+        run: uv run --no-sync python desktop/try_it.py dist/Applire-${{ inputs.name }}.* build/seen
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: "seen-${{ inputs.name }}", path: build/seen, retention-days: 7 }
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/Applire-*-${{ inputs.name }}.*
+          path: dist/Applire-${{ inputs.name }}.*
           archive: false # the file itself, not a zip around it
           if-no-files-found: error

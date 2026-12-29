@@ -26,7 +26,7 @@ def release(version: str) -> dict[str, Any]:
         "html_url": f"{PAGES}tag/v{version}",
         "assets": [
             {"name": n, "browser_download_url": f"{PAGES}download/v{version}/{n}"}
-            for n in [f"Applire-{version}-{f}" for f in FILES] + ["docker-compose.yml"]
+            for n in [f"Applire-{f}" for f in FILES] + ["docker-compose.yml"]
         ],
     }
 
