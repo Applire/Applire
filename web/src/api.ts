@@ -179,6 +179,7 @@ export interface Application {
   id: string;
   person: string;
   status: Status;
+  sent: string;
   job: { title: string; company: string; client: string; recipient: string; location: string; essence: string; papers: string; requirements: Requirement[] };
   job_text: string;
   url: string;

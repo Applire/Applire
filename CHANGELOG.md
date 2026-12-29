@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 The first full release of the new Applire. Everything under 0.50.0 belongs to it, including the upgrade notes.
 
 - **CV and letter download one by one** for portals that ask for separate files. "Download" now lets you choose: CV, letter, or everything in one PDF.
+- **An application marked as sent gets a stamp** on its first page in the preview, with the date. The files stay clean.
 - **The Mac app is for Apple chips only** (M1 or newer). On a Mac with an Intel chip, Applire runs with Docker or Python.
 - **Feedback is a plain mail.** The report that could go with it is gone from the menu for now.
 

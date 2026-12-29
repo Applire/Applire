@@ -114,6 +114,7 @@ test("from old files to a sent application @phone", async ({ page }) => {
     expect((await download).suggestedFilename()).toMatch(file);
   }
   await page.getByRole("button", { name: "Ja, verschickt" }).click();
+  await expect(page.locator(".paper .stamp")).toContainText("Verschickt");
   await page.getByRole("link", { name: "Zur Übersicht" }).click();
   await expect(page.locator(".stamp").first()).toContainText("Verschickt");
 });

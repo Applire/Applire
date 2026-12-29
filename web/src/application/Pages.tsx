@@ -4,12 +4,15 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { type Application, api, type Box, type DocName, type Paper, type PaperLine, type Setting } from "../api";
 import { useWords } from "../i18n";
 import { ArrowDown, ArrowUp } from "../ui/icons";
+import { Stamp } from "../ui/Stamp";
 
 interface Props {
   app: Application;
   doc: DocName;
   paper: Paper;
   changed: Set<string>;
+  /** Its status has just changed. */
+  stamped: boolean;
   locked: boolean;
   act: (work: () => Promise<Application>) => Promise<unknown>;
   revise: (request: string, line?: string) => Promise<unknown>;
@@ -18,7 +21,7 @@ interface Props {
 const percent = (n: number) => `${n * 100}%`;
 
 /** The real pages, exactly as they will be downloaded. Whatever is written on them can be clicked. */
-export function Pages({ app, doc, paper, changed, locked, act, revise }: Props) {
+export function Pages({ app, doc, paper, changed, stamped, locked, act, revise }: Props) {
   const [open, setOpen] = useState("");
   const [preview, setPreview] = useState<Setting | null>(null);
   const seen = preview ?? paper;
@@ -69,6 +72,11 @@ export function Pages({ app, doc, paper, changed, locked, act, revise }: Props) 
                 }}
               />
             ))}
+          {page === 1 && (
+            <div className="seal" role="status">
+              {app.status !== "draft" && <Stamp key={app.status} status={app.status} sent={app.sent} fresh={stamped} />}
+            </div>
+          )}
         </Sheet>
       ))}
     </div>

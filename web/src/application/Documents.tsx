@@ -34,6 +34,16 @@ export function Documents({ app, task, setApp, onWrite, reply, setReply }: Props
     if (step === "cv") window.scrollTo({ top: 0, behavior: "smooth" });
   }, [step]);
 
+  // The stamp comes down where it can be seen, and only when it is new.
+  const status = useRef(app.status);
+  const [stamped, setStamped] = useState(false);
+  useEffect(() => {
+    if (status.current === app.status) return;
+    status.current = app.status;
+    setStamped(app.status !== "draft");
+    if (app.status !== "draft") window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [app.status]);
+
   const act = (work: () => Promise<Application>) =>
     attempt(async () => {
       setReply("");
@@ -49,7 +59,7 @@ export function Documents({ app, task, setApp, onWrite, reply, setReply }: Props
     <>
       <main className="docs">
         {front.paper ? (
-          <Pages app={app} doc={doc} paper={front.paper} changed={front.changed} locked={busy} act={act} revise={revise} />
+          <Pages app={app} doc={doc} paper={front.paper} changed={front.changed} stamped={stamped} locked={busy} act={act} revise={revise} />
         ) : (
           <div className="papers">
             <div className="paper" />

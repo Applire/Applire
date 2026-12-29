@@ -318,6 +318,10 @@ ul.chips { gap: 0.7rem 1.3rem; }
 .spot:hover:enabled, .spot:focus-visible, .spot.on { background: rgb(255 224 74 / 0.5); outline: none; }
 .spot.new { animation: glow 2.6s ease-out; }
 .spot:disabled { cursor: default; }
+.seal { position: absolute; inset: 0; container-type: inline-size; pointer-events: none; }
+.seal .stamp { position: absolute; right: 2cqw; top: 3.4cqw; border-width: 0.6cqw; border-radius: 0.9cqw; padding: 0.9cqw 1.7cqw 0.6cqw; background: rgb(255 255 255 / 0.8); font-size: 3.5cqw; rotate: -7deg; opacity: 0.88; }
+.seal .stamp.fresh { animation: stamp 0.42s cubic-bezier(0.3, 0, 0.2, 1) 0.25s backwards; }
+@keyframes stamp { from { opacity: 0; scale: 2.6; } 60% { opacity: 1; scale: 0.94; } }
 @keyframes glow { 0%, 45% { background: rgb(255 224 74 / 0.65); } }
 .line-editor { position: absolute; z-index: 12; display: grid; gap: 0.9rem; width: min(38rem, calc(100% - 1rem)); padding: 1.1rem; border-radius: 6px; box-shadow: var(--lift-more); font-size: 1rem; animation: rise 0.15s ease-out; }
 .line-editor .tools { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
