@@ -33,7 +33,8 @@ export interface State {
   providers: Provider[];
   people: PersonCard[];
   usage: { calls: number; cost: number | null };
-  updates: "" | "on" | "off";
+  /** "early" means pre-releases as well. */
+  updates: "" | "on" | "early" | "off";
   system: string;
 }
 

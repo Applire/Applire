@@ -58,7 +58,7 @@ class Password(BaseModel):
 
 class Settings(BaseModel):
     ui: Literal["de", "en"] | None = None
-    updates: Literal["on", "off"] | None = None
+    updates: Literal["on", "early", "off"] | None = None
 
 
 class ModelChoice(BaseModel):
@@ -273,7 +273,7 @@ def create_app(
         if body.ui:
             store.set_setting("ui", body.ui)
         if body.updates:
-            store.set_setting("updates", body.updates)
+            update.choose(store, body.updates)
         return {"ok": True}
 
     @app.get("/api/update")

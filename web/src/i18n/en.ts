@@ -243,6 +243,7 @@ export const en: Words = {
     signOut: "Sign out",
     updates: "Check GitHub for new versions daily",
     allow: "Allow",
+    early: "Include pre-releases to try out",
     newer: (version) => `Download Applire ${version}`,
   },
   errors: {
