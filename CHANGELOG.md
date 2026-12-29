@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **CV and letter download one by one** for portals that ask for separate files. "Download" now lets you choose: CV, letter, or everything in one PDF.
+
 ## [0.50.0] – unreleased
 
 Applire starts over. Same purpose, new program: nothing of 0.48 is left in the code except the experience with it. The version before stays available on the branch [`0.x`](https://github.com/Applire/Applire/tree/0.x).

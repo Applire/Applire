@@ -368,10 +368,9 @@ ul.chips { gap: 0.7rem 1.3rem; }
 .dock .reply { display: flex; align-items: start; gap: 0.6rem; padding: 0.35rem 0.2rem 0.1rem 0.7rem; }
 .dock .reply p { flex: 1; max-width: 52em; max-height: 9rem; overflow: auto; }
 .dock .reply .icon-button { margin: -0.35rem 0 0 auto; }
-.split { display: flex; }
-.split > .button { min-height: 3.1rem; border-radius: 4px 0 0 4px; }
-.split .menu-anchor .button { min-height: 3.1rem; padding-inline: 0.7rem; border-radius: 0 4px 4px 0; border-left: 2px solid var(--deep); }
-.split .menu-anchor .button svg { width: 1.2rem; }
+.dock .menu-anchor .button { min-height: 3.1rem; }
+.dock .menu-anchor .button svg { width: 1.2rem; }
+.dock .menu { white-space: nowrap; }
 
 /* --- Settings --- */
 
@@ -405,8 +404,8 @@ ul.chips { gap: 0.7rem 1.3rem; }
   .dock .button { padding-inline: 0.8rem; font-size: 1rem; }
   .station { grid-template-columns: 1fr; }
   .dock { width: calc(100% - 1rem); bottom: 0.5rem; }
-  .dock .bar > .split { flex: 1; }
-  .dock .bar > .split > .button { flex: 1; padding-inline: 0.8rem; }
+  .dock .bar > .menu-anchor { flex: 1; }
+  .dock .bar > .menu-anchor > .button { width: 100%; padding-inline: 0.8rem; }
   .line-editor { position: fixed; inset: auto 0 0 !important; width: 100%; border-radius: 10px 10px 0 0; padding-bottom: calc(1rem + env(safe-area-inset-bottom)); z-index: 50; }
   .top .plain { display: none; }
   .cards { grid-template-columns: minmax(0, 1fr); }

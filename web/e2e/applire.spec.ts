@@ -102,9 +102,17 @@ test("from old files to a sent application @phone", async ({ page }) => {
   await expect(page.getByText("1 Zeile stammt von dir, alles andere hat einen Beleg.")).toBeVisible();
   await page.getByRole("button", { name: "Schließen" }).click();
 
-  const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Herunterladen" }).click();
-  expect((await download).suggestedFilename()).toMatch(/Brandt.*\.pdf$/);
+  // Portals want them one by one, whichever of the two is being looked at.
+  for (const [entry, file] of [
+    ["Lebenslauf, PDF", /Brandt_Lebenslauf_.*\.pdf$/],
+    ["Anschreiben, PDF", /Brandt_Anschreiben_.*\.pdf$/],
+    ["Alles in einem PDF", /Brandt_Bewerbung_.*\.pdf$/],
+  ] as const) {
+    await page.getByRole("button", { name: "Herunterladen" }).click();
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: entry }).click();
+    expect((await download).suggestedFilename()).toMatch(file);
+  }
   await page.getByRole("button", { name: "Ja, verschickt" }).click();
   await page.getByRole("link", { name: "Zur Übersicht" }).click();
   await expect(page.locator(".stamp").first()).toContainText("Verschickt");

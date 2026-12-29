@@ -85,13 +85,14 @@ export function Dock({ app, doc, busy, tray, setTray, act, revise, reply, onRead
             {name === "check" && app.unbacked.length > 0 && <span className="count">{app.unbacked.length}</span>}
           </button>
         ))}
-        <Download app={app} doc={doc} disabled={busy || !app.has.cv} act={act} />
+        <Download app={app} disabled={busy || !app.has.cv} act={act} />
       </div>
     </div>
   );
 }
 
-function Download({ app, doc, disabled, act }: { app: Application; doc: DocName; disabled: boolean; act: Props["act"] }) {
+/** Portals want each document on its own, a mail wants one file. So the button asks, every time. */
+function Download({ app, disabled, act }: { app: Application; disabled: boolean; act: Props["act"] }) {
   const t = useWords();
   const { say, attempt } = useShared();
   const base = `/api/applications/${app.id}/download`;
@@ -106,40 +107,50 @@ function Download({ app, doc, disabled, act }: { app: Application; doc: DocName;
       </button>
     );
   }
+  const docs = (["cv", "letter"] as const).filter((doc) => app.has[doc]);
+  const link = (what: DocName | "bundle", ending: "pdf" | "docx", text: string) => (
+    <a key={what + ending} href={`${base}/${what}.${ending}`} onClick={offer}>
+      {text}
+    </a>
+  );
   return (
-    <div className="split">
-      <a className="button" href={`${base}/${app.has.letter ? "bundle" : "cv"}.pdf`} onClick={offer}>
-        {t.docs.download}
-      </a>
-      <Menu label={t.app.menu} className="button" trigger={<Down />} up>
-        <a href={`${base}/bundle.pdf`} onClick={offer}>
-          {t.docs.bundle}
-        </a>
-        <a href={`${base}/${doc}.pdf`} onClick={offer}>{`${t.docs[doc]}, ${t.docs.pdf}`}</a>
-        <a href={`${base}/${doc}.docx`} onClick={offer}>{`${t.docs[doc]}, ${t.docs.word}`}</a>
-        {doc === "letter" && (
-          <button
-            type="button"
-            onClick={() =>
-              attempt(async () => {
-                const text = await (await fetch(`${base}/letter.txt`)).text();
-                await copy(text);
-                say(t.docs.copied);
-              })
-            }
-          >
-            {t.docs.copy}
+    <Menu
+      label={t.docs.download}
+      className="button"
+      trigger={
+        <>
+          {t.docs.download}
+          <Down />
+        </>
+      }
+      up
+    >
+      {docs.map((doc) => link(doc, "pdf", `${t.docs[doc]}, ${t.docs.pdf}`))}
+      {(app.has.letter || app.attachments.length > 0) && link("bundle", "pdf", t.docs.bundle)}
+      <hr />
+      {docs.map((doc) => link(doc, "docx", `${t.docs[doc]}, ${t.docs.word}`))}
+      {app.has.letter && (
+        <button
+          type="button"
+          onClick={() =>
+            attempt(async () => {
+              const text = await (await fetch(`${base}/letter.txt`)).text();
+              await copy(text);
+              say(t.docs.copied);
+            })
+          }
+        >
+          {`${t.docs.letter}, ${t.docs.copy}`}
+        </button>
+      )}
+      {app.status === "draft" && (
+        <>
+          <hr />
+          <button type="button" onClick={sent}>
+            {t.docs.markSent}
           </button>
-        )}
-        {app.status === "draft" && (
-          <>
-            <hr />
-            <button type="button" onClick={sent}>
-              {t.docs.markSent}
-            </button>
-          </>
-        )}
-      </Menu>
-    </div>
+        </>
+      )}
+    </Menu>
   );
 }
