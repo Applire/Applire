@@ -21,10 +21,6 @@ export const de = {
   },
   feedback: {
     lead: "Schreib uns, was klappt und was nicht:",
-    report: "Report dazu",
-    holds: "Dein Werdegang, Anzeigen und Unterlagen, ohne Name und Kontaktdaten. Häng ihn aus den Downloads an die Mail.",
-    /** Goes into the mail and is what allows us to read the report. See SECURITY.md before you change it. */
-    consent: "Ich willige ausdrücklich ein, dass Applire (Tobias Rosenbaum) meinen Report auswertet, um Fehler zu finden, auch Angaben darin zu Gesundheit, Religion und Ähnlichem. Gelöscht wird nach 90 Tagen. Widerrufen kann ich jederzeit per Mail.",
     go: "Mail öffnen",
   },
   login: { title: "Willkommen zurück", password: "Passwort", go: "Anmelden" },

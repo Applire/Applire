@@ -179,6 +179,7 @@ export interface Application {
   id: string;
   person: string;
   status: Status;
+  sent: string;
   job: { title: string; company: string; client: string; recipient: string; location: string; essence: string; papers: string; requirements: Requirement[] };
   job_text: string;
   url: string;
@@ -298,20 +299,12 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return (await response.json().catch(() => ({}))) as T;
 }
 
-/** A download that can fail with an explanation, which a plain link cannot. */
-async function file(path: string): Promise<{ name: string; content: Blob }> {
-  const response = await answered("GET", path);
-  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? "applire";
-  return { name, content: await response.blob() };
-}
-
 export const api = {
   get: <T>(path: string) => call<T>("GET", path),
   post: <T>(path: string, body?: unknown) => call<T>("POST", path, body ?? {}),
   put: <T>(path: string, body: unknown) => call<T>("PUT", path, body),
   patch: <T>(path: string, body: unknown) => call<T>("PATCH", path, body),
   delete: <T>(path: string) => call<T>("DELETE", path),
-  file,
 };
 
 export function upload(files: Iterable<File>, field = "file"): FormData {

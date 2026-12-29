@@ -27,7 +27,7 @@ Download the file for your computer from the [releases](https://github.com/Appli
 - **Mac:** Open the file and drag Applire into Applications. This needs macOS 13 and an Apple chip (M1 or newer). With an Intel chip, use Docker or Python as described below.
 - **Windows:** Open the file and follow the installer.
 
-**The first time, your system will hesitate.** Applire does not carry a paid certificate from Apple or Microsoft yet, so they do not know who made it. Only go on if the file comes from the page above.
+**The first time, and again with every new version, your system will hesitate.** Applire does not carry a paid certificate from Apple or Microsoft yet, so they do not know who made it. Only go on if the file comes from the page above.
 
 - **Mac:** Open Applire and dismiss the message. Then go to System Settings, Privacy & Security, scroll down and choose "Open Anyway".
 - **Windows:** Choose "More info", then "Run anyway".

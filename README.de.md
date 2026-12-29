@@ -27,7 +27,7 @@ Lade unter [Releases](https://github.com/Applire/Applire/releases) bei „Assets
 - **Mac:** Öffne die Datei und zieh Applire in den Ordner „Programme“. Das geht ab macOS 13 und mit Apple-Chip (M1 oder neuer). Mit Intel-Chip nimm Docker oder Python, wie unten beschrieben.
 - **Windows:** Öffne die Datei und folge der Installation.
 
-**Beim ersten Mal zögert dein System.** Applire hat noch kein bezahltes Zertifikat von Apple oder Microsoft, deshalb kennen sie den Absender nicht. Mach nur weiter, wenn die Datei von der Seite oben stammt.
+**Beim ersten Mal und nach jeder neuen Version zögert dein System.** Applire hat noch kein bezahltes Zertifikat von Apple oder Microsoft, deshalb kennen sie den Absender nicht. Mach nur weiter, wenn die Datei von der Seite oben stammt.
 
 - **Mac:** Öffne Applire und schließ die Meldung. Geh dann in die Systemeinstellungen zu „Datenschutz & Sicherheit“, scroll nach unten und wähl „Dennoch öffnen“.
 - **Windows:** Wähl „Weitere Informationen“, dann „Trotzdem ausführen“.

@@ -3,9 +3,9 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { type Application, api, type Card, PAGE_PROBLEMS, type Person, type PersonCard, siteOf, type TaskView, upload } from "../api";
-import { dayMonth } from "../dates";
 import { useLocale, useWords } from "../i18n";
 import { AD_FILES, CV_FILES, FilePick, Lost, useData, useDrop, useExplain, useShared, useTask } from "../ui";
+import { Stamp } from "../ui/Stamp";
 import { DemoButton, NewVersion } from "./Settings";
 
 export function Home({ person }: { person?: PersonCard }) {
@@ -261,10 +261,6 @@ function Desk({ person }: { person: PersonCard }) {
 function Cards({ cards }: { cards: Card[] }) {
   const t = useWords();
   const locale = useLocale();
-  const stamp = (card: Card) => {
-    const when = card.status === "sent" && card.sent ? ` ${dayMonth(card.sent, locale)}` : "";
-    return `${t.home.status[card.status]}${when}`;
-  };
   return (
     <ul className="cards">
       {cards.map((card) => (
@@ -273,7 +269,7 @@ function Cards({ cards }: { cards: Card[] }) {
             <h3>{card.title || (card.stuck ? t.home.unread : t.home.reading)}</h3>
             <span className="soft">{card.company || siteOf(card.url)}</span>
             {card.status !== "draft" ? (
-              <span className={`stamp ${card.status}`}>{stamp(card)}</span>
+              <Stamp status={card.status} sent={card.sent} />
             ) : card.noted > 0 ? (
               <span className="state">
                 <span className="mark">{t.home.noted(card.noted)}</span>

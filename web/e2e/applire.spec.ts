@@ -114,6 +114,7 @@ test("from old files to a sent application @phone", async ({ page }) => {
     expect((await download).suggestedFilename()).toMatch(file);
   }
   await page.getByRole("button", { name: "Ja, verschickt" }).click();
+  await expect(page.locator(".paper .stamp")).toContainText("Verschickt");
   await page.getByRole("link", { name: "Zur Übersicht" }).click();
   await expect(page.locator(".stamp").first()).toContainText("Verschickt");
 });
@@ -312,7 +313,7 @@ test("mistakes in the profile are put right by hand @phone", async ({ page }) =>
   await expect(page.locator(".station")).toContainText("Kasse und Beratung");
 });
 
-test("feedback is a mail of one's own, and the report comes only if wanted @phone", async ({ page }) => {
+test("feedback is a mail of one's own @phone", async ({ page }) => {
   await page.goto("/new");
   await page.locator("input[type=file]").setInputFiles({ name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) });
   await page.getByRole("link", { name: "Weiter zur Stelle" }).click();
@@ -324,17 +325,7 @@ test("feedback is a mail of one's own, and the report comes only if wanted @phon
   expect(address).toMatch(/^mailto:kontakt@applire\.de\?subject=Applire \d/);
   expect(address).toContain("scripted"); // the model, and nothing about the person
   expect(address).not.toContain("Brandt");
-  expect(address).not.toContain("willige");
-  await expect(page.getByRole("checkbox")).not.toBeChecked();
   await noSideScroll(page);
-
-  await page.getByRole("checkbox").check();
-  await expect(page.getByRole("dialog")).toContainText("Ich willige ausdrücklich ein");
-  expect(decodeURIComponent((await mail.getAttribute("href")) ?? "")).toContain("Ich willige ausdrücklich ein");
-  await noSideScroll(page);
-  const download = page.waitForEvent("download");
-  await mail.click();
-  expect((await download).suggestedFilename()).toMatch(/^applire-report-[\d-]+\.zip$/);
   await page.getByRole("button", { name: "Schließen" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
