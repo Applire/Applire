@@ -43,7 +43,7 @@ export const en: Words = {
   },
   welcome: {
     title: "Drop your CVs here",
-    lead: "All of them, old ones too. They become one profile for every application.",
+    lead: "All of them, old and German ones too. They become one profile for every application.",
     choose: "Choose files",
     kinds: "PDF, Word, text or photo",
   },
@@ -94,7 +94,7 @@ export const en: Words = {
     languages: "Languages",
     certificates: "Training",
     limits: "You ruled out",
-    limitsLead: "Applire never claims this or asks again.",
+    limitsLead: "This stays out of your documents, and Applire does not ask again.",
     more: "Add more",
     sources: "Documents",
     attachments: "Certificates",
@@ -149,7 +149,7 @@ export const en: Words = {
       letter: "Writing your cover letter",
       revise: "Revising",
     },
-    wait: "Takes about a minute.",
+    wait: "Can take a few minutes.",
     legend: { yes: "shown", partly: "partly", open: "open", no: "missing" },
     answer: "Answer",
     answerHint: "Just tell me. Keywords will do.",
@@ -223,13 +223,13 @@ export const en: Words = {
     found: (n, all) => `${n} of the ad's ${all} search terms appear word for word.`,
     otherLanguage: "The ad's language is different.",
     unbacked: "Your profile no longer backs this:",
-    could: "Shown, but not mentioned:",
+    could: "In your profile, but not mentioned:",
     met: "Met, but named differently:",
     lacking: "Not found in your profile:",
     truth: (own) =>
       own === 0
-        ? "Every statement rests on something in your profile."
-        : `${plural(own, "line is", "lines are")} your own, everything else rests on your profile.`,
+        ? "Found nothing without evidence."
+        : `${plural(own, "line is", "lines are")} your own, otherwise found nothing without evidence.`,
     sent: "Yes, it is sent",
     markSent: "Mark as sent",
     sentYet: "Sent it yet?",

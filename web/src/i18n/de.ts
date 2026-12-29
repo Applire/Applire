@@ -34,7 +34,7 @@ export const de = {
     check: "Verbinden",
     model: "Modell",
     ready: "Verbunden. Das empfehlen wir:",
-    choose: "Verbunden. Wähl ein Modell, das gut schreibt, etwa Claude oder GPT.",
+    choose: "Verbunden. Wähl ein Modell, das gut schreibt.",
     go: "Los geht’s",
     beta: "Beta",
     betaMeans: "Noch wenig erprobt.",
@@ -107,7 +107,7 @@ export const de = {
     languages: "Sprachen",
     certificates: "Weiterbildung",
     limits: "Hast du ausgeschlossen",
-    limitsLead: "Das behauptet Applire nie und fragt nicht mehr danach.",
+    limitsLead: "Das kommt nicht in deine Unterlagen, und Applire fragt nicht mehr danach.",
     more: "Weitere hinzufügen",
     sources: "Unterlagen",
     attachments: "Zeugnisse",
@@ -162,7 +162,7 @@ export const de = {
       letter: "Ich schreibe dein Anschreiben",
       revise: "Ich überarbeite das",
     } as Record<string, string>,
-    wait: "Dauert etwa eine Minute.",
+    wait: "Kann ein paar Minuten dauern.",
     legend: { yes: "belegt", partly: "teilweise", open: "offen", no: "fehlt" },
     answer: "Antworten",
     answerHint: "Erzähl einfach. Stichworte reichen.",
@@ -241,8 +241,8 @@ export const de = {
     lacking: "Fehlen in deinem Profil:",
     truth: (own: number) =>
       own === 0
-        ? "Jede Aussage hat einen Beleg in deinem Profil."
-        : `${plural(own, "Zeile stammt", "Zeilen stammen")} von dir, alles andere hat einen Beleg.`,
+        ? "Nichts ohne Beleg gefunden."
+        : `${plural(own, "Zeile stammt", "Zeilen stammen")} von dir, sonst nichts ohne Beleg gefunden.`,
     sent: "Ja, verschickt",
     markSent: "Als verschickt markieren",
     sentYet: "Schon verschickt?",
