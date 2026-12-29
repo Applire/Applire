@@ -7,6 +7,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 - **Word of pre-releases**, if you want it: a second switch in the settings, under the one for new versions. It is off unless you turn it on.
+- **After the first application you sent, Applire asks once** for a star on GitHub or a recommendation. It is a note beside the page, not a window, and it does not come back.
 - **Applire looks for a new version as soon as you allow it**, not only the next day.
 
 ## [0.50.1] – 2026-12-29

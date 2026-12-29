@@ -115,6 +115,23 @@ test("from old files to a sent application @phone", async ({ page }) => {
   }
   await page.getByRole("button", { name: "Ja, verschickt" }).click();
   await expect(page.locator(".paper .stamp")).toContainText("Verschickt");
+
+  // Asked for a star once, and never again. Both projects share one Applire, and the desktop comes first.
+  if (test.info().project.name === "desktop") {
+    await expect(page.getByRole("link", { name: "Stern auf GitHub geben" })).toHaveAttribute("href", "https://github.com/Applire/Applire");
+    await page.getByRole("button", { name: "Applire weiterempfehlen" }).click();
+    await expect(page.getByRole("button", { name: "Link kopiert" })).toBeVisible();
+    await noSideScroll(page);
+  }
+  await page.reload();
+  await expect(page.locator(".paper .stamp")).toContainText("Verschickt");
+  await expect(page.getByText("Hat Applire dir geholfen?")).toHaveCount(0);
+  for (const status of ["Eingeladen", "Verschickt"]) {
+    await page.getByRole("button", { name: "Menü" }).click();
+    await page.getByRole("button", { name: status, exact: true }).click();
+    await expect(page.locator(".paper .stamp")).toContainText(status);
+  }
+  await expect(page.getByText("Hat Applire dir geholfen?")).toHaveCount(0);
   await page.getByRole("link", { name: "Zur Übersicht" }).click();
   await expect(page.locator(".stamp").first()).toContainText("Verschickt");
 });

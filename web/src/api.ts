@@ -11,6 +11,8 @@ export interface PersonCard {
   has_photo: boolean;
   task: string;
   empty: boolean;
+  /** The finished example, not somebody using Applire. */
+  example: boolean;
 }
 
 export interface Provider {
@@ -35,6 +37,8 @@ export interface State {
   usage: { calls: number; cost: number | null };
   /** "early" means pre-releases as well. */
   updates: "" | "on" | "early" | "off";
+  /** Whether Applire has asked for a star. It does so once. */
+  asked: boolean;
   system: string;
 }
 

@@ -248,6 +248,13 @@ export const de = {
     sentYet: "Schon verschickt?",
     sentCopy: "So hast du es verschickt",
   },
+  thanks: {
+    title: "Geschafft, viel Erfolg!",
+    text: "Hat Applire dir geholfen? Dann hilf uns, bekannter zu werden.",
+    star: "Stern auf GitHub geben",
+    tell: "Applire weiterempfehlen",
+    copied: "Link kopiert",
+  },
   settings: {
     title: "Einstellungen",
     ai: "KI",

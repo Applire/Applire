@@ -59,6 +59,7 @@ class Password(BaseModel):
 class Settings(BaseModel):
     ui: Literal["de", "en"] | None = None
     updates: Literal["on", "early", "off"] | None = None
+    asked: Literal[True] | None = None  # for a star, which happens once
 
 
 class ModelChoice(BaseModel):
@@ -251,11 +252,12 @@ def create_app(
                 ],
                 "people": [
                     {"id": p.id, "name": p.name, "has_photo": p.has_photo, "task": p.task,
-                     "empty": p.profile.is_empty}
+                     "empty": p.profile.is_empty, "example": p.id == store.setting("example")}
                     for p in store.people()
                 ],
                 "usage": store.usage(),
                 "updates": store.setting("updates") or "",
+                "asked": bool(store.setting("asked")),
                 "system": report.system(),
             }  # fmt: skip
         return view
@@ -274,6 +276,8 @@ def create_app(
             store.set_setting("ui", body.ui)
         if body.updates:
             update.choose(store, body.updates)
+        if body.asked:
+            store.set_setting("asked", True)
         return {"ok": True}
 
     @app.get("/api/update")
@@ -316,6 +320,7 @@ def create_app(
     @app.post("/api/demo")
     def add_demo() -> dict[str, str]:
         person_id, app_id = demo.load(store, store.setting("ui") or "de")
+        store.set_setting("example", person_id)
         return {"person": person_id, "application": app_id}
 
     # --- tasks ---
