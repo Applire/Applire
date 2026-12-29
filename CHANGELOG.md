@@ -7,6 +7,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 - **CV and letter download one by one** for portals that ask for separate files. "Download" now lets you choose: CV, letter, or everything in one PDF.
+- **The Mac app is for Apple chips only** (M1 or newer). On a Mac with an Intel chip, Applire runs with Docker or Python.
 
 ## [0.50.0] – unreleased
 

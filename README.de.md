@@ -24,7 +24,7 @@ Applire ist noch eine Beta. Es gibt Version 0.48 und älter weiterhin auf dem Br
 
 Lade unter [Releases](https://github.com/Applire/Applire/releases) bei „Assets“ die Datei für deinen Rechner herunter.
 
-- **Mac:** `Mac-Apple-Silicon` passt ab dem M1 (ab macOS 13), `Mac-Intel` für ältere (ab macOS 15). Öffne die Datei und zieh Applire in den Ordner „Programme“.
+- **Mac:** Öffne die Datei und zieh Applire in den Ordner „Programme“. Das geht ab macOS 13 und mit Apple-Chip (M1 oder neuer). Mit Intel-Chip nimm Docker oder Python, wie unten beschrieben.
 - **Windows:** Öffne die Datei und folge der Installation.
 
 **Beim ersten Mal zögert dein System.** Applire hat noch kein bezahltes Zertifikat von Apple oder Microsoft, deshalb kennen sie den Absender nicht. Mach nur weiter, wenn die Datei von der Seite oben stammt.
