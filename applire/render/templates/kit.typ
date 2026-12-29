@@ -87,7 +87,7 @@
 #let letter-body(subject-style: it => strong(it)) = {
   let l = d.letter
   set par(leading: 0.66em * d.air_line)
-  text(l.recipient.join("\n"))
+  item("recipient", text(l.recipient.join("\n")))
   v(gap(22))
   align(right, l.date)
   v(gap(20))

@@ -24,6 +24,7 @@ from applire.check import (
     repeated,
     unknown_terms,
 )
+from applire.job import search_terms
 from applire.llm import Call
 from applire.models import (
     CV,
@@ -599,6 +600,16 @@ def test_words_of_the_ad_for_what_someone_can_do() -> None:
         r.text for r in review(cv, Brief(known, job, match, "de", "de")) if "search for" in r.text
     ]
     assert len(asked) == 1 and "Personalführung" in asked[0]
+    # Said once, it is settled. "Cybersecurity" was never met, so nobody is asked to claim it.
+    cv.stations[0].lines[0].text = "Personalführung für 5 Leute"
+    assert not [
+        r for r in review(cv, Brief(known, job, match, "de", "de")) if "search for" in r.text
+    ]
+
+
+def test_everyday_words_are_no_search_terms() -> None:
+    named = ["Change", "data governance", "Architecture", "SAP", "change management"]
+    assert search_terms(named) == ["data governance", "SAP", "change management"]
 
 
 def test_no_line_ends_between_a_number_and_its_unit() -> None:

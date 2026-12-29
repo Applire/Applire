@@ -17,7 +17,7 @@ from typing import Any
 
 import typst
 
-from ..models import CV, Application, Letter, Line, Profile, Station, Style
+from ..models import CV, Application, Job, Letter, Line, Profile, Station, Style
 from ..record import in_order
 from . import colour
 
@@ -222,17 +222,23 @@ def cv_data(cv: CV, profile: Profile) -> dict[str, Any]:
     }
 
 
-def letter_data(letter: Letter, app: Application, profile: Profile, day: date) -> dict[str, Any]:
-    job = app.job
+def recipient(job: Job) -> list[str]:
+    """The lines above the letter: as the person wrote them, or what the ad gives away."""
+    if job.recipient:
+        return job.recipient.splitlines()
     person = " ".join(x for x in (job.contact.salutation, job.contact.name) if x)
     address = [x.strip() for x in job.company_address.replace("\n", ",").split(",") if x.strip()]
+    return [x for x in (job.company, person, *address) if x]
+
+
+def letter_data(letter: Letter, app: Application, profile: Profile, day: date) -> dict[str, Any]:
     city = profile.contact.city.lstrip("0123456789 ")
     when = long_date(day, letter.language)
     return {
         "doc": "letter",
         "contact": _contact(profile, letter.language, with_birth=False),
         "letter": {
-            "recipient": [x for x in (job.company, person, *address) if x],
+            "recipient": recipient(app.job),
             "date": f"{city}, {when}" if city else when,
             "subject": _line(letter.subject),
             "salutation": _line(letter.salutation),

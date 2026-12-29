@@ -186,6 +186,7 @@ class Job(BaseModel):
     company: str = ""
     client: str = ""  # who the job is with, if the company is only the recruiter
     company_address: str = ""
+    recipient: str = ""  # who the letter goes to in the person's own words, line by line
     website: str = ""
     location: str = ""
     language: Literal["de", "en"] = "de"

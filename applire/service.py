@@ -78,6 +78,11 @@ class Greeting(BaseModel):
 _ABOUT: ContextVar[tuple[str, str]] = ContextVar("about", default=("", ""))
 
 
+def _address(text: str) -> str:
+    """Line by line, without the empty ones. Nothing means: as the ad has it."""
+    return "\n".join(line for x in text.splitlines()[:8] if (line := " ".join(x.split())))
+
+
 def _link_or_text(typed: str) -> tuple[str, str]:
     """There is one box for both. Returns the text and the address, one of them empty."""
     found = re.fullmatch(r"\s*(https?://\S+|www\.\S+)\s*", typed)
@@ -734,6 +739,11 @@ class Applire:
     def edit_line(self, app_id: str, name: DocName, line_id: str, text: str) -> Application:
         """The person's own words. Kept exactly as written."""
         app = self.application(app_id)
+        if name == "letter" and line_id == "recipient":
+            with self.editing(app_id) as app:
+                app.job.recipient = _address(text)
+            self._note("by_hand", app, doc=name, changes=[])
+            return app
         doc = self.doc(app, name).model_copy(deep=True)
         before = revise.wording(doc)
         if not self._put(doc, line_id, text):
@@ -839,7 +849,9 @@ class Applire:
         person = self.person(app.person)
         draft = self.drafts.get(app_id)
         doc = draft if draft and isinstance(draft, CV) == (name == "cv") else self.doc(app, name)
-        if line_id and text is not None:
+        if name == "letter" and line_id == "recipient" and text is not None:
+            app.job.recipient = _address(text)
+        elif line_id and text is not None:
             doc = doc.model_copy(deep=True)
             self._put(doc, line_id, text)
         return render.lay_out(doc, app, person.profile, self.store.photo(person.id), self._day(app))

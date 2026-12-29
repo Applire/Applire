@@ -756,19 +756,22 @@ def _other_words(doc: CV, brief: Brief) -> list[Remark]:
     remarks = []
     for requirement in brief.job.requirements:
         shown = set(met.get(requirement.id, []))
-        line = next((x for x in lines_of(doc)[1:] if shown & set(x.facts)), None)
-        for term in requirement.keywords if line else []:
-            if line and not any(
-                mentions(page, x) or mentions(record, x) for x in alternatives(term)
-            ):
-                remarks.append(
-                    Remark(
-                        line.id,
-                        f"the ad says “{term}”, and people search for that word. If the facts of this"
-                        " line are exactly that, call it so here, or in the summary if it is about"
-                        " the person as a whole. If not, or if it sounds forced, leave it",
-                    )
+        line = next((x for x in lines_of(doc)[2:] if shown & set(x.facts)), None)
+        absent = [
+            " or ".join(f"“{x}”" for x in alternatives(term))
+            for term in requirement.keywords
+            if not any(mentions(page, x) or mentions(record, x) for x in alternatives(term))
+        ]
+        if line and absent:
+            remarks.append(
+                Remark(
+                    line.id,
+                    f"people search for {', '.join(absent)}, and this page does not say it although"
+                    f" the person meets “{requirement.label}”. Where the word names exactly what the"
+                    " facts show, use it in place of the present wording: here, or in the summary"
+                    f" ({doc.summary.id}) if it is about the person as a whole",
                 )
+            )
     return remarks
 
 

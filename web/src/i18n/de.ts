@@ -236,7 +236,7 @@ export const de = {
     } as Record<string, string>,
     lost: "Kommt nicht richtig an:",
     absent: "Fehlt im Profil:",
-    found: (n: number, all: number) => `${n} von ${all} Suchbegriffen der Anzeige kommen vor.`,
+    found: (n: number, all: number) => `${n} von ${all} Suchbegriffen der Anzeige stehen wörtlich da.`,
     otherLanguage: "Die Anzeige hat eine andere Sprache.",
     unbacked: "Dein Profil belegt das nicht mehr:",
     could: "Belegt, kommt aber nicht vor:",

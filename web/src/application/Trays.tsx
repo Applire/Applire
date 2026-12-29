@@ -191,7 +191,7 @@ export function Check({ app, paper, act, onClose }: { app: Application; paper: P
           </span>
         </li>
         <li>
-          <i className="tick" />
+          <i className={`tick ${words("found").length < report.terms.length ? "lack" : ""}`} />
           {t.docs.found(words("found").length, report.terms.length)}
           {report.other_language && ` ${t.docs.otherLanguage}`}
         </li>
