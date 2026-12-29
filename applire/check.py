@@ -98,7 +98,7 @@ _CLICHES = {
     "de": (
         r"mit großem interesse", r"hiermit bewerbe ich", r"sofort angesprochen", r"hoch ?motiviert",
         r"leidenschaft\w*", r"brenne für", r"ideale? (?:voraussetzung|ergänzung|kandidat)\w*",
-        r"bestens geeignet", r"spannende\w* (?:herausforderung|aufgabe|umfeld)\w*",
+        r"bestens geeignet", r"gehört für mich", r"heißt für mich", r"spannende\w* (?:herausforderung|aufgabe|umfeld)\w*",
         r"dynamische\w* (?:umfeld|team|unternehmen)\w*", r"umfangreiche\w* erfahrung\w*",
         r"umfassende\w* (?:erfahrung|kenntnis)\w*", r"fundierte\w* (?:kenntnis|erfahrung|wissen)\w*",
         r"ausgeprägte\w*", r"lösungsorientiert\w*", r"an der schnittstelle", r"nicht nur\b.*\bsondern auch",

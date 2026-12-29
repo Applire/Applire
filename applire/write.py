@@ -67,6 +67,7 @@ class Brief:
     terms: str = ""
     told: str = ""
     ad: str = ""
+    core: str = ""  # what the job will be judged by, in the words of the letter's writer
     bridge: str = ""  # what the letter is to be built on, in the words of its writer
 
     @property
@@ -157,7 +158,8 @@ class CVOut(BaseModel):
 
 
 class LetterOut(BaseModel):
-    bridge: str = ""  # first, so that it is thought before it is written
+    core: str = ""  # these two first, so that they are thought before anything is written
+    bridge: str = ""
     subject: str
     salutation: str
     paragraphs: list[LineOut]
@@ -248,7 +250,9 @@ def _build_cv(out: CVOut, brief: Brief) -> CV:
         stations=stations,
         skills=_skills(out.skills, profile, ids),
         languages=[
-            LanguageSkill(id=x.id, name=named[x.id].name, level=named[x.id].detail)
+            LanguageSkill(
+                id=x.id, name=named[x.id].name, level=_level(named[x.id].detail, x, brief)
+            )
             if x.id in named
             else x
             for x in profile.languages
@@ -264,6 +268,29 @@ def _build_cv(out: CVOut, brief: Brief) -> CV:
             if c.id in named
         ],
     )
+
+
+# How LinkedIn puts it, and what that is on a CV. Many profiles come from there.
+_LINKEDIN = {
+    "elementary": ("Grundkenntnisse", "Basic"),
+    "limited working": ("Gute Kenntnisse", "Intermediate"),
+    "professional working": ("Fließend", "Fluent"),
+    "full professional": ("Verhandlungssicher", "Business fluent"),
+    "native or bilingual": ("Muttersprache", "Native"),
+}
+_CEFR = re.compile(r"\b[ABC][12]\b")
+_TOP = re.compile(r"verhandlungssicher|business.fluent|mutter|native|bilingual|zweisprach", re.I)
+
+
+def _level(written: str, own: LanguageSkill, brief: Brief) -> str:
+    """The level as high as the person gave it. In a CV nobody gets better at a language."""
+    plain = own.level.casefold().replace("proficiency", "").strip()
+    if known := _LINKEDIN.get(plain):
+        return known[brief.language != "de"]
+    raised = _TOP.search(written) and not _TOP.search(own.level)
+    if not written.strip() or raised or _CEFR.findall(written) != _CEFR.findall(own.level):
+        return own.level
+    return written.strip()
 
 
 def _skills(groups: list[SkillGroupOut], profile: Profile, ids: _Ids) -> list[SkillGroup]:
@@ -430,7 +457,9 @@ async def write_letter(
         ],
         closing=_closing(brief),
     )
-    return await finish(llm, replace(brief, bridge=out.bridge.strip()), letter)
+    return await finish(
+        llm, replace(brief, core=out.core.strip(), bridge=out.bridge.strip()), letter
+    )
 
 
 _GREETING = re.compile(
@@ -678,6 +707,7 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
     if isinstance(doc, CV):
         remarks += repeated([(x.id, x.text) for x in lines[2:]])
         remarks += _untold(doc, brief)
+        remarks += _in_brackets(doc, brief)
         remarks += _other_words(doc, brief)
         remarks += _how_long(doc, brief.profile)
         for word in _unsaid(doc, brief):
@@ -713,6 +743,26 @@ _ANOTHER = re.compile(
     r"\b((weitere|zweite|andere)[nmrs]? (\w+[ -])?projekt\w*|(another|a second|a separate) (\w+ )?project)\b",
     re.IGNORECASE,
 )
+
+
+def _in_brackets(doc: CV, brief: Brief) -> list[Remark]:
+    """'Built up a team (people leadership)': a word for the search engine, not for the reader."""
+    facts = brief.profile.facts()
+    remarks = []
+    for line in [doc.summary, *(x for s in doc.stations for x in s.lines)]:
+        said = " ".join(facts[i][0].text for i in line.facts if i in facts).casefold()
+        for hit in re.findall(r"\(([^()]+)\)", line.text):
+            wanted = {k.casefold() for r in brief.job.requirements for k in r.keywords}
+            if re.search(r"\d|,", hit) or (hit.casefold() in said and hit.casefold() not in wanted):
+                continue
+            remarks.append(
+                Remark(
+                    line.id,
+                    f"“({hit})” looks like a search term hung on at the end. Say it in the sentence,"
+                    " in place of the word that means the same, or leave it out",
+                )
+            )
+    return remarks
 
 
 def _old_counts(claims: list[tuple[str, str, list[str]]], profile: Profile) -> list[Remark]:
@@ -855,6 +905,16 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
     known = core and not brief.job.client  # a recruiter need not be named
     if known and core.casefold() not in text.casefold() and letter.paragraphs:
         remarks.append(Remark(letter.paragraphs[0].id, f"never names the company ({core})"))
+    if brief.core and letter.paragraphs:
+        remarks.append(
+            Remark(
+                letter.paragraphs[0].id,
+                f"the writer settled that this job will be judged by this: “{brief.core}”. If the"
+                " first paragraph tells of something the person did that meets this, and what came"
+                " of it, leave its order alone. Only if it is about something else altogether, or"
+                " only lists duties, begin with the deed that meets it",
+            )
+        )
     why = next((p for p in letter.paragraphs if "motivation" in p.facts), None)
     plan = f" The letter was to be built on this: {brief.bridge}" if brief.bridge else ""
     if brief.motivation and not why and letter.paragraphs:

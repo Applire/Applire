@@ -112,6 +112,7 @@ export const en: Words = {
       birth_date: "Date of birth",
       birth_place: "Place of birth",
       title: "Title",
+      aliases: "In another language",
       organisation: "Employer or institution",
       location: "Place",
       start: "Start",
