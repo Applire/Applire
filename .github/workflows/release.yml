@@ -62,15 +62,18 @@ jobs:
           gh release upload "$TAG" dist/*.whl dist/docker-compose.yml --clobber
 
   # On their own, so that a runner that is out of order does not hold up the image.
-  apps:
-    uses: ./.github/workflows/desktop.yml
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: Mac-Apple-Silicon }
+          - { os: macos-15-intel, name: Mac-Intel }
+          - { os: windows-latest, name: Windows }
+    name: ${{ matrix.name }}
+    uses: ./.github/workflows/release-app.yml
     permissions:
-      contents: read
-
-  attach-apps:
-    needs: apps
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v8
-        with: { path: dist, pattern: "Applire-*", merge-multiple: true }
-      - run: gh release upload "$TAG" dist/Applire-* --clobber --repo "$GITHUB_REPOSITORY"
+      contents: write
+    with:
+      os: ${{ matrix.os }}
+      name: ${{ matrix.name }}
