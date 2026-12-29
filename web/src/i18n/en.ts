@@ -222,7 +222,7 @@ export const en: Words = {
     },
     lost: "Does not arrive properly:",
     absent: "Missing in your profile:",
-    found: (n, all) => `${n} of the ad's ${all} search terms appear.`,
+    found: (n, all) => `${n} of the ad's ${all} search terms appear word for word.`,
     otherLanguage: "The ad's language is different.",
     unbacked: "Your profile no longer backs this:",
     could: "Shown, but not mentioned:",

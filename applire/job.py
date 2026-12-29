@@ -48,6 +48,20 @@ class JobOut(BaseModel):
     asks_start: bool
 
 
+# Nobody finds anyone by these, and nobody is missing them.
+_EVERYDAY = {
+    "analyse", "analytics", "architecture", "architektur", "business", "change", "data", "daten",
+    "digital", "erfahrung", "experience", "innovation", "kommunikation", "communication",
+    "leadership", "organisation", "organization", "prozesse", "processes", "projects", "projekte",
+    "quality", "qualität", "roadmap", "strategie", "strategy", "team", "technology", "transformation",
+}  # fmt: skip
+
+
+def search_terms(words: list[str]) -> list[str]:
+    """Without the words that stand in every CV. Models list them however often they are told."""
+    return [x for x in words if x.strip().casefold() not in _EVERYDAY]
+
+
 async def read_ad(
     llm: LLM, text: str, ui: str, on_partial: Callable[[dict[str, Any]], None] | None = None
 ) -> tuple[Job, str]:
@@ -72,7 +86,14 @@ async def read_ad(
     if sum(bool(locate(q, ad)) for q in quotes) < sum(bool(locate(q, text)) for q in quotes) * 0.7:
         ad = text  # what matters lies outside, so the cut was wrong
     job.requirements = [
-        Requirement(id=f"r{n}", **{**r.model_dump(), "quote": locate(quote, ad)})
+        Requirement(
+            id=f"r{n}",
+            **{
+                **r.model_dump(),
+                "quote": locate(quote, ad),
+                "keywords": search_terms(r.keywords),
+            },
+        )
         for n, (r, quote) in enumerate(zip(out.requirements, quotes, strict=True), start=1)
     ]
     return job, ad
