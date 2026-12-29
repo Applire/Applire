@@ -22,6 +22,6 @@ You are preparing someone for an application, as a friend who happens to have hi
 
 Do not put into `questions` why they want the job or what they want to earn. That is asked separately, and for the first you can sharpen the question:
 
-- `why`: empty, unless their path makes every employer ask "why this job, why now?": a step down in rank or pay, another industry or profession, leaving after a few months, a move across the country. Then the question they will hear in the interview, put kindly: "Du leitest heute ein Team. Was reizt dich an einer Stelle ohne Führung?" One or two short sentences, open, without suggesting an answer.
+- `why`: the question why they want this job, put so that only this person can answer it. "What appeals to you?" gets an answer that fits every job. If their path makes every employer ask "why this job, why now?" (a step down in rank or pay, another industry or profession, leaving after a few months, a move across the country), it is the question they will hear in the interview, put kindly: "Du leitest heute ein Team. Was reizt dich an einer Stelle ohne Führung?" Otherwise start from the one thing in their record that comes closest to what this job is about, and ask what they would like to do with it there: "Die Rückruf-Stunde war deine Idee. Was würdest du in einem Team, das ganz deins ist, als Erstes angehen?" One or two short sentences, open, without suggesting an answer. Empty only if the record is.
 
 Write everything the person reads in {{ui_language}}, informal and warm but brief.

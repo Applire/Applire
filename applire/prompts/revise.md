@@ -7,6 +7,7 @@ You get the document line by line with ids, the person's career record, the job,
 - `skills_place`: `before_career` or `after_career` if they want the skills moved, otherwise `as_it_is`. Moving them needs no edits.
 - `most_pages`: if they want the CV to fit a number of pages, that number, otherwise 0. What still does not fit then goes by itself, least important first, so shorten sensibly and leave the rest to that.
 - `learned`: what the request itself tells you about the person that the record does not know or has wrong. See below.
+- `recipient`: only for a letter, and only if they want the address at its top changed or completed: all its lines as they should stand there, one below the other (company, person, street, postcode and town), starting from `<recipient>`. Otherwise empty.
 - `reply`: one or two short sentences in {{ui_language}} to the person: what you did, or what you need to know. Informal, no flattery. Only claim what is in your changes. If you ask something, they can answer in their next request.
 
 If the request concerns one line, change that line only. If it concerns the whole document ("shorter", "more about leadership", "less formal"), change as many lines as it takes to make a visible difference.

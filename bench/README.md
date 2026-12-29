@@ -8,7 +8,7 @@ OPENROUTER_API_KEY=… python bench/run.py reuter aksoy nair vossberg --model an
 
 This costs money: up to 0.50 $ per person, most of it for the judges. Documents and verdicts land in `bench/out`.
 
-Katrin Vossberg in `vossberg` is made of traps for the letter: what the job is about is only a side of her present work, she likes to tell of two projects she stopped, her best proof comes up only in the conversation, and she says about her motivation what the ad says. `--reuse` keeps record and conversation of the last run and only writes again.
+Katrin Vossberg in `vossberg` is made of traps for the letter: what the job is about is only a side of her present work, she likes to tell of two projects she stopped, her best proof comes up only in the conversation, and she says about her motivation what the ad says. Henrik Lorenz in `lorenz` comes from another industry, writes to a recruiter, and says about his motivation what anyone could say. `--reuse` keeps record and conversation of the last run and only writes again.
 
 The readers are models too, and four people are few. Read the result as "better or worse than yesterday", not as a promise about real employers.
 

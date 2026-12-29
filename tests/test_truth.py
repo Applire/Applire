@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -245,6 +246,27 @@ async def test_a_letter_greets_and_closes_once() -> None:
     text = "\n".join(p.text for p in letter.paragraphs)
     assert text
     assert not re.search("Guten Tag|Grüße|Aksoy", text)
+
+
+async def test_the_proofreader_hears_what_the_letter_was_to_be_built_on() -> None:
+    llm, mine = Script(), replace(brief(), motivation="Verantwortung übernehmen")
+    said = [{"text": "Bei Lichtblau möchte ich Verantwortung übernehmen.", "facts": ["motivation"]}]
+    plan = "Die Anzeige nennt Rückstände; sie hat eine Rückruf-Stunde eingeführt"
+    llm.replies["letter"] = lambda call: Script.letter(call) | {"paragraphs": said, "bridge": plan}
+    await write_letter(llm, mine, None)
+    remarks = next(c.user for c in llm.calls if c.task == "proof").split("<remarks>")[1]
+    assert plan in remarks and "“Verantwortung übernehmen”" in remarks
+
+
+def test_a_summary_says_how_long_if_it_rests_on_years() -> None:
+    known, cv = person(), paper("", [])
+    known.general = [Fact(id="g1", text="8 Jahre Führungserfahrung")]
+    mine = replace(brief(), profile=known)
+    cv.summary = Line(id="l2", text="Führt Teams im Kundenservice.", facts=["g1"])
+    assert any("does not say how long" in r.text for r in review(cv, mine))
+    for text in ("Führt seit 2018 Teams.", "Acht Jahre Führung im Kundenservice."):
+        cv.summary.text = text
+        assert not any("does not say how long" in r.text for r in review(cv, mine))
 
 
 async def test_the_name_is_not_signed_twice() -> None:
