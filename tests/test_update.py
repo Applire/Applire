@@ -17,7 +17,7 @@ from applire.update import PAGES, Release, newer, offer
 
 from .conftest import Client
 
-FILES = ["Mac-Apple-Silicon.dmg", "Mac-Intel.dmg", "Windows.exe"]
+FILES = ["Mac-Apple-Silicon.dmg", "Windows.exe"]
 
 
 def release(version: str) -> dict[str, Any]:
@@ -78,7 +78,7 @@ async def test_nobody_is_asked_without_permission_and_then_once_a_day(
     ("system", "machine", "ending"),
     [
         ("Darwin", "arm64", "Mac-Apple-Silicon.dmg"),
-        ("Darwin", "x86_64", "Mac-Intel.dmg"),
+        ("Darwin", "x86_64", "tag/v99.0.1"),
         ("Windows", "AMD64", "Windows.exe"),
         ("Linux", "x86_64", "tag/v99.0.1"),
     ],

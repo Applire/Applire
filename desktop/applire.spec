@@ -4,7 +4,6 @@
 # What goes into the app. Build the web interface and collect the licences first:
 #   uv run --group desktop python desktop/licences.py build/licences
 #   uv run --group desktop pyinstaller --noconfirm desktop/applire.spec
-import platform
 import sys
 from pathlib import Path
 
@@ -63,7 +62,7 @@ if sys.platform == "darwin":
             "CFBundleShortVersionString": NUMBER,
             "CFBundleVersion": NUMBER,
             # The workflow checks this against what the libraries inside ask for.
-            "LSMinimumSystemVersion": "13.0" if platform.machine() == "arm64" else "15.0",
+            "LSMinimumSystemVersion": "13.0",
             "LSApplicationCategoryType": "public.app-category.productivity",
             "NSHumanReadableCopyright": "© 2026 Tobias Rosenbaum, AGPL-3.0",
         },

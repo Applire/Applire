@@ -46,12 +46,13 @@ def _number(version: str) -> tuple[int, ...]:
 
 def _file_for_this_computer(names: list[str]) -> str:
     """The app as it is called in the release, or nothing."""
+    system = platform.system()
+    if system == "Darwin" and platform.machine() != "arm64":
+        return ""  # 0.50.0 was the last app for Macs with an Intel chip
     wanted = {
         "Windows": r"-Windows\.exe$",
-        "Darwin": r"-Mac-Apple-Silicon\.dmg$"
-        if platform.machine() == "arm64"
-        else r"-Mac-Intel\.dmg$",
-    }.get(platform.system())
+        "Darwin": r"-Mac-Apple-Silicon\.dmg$",
+    }.get(system)
     return next((n for n in names if wanted and re.search(wanted, n)), "")
 
 

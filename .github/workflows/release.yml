@@ -68,7 +68,6 @@ jobs:
       matrix:
         include:
           - { os: macos-15, name: Mac-Apple-Silicon }
-          - { os: macos-15-intel, name: Mac-Intel }
           - { os: windows-latest, name: Windows }
     name: ${{ matrix.name }}
     uses: ./.github/workflows/release-app.yml
