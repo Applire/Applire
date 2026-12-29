@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.3] – 2026-12-29
+
 - **Words with a hyphen stay on one line in the CV.** At the end of a line, software read "Key-User" as "KeyUser" and could miss it. Only words too wide for their column are still broken.
 - **The letter says why this job, and not just anyone's words.** It now settles first which thing you did meets which thing in the ad, and builds on that. If your answer about your motivation is general, it is no longer handed back or translated.
 - **The question about your motivation starts from your own work**, so that the answer is one only you can give.
