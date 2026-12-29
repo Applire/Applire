@@ -909,9 +909,10 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
         remarks.append(
             Remark(
                 letter.paragraphs[0].id,
-                f"the writer settled that this job will be judged by this: “{brief.core}”. Does the"
-                " first paragraph prove that, from its first sentence on? If it opens with"
-                " something else, however impressive, let the two paragraphs change places",
+                f"the writer settled that this job will be judged by this: “{brief.core}”. If the"
+                " first paragraph tells of something the person did that meets this, and what came"
+                " of it, leave its order alone. Only if it is about something else altogether, or"
+                " only lists duties, begin with the deed that meets it",
             )
         )
     why = next((p for p in letter.paragraphs if "motivation" in p.facts), None)

@@ -1,0 +1,33 @@
+Jana Haller
+jana.haller@example.org | 0151 5550188 | Kassel, Germany
+
+SUMMARY
+IT leader with 6+ years of leadership experience in building materials retail.
+
+EXPERIENCE
+
+Head of Store Systems, Baustoff Wendt KG, Kassel, 03/2022 - now
+- Lead a team of seven (four administrators, three application managers)
+- Own the yearly budget of 1.4 million euros for store and warehouse systems
+- Set the roadmap for the systems of 38 stores together with the managing directors
+- Replaced four separate stock systems by one, 38 stores in 14 months
+- Built a prototype of a chat assistant for product data sheets with a language model; the sales team in two stores is trying it out
+- Wrote the rules for the use of customer data in new tools
+
+IT Project Manager, Baustoff Wendt KG, Kassel, 06/2017 - 02/2022
+- Rolled out new cash registers in 38 stores
+- Stood in for the head of store support from 2019 to 2020
+- Together with the external data protection officer wrote the password and access rules that still apply to all stores
+
+System Administrator, Nordhess IT-Service GmbH, Baunatal, 08/2011 - 05/2017
+- Ran servers and networks for 20 small companies, on-call duty every third week
+
+EDUCATION
+IT Specialist, System Integration, Nordhess IT-Service GmbH, 08/2008 - 07/2011
+
+LANGUAGES
+German: Native or Bilingual
+English: Professional Working
+
+SKILLS
+Windows Server, VMware, SQL, Python, vendor management, budgeting
