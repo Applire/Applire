@@ -257,6 +257,7 @@ export const de = {
     signOut: "Abmelden",
     updates: "Täglich bei GitHub nach neuen Versionen sehen",
     allow: "Erlauben",
+    early: "Auch Vorabversionen zum Ausprobieren",
     newer: (version: string) => `Applire ${version} herunterladen`,
   },
   errors: {

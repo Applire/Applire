@@ -86,6 +86,8 @@ export function SettingsPage() {
   const t = useWords();
   const locale = useLocale();
   const { state, refresh, attempt, say } = useShared();
+  const updates = (updates: "on" | "early" | "off") => attempt(() => api.put("/settings", { updates })).then(refresh);
+  const looks = state.updates === "on" || state.updates === "early";
   const language = (ui: Locale) => attempt(() => api.put("/settings", { ui })).then(refresh);
   return (
     <main className="page narrow stack" style={{ gap: "3rem" }}>
@@ -116,11 +118,17 @@ export function SettingsPage() {
           {t.settings.updates}
           <input
             type="checkbox"
-            checked={state.updates === "on"}
-            onChange={(e) => attempt(() => api.put("/settings", { updates: e.target.checked ? "on" : "off" })).then(refresh)}
+            checked={looks}
+            onChange={(e) => updates(e.target.checked ? "on" : "off")}
           />
         </label>
-        {state.updates === "on" && <NewVersion />}
+        {looks && (
+          <label className="switch">
+            {t.settings.early}
+            <input type="checkbox" checked={state.updates === "early"} onChange={(e) => updates(e.target.checked ? "early" : "on")} />
+          </label>
+        )}
+        {looks && <NewVersion />}
       </section>
       <footer className="row between small soft">
         <a href="https://github.com/Applire/Applire">GitHub</a>

@@ -362,6 +362,13 @@ test("a newer version is offered to whoever wants to know", async ({ page }) => 
   await wants.click();
   await expect(wants).toBeChecked();
   await expect(page.getByRole("link", { name: "Applire 99.0.1 herunterladen" })).toHaveAttribute("href", /releases\/tag\/v99/);
+  const early = page.getByRole("checkbox", { name: "Auch Vorabversionen zum Ausprobieren" });
+  await expect(early).not.toBeChecked();
+  const before = asked;
+  await early.click();
+  await expect(early).toBeChecked();
+  await expect.poll(() => asked).toBeGreaterThan(before);
   await wants.click();
+  await expect(early).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Applire 99.0.1 herunterladen" })).toHaveCount(0);
 });

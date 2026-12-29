@@ -12,12 +12,13 @@ import re
 import time
 
 import httpx2
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from . import __version__
 from .store import Store
 
 LATEST = "https://api.github.com/repos/Applire/Applire/releases/latest"  # no pre-releases
+RECENT = "https://api.github.com/repos/Applire/Applire/releases?per_page=10"  # with them
 PAGES = "https://github.com/Applire/Applire/releases/"
 DAY = 24 * 3600
 
@@ -31,6 +32,9 @@ class Release(BaseModel):
     tag_name: str
     html_url: str
     assets: list[Asset] = []
+
+
+_RELEASES = TypeAdapter(list[Release])
 
 
 class Update(BaseModel):
@@ -68,11 +72,19 @@ def offer(release: Release, as_app: bool) -> Update | None:
     return Update(version=release.tag_name.removeprefix("v"), url=url)
 
 
+def choose(store: Store, updates: str) -> None:
+    """off, on, or early for pre-releases as well. A new choice looks at once, not tomorrow."""
+    if updates != store.setting("updates"):
+        store.set_setting("updates", updates)
+        store.set_setting("release", None)
+
+
 async def newer(
     store: Store, as_app: bool, client: httpx2.AsyncClient | None = None
 ) -> Update | None:
     """Never a reason to bother anyone: if GitHub does not answer, tomorrow is another day."""
-    if store.setting("updates") != "on":
+    updates = store.setting("updates")
+    if updates not in ("on", "early"):
         return None
     seen = store.setting("release") or {}
     if not 0 <= time.time() - seen.get("asked", 0) < DAY:
@@ -80,10 +92,16 @@ async def newer(
         store.set_setting("release", seen)  # first, so that two open pages ask once
         own = client or httpx2.AsyncClient(timeout=8, headers={"User-Agent": "Applire"})
         try:
-            answer = await own.get(LATEST)
+            answer = await own.get(RECENT if updates == "early" else LATEST)
             answer.raise_for_status()
-            seen["found"] = Release.model_validate_json(answer.content).model_dump()
-            store.set_setting("release", seen)
+            if updates == "early":
+                recent = _RELEASES.validate_json(answer.content)
+                found = max(recent, key=lambda r: _number(r.tag_name), default=None)
+            else:
+                found = Release.model_validate_json(answer.content)
+            if found and store.setting("updates") == updates:  # not changed in the meantime
+                seen["found"] = found.model_dump()
+                store.set_setting("release", seen)
         except (httpx2.HTTPError, ValidationError):
             pass
         finally:

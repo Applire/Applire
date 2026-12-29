@@ -74,6 +74,30 @@ async def test_nobody_is_asked_without_permission_and_then_once_a_day(
     store.close()
 
 
+async def test_pre_releases_only_for_who_wants_them_and_a_new_choice_looks_at_once(
+    tmp_path: Path, github: Any
+) -> None:
+    asked, answering = github
+    store = Store(tmp_path / "applire.db")
+    update.choose(store, "on")
+    found = await newer(store, True, answering(release("99.0.1")))
+    assert found and found.version == "99.0.1"
+
+    # Not in order on purpose: an older line can get a release after a newer one.
+    recent = [release("0.48.1"), release("99.0.2"), release("99.0.1")]
+    update.choose(store, "early")
+    found = await newer(store, True, answering(recent))
+    assert found and found.version == "99.0.2"
+    update.choose(store, "early")  # the same choice again is no reason to ask again
+    assert await newer(store, True, answering(recent)) == found
+    assert [r.url.path.rsplit("/", 1)[-1] for r in asked] == ["latest", "releases"]
+
+    # Back to full releases: the pre-release is forgotten, even if GitHub does not answer.
+    update.choose(store, "on")
+    assert await newer(store, True, answering(503)) is None
+    store.close()
+
+
 @pytest.mark.parametrize(
     ("system", "machine", "ending"),
     [
