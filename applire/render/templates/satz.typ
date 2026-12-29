@@ -34,12 +34,11 @@
 }
 
 #let entry(e) = {
-  block(sticky: has(e.lines), above: gap(12), below: 0pt, {
+  station(e, gap(12), {
     grid(columns: (1fr, auto), column-gutter: 1em,
       strong(e.title), text(style: "italic", fill: soft, e.dates))
     if e.place != "" { v(gap(6.2)); text(fill: soft, e.place) }
-  })
-  bullets(e.lines, marker: text(fill: accent-text, "–"))
+  }, bullets.with(marker: text(fill: accent-text, "–")))
 }
 
 #let skills() = if has(d.skills) {

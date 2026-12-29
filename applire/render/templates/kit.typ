@@ -66,6 +66,24 @@
   }
 }
 
+/// A station stays on one page. Only where that would tear a big hole does render/__init__.py let
+/// it go on overleaf, and then two lines stand on either side.
+#let station(e, above, head, lines) = {
+  let mark(end) = context {
+    let at = here().position()
+    [#metadata((id: e.id, end: end, page: at.page, y: at.y / 1pt)) <station>]
+  }
+  let whole = block.with(below: 0pt, breakable: false, width: 100%)
+  let n = e.lines.len()
+  if e.at("split", default: false) and n >= 4 {
+    whole(above: above, { mark(false); head; lines(e.lines.slice(0, 2)) })
+    for line in e.lines.slice(2, n - 2) { lines((line,)) }
+    whole(above: 0pt, { lines(e.lines.slice(n - 2)); mark(true) })
+  } else {
+    whole(above: above, { mark(false); head; lines(e.lines); mark(true) })
+  }
+}
+
 #let photo(width, ratio: 4 / 3, radius: 0pt) = if d.photo {
   box(clip: true, radius: radius, width: width, height: width * ratio,
     image("photo.jpg", width: 100%, height: 100%, fit: "cover", alt: d.name))

@@ -281,12 +281,27 @@ class _Press:
         """Pages used, and how full the last one is."""
         self.data |= {"scale": scale, "air": air, "air_line": min(1.12, max(0.9, air**0.4))}
         self._inputs = {"data": json.dumps(self.data, ensure_ascii=False)}
+        self._compiler.compile(format="svg", sys_inputs=self._inputs)
         end = self._query("<end>")[-1]
         return end["page"], (end["y"] / PAGE_HEIGHT)
 
     def _query(self, selector: str) -> list[dict[str, Any]]:
-        self._compiler.compile(format="svg", sys_inputs=self._inputs)
+        """Asks the pages as they were last set."""
         return json.loads(self._compiler.query(selector, field="value"))
+
+    def gaps(self) -> dict[str, float]:
+        """How much of a page stays empty because the station after it began a new one."""
+        ends = {i["id"]: i["y"] + i["h"] for i in self._query("<item>")}
+        found: dict[str, float] = {}
+        page, y = 1, ends.get(self.data["summary"]["id"], 0.0)
+        for mark in self._query("<station>"):
+            if not mark["end"] and mark["page"] > page:
+                found[mark["id"]] = 1 - BOTTOM - y / PAGE_HEIGHT
+            page, y = mark["page"], mark["y"]
+        for entry in (e for s in self.data["sections"] for e in s["entries"] if e["lines"]):
+            if ends[entry["lines"][-1]["id"]] > PAGE_HEIGHT * (1.01 - BOTTOM):
+                found[entry["id"]] = 1.0  # taller than a page: it runs off the end
+        return found
 
     def pages(self) -> list[str]:
         made = self._compiler.compile(format="svg", sys_inputs=self._inputs)
@@ -321,10 +336,39 @@ class _Press:
 
 TIGHTER = [(1.0, 0.88), (0.98, 0.8), (0.96, 0.74), (0.94, 0.68), (0.92, 0.62), (0.9, 0.56)]
 LOOSER = [1.3, 1.22, 1.14, 1.07]
+SMALL_GAP, BIG_GAP = 0.08, 0.25  # of a page
+BOTTOM = 0.057  # the margin, about the same in all templates
 
 
-def _fit(press: _Press, most_pages: int) -> tuple[int, float]:
-    """Settle on sizes that end a page where a page should end."""
+def _fit(press: _Press, most_pages: int) -> None:
+    """Settle on sizes that end a page where a page should end, which is never within a station.
+
+    A station that would leave a big hole or cost a page is the exception: it may be split.
+    """
+    entries = {e["id"]: e for s in press.data.get("sections", []) for e in s["entries"]}
+    long = {id for id, e in entries.items() if len(e["lines"]) >= 4}
+    for id in long:
+        entries[id]["split"] = True
+    least, _ = _sizes(press, most_pages)
+    if least == 1:
+        return
+    for id in long:
+        entries[id]["split"] = False
+    while True:
+        pages, _ = _sizes(press, most_pages)
+        gaps = {id: gap for id, gap in press.gaps().items() if id in long}
+        if not gaps or (pages <= least and max(gaps.values()) <= BIG_GAP):
+            break
+        widest = max(gaps, key=lambda id: gaps[id])
+        entries[widest]["split"] = True
+        long.remove(widest)
+    if pages > least:
+        for id in long:
+            entries[id]["split"] = True
+        _sizes(press, most_pages)
+
+
+def _sizes(press: _Press, most_pages: int) -> tuple[int, float]:
     pages, fill = press.set(1, 1)
     wanted = pages
     if pages > most_pages:
@@ -337,16 +381,21 @@ def _fit(press: _Press, most_pages: int) -> tuple[int, float]:
             now, now_fill = press.set(scale, air)
             if now <= wanted:
                 return now, now_fill
-        if pages <= most_pages:
-            pages, fill = press.set(1, 1)
-        else:
+        if pages > most_pages:
             return press.set(*TIGHTER[-1])
-    if fill < 0.86:  # room to breathe
-        for air in LOOSER:
-            now, now_fill = press.set(1, air)
-            if now == pages and now_fill < 0.93:
-                return now, now_fill
-    return press.set(1, 1)
+    # Room to breathe comes first, then what lets a station end on the page it began on.
+    sizes = [(1.0, air) for air in LOOSER] if fill < 0.86 else []
+    best, least = (1.0, 1.0), 1.0
+    for size in [*sizes, (1.0, 1.0), *TIGHTER[:2]]:
+        now, now_fill = press.set(*size)
+        if now != pages or (size in sizes and now_fill >= 0.93):
+            continue
+        gap = max(press.gaps().values(), default=0.0)
+        if gap < least:
+            best, least = size, gap
+        if gap <= SMALL_GAP:
+            break
+    return press.set(*best)
 
 
 _BLANK: dict[str, Any] = {
@@ -442,6 +491,8 @@ def trim(cv: CV, app: Application, profile: Profile, photo: bytes | None, most: 
     for _ in range(40):
         shown = photo if style.photo else None
         data = _prepare(cv_data(cv, profile), profile, cv.language, style, shown)
+        for entry in (e for s in data["sections"] for e in s["entries"]):
+            entry["split"] = True  # nothing is dropped only to keep a station on one page
         with _Press(data, style.template, shown) as press:
             pages, _fill = press.set(*TIGHTER[3])
         if pages <= most:

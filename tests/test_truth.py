@@ -567,6 +567,32 @@ def test_software_finds_every_field_in_every_template(template: Any, language: A
         assert whole in text, f"{whole} is cut in two"
 
 
+@pytest.mark.parametrize("template", ["klar", "kante", "satz", "seite"])
+@pytest.mark.parametrize("sizes", [(5, 6, 4, 6, 3, 4), (6, 7, 5, 5, 2, 2), (6, 34, 3)])
+def test_a_station_stays_on_one_page(template: Any, sizes: tuple[int, ...]) -> None:
+    known, cv = person(), paper("", [])
+    known.stations = [
+        Station(id=f"s{i}", title="Beraterin", organisation=f"Firma {i}", start=f"{2020 - i}-01")
+        for i in range(len(sizes))
+    ]
+    text = "Reklamationen am Telefon und per Mail bearbeitet, dazu neue Leute eingearbeitet, "
+    text += "Dienste geplant und jede Woche einen Bericht für die Leitung geschrieben"
+    cv.stations = [
+        CVStation(station=f"s{i}", lines=[Line(id=f"{i}-{n}", text=text) for n in range(size)])
+        for i, size in enumerate(sizes)
+    ]
+    made = lay_out(cv, Application(id="a", person="x", style=Style(template=template)), known)
+    assert len(made.pages) == 2
+    assert max(b.y + b.h for b in made.boxes) < 0.96
+    page = {b.id: b.page for b in made.boxes}
+    for i, size in enumerate(sizes):
+        pages = [page[f"{i}-{n}"] for n in range(size)]
+        if size < 30:
+            assert len(set(pages)) == 1, pages
+        else:  # too long for that: at least two lines on either side
+            assert min(pages.count(p) for p in set(pages)) >= 2
+
+
 def test_a_station_torn_apart_or_without_dates_is_reported() -> None:
     known, cv = person(), paper("Kunden beraten", ["f1"])
     known.contact = Contact(name="Lena Brandt", email="lena@example.org", phone="0171 2345678")

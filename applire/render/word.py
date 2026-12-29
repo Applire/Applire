@@ -102,10 +102,11 @@ class _Page:
             self.heading(section["title"])
             for entry in section["entries"]:
                 self.with_date(entry["title"], entry["dates"])
-                if entry["place"]:
-                    self.text(entry["place"], colour=SOFT)
+                under = [self.text(entry["place"], colour=SOFT)] if entry["place"] else []
                 for line in entry["lines"]:
-                    self.text(line["text"], before=2, style="List Bullet")
+                    under.append(self.text(line["text"], before=2, style="List Bullet"))
+                for paragraph in under[:-1]:  # a station stays on one page
+                    paragraph.paragraph_format.keep_with_next = True
         if not data["skills_first"]:
             self.skills()
         if data["languages"]:
