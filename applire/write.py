@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -67,13 +67,19 @@ class Brief:
     terms: str = ""
     told: str = ""
     ad: str = ""
+    bridge: str = ""  # what the letter is to be built on, in the words of its writer
 
     @property
     def style(self) -> str:
         return prompt(f"style_{self.language}")
 
     def dossier(self) -> str:
+        asked = next(
+            (q.text for q in self.match.questions if q.kind == "motivation" and q.text), ""
+        )
         wishes = self.motivation or "(the person said nothing about this)"
+        if asked and self.motivation:
+            wishes = f"Q: {asked}\nA: {self.motivation}"
         terms = f"\n\n<terms>\n{self.terms}\n</terms>" if self.terms else ""
         return (
             f"<record>\n{record_text(self.profile)}\n</record>\n\n"
@@ -151,6 +157,7 @@ class CVOut(BaseModel):
 
 
 class LetterOut(BaseModel):
+    bridge: str = ""  # first, so that it is thought before it is written
     subject: str
     salutation: str
     paragraphs: list[LineOut]
@@ -423,7 +430,7 @@ async def write_letter(
         ],
         closing=_closing(brief),
     )
-    return await finish(llm, brief, letter)
+    return await finish(llm, replace(brief, bridge=out.bridge.strip()), letter)
 
 
 _GREETING = re.compile(
@@ -672,6 +679,7 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
         remarks += repeated([(x.id, x.text) for x in lines[2:]])
         remarks += _untold(doc, brief)
         remarks += _other_words(doc, brief)
+        remarks += _how_long(doc, brief.profile)
         for word in _unsaid(doc, brief):
             row, there = _row_for(doc, word, brief.profile)
             skill = _skill_called(word, brief.profile)
@@ -729,6 +737,29 @@ def _old_counts(claims: list[tuple[str, str, list[str]]], profile: Profile) -> l
                     )
                 )
     return remarks
+
+
+def _how_long(doc: CV, profile: Profile) -> list[Remark]:
+    """A summary that rests on "8 years of leadership" and keeps the eight years to itself."""
+    if _YEARS.search(doc.summary.text):
+        return []
+    facts = profile.facts()
+    return [
+        Remark(
+            doc.summary.id,
+            f"rests on “{facts[i][0].text}” ({i}) but does not say how long. If this job asks for"
+            " that experience, say it, as far as the dates bear it out",
+        )
+        for i in doc.summary.facts
+        if i in facts and facts[i][1] is None and _YEARS.search(facts[i][0].text)
+    ][:1]
+
+
+_YEARS = re.compile(
+    r"\b(\d{1,2}|zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|elf|zwölf|two|three|four|five|six"
+    r"|seven|eight|nine|ten|eleven|twelve)\s*\+?[\s-]*(Jahre|years?\b|jährig)|\b(seit|since)\b",
+    re.IGNORECASE,
+)
 
 
 def _unsaid(doc: CV, brief: Brief) -> list[str]:
@@ -824,6 +855,18 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
     known = core and not brief.job.client  # a recruiter need not be named
     if known and core.casefold() not in text.casefold() and letter.paragraphs:
         remarks.append(Remark(letter.paragraphs[0].id, f"never names the company ({core})"))
+    why = next((p for p in letter.paragraphs if "motivation" in p.facts), None)
+    if why and brief.motivation:
+        plan = f" The letter was to be built on this: {brief.bridge}" if brief.bridge else ""
+        remarks.append(
+            Remark(
+                why.id,
+                f"here the letter says why this job. The person's words were: “{brief.motivation}”."
+                " Does it only repeat or translate them, or would it fit another employer as well?"
+                " Then say instead what they have done that meets one thing this ad names, and keep"
+                f" of the wish only what it means for this job. Add no feelings.{plan}",
+            )
+        )
     return remarks
 
 

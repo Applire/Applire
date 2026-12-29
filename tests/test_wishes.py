@@ -43,11 +43,13 @@ class Desk:
         self.person, self.app = client.with_documents()
         self.applire = client.app.state.applire  # type: ignore[attr-defined]
 
-    def wish(self, text: str, *replies: dict[str, Any], line: str = "") -> dict[str, Any]:
+    def wish(
+        self, text: str, *replies: dict[str, Any], line: str = "", doc: str = "cv"
+    ) -> dict[str, Any]:
         queue = [NOTHING | r for r in replies]
         self.llm.replies["revise"] = lambda _: queue.pop(0)
         body = {"request": text, "line": line}
-        task = self.client.ok("POST", f"/applications/{self.app}/cv/revise", json=body)["task"]
+        task = self.client.ok("POST", f"/applications/{self.app}/{doc}/revise", json=body)["task"]
         view = self.client.finish(task)
         assert view["state"] == "done", view
         assert not queue, "it should have been asked again"
@@ -361,3 +363,21 @@ def test_a_failure_is_in_the_journal(desk: Desk) -> None:
     assert desk.client.finish(task["task"])["state"] == "failed"
     last = desk.applire.store.journal(desk.person)[-1]
     assert (last["what"], last["data"]["step"]) == ("failed", "revise")
+
+
+def test_the_address_above_the_letter_can_be_changed_in_the_chat(desk: Desk) -> None:
+    before = desk.applire.application(desk.app).job.company
+    lines = f"{before}\nHafenstraße 12\n48153 Münster"
+    done = desk.wish(
+        "Die Adresse fehlt: Hafenstraße 12, 48153 Münster", {"recipient": lines}, doc="letter"
+    )
+    assert desk.applire.application(desk.app).job.recipient == lines
+    assert done["changed"] == 1
+    assert before in desk.asked[-1].split("<recipient>")[1]
+
+
+def test_nobody_makes_up_a_street(desk: Desk) -> None:
+    made_up = {"recipient": "Lichtblau\nHafenstraße 99\n48153 Münster"}
+    done = desk.wish("Ergänze die Adresse der Firma", made_up, {}, doc="letter")
+    assert desk.applire.application(desk.app).job.recipient == ""
+    assert done["changed"] == 0

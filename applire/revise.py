@@ -35,6 +35,7 @@ from .models import (
 )
 from .prompts import LANGUAGE_NAMES, prompt
 from .record import clean_date, find, merge, shown_text
+from .render import recipient
 from .talk import known_ids
 from .write import (
     Brief,
@@ -73,6 +74,7 @@ class RevisionOut(BaseModel):
     additions: list[AdditionOut]
     skills_place: Literal["as_it_is", "before_career", "after_career"]
     most_pages: int
+    recipient: str = ""
     reply: str
 
 
@@ -86,6 +88,7 @@ class Revision:
     learned: list[str] = field(default_factory=list)  # ids of what is new in the record
     refused: list[str] = field(default_factory=list)
     gone: set[str] = field(default_factory=set)  # lines that went with their station
+    recipient: str = ""  # the lines above a letter, if they are to change
 
 
 async def revise(
@@ -115,6 +118,8 @@ async def _ask(
         brief.dossier(),
         f"<document>\n{outline(doc, brief.profile)}\n\n{_lists(doc)}\n</document>",
     ]
+    if isinstance(doc, Letter):
+        parts.append("<recipient>\n" + "\n".join(recipient(brief.job)) + "\n</recipient>")
     if earlier:
         said = "\n".join(f"The person: {w.wish}\nYou: {w.reply}" for w in earlier)
         parts.append(f"<before>\n{said}\n</before>")
@@ -200,6 +205,8 @@ def _attempt(
             result.doc.pages = max(1, min(3, out.most_pages))
     for edit in edits:
         _edit(result, edit)
+    if isinstance(result.doc, Letter) and not wish.line and out.recipient.strip():
+        _readdress(result, out.recipient, brief, wish)
     ids = fresh_ids(result.doc)
     for add in additions:
         _add(result, add, ids())
@@ -383,6 +390,15 @@ def _edit_skills(result: Revision, group: SkillGroup, edit: EditOut) -> None:
     if items:
         group.label, group.items = label or group.label, items
         group.facts = list(dict.fromkeys([*edit.facts, *group.facts]))
+
+
+def _readdress(result: Revision, text: str, brief: Brief, wish: Wish) -> None:
+    """A wrong street is worse than none, so every number and name must have been given."""
+    given = "\n".join([wish.wish, brief.ad, *recipient(brief.job)])
+    if numbers(text) - numbers(given) or unknown_terms(text, given):
+        result.refused.append(f"“{text}”: neither the person nor the ad gave this address")
+    else:
+        result.recipient = text
 
 
 def _add(result: Revision, add: AdditionOut, line_id: str) -> None:

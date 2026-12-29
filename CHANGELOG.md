@@ -7,6 +7,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 - **Words with a hyphen stay on one line in the CV.** At the end of a line, software read "Key-User" as "KeyUser" and could miss it. Only words too wide for their column are still broken.
+- **The letter says why this job, and not just anyone's words.** It now settles first which thing you did meets which thing in the ad, and builds on that. If your answer about your motivation is general, it is no longer handed back or translated.
+- **The question about your motivation starts from your own work**, so that the answer is one only you can give.
+- **The address above the letter can be changed in the chat**, too. Until now only a click on it worked, and the chat did not say so.
+- **How long you have led people** gets into the summary when the ad asks for it, and a task the ad names only in passing is asked about as well.
 
 ## [0.50.2] – 2026-12-29
 

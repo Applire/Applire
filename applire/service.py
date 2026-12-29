@@ -729,6 +729,11 @@ class Applire:
                     )
                 self._keep(app_id, name, new)
                 changed = revise.differences(before, revise.wording(new))
+            above = "\n".join(render.recipient(app.job))
+            if done.recipient and (lines := _address(done.recipient)) != above:
+                with self.editing(app_id) as app:
+                    app.job.recipient = lines
+                changed.append({"id": "recipient", "before": above, "after": lines})
             with self.editing(app_id) as app:
                 app.wishes = [*app.wishes, wish][-12:]
             self._note("wish", **wish.model_dump(), refused=done.refused, changes=changed)
