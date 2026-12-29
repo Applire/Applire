@@ -24,13 +24,17 @@ class Provider:
     base_url: str
     needs_key: bool = True
     region: str = ""
+    # Whole applications have been written over this very connection, not only over a gateway.
+    proven: bool = False
 
 
 PROVIDERS = {
     p.id: p
     for p in (
-        Provider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", region="US"),
-        Provider("anthropic", "Anthropic", "https://api.anthropic.com", region="US"),
+        Provider(
+            "openrouter", "OpenRouter", "https://openrouter.ai/api/v1", region="US", proven=True
+        ),
+        Provider("anthropic", "Anthropic", "https://api.anthropic.com", region="US", proven=True),
         Provider("openai", "OpenAI", "https://api.openai.com/v1", region="US"),
         Provider("mistral", "Mistral", "https://api.mistral.ai/v1", region="EU"),
         Provider("requesty", "Requesty", "https://router.eu.requesty.ai/v1", region="EU"),

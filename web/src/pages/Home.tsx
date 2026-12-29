@@ -6,7 +6,7 @@ import { type Application, api, type Card, PAGE_PROBLEMS, type Person, type Pers
 import { dayMonth } from "../dates";
 import { useLocale, useWords } from "../i18n";
 import { AD_FILES, CV_FILES, FilePick, Lost, useData, useDrop, useExplain, useShared, useTask } from "../ui";
-import { DemoButton } from "./Settings";
+import { DemoButton, NewVersion } from "./Settings";
 
 export function Home({ person }: { person?: PersonCard }) {
   // The task is in the address as well: reading may be over before the list of people is loaded.
@@ -245,11 +245,12 @@ function Desk({ person }: { person: PersonCard }) {
             <Link href={`/p/${person.id}/profile`}>{t.home.clarify(open)}</Link>
           </p>
         )}
+        {active.length > 0 && <NewVersion />}
       </section>
       {active.length > 0 && <Cards cards={active} />}
       {older.length > 0 && (
         <section className="stack older" style={{ marginTop: "3.5rem", gap: "1.6rem" }}>
-          <h2>{t.home.older}</h2>
+          <h2>{t.home.status.closed}</h2>
           <Cards cards={older} />
         </section>
       )}

@@ -18,6 +18,7 @@ export interface Provider {
   name: string;
   needs_key: boolean;
   region: string;
+  beta: boolean;
 }
 
 export interface State {
@@ -32,6 +33,7 @@ export interface State {
   providers: Provider[];
   people: PersonCard[];
   usage: { calls: number; cost: number | null };
+  updates: "" | "on" | "off";
   system: string;
 }
 

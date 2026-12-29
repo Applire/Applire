@@ -20,7 +20,7 @@ from PIL import Image as Picture
 from pydantic import BaseModel, ValidationError
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import __version__, agent, demo, record, render, report, suggest
+from . import __version__, agent, demo, record, render, report, suggest, update
 from .access import Access, Guard, fingerprint, new_agent_key
 from .agent import program
 from .config import Config
@@ -57,7 +57,8 @@ class Password(BaseModel):
 
 
 class Settings(BaseModel):
-    ui: Literal["de", "en"]
+    ui: Literal["de", "en"] | None = None
+    updates: Literal["on", "off"] | None = None
 
 
 class ModelChoice(BaseModel):
@@ -244,7 +245,8 @@ def create_app(
                 "home": "" if config.password else str(config.data_dir.absolute()),
                 "llm": {k: chosen.get(k, "") for k in ("provider", "model", "base_url")},
                 "providers": [
-                    {"id": p.id, "name": p.name, "needs_key": p.needs_key, "region": p.region}
+                    {"id": p.id, "name": p.name, "needs_key": p.needs_key, "region": p.region,
+                     "beta": not p.proven}
                     for p in PROVIDERS.values()
                 ],
                 "people": [
@@ -253,6 +255,7 @@ def create_app(
                     for p in store.people()
                 ],
                 "usage": store.usage(),
+                "updates": store.setting("updates") or "",
                 "system": report.system(),
             }  # fmt: skip
         return view
@@ -267,8 +270,16 @@ def create_app(
 
     @app.put("/api/settings")
     def settings(body: Settings) -> dict[str, bool]:
-        store.set_setting("ui", body.ui)
+        if body.ui:
+            store.set_setting("ui", body.ui)
+        if body.updates:
+            store.set_setting("updates", body.updates)
         return {"ok": True}
+
+    @app.get("/api/update")
+    async def newer_version() -> dict[str, Any]:
+        found = await update.newer(store, as_app=leave is not None)
+        return {"newer": found.model_dump() if found else None}
 
     @app.post("/api/quit")
     def leave_now() -> dict[str, bool]:

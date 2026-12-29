@@ -80,7 +80,7 @@ Your agent carries your words, it is never their source: what it notes about you
 
 ## Your data
 
-Everything is in one file on the computer Applire runs on. The text of your documents, your answers and the ad go to the provider you chose, and nowhere else. With Ollama it all stays with you. No statistics, no update check. More in [SECURITY.md](SECURITY.md).
+Everything is in one file on the computer Applire runs on. The text of your documents, your answers and the ad go to the provider you chose, and nowhere else. With Ollama it all stays with you. No statistics. If you allow it, Applire asks GitHub once a day whether there is a newer version; GitHub then sees your IP address. More in [SECURITY.md](SECURITY.md).
 
 PDF and Word files say in their metadata that AI helped to write them. Article 50 of the EU AI Act asks this of programs like this one. Nothing shows on the page itself.
 
