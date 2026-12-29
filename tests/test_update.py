@@ -118,4 +118,4 @@ def test_the_answer_is_kept_and_the_language_stays(client: Client) -> None:
     assert (state["updates"], state["ui"]) == ("off", "en")
     assert client.ok("GET", "/update") == {"newer": None}
     beta = {p["id"]: p["beta"] for p in state["providers"]}
-    assert not beta["anthropic"] and beta["mistral"]
+    assert not beta["mistral"] and beta["ollama"]

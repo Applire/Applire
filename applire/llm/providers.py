@@ -37,9 +37,11 @@ PROVIDERS = {
             "openrouter", "OpenRouter", "https://openrouter.ai/api/v1", region="US", proven=True
         ),
         Provider("anthropic", "Anthropic", "https://api.anthropic.com", region="US", proven=True),
-        Provider("openai", "OpenAI", "https://api.openai.com/v1", region="US"),
-        Provider("mistral", "Mistral", "https://api.mistral.ai/v1", region="EU"),
-        Provider("requesty", "Requesty", "https://router.eu.requesty.ai/v1", region="EU"),
+        Provider("openai", "OpenAI", "https://api.openai.com/v1", region="US", proven=True),
+        Provider("mistral", "Mistral", "https://api.mistral.ai/v1", region="EU", proven=True),
+        Provider(
+            "requesty", "Requesty", "https://router.eu.requesty.ai/v1", region="EU", proven=True
+        ),
         Provider("ollama", "Ollama", "http://localhost:11434/v1", needs_key=False, region="local"),
         Provider("custom", "OpenAI-kompatibel", "", needs_key=False),
     )
@@ -53,9 +55,10 @@ FAMILIES = (
     r"claude-opus-[\d.-]+",
     r"gpt-[\d.]+-sol",
     r"gpt-[\d.]+-terra",
-    r"mistral-large(-latest|-[\d.-]+)?",
     r"claude-haiku-[\d.-]+",
+    r"mistral-[\d.-]+-flash",
     r"mistral-medium(-latest|-[\d.-]+)?",
+    r"mistral-large(-latest|-[\d.-]+)?",
 )
 # London and Zurich carry "eu" in their names at some clouds, but are not in the EU.
 _EU_REGION = re.compile(
@@ -256,9 +259,13 @@ class OpenAICompatibleLLM(LLM):
         effort: dict[str, Any] = {}
         if self._provider == "openrouter":
             effort = {"extra_body": {"reasoning": {"effort": call.effort}}}
-        elif self._provider in ("openai", "requesty"):
+        elif self._provider in ("openai", "requesty") or self._provider == "mistral":
             effort = {"reasoning_effort": call.effort}
         rungs = [{"response_format": enforced, **effort}] if effort else []
+        if self._provider == "mistral":
+            # Some of its models know no medium. Without a word they think for minutes.
+            effort = {"reasoning_effort": "low" if call.effort == "medium" else call.effort}
+            rungs.append({"response_format": enforced, **effort})
         return [
             *rungs,
             {"response_format": enforced},
@@ -323,8 +330,8 @@ class OpenAICompatibleLLM(LLM):
                 )
             for choice in chunk.choices:
                 reason = choice.finish_reason or reason
-                if choice.delta and choice.delta.content:
-                    text += choice.delta.content
+                if choice.delta and (piece := _written(choice.delta.content)):
+                    text += piece
                     on_text(text)
         if reason == "length":
             raise LLMError("length")
@@ -427,6 +434,14 @@ class OllamaLLM(LLM):
                 usage = Usage(part.get("prompt_eval_count", 0), part.get("eval_count", 0))
                 return text, usage
         raise LLMError("network", "the answer broke off")
+
+
+def _written(content: Any) -> str:
+    """Only what is meant to be read. Mistral sends a list, with its thoughts as parts of it."""
+    if isinstance(content, list):
+        parts = [x if isinstance(x, dict) else vars(x) for x in content]
+        return "".join(p.get("text") or "" for p in parts if p.get("type") == "text")
+    return content or ""
 
 
 def _retry_note(problem: str) -> str:

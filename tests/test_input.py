@@ -243,6 +243,11 @@ def test_the_schema_is_strict() -> None:
         ),
         (
             "mistral",
+            ["mistral-large-latest", "mistral-5-0-flash", "mistral-5-0-nano", "mistral-medium-3"],
+            "mistral-5-0-flash",
+        ),
+        (
+            "mistral",
             ["mistral-large-2512", "mistral-large-latest", "mistral-small-latest"],
             "mistral-large-latest",
         ),
