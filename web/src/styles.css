@@ -329,6 +329,9 @@ ul.chips { gap: 0.7rem 1.3rem; }
 .basis mark { background: var(--marker); color: var(--deep); padding: 0.05em 0.35em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
 .beside { position: sticky; top: 1.4rem; display: grid; gap: 1.2rem; }
+.thanks { position: relative; display: grid; gap: 0.7rem; padding: 1.2rem; border-radius: 4px; box-shadow: var(--lift); animation: rise 0.3s ease-out 0.8s backwards; }
+.thanks .icon-button { position: absolute; top: 0.3rem; right: 0.3rem; }
+.thanks h3 { padding-right: 2.2rem; }
 .other { display: grid; justify-items: center; gap: 1rem; padding: 0; border: 0; background: none; font-weight: 650; cursor: pointer; }
 .other .leaf { width: min(15rem, 80%); aspect-ratio: 210 / 297; background: #fff; box-shadow: var(--lift); rotate: 2.4deg; transition: rotate 0.3s cubic-bezier(0.2, 1.2, 0.3, 1), translate 0.3s; }
 .other:hover .leaf, .other:focus-visible .leaf { rotate: 0deg; translate: 0 -6px; }

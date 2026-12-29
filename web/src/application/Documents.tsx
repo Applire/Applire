@@ -6,6 +6,7 @@ import { useWords } from "../i18n";
 import { useShared } from "../ui";
 import { Dock, type Tray } from "./Dock";
 import { Pages } from "./Pages";
+import { Thanks } from "./Thanks";
 import { Check, Look } from "./Trays";
 
 interface Props {
@@ -20,7 +21,7 @@ interface Props {
 /** One document in front, the other one next to it, and a bar for everything that is not a line of text. */
 export function Documents({ app, task, setApp, onWrite, reply, setReply }: Props) {
   const t = useWords();
-  const { attempt } = useShared();
+  const { attempt, state, refresh } = useShared();
   const [doc, setDoc] = useState<DocName>("cv");
   const [tray, setTray] = useState<Tray>("");
   const busy = task?.state === "running";
@@ -37,12 +38,18 @@ export function Documents({ app, task, setApp, onWrite, reply, setReply }: Props
   // The stamp comes down where it can be seen, and only when it is new.
   const status = useRef(app.status);
   const [stamped, setStamped] = useState(false);
+  const [thanks, setThanks] = useState(false);
+  const example = state.people.some((p) => p.id === app.person && p.example);
   useEffect(() => {
     if (status.current === app.status) return;
     status.current = app.status;
     setStamped(app.status !== "draft");
     if (app.status !== "draft") window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [app.status]);
+    if (app.status !== "sent" || state.asked || example) return;
+    setTray("");
+    setThanks(true);
+    void api.put("/settings", { asked: true }).then(refresh, () => {});
+  }, [app.status, state.asked, example, refresh]);
 
   const act = (work: () => Promise<Application>) =>
     attempt(async () => {
@@ -66,6 +73,7 @@ export function Documents({ app, task, setApp, onWrite, reply, setReply }: Props
           </div>
         )}
         <aside className={`beside ${tray && !busy ? "" : "idle"}`}>
+          {thanks && !tray && <Thanks onClose={() => setThanks(false)} />}
           {busy && (
             <div className="stack">
               <h2 className="working" role="status">

@@ -235,6 +235,13 @@ export const en: Words = {
     sentYet: "Sent it yet?",
     sentCopy: "This is what you sent",
   },
+  thanks: {
+    title: "Done, good luck!",
+    text: "Did Applire help you? Then help us become better known.",
+    star: "Star us on GitHub",
+    tell: "Recommend Applire",
+    copied: "Link copied",
+  },
   settings: {
     title: "Settings",
     ai: "AI",
