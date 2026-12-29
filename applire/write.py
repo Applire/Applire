@@ -856,15 +856,26 @@ def _letter_remarks(letter: Letter, brief: Brief) -> list[Remark]:
     if known and core.casefold() not in text.casefold() and letter.paragraphs:
         remarks.append(Remark(letter.paragraphs[0].id, f"never names the company ({core})"))
     why = next((p for p in letter.paragraphs if "motivation" in p.facts), None)
+    plan = f" The letter was to be built on this: {brief.bridge}" if brief.bridge else ""
+    if brief.motivation and not why and letter.paragraphs:
+        remarks.append(
+            Remark(
+                letter.paragraphs[-1].id,
+                f"nowhere does the letter say why the person wants this job. They said:"
+                f" “{brief.motivation}”. Say it where the letter speaks about this employer, tied to"
+                f" one concrete thing there, and cite `motivation`.{plan}",
+            )
+        )
     if why and brief.motivation:
-        plan = f" The letter was to be built on this: {brief.bridge}" if brief.bridge else ""
         remarks.append(
             Remark(
                 why.id,
                 f"here the letter says why this job. The person's words were: “{brief.motivation}”."
-                " Does it only repeat or translate them, or would it fit another employer as well?"
-                " Then say instead what they have done that meets one thing this ad names, and keep"
-                f" of the wish only what it means for this job. Add no feelings.{plan}",
+                " A reason of their own stays in, whole. General words that are only repeated or"
+                " translated have to be tied to one concrete thing this ad names and to what the"
+                " person has done that meets it. What fits every job (to develop further, to help"
+                " shape an industry) goes, even though they said it; that they want this job, and"
+                f" what in it, stays. Add no feelings.{plan}",
             )
         )
     return remarks
