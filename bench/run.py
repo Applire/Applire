@@ -83,7 +83,8 @@ async def case(name: str, args: argparse.Namespace) -> None:
         nonlocal clock
         spent.append((task, usage, time.monotonic()))
 
-    llm = connect("openrouter", KEY, args.model, on_usage=used)
+    key = KEY if args.provider == "openrouter" else os.environ.get("BENCH_KEY", "proxy-injected")
+    llm = connect(args.provider, key, args.model, args.base_url, on_usage=used)
     crowd = connect("openrouter", KEY, "openai/gpt-6.1-terra")
     ui = "de"
     started = time.monotonic()
@@ -276,6 +277,8 @@ async def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cases", nargs="*", default=["reuter", "aksoy", "nair"])
     parser.add_argument("--model", default="anthropic/claude-sonnet-5.6")
+    parser.add_argument("--provider", default="openrouter", help="its key is read from BENCH_KEY")
+    parser.add_argument("--base-url", default="", help="for a server of your own")
     parser.add_argument(
         "--reuse", action="store_true", help="keep record and conversation, write again"
     )
