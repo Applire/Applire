@@ -21,9 +21,6 @@ export const en: Words = {
   },
   feedback: {
     lead: "Tell us what works and what doesn’t:",
-    report: "Add a report",
-    holds: "Your career, ads and documents, without name and contact details. Attach it from your downloads.",
-    consent: "I explicitly consent to Applire (Tobias Rosenbaum) using my report to find faults, including details about health, religion and the like. It is deleted after 90 days. I can withdraw by mail at any time.",
     go: "Open mail",
   },
   login: { title: "Welcome back", password: "Password", go: "Sign in" },

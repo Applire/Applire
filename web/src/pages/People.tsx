@@ -38,7 +38,7 @@ export function People({ person }: { person?: PersonCard }) {
       {state.people.length > 0 && <Link href="/new">{t.app.newPerson}</Link>}
       <hr />
       <Link href="/settings">{t.app.settings}</Link>
-      <button type="button" onClick={() => feedback(person)}>
+      <button type="button" onClick={feedback}>
         {t.app.feedback}
       </button>
       {state.app && (

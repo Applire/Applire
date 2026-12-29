@@ -6,10 +6,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.1] – unreleased
+
+The first full release of the new Applire. Everything under 0.50.0 belongs to it, including the upgrade notes.
+
 - **CV and letter download one by one** for portals that ask for separate files. "Download" now lets you choose: CV, letter, or everything in one PDF.
 - **The Mac app is for Apple chips only** (M1 or newer). On a Mac with an Intel chip, Applire runs with Docker or Python.
+- **Feedback is a plain mail.** The report that could go with it is gone from the menu for now.
 
-## [0.50.0] – unreleased
+## [0.50.0] – 2026-12-29 (pre-release)
 
 Applire starts over. Same purpose, new program: nothing of 0.48 is left in the code except the experience with it. The version before stays available on the branch [`0.x`](https://github.com/Applire/Applire/tree/0.x).
 

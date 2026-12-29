@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { api, follow, type PersonCard, Problem, type State, type TaskView } from "../api";
+import { api, follow, Problem, type State, type TaskView } from "../api";
 import { useWords } from "../i18n";
 
 // --- What the whole app knows ---------------------------------------------------------------
@@ -24,7 +24,7 @@ interface Shared {
   /** End the program itself. Only the desktop app can. */
   quit: () => void;
   /** Write to the people who make Applire. The menu it is opened from is gone by then. */
-  feedback: (person?: PersonCard) => void;
+  feedback: () => void;
 }
 
 export const SharedContext = createContext<Shared | null>(null);

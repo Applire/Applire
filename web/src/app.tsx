@@ -68,7 +68,7 @@ export function App() {
 
 function Inside({ state, refresh, onQuit }: { state: State; refresh: () => Promise<void>; onQuit: () => void }) {
   const [toast, setToast] = useState<Toast>(null);
-  const [writing, setWriting] = useState<{ about?: PersonCard } | null>(null);
+  const [writing, setWriting] = useState(false);
   const timer = useRef(0);
   const explain = useExplain();
 
@@ -89,13 +89,13 @@ function Inside({ state, refresh, onQuit }: { state: State; refresh: () => Promi
     [say, explain],
   );
   const quit = useCallback(() => void attempt(() => api.post("/quit").then(onQuit)), [attempt, onQuit]);
-  const feedback = useCallback((about?: PersonCard) => setWriting({ about }), []);
+  const feedback = useCallback(() => setWriting(true), []);
   const shared = useMemo(() => ({ state, refresh, say, attempt, quit, feedback }), [state, refresh, say, attempt, quit, feedback]);
 
   return (
     <SharedContext value={shared}>
       <Pages />
-      {writing && <Feedback person={writing.about} onClose={() => setWriting(null)} />}
+      {writing && <Feedback onClose={() => setWriting(false)} />}
       {toast && (
         <div className={`toast deep-ink ${document.querySelector(".dock") ? "high" : ""}`} role="status">
           <span>{toast.text}</span>
