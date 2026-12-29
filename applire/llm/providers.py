@@ -1,15 +1,17 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Two protocols cover every provider: Anthropic's own, and the one OpenAI made common."""
+"""Anthropic's own protocol, Ollama's own, and for all others the one OpenAI made common."""
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 import anthropic
+import httpx2
 import openai
 
 from .base import LLM, Call, LLMError, Usage, schema_as_text
@@ -128,6 +130,8 @@ def connect(
     url = base_url or PROVIDERS[provider_id].base_url
     if provider_id == "anthropic":
         return AnthropicLLM(api_key, model, url, on_usage)
+    if provider_id == "ollama":
+        return OllamaLLM(model, url, on_usage)
     return OpenAICompatibleLLM(provider_id, api_key, model, url, on_usage)
 
 
@@ -327,6 +331,102 @@ class OpenAICompatibleLLM(LLM):
         if reason == "content_filter":
             raise LLMError("refused")
         return text, usage
+
+
+class OllamaLLM(LLM):
+    """Ollama also speaks OpenAI's protocol, but there nobody can say how much room a call needs.
+
+    It then takes 4,096 tokens on most computers, cuts off the beginning of anything longer, and
+    says so only in its own log. A CV with its evidence is three times as long.
+    """
+
+    STEP, MOST = 8192, 131_072
+
+    def __init__(
+        self,
+        model: str,
+        base_url: str,
+        on_usage: Callable[[str, str, Usage], None] | None = None,
+        client: httpx2.AsyncClient | None = None,
+    ) -> None:
+        super().__init__(on_usage)
+        self.model = model
+        self._url = re.sub(r"/v1/?$|/$", "", base_url)
+        # Loading a model and reading a long text can take minutes before the first word comes.
+        self._client = client or httpx2.AsyncClient(timeout=httpx2.Timeout(900, connect=10))
+        self._most = 0
+
+    async def _room(self, call: Call, words: int) -> int:
+        """In steps, because the model is loaded anew whenever the number changes."""
+        if not self._most:
+            answer = await self._client.post(f"{self._url}/api/show", json={"model": self.model})
+            answer.raise_for_status()
+            about = answer.json().get("model_info", {})
+            sizes = [v for k, v in about.items() if k.endswith(".context_length")]
+            self._most = min(self.MOST, *sizes) if sizes else self.MOST
+        prompt = words // 3 + 1500 * len(call.images)
+        if prompt >= self._most:
+            raise LLMError("length")
+        steps = -(-(prompt + call.max_tokens) // self.STEP)
+        return min(steps * self.STEP, self._most)
+
+    async def _stream(
+        self, call: Call, schema: dict[str, Any], on_text: Callable[[str], None], hint: str
+    ) -> tuple[str, Usage]:
+        user: dict[str, Any] = {"role": "user", "content": call.user + _retry_note(hint)}
+        if call.images:
+            user["images"] = [i.base64 for i in call.images]
+        rungs: list[dict[str, Any]] = [{"think": call.effort, "format": schema}, {"format": schema}]
+        key = f"ollama/{self.model}"
+        try:
+            words = len(call.system) + len(user["content"]) + len(json.dumps(schema))
+            room = await self._room(call, words)
+            for rung in range(_LADDER.start(key), len(rungs)):
+                body = {
+                    "model": self.model,
+                    "messages": [{"role": "system", "content": call.system}, user],
+                    "options": {"num_ctx": room, "num_predict": call.max_tokens},
+                    **rungs[rung],
+                }
+                async with self._client.stream("POST", f"{self._url}/api/chat", json=body) as got:
+                    if got.status_code == 400 and rung + 1 < len(rungs):
+                        _LADDER.settle(key, rung + 1)  # not every model can think first
+                        continue
+                    if got.is_error:
+                        await got.aread()
+                        got.raise_for_status()
+                    return await self._read(got, on_text)
+        except httpx2.TimeoutException as error:
+            raise LLMError("timeout", str(error)) from error
+        except httpx2.HTTPStatusError as error:
+            status, detail = error.response.status_code, error.response.text[:400]
+            code = {404: "model", 429: "busy", 503: "busy"}.get(status)
+            raise LLMError(
+                code or ("provider_down" if status >= 500 else "rejected"), detail
+            ) from error
+        except httpx2.HTTPError as error:
+            raise LLMError("network", str(error)) from error
+        raise LLMError("rejected")
+
+    async def _read(
+        self, got: httpx2.Response, on_text: Callable[[str], None]
+    ) -> tuple[str, Usage]:
+        text = ""
+        async for line in got.aiter_lines():
+            if not line.strip():
+                continue
+            part = json.loads(line)
+            if "error" in part:
+                raise LLMError("provider_down", str(part["error"])[:400])
+            if piece := part.get("message", {}).get("content"):
+                text += piece
+                on_text(text)
+            if part.get("done"):
+                if part.get("done_reason") == "length":
+                    raise LLMError("length")
+                usage = Usage(part.get("prompt_eval_count", 0), part.get("eval_count", 0))
+                return text, usage
+        raise LLMError("network", "the answer broke off")
 
 
 def _retry_note(problem: str) -> str:
