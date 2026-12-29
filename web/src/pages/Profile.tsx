@@ -15,7 +15,9 @@ export function ProfilePage({ id }: { id: string }) {
   const t = useWords();
   const { attempt, refresh, say } = useShared();
   const [, go] = useLocation();
-  const fresh = new URLSearchParams(useSearch()).get("new");
+  const query = new URLSearchParams(useSearch());
+  const fresh = query.get("new");
+  const skipped = query.getAll("skipped");
   const { data: person, setData, reload, error } = useData<Person>(`/people/${id}`);
   const [deleting, setDeleting] = useState(false);
   const [photo, setPhoto] = useState(0);
@@ -27,6 +29,7 @@ export function ProfilePage({ id }: { id: string }) {
     attempt(async () => {
       const next = await work();
       setData({ ...person, ...next });
+      return true as const; // so that a form only closes when it was saved
     });
   const decide = (choice: object) =>
     void change(async () => {
@@ -34,7 +37,12 @@ export function ProfilePage({ id }: { id: string }) {
       if (!complete) say(t.docs.missed);
       return next;
     });
-  const remove = (thing: string) => void change(() => api.delete(`/people/${id}/record/${thing}`));
+  const remove = (thing: string) =>
+    change(async () => {
+      const next = await api.delete<Person>(`/people/${id}/record/${thing}`);
+      say(t.profile.removed, { label: t.docs.undo, run: () => void change(() => api.post(`/people/${id}/restore`)) });
+      return next;
+    });
   const pictured = () => {
     setPhoto(photo + 1);
     void reload();
@@ -78,6 +86,7 @@ export function ProfilePage({ id }: { id: string }) {
           {fresh && !conflict && (
             <section className="stack">
               <h2>{t.profile.imported(...(fresh.split("-").map(Number) as [number, number]))}</h2>
+              {skipped.length > 0 && <p>{`${t.importing.skipped} ${skipped.join(", ")}`}</p>}
               <div>
                 <Link href={`/p/${id}`} className="button big">
                   {t.profile.next}
@@ -148,7 +157,7 @@ export function ProfilePage({ id }: { id: string }) {
               <section key={kind}>
                 <h2>{t.profile.kinds[kind]}</h2>
                 {stations.map((station) => (
-                  <StationView key={station.id} station={station} person={person} change={change} />
+                  <StationView key={station.id} station={station} person={person} change={change} remove={remove} />
                 ))}
               </section>
             ) : null;
@@ -156,12 +165,12 @@ export function ProfilePage({ id }: { id: string }) {
           {profile.general.length > 0 && (
             <section>
               <h2>{t.profile.general}</h2>
-              <Facts facts={profile.general} person={person} change={change} />
+              <Facts facts={profile.general} person={person} change={change} remove={remove} />
             </section>
           )}
-          <Entries title={t.profile.skills} kind="skill" fields={["name"]} items={profile.skills} person={person} change={change} />
-          <Entries title={t.profile.languages} kind="language" fields={["name", "level"]} items={profile.languages} person={person} change={change} />
-          <Entries title={t.profile.certificates} kind="certificate" fields={["name", "issuer", "date"]} items={profile.certificates} person={person} change={change} />
+          <Entries title={t.profile.skills} kind="skill" fields={["name"]} items={profile.skills} person={person} change={change} remove={remove} />
+          <Entries title={t.profile.languages} kind="language" fields={["name", "level"]} items={profile.languages} person={person} change={change} remove={remove} />
+          <Entries title={t.profile.certificates} kind="certificate" fields={["name", "issuer", "date"]} items={profile.certificates} person={person} change={change} remove={remove} />
           {profile.limits.length > 0 && (
             <section>
               <h2>{t.profile.limits}</h2>
@@ -170,7 +179,7 @@ export function ProfilePage({ id }: { id: string }) {
               </p>
               <ul className="tags">
                 {profile.limits.map((limit) => (
-                  <Tag key={limit.id} text={limit.text} onRemove={() => remove(limit.id)} />
+                  <Tag key={limit.id} text={limit.text} onRemove={() => void remove(limit.id)} />
                 ))}
               </ul>
             </section>
@@ -290,7 +299,8 @@ function Agents({ person, reload }: { person: Person; reload: () => Promise<void
   );
 }
 
-type Change = (work: () => Promise<Person>) => Promise<unknown>;
+type Change = (work: () => Promise<Person>) => Promise<true | undefined>;
+type Remove = (thing: string) => Promise<unknown>;
 
 const CONTACT = ["name", "email", "phone", "street", "city", "birth_date", "birth_place", "links"] as const;
 
@@ -381,7 +391,7 @@ function Clarify({ conflict, left, sources, onPick }: {
   );
 }
 
-function StationView({ station, person, change }: { station: Station; person: Person; change: Change }) {
+function StationView({ station, person, change, remove }: { station: Station; person: Person; change: Change; remove: Remove }) {
   const t = useWords();
   const locale = useLocale();
   const [editing, setEditing] = useState(false);
@@ -394,7 +404,7 @@ function StationView({ station, person, change }: { station: Station; person: Pe
         {editing ? (
           <StationForm
             station={station}
-            onSave={(values) => change(() => api.patch(`/people/${person.id}/record`, { id: station.id, values })).then(() => setEditing(false))}
+            onSave={(values) => change(() => api.patch(`/people/${person.id}/record`, { id: station.id, values })).then((saved) => saved && setEditing(false))}
             onCancel={() => setEditing(false)}
           />
         ) : (
@@ -412,7 +422,7 @@ function StationView({ station, person, change }: { station: Station; person: Pe
                   {t.profile.join}
                 </button>
               )}
-              <button type="button" className="danger" onClick={() => change(() => api.delete(`/people/${person.id}/record/${station.id}`))}>
+              <button type="button" className="danger" onClick={() => void remove(station.id)}>
                 {t.app.remove}
               </button>
             </Menu>
@@ -425,7 +435,7 @@ function StationView({ station, person, change }: { station: Station; person: Pe
             onCancel={() => setJoining(false)}
           />
         )}
-        <Facts facts={station.facts} person={person} change={change} station={station.id} />
+        <Facts facts={station.facts} person={person} change={change} remove={remove} station={station.id} />
       </div>
     </article>
   );
@@ -435,7 +445,10 @@ const STATION = ["title", "organisation", "location", "start", "end"] as const;
 
 function StationForm({ station, onSave, onCancel }: { station: Station; onSave: (values: Record<string, string>) => void; onCancel: () => void }) {
   const t = useWords();
-  const [values, setValues] = useState(() => Object.fromEntries(STATION.map((name) => [name, station[name]])));
+  const locale = useLocale();
+  const [values, setValues] = useState(() =>
+    Object.fromEntries(STATION.map((name) => [name, name === "start" || name === "end" ? shortDate(station[name], locale) : station[name]])),
+  );
   return (
     <form
       className="stack-s"
@@ -460,7 +473,7 @@ function StationForm({ station, onSave, onCancel }: { station: Station; onSave: 
   );
 }
 
-function Facts({ facts, person, change, station = "" }: { facts: Fact[]; person: Person; change: Change; station?: string }) {
+function Facts({ facts, person, change, remove, station = "" }: { facts: Fact[]; person: Person; change: Change; remove: Remove; station?: string }) {
   const t = useWords();
   const [open, setOpen] = useState("");
   const close = () => setOpen("");
@@ -481,13 +494,9 @@ function Facts({ facts, person, change, station = "" }: { facts: Fact[]; person:
             groups={places}
             onJoin={(kept) => join(person, change, fact.id, kept).then(close)}
             onSave={(text) =>
-              change(() =>
-                text
-                  ? api.patch(`/people/${person.id}/record`, { id: fact.id, values: { text } })
-                  : api.delete(`/people/${person.id}/record/${fact.id}`),
-              ).then(close)
+              (text ? change(() => api.patch(`/people/${person.id}/record`, { id: fact.id, values: { text } })) : remove(fact.id)).then(close)
             }
-            onRemove={() => change(() => api.delete(`/people/${person.id}/record/${fact.id}`)).then(close)}
+            onRemove={() => remove(fact.id).then(close)}
             onCancel={close}
           />
         ) : (
@@ -641,13 +650,14 @@ function originOf(evidence: Evidence[], sources: Person["sources"], t: Words): s
 
 type Field = "name" | "level" | "issuer" | "date";
 
-function Entries({ title, kind, fields, items, person, change }: {
+function Entries({ title, kind, fields, items, person, change, remove }: {
   title: string;
   kind: string;
   fields: Field[];
   items: Entry[];
   person: Person;
   change: Change;
+  remove: Remove;
 }) {
   const t = useWords();
   const locale = useLocale();
@@ -656,30 +666,29 @@ function Entries({ title, kind, fields, items, person, change }: {
   const read = (item: Entry | undefined, field: Field) => (item as Partial<Record<Field, string>> | undefined)?.[field] ?? "";
   const show = (item: Entry) =>
     fields.map((f) => (f === "date" && read(item, f) ? shortDate(read(item, f), locale) : read(item, f))).filter(Boolean).join(", ");
-  const remove = (item: string) => change(() => api.delete(`/people/${person.id}/record/${item}`)).then(close);
   const item = items.find((x) => x.id === open);
   return (
     <section>
       <h2>{title}</h2>
       <ul className="tags">
         {items.map((x) => (
-          <Tag key={x.id} text={show(x)} onEdit={() => setOpen(x.id)} onRemove={() => void remove(x.id)} />
+          <Tag key={x.id} text={show(x)} onEdit={() => setOpen(x.id)} onRemove={() => void remove(x.id).then(close)} />
         ))}
       </ul>
       {item || open === "new" ? (
         <EntryForm
           key={open}
           fields={fields}
-          start={Object.fromEntries(fields.map((f) => [f, read(item, f)]))}
+          start={Object.fromEntries(fields.map((f) => [f, f === "date" && read(item, f) ? shortDate(read(item, f), locale) : read(item, f)]))}
           origin={originOf(item?.evidence ?? [], person.sources, t)}
           groups={[["", items.filter((x) => x !== item).map((x) => [x.id, show(x)])]]}
           onSave={(values) =>
             change(() =>
               item ? api.patch(`/people/${person.id}/record`, { id: item.id, values }) : api.post(`/people/${person.id}/entries`, { kind, values }),
-            ).then(close)
+            ).then((saved) => saved && close())
           }
           onJoin={item && ((kept) => join(person, change, item.id, kept).then(close))}
-          onRemove={item && (() => remove(item.id))}
+          onRemove={item && (() => void remove(item.id).then(close))}
           onCancel={close}
         />
       ) : (
@@ -724,9 +733,7 @@ function EntryForm({ fields, start, origin, groups, onSave, onJoin, onRemove, on
             className="input"
             autoFocus={i === 0}
             required={i === 0}
-            // Anything else would be stored as no date at all.
-            pattern={name === "date" ? "\\d{4}(-\\d{1,2})?|\\d{1,2}[.\\/]\\d{4}" : undefined}
-            placeholder={name === "date" ? "2021-04" : ""}
+            placeholder={name === "date" ? "04/2021" : ""}
             value={values[name]}
             onChange={(e) => setValues({ ...values, [name]: e.target.value })}
           />

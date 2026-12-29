@@ -24,7 +24,8 @@ function Welcome({ person }: { person?: PersonCard }) {
 
   const take = (files: File[]) =>
     attempt(async () => {
-      const id = person?.id ?? (await api.post<Person>("/people", {})).id;
+      // A first file that could not be read leaves an empty profile behind. Use that one.
+      const id = person?.id ?? state.people.find((p) => p.empty && !p.task)?.id ?? (await api.post<Person>("/people", {})).id;
       const { task } = await api.post<{ task: string }>(`/people/${id}/files`, upload(files, "files"));
       await refresh();
       go(`/p/${id}?task=${task}`);
@@ -40,7 +41,7 @@ function Welcome({ person }: { person?: PersonCard }) {
           <FilePick accept={CV_FILES} multiple onPick={take} className="button big">
             {t.welcome.choose}
           </FilePick>
-          {!state.people.length && (
+          {state.people.every((p) => p.empty) && (
             <DemoButton
               onOpen={async () => {
                 const demo = await attempt(() => api.post<{ application: string }>("/demo"));
@@ -99,7 +100,8 @@ function Importing({ person, task }: { person: PersonCard; task: string }) {
     }
     await refresh();
     const added = end.live.added ?? { stations: 0, facts: 0 };
-    go(`/p/${person.id}/profile?new=${added.stations}-${added.facts}`, { replace: true });
+    const skipped = (end.live.unreadable ?? []).map((f) => `&skipped=${encodeURIComponent(f.name)}`).join("");
+    go(`/p/${person.id}/profile?new=${added.stations}-${added.facts}${skipped}`, { replace: true });
   });
   const live = view?.live ?? {};
 

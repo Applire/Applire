@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import io
+from datetime import UTC, datetime
 from typing import Any
 
 from docx import Document
@@ -48,6 +49,7 @@ class _Page:
         info.title, info.author = self.data["title"], self.data["name"]
         info.comments = f"Created with Applire {__version__}, AI-assisted"
         info.keywords = "AI-generated"
+        info.created = info.modified = datetime.now(UTC).replace(tzinfo=None)
         language = OxmlElement("w:lang")
         language.set(qn("w:val"), {"de": "de-DE", "en": "en-GB"}[self.data["lang"]])
         style.element.get_or_add_rPr().append(language)

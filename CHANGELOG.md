@@ -11,6 +11,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **The question about your motivation starts from your own work**, so that the answer is one only you can give.
 - **The address above the letter can be changed in the chat**, too. Until now only a click on it worked, and the chat did not say so.
 - **How long you have led people** gets into the summary when the ad asks for it, and a task the ad names only in passing is asked about as well.
+- **What you remove from your profile can be taken back** right after, with one click.
+- **Dates are understood the way people write them**, such as "May 2019" or "01.05.2019". One that cannot be read is no longer dropped without a word: the old one stays, and Applire says so.
+- **A file that could not be read is still named after the import**, not only while it runs.
+- **If you change the person a letter goes to, Applire asks whether the greeting still fits.** The change can be undone.
+- **Smaller things:** a long answer survives reloading the page. A link to something deleted leads back to the overview. The example can be opened even after a first file that did not work. A dead link stays in the field, so that a typo can be put right. Escape closes the sheets beside the document. Word files carry the date they were made.
+- **The readme is corrected**, after an agent followed it word by word: a password for Docker, backup and restore, and how to update.
 
 ## [0.50.2] – 2026-12-29
 

@@ -3,6 +3,7 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type Application, api, type Box, type DocName, type Paper, type PaperLine, type Setting } from "../api";
 import { useWords } from "../i18n";
+import { useShared } from "../ui";
 import { ArrowDown, ArrowUp } from "../ui/icons";
 import { Stamp } from "../ui/Stamp";
 
@@ -21,7 +22,15 @@ interface Props {
 const percent = (n: number) => `${n * 100}%`;
 
 /** The real pages, exactly as they will be downloaded. Whatever is written on them can be clicked. */
+/** Whether the letter still greets somebody who is no longer above it. */
+function greets(paper: Paper, before: string, now: string): boolean {
+  const gone = (before.match(/\p{L}{3,}/gu) ?? []).filter((word) => !now.includes(word));
+  return Object.values(paper.lines).some((line) => line.text !== before && /,$/.test(line.text) && gone.some((word) => line.text.includes(word)));
+}
+
 export function Pages({ app, doc, paper, changed, stamped, locked, act, revise }: Props) {
+  const t = useWords();
+  const { say } = useShared();
   const [open, setOpen] = useState("");
   const [preview, setPreview] = useState<Setting | null>(null);
   const seen = preview ?? paper;
@@ -58,7 +67,15 @@ export function Pages({ app, doc, paper, changed, stamped, locked, act, revise }
                 }}
                 onSave={(text) => {
                   setOpen("");
-                  if (text !== paper.lines[box.id].text) void act(() => api.patch(`${path}/line`, { line: box.id, text }));
+                  const before = paper.lines[box.id].text;
+                  if (text !== before) {
+                    const save = (words: string) => act(() => api.patch(`${path}/line`, { line: box.id, text: words }));
+                    void save(text).then(() => {
+                      if (box.id === "recipient" && greets(paper, before, text)) {
+                        say(t.docs.greeting, { label: t.docs.undo, run: () => void save(before) });
+                      }
+                    });
+                  }
                   else setPreview(null);
                 }}
                 onMove={(by) => void act(() => api.post(`${path}/move`, { line: box.id, by }))}

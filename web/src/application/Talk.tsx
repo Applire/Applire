@@ -19,7 +19,8 @@ export function Talk({ app, task, setApp, reload, onWrite }: Props) {
   const t = useWords();
   const { attempt } = useShared();
   const [at, setAt] = useState("");
-  const drafts = useRef(new Map<string, string>());
+  // Kept in the tab, so that loading the page again does not cost a long answer.
+  const draftOf = (question: string) => `applire.draft.${app.id}.${question}`;
   const listening = useRef(new Map<string, () => void>());
   const preparing = Boolean(app.task) || task?.state === "running";
   const questions = app.match.questions;
@@ -46,7 +47,7 @@ export function Talk({ app, task, setApp, reload, onWrite }: Props) {
         text,
         way,
       });
-      drafts.current.delete(question.id);
+      sessionStorage.removeItem(draftOf(question.id));
       setAt("");
       setApp(result.application);
       if (result.task) {
@@ -71,8 +72,8 @@ export function Talk({ app, task, setApp, reload, onWrite }: Props) {
               <Ask
                 key={current.id + current.noted}
                 question={current}
-                draft={drafts.current.get(current.id) || current.noted || current.answer}
-                onDraft={(text) => drafts.current.set(current.id, text)}
+                draft={sessionStorage.getItem(draftOf(current.id)) || current.noted || current.answer}
+                onDraft={(text) => sessionStorage.setItem(draftOf(current.id), text)}
                 onAnswer={answer}
               />
             ) : (
@@ -131,7 +132,7 @@ function Preparing({ task }: { task: TaskView | null }) {
 function Failed({ app, setApp }: { app: Application; setApp: (app: Application) => void }) {
   const t = useWords();
   const { attempt } = useShared();
-  const [text, setText] = useState(app.job_text);
+  const [text, setText] = useState(app.job_text || (["gone", "bad_url"].includes(app.problem) ? app.url : "")); // a typo can be put right
   const reason = t.errors[app.problem];
   const page = PAGE_PROBLEMS.includes(app.problem);
   return (

@@ -122,9 +122,10 @@ const LAST = "applire.person";
 function usePerson(id?: string): PersonCard | undefined {
   const { people } = useShared().state;
   const wanted = id ?? localStorage.getItem(LAST);
-  const person = people.find((p) => p.id === wanted) ?? (id ? undefined : people[0]);
+  const filled = people.filter((p) => !p.empty);
+  const person = id ? people.find((p) => p.id === id) : (filled.find((p) => p.id === wanted) ?? filled[0]);
   useEffect(() => {
-    if (person) localStorage.setItem(LAST, person.id);
+    if (person && !person.empty) localStorage.setItem(LAST, person.id);
   }, [person]);
   return person;
 }
@@ -144,10 +145,10 @@ function Pages() {
         <Route path="/new">
           <Home key="new" person={undefined} />
         </Route>
-        <Route path="/p/:person/profile">{person ? <ProfilePage key={person.id} id={person.id} /> : <Redirect to="/" />}</Route>
-        <Route path="/p/:person">{person ? <Home key={person.id} person={person} /> : <Redirect to="/" />}</Route>
+        <Route path="/p/:person/profile">{person ? <ProfilePage key={person.id} id={person.id} /> : <Redirect key="unknown" to="/" />}</Route>
+        <Route path="/p/:person">{person ? <Home key={person.id} person={person} /> : <Redirect key="unknown" to="/" />}</Route>
         <Route path="/a/:id">{({ id }) => <ApplicationPage key={id} id={id} />}</Route>
-        <Route>{person ? <Redirect to={`/p/${person.id}`} replace /> : <Home person={undefined} />}</Route>
+        <Route>{person ? <Redirect key="known" to={`/p/${person.id}`} replace /> : <Home person={undefined} />}</Route>
       </Switch>
     </>
   );
@@ -158,7 +159,7 @@ function Top({ person }: { person?: PersonCard }) {
   const known = person && !person.empty;
   return (
     <header className="top">
-      <Link href={person ? `/p/${person.id}` : "/"} className="brand">
+      <Link href={known ? `/p/${person.id}` : "/"} className="brand">
         <Logo />
         Applire
       </Link>

@@ -174,6 +174,14 @@ def card_view(app: Application) -> dict[str, Any]:
     }
 
 
+def known_dates(values: dict[str, Any]) -> None:
+    """A date nobody can read must not replace the one that was there."""
+    for name in ("start", "end", "date"):
+        value = str(values.get(name) or "").strip()
+        if value and not record.clean_date(value):
+            raise Refused("bad_date")
+
+
 def create_app(
     config: Config | None = None,
     store: Store | None = None,
@@ -440,6 +448,7 @@ def create_app(
 
     @app.patch("/api/people/{person_id}/record")
     def change_record(person_id: str, body: Change) -> dict[str, Any]:
+        known_dates(body.values)
         with applire.editing_person(person_id) as person:
             if not record.change(person.profile, body.id, body.values):
                 raise NotFound(body.id)
@@ -447,9 +456,12 @@ def create_app(
 
     @app.delete("/api/people/{person_id}/record/{thing_id}")
     def remove_record(person_id: str, thing_id: str) -> dict[str, Any]:
-        with applire.editing_person(person_id) as person:
-            if not record.remove(person.profile, thing_id):
-                raise NotFound(thing_id)
+        applire.remove(person_id, thing_id)
+        return person_view(applire.person(person_id))
+
+    @app.post("/api/people/{person_id}/restore")
+    def restore_record(person_id: str) -> dict[str, Any]:
+        applire.restore(person_id)
         return person_view(applire.person(person_id))
 
     @app.post("/api/people/{person_id}/facts")
@@ -466,6 +478,7 @@ def create_app(
     def add_entry(person_id: str, body: NewEntry) -> dict[str, Any]:
         if not body.values.get("name", "").strip():
             raise Refused("bad_input")
+        known_dates(body.values)
         with applire.editing_person(person_id) as person:
             profile = person.profile
             if body.kind == "skill":

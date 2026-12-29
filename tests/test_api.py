@@ -367,6 +367,30 @@ def test_what_was_taken_out_is_reported_on_paper_and_stays_out(client: Client) -
     assert len(left) < len(unbacked)
 
 
+def test_a_removal_can_be_taken_back_until_something_else_changes(client: Client) -> None:
+    person, _ = client.with_documents()
+    path = f"/people/{person}"
+    profile = client.ok("GET", path)["profile"]
+    one, two = profile["stations"][:2]
+    client.ok("DELETE", f"{path}/record/{one['id']}")
+    assert client.ok("POST", f"{path}/restore")["profile"] == profile
+    assert client.post(f"/api{path}/restore").status_code >= 400, "only once"
+    client.ok("DELETE", f"{path}/record/{one['id']}")
+    client.ok("PATCH", f"{path}/record", json={"id": two["id"], "values": {"title": "Neu"}})
+    assert client.post(f"/api{path}/restore").status_code >= 400
+    assert client.ok("GET", path)["profile"]["stations"][0]["title"] == "Neu"
+
+
+def test_a_date_nobody_can_read_leaves_the_old_one(client: Client) -> None:
+    person, _ = client.with_documents()
+    path = f"/people/{person}"
+    station = client.ok("GET", path)["profile"]["stations"][0]
+    body = {"id": station["id"], "values": {"title": "Neu", "start": "irgendwann"}}
+    answer = client.patch(f"/api{path}/record", json=body)
+    assert answer.status_code >= 400 and "bad_date" in answer.text
+    assert client.ok("GET", path)["profile"]["stations"][0] == station
+
+
 def test_a_station_taken_out_leaves_the_page_without_an_alarm(client: Client) -> None:
     person, app = client.with_documents()
     stations = client.ok("GET", f"/people/{person}")["profile"]["stations"]

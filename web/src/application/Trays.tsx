@@ -10,6 +10,11 @@ import { TemplatePicture } from "./TemplatePicture";
 /** A sheet of paper laid next to the document. */
 function Tray({ title, onClose, children }: { title: string; onClose: () => void; children?: ReactNode }) {
   const t = useWords();
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [onClose]);
   return (
     <section className="tray paper-ink" aria-label={title}>
       <header className="row between">
