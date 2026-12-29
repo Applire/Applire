@@ -42,6 +42,12 @@ cd web && npm test && npm run build && PYTHON=.venv/bin/python npm run e2e
 
 None of these talk to a real model: `tests/conftest.py` has a scripted one. If you change a prompt or the way documents are written, measure it too (see [bench/README.md](bench/README.md)); that costs a little money.
 
+## Before a release
+
+- **An agent that knows only the readme installs Applire**, once for each way it describes. Where it gets stuck, the readme is wrong.
+- **An agent that did not build the change uses the app like a stranger** and tries to break it.
+- **Data from the last release survives the update.**
+
 ## What we are strict about
 
 - **Nothing invented.** A claim on paper cites facts, and a fact cites the words it came from. A change that lets a claim through without both is a bug, however nice the sentence reads. `tests/test_truth.py` has a model that tries.
