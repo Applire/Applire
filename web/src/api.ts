@@ -177,7 +177,7 @@ export interface Application {
   id: string;
   person: string;
   status: Status;
-  job: { title: string; company: string; client: string; location: string; essence: string; papers: string; requirements: Requirement[] };
+  job: { title: string; company: string; client: string; recipient: string; location: string; essence: string; papers: string; requirements: Requirement[] };
   job_text: string;
   url: string;
   lang: "de" | "en";
@@ -205,6 +205,7 @@ export interface PaperLine {
   text: string;
   by: "ai" | "user";
   fixed?: boolean;
+  block?: boolean; // several lines that belong together: the address
   facts: { id: string; text: string; quotes: { source: string; kind: string; via: string; quote: string }[] }[];
 }
 export interface Setting {

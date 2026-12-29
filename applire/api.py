@@ -583,6 +583,10 @@ def create_app(
         content = found.cv if doc == "cv" else found.letter
         for line in lines_of(content) if content else []:
             lines[line.id] = {"text": line.text, "by": line.by, "facts": basis(line.facts)}
+        if doc == "letter":
+            text = "\n".join(render.recipient(found.job))
+            by = "user" if found.job.recipient else "ai"
+            lines["recipient"] = {"text": text, "by": by, "facts": [], "block": True}
         for group in found.cv.skills if found.cv and doc == "cv" else []:
             text = f"{group.label}: {', '.join(group.items)}"
             lines[group.id] = {"text": text, "by": group.by, "facts": basis(group.facts)}

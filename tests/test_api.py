@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import zipfile
+from typing import Any
 
 import pypdfium2 as pdfium
 import pytest
@@ -80,6 +81,30 @@ def test_from_ad_to_download(client: Client, llm: Script) -> None:
     assert report["readable"] and report["own"] == 0
     assert {t["word"]: t["state"] for t in report["terms"]}["SAP IS-U"] == "lacking"
     assert not report["other_language"]
+
+
+def test_the_address_of_the_employer_can_be_written_by_hand(client: Client) -> None:
+    _, app = client.with_documents()
+    base = f"/applications/{app}/letter"
+
+    def shown() -> dict[str, Any]:
+        paper = client.ok("GET", f"{base}/paper")
+        assert "recipient" in {b["id"] for b in paper["boxes"]}
+        return paper["lines"]["recipient"]
+
+    assert (shown()["text"], shown()["by"]) == ("Lichtblau Energie eG\nHerr Lars Overbeck", "ai")
+    typed = "Lichtblau Energie eG \n\n Hafenweg 3\n48155 Münster"
+    client.ok("POST", f"{base}/preview", json={"line": "recipient", "text": typed})
+    assert shown()["by"] == "ai", "a preview changes nothing"
+    client.ok("PATCH", f"{base}/line", json={"line": "recipient", "text": typed})
+    assert (shown()["text"], shown()["by"]) == (
+        "Lichtblau Energie eG\nHafenweg 3\n48155 Münster",
+        "user",
+    )
+    pdf = client.get(f"/api/applications/{app}/download/letter.pdf").content
+    assert "Hafenweg 3" in pdfium.PdfDocument(pdf)[0].get_textpage().get_text_bounded()
+    client.ok("PATCH", f"{base}/line", json={"line": "recipient", "text": ""})
+    assert shown()["text"] == "Lichtblau Energie eG\nHerr Lars Overbeck"
 
 
 def test_lines_can_be_changed_moved_dropped_and_brought_back(client: Client) -> None:

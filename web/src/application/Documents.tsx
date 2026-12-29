@@ -86,7 +86,7 @@ function usePaper(app: Application, doc: DocName, step: string, draft: number) {
   const before = useRef<Paper | null>(null);
   const exists = app.has[doc] || draft > 0;
   // Everything that can change how the document looks. A new value means: load it again.
-  const version = JSON.stringify([app.style, app.undo[doc], app.lang, app.attachments.length, app.status, step, draft]);
+  const version = JSON.stringify([app.style, app.undo[doc], app.job.recipient, app.lang, app.attachments.length, app.status, step, draft]);
 
   const load = useCallback(async () => {
     if (!exists) return setPaper(null);

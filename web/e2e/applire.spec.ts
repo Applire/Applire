@@ -90,6 +90,14 @@ test("from old files to a sent application @phone", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Rund 40 Reklamationen am Tag gelöst" })).toBeAttached();
   await noSideScroll(page);
 
+  // The ad rarely gives the address. It is written where it stands.
+  await page.getByRole("button", { name: "Anschreiben" }).click();
+  await page.getByRole("button", { name: /^Lichtblau Energie eG/ }).click();
+  await page.getByLabel("Text der Zeile").fill("Lichtblau Energie eG\nHafenweg 3\n48155 Münster");
+  await page.getByRole("button", { name: "Übernehmen" }).click();
+  await expect(page.getByRole("button", { name: /Hafenweg 3/ })).toBeAttached();
+  await page.getByRole("button", { name: "Lebenslauf" }).click();
+
   await page.getByRole("button", { name: "Prüfen" }).click();
   await expect(page.getByText("1 Zeile stammt von dir, alles andere hat einen Beleg.")).toBeVisible();
   await page.getByRole("button", { name: "Schließen" }).click();

@@ -174,11 +174,12 @@ function LineEditor({ box, line, onTry, onSave, onMove, onRephrase, onClose }: {
           className="input"
           autoFocus
           aria-label={t.docs.line}
+          rows={line.block ? 5 : undefined}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === "Enter" && !line.block && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               onSave(text);
             }
@@ -205,16 +206,20 @@ function LineEditor({ box, line, onTry, onSave, onMove, onRephrase, onClose }: {
               <button type="button" className="button small" onClick={() => onSave(text)}>
                 {t.docs.keep}
               </button>
-              <button type="button" className="button quiet small" onClick={() => setAsking(true)}>
-                {t.docs.rephrase}
-              </button>
+              {!line.block && (
+                <button type="button" className="button quiet small" onClick={() => setAsking(true)}>
+                  {t.docs.rephrase}
+                </button>
+              )}
             </>
           )}
-          <button type="button" className="button bare small" onClick={() => onSave("")}>
-            {t.docs.drop}
-          </button>
+          {!line.block && (
+            <button type="button" className="button bare small" onClick={() => onSave("")}>
+              {t.docs.drop}
+            </button>
+          )}
           <span className="grow" />
-          {!line.fixed && (
+          {!line.fixed && !line.block && (
             <>
               <button type="button" className="icon-button" aria-label={t.docs.up} title={t.docs.up} onClick={() => onMove(-1)}>
                 <ArrowUp />
