@@ -593,6 +593,30 @@ def test_a_station_stays_on_one_page(template: Any, sizes: tuple[int, ...]) -> N
             assert min(pages.count(p) for p in set(pages)) >= 2
 
 
+@pytest.mark.parametrize("template", ["klar", "kante", "satz", "seite"])
+def test_no_line_of_a_cv_ends_in_a_hyphen(template: Any) -> None:
+    known, cv = person(), paper("", [])
+    words = "Key-User-Schulungen", "IT-Security", "SAP-Systeme", "Rückkehr- und Feedbackgespräche"
+    text = "Für {} im Haus zuständig, {} betreut, {} eingeführt, {} geführt"
+    long = "Donaudampfschifffahrtsgesellschafts-Qualitätsmanagementbeauftragtenvertretung"
+    cv.stations = [
+        CVStation(
+            station="s1",
+            lines=[  # every start is one letter further, so that the breaks fall everywhere
+                Line(id=f"l{n}", text="x" * n + " " + text.format(*words)) for n in range(1, 25)
+            ],
+        )
+    ]
+    cv.skills = [SkillGroup(id="g", label="IT", items=[*words, long])]
+    app = Application(id="a", person="x", style=Style(template=template))
+    made = lay_out(cv, app, known)
+    pages = PdfReader(io.BytesIO(to_pdf(made))).pages
+    lines = "\n".join(p.extract_text() for p in pages).splitlines()
+    ends = [x.split()[-1] for x in lines if x.rstrip().endswith("-")]
+    assert all(x.rstrip("-") in long for x in ends), ends  # wider than any column
+    assert max(b.x + b.w for b in made.boxes) < 1
+
+
 def test_a_station_torn_apart_or_without_dates_is_reported() -> None:
     known, cv = person(), paper("Kunden beraten", ["f1"])
     known.contact = Contact(name="Lena Brandt", email="lena@example.org", phone="0171 2345678")
