@@ -1,0 +1,121 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Looking for a newer version: only when allowed, once a day, and telling nothing."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import httpx2
+import pytest
+
+from applire import update
+from applire.store import Store
+from applire.update import PAGES, Release, newer, offer
+
+from .conftest import Client
+
+FILES = ["Mac-Apple-Silicon.dmg", "Windows.exe"]
+
+
+def release(version: str) -> dict[str, Any]:
+    return {
+        "tag_name": f"v{version}",
+        "html_url": f"{PAGES}tag/v{version}",
+        "assets": [
+            {"name": n, "browser_download_url": f"{PAGES}download/v{version}/{n}"}
+            for n in [f"Applire-{version}-{f}" for f in FILES] + ["docker-compose.yml"]
+        ],
+    }
+
+
+@pytest.fixture
+def github() -> tuple[list[httpx2.Request], Callable[[Any], httpx2.AsyncClient]]:
+    asked: list[httpx2.Request] = []
+
+    def answering(answer: Any) -> httpx2.AsyncClient:
+        def reply(request: httpx2.Request) -> httpx2.Response:
+            asked.append(request)
+            return (
+                httpx2.Response(answer)
+                if isinstance(answer, int)
+                else httpx2.Response(200, json=answer)
+            )
+
+        return httpx2.AsyncClient(transport=httpx2.MockTransport(reply))
+
+    return asked, answering
+
+
+async def test_nobody_is_asked_without_permission_and_then_once_a_day(
+    tmp_path: Path, github: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked, answering = github
+    store = Store(tmp_path / "applire.db")
+    client = answering(release("99.0.1"))
+    assert await newer(store, True, client) is None
+    store.set_setting("updates", "off")
+    assert await newer(store, True, client) is None
+    assert not asked
+
+    store.set_setting("updates", "on")
+    for _ in range(3):
+        found = await newer(store, True, client)
+        assert found and found.version == "99.0.1"
+    assert len(asked) == 1
+    assert not asked[0].content and not asked[0].url.query
+
+    later = update.time.time() + update.DAY + 1
+    monkeypatch.setattr(update.time, "time", lambda: later)
+    # An answer that makes no sense changes nothing, and neither does none.
+    assert await newer(store, True, answering(503)) == found
+    store.close()
+
+
+@pytest.mark.parametrize(
+    ("system", "machine", "ending"),
+    [
+        ("Darwin", "arm64", "Mac-Apple-Silicon.dmg"),
+        ("Darwin", "x86_64", "tag/v99.0.1"),
+        ("Windows", "AMD64", "Windows.exe"),
+        ("Linux", "x86_64", "tag/v99.0.1"),
+    ],
+)
+def test_the_download_fits_the_computer(
+    monkeypatch: pytest.MonkeyPatch, system: str, machine: str, ending: str
+) -> None:
+    monkeypatch.setattr(update.platform, "system", lambda: system)
+    monkeypatch.setattr(update.platform, "machine", lambda: machine)
+    new = Release.model_validate(release("99.0.1"))
+    found = offer(new, as_app=True)
+    assert found and found.url.endswith(ending)
+    # Whoever runs it in a container or a terminal reads how on the page of the release.
+    page = offer(new, as_app=False)
+    assert page and page.url == new.html_url
+    new.assets = []
+    assert offer(new, as_app=True) == page
+
+
+def test_only_newer_versions_from_our_own_page_are_offered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(update, "__version__", "0.50.9")
+    for old in ("0.50.9", "0.50.8", "0.48.0-beta"):
+        assert offer(Release.model_validate(release(old)), True) is None
+    assert offer(Release.model_validate(release("0.50.10")), True)
+    elsewhere = Release.model_validate(release("0.51.0"))
+    elsewhere.html_url, elsewhere.assets = "https://example.org/", []
+    assert offer(elsewhere, True) is None
+
+
+def test_the_answer_is_kept_and_the_language_stays(client: Client) -> None:
+    assert client.ok("GET", "/state")["updates"] == ""
+    client.ok("PUT", "/settings", json={"ui": "en"})
+    client.ok("PUT", "/settings", json={"updates": "off"})
+    state = client.ok("GET", "/state")
+    assert (state["updates"], state["ui"]) == ("off", "en")
+    assert client.ok("GET", "/update") == {"newer": None}
+    beta = {p["id"]: p["beta"] for p in state["providers"]}
+    assert not beta["mistral"] and beta["ollama"]

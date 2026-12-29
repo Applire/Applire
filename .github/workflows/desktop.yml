@@ -1,0 +1,49 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# The app in a pull request: always for Windows, for the Mac only if the packaging changes. GitHub
+# has few Macs, and waiting for one held up everything. Releases build both.
+# The packages are under "Artifacts" of the run.
+name: desktop
+
+on:
+  pull_request:
+  workflow_dispatch: # both, for a look before a release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  which:
+    runs-on: ubuntu-latest
+    outputs:
+      apps: ${{ steps.which.outputs.apps }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 2 } # in a pull request the first parent is the branch it goes into
+      - id: which
+        run: |
+          windows='{"os": "windows-latest", "name": "Windows"}'
+          mac='{"os": "macos-15", "name": "Mac-Apple-Silicon"}'
+          packaging='^(desktop/|applire/desktop\.py$|pyproject\.toml$|uv\.lock$|\.github/workflows/(app|desktop|release-app)\.yml$)'
+          apps="[$windows]"
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] || git diff --name-only HEAD^1 HEAD | grep -qE "$packaging"; then
+            apps="[$windows, $mac]"
+          fi
+          echo "apps=$apps" | tee -a "$GITHUB_OUTPUT"
+
+  app:
+    needs: which
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.which.outputs.apps) }}
+    name: ${{ matrix.app.name }}
+    uses: ./.github/workflows/app.yml
+    with:
+      os: ${{ matrix.app.os }}
+      name: ${{ matrix.app.name }}

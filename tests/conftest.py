@@ -1,299 +1,241 @@
-"""
-Shared fixtures for Applire integration tests.
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""One person, one ad and a model that says what a test tells it to say."""
 
-Setup: docker compose build + up, wait for API readiness, run migrations.
-Teardown: containers are left running so the developer can inspect state.
-To stop: docker compose down
+from __future__ import annotations
 
-Two lanes (ADR-091 D-1):
-
-* **Harness lane** (default): the CI stack runs the fenced NoAuth test harness
-  (``.env.ci``: ``AUTH_HARNESS=true`` on the ``applire_ci`` database), so every
-  request is the stub admin and the integration tests use plain ``requests``.
-* **Real-auth lane** (``APPLIRE_E2E_AUTH=1``): login is on
-  (``docker-compose.ci-auth.yml``, nginx on a non-80 port). This file then never
-  starts, rebuilds or wipes a stack — the lane's stack is brought up by the
-  workflow or the developer — and the ``auth_session`` fixture yields a
-  ``requests.Session`` signed in as the instance admin (claiming the instance
-  with the setup code from the backend log on first use).
-"""
-import os
-import re
-import shlex
-import subprocess
-import time
+import json
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
-import requests
+from fastapi.testclient import TestClient
 
-PROJECT_ROOT = Path(__file__).parent.parent
-#: The real-auth lane talks to nginx (e.g. http://localhost:8091), never to :8001.
-API_BASE = os.environ.get("APPLIRE_API_BASE", "http://localhost:8001").rstrip("/")
-REAL_AUTH_LANE = os.environ.get("APPLIRE_E2E_AUTH") == "1"
-_READY_TIMEOUT = 120  # seconds
+from applire import service
+from applire.api import create_app
+from applire.config import Config
+from applire.llm import LLM, Call, LLMError, Usage
 
-#: How the real-auth lane's stack is addressed for `docker compose logs backend`.
-REAL_AUTH_COMPOSE_ARGS = os.environ.get(
-    "APPLIRE_E2E_COMPOSE_ARGS",
-    "-p applire-ci-auth -f docker-compose.yml -f docker-compose.ci-auth.yml",
-)
-REAL_AUTH_ADMIN_EMAIL = os.environ.get("APPLIRE_E2E_ADMIN_EMAIL", "admin@ci-auth.example.org")
-# Synthetic lane credential (public repo, throwaway stack); policy: 12-256 chars.
-REAL_AUTH_ADMIN_PASSWORD = os.environ.get(
-    "APPLIRE_E2E_ADMIN_PASSWORD", "ci-auth lane admin passphrase"
-)
-#: The setup block prints ``… and enter: XXXX-XXXX-…`` (auth/setup.py setup_block).
-_SETUP_CODE_RE = re.compile(r"enter: ([A-Z2-7]{4}(?:-[A-Z2-7]{4})+)")
+CV_TEXT = """Lena Brandt
+lena.brandt@example.org, 0151 5550100
+Hauptstr. 5, 50667 Köln
 
-# Use the host from the active Docker context so we always talk to the same
-# daemon the user's `docker` CLI uses — avoids stale Desktop sockets.
-def _active_docker_host() -> str:
-    try:
-        result = subprocess.run(
-            ["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
-            capture_output=True, text=True, check=True,
-        )
-        host = result.stdout.strip()
-        if host:
-            return host
-    except Exception:
-        pass
-    # Fallbacks: rootless → system socket.
-    _uid = os.getuid()
-    for sock in (f"/run/user/{_uid}/docker.sock", "/var/run/docker.sock"):
-        if Path(sock).exists():
-            return f"unix://{sock}"
-    return "unix:///var/run/docker.sock"
+Kundenberaterin, Rheinstrom AG, Köln, 03/2019 bis heute
+Reklamationen bearbeitet, rund 40 am Tag
+Drei Auszubildende angeleitet
+Einführung von Zendesk mit begleitet
+
+Verkäuferin, Modehaus Linde, Bonn, 2015 bis 2019
+Kasse und Beratung
+"""
+
+AD_TEXT = """Teamleitung Kundenservice (m/w/d)
+
+Lichtblau Energie eG, Münster
+
+Deine Aufgaben
+- Du führst ein Team von 11 Leuten
+- Du bearbeitest schwierige Beschwerden
+
+Dein Profil
+- Erste Führungserfahrung
+- Kenntnisse in SAP IS-U
+
+Ansprechpartner ist Lars Overbeck, Kennziffer LB-7.
+"""
 
 
-_DOCKER_ENV = {
-    **os.environ,
-    "DOCKER_HOST": _active_docker_host(),
-}
+def fact(ref: str, text: str, quote: str) -> dict[str, Any]:
+    return {"ref": ref, "text": text, "evidence": [{"source": "$file", "quote": quote}]}
 
 
-def _docker_compose(*args: str) -> None:
-    # All three files are required. override.yml publishes the host ports
-    # (8001/3000) and the build contexts; without it the API is unreachable on
-    # :8001 and stale GHCR images run instead of local source. ci.yml layers on
-    # top to force LLM_PROVIDER=mock via .env.ci — using the overlay (not
-    # `cp .env.ci .env` like CI) so the developer's real .env is left untouched.
-    subprocess.run(
-        [
-            "docker", "compose",
-            "-f", "docker-compose.yml",
-            "-f", "docker-compose.override.yml",
-            "-f", "docker-compose.ci.yml",
-            *args,
-        ],
-        cwd=PROJECT_ROOT,
-        env=_DOCKER_ENV,
-        check=True,
-    )
+ABSORB = {
+    "contact": {
+        "name": "Lena Brandt", "email": "lena.brandt@example.org", "phone": "0151 5550100",
+        "street": "Hauptstr. 5", "city": "50667 Köln",
+    },
+    "new_stations": [
+        {
+            "ref": "a", "kind": "work", "title": "Kundenberaterin", "organisation": "Rheinstrom AG",
+            "location": "Köln", "start": "2019-03", "end": "now",
+            "facts": [
+                fact("a1", "Rund 40 Reklamationen am Tag bearbeitet", "Reklamationen bearbeitet, rund 40 am Tag"),
+                fact("a2", "Drei Auszubildende angeleitet", "Drei Auszubildende angeleitet"),
+                fact("a3", "Einführung von Zendesk begleitet", "Einführung von Zendesk mit begleitet"),
+                fact("a4", "Umsatz um 30 % gesteigert", "Umsatz um 30 % gesteigert"),
+            ],
+        },
+        {
+            "ref": "b", "kind": "work", "title": "Verkäuferin", "organisation": "Modehaus Linde",
+            "location": "Bonn", "start": "2015", "end": "2019",
+            "facts": [fact("b1", "Kasse und Beratung", "Kasse und Beratung")],
+        },
+    ],
+    "skills": [{"name": "Zendesk", "group": "Werkzeuge", "evidence": [{"source": "$file", "quote": "Zendesk"}]}],
+    "languages": [{"name": "Deutsch", "level": "Muttersprache"}],
+}  # fmt: skip
+
+JOB = {
+    "ad": [{"first": 1, "last": 999}],
+    "title": "Teamleitung Kundenservice", "company": "Lichtblau Energie eG", "client": "", "company_address": "",
+    "website": "", "location": "Münster", "language": "de", "formal": False, "reference": "LB-7",
+    "contact": {"name": "Lars Overbeck", "salutation": "Herr", "email": ""},
+    "essence": "Leads the service team.",
+    "requirements": [
+        {"label": "Führung", "text": "Erste Führungserfahrung", "quote": "Erste Führungserfahrung", "must": True, "keywords": ["Führungserfahrung"]},
+        {"label": "Beschwerden", "text": "Schwierige Beschwerden", "quote": "Du bearbeitest schwierige Beschwerden", "must": True, "keywords": ["Beschwerden"]},
+        {"label": "SAP IS-U", "text": "SAP IS-U", "quote": "Kenntnisse in SAP IS-U", "must": False, "keywords": ["SAP IS-U"]},
+    ],
+    "hooks": ["Genossenschaft"], "asks_salary": False, "asks_start": False,
+}  # fmt: skip
+
+MATCH = {
+    "summary": "Viel Praxis mit Beschwerden.",
+    "verdicts": [
+        {"requirement": "r1", "status": "partly", "facts": ["f3"], "note": "Azubis angeleitet"},
+        {"requirement": "r2", "status": "yes", "facts": ["f2"], "note": ""},
+        {"requirement": "r3", "status": "open", "facts": [], "note": ""},
+    ],
+    "questions": [
+        {"kind": "gap", "text": "Hast du schon mit SAP IS-U gearbeitet?", "requirements": ["r3"], "starters": []},
+        {"kind": "gap", "text": "Hast du schon ein Team vertreten?", "requirements": ["r1"], "starters": ["Im Urlaub"]},
+    ],
+}  # fmt: skip
 
 
-def _wait_for_api() -> None:
-    deadline = time.time() + _READY_TIMEOUT
-    while time.time() < deadline:
-        try:
-            r = requests.get(f"{API_BASE}/health", timeout=2)
-            if r.status_code == 200:
-                return
-        except Exception:
-            pass
-        time.sleep(1)
-    raise RuntimeError(f"API did not become ready within {_READY_TIMEOUT}s")
+class Script(LLM):
+    """Answers by task. An entry is a reply, a function of the call, or an error to raise."""
+
+    model = "scripted"
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.replies: dict[str, Any] = {
+            "absorb": ABSORB, "compare": {}, "job": JOB, "match": MATCH, "answer": self.listen, "cv": self.cv,
+            "letter": self.letter, "proof": {"corrections": []},
+            "try": {"sentence": "Viel Glück bei deiner Bewerbung!"},
+            "revise": {"edits": [], "additions": [], "learned": [], "skills_place": "as_it_is", "most_pages": 0, "reply": "Nichts zu tun."},
+        }  # fmt: skip
+        self.calls: list[Call] = []
+
+    async def _stream(
+        self, call: Call, schema: dict[str, Any], on_text: Callable[[str], None], hint: str
+    ) -> tuple[str, Usage]:
+        self.calls.append(call)
+        reply = self.replies[call.task]
+        if callable(reply):
+            reply = reply(call)
+        if isinstance(reply, LLMError):
+            raise reply
+        text = json.dumps(reply, ensure_ascii=False)
+        if call.task == "absorb":
+            source = call.user.split('<source id="')[1].split('"')[0]
+            text = text.replace("$file", source)
+        for end in range(200, len(text), 200):
+            on_text(text[:end])
+        return text, Usage(100, 50)
+
+    @staticmethod
+    def listen(call: Call) -> dict[str, Any]:
+        source = call.user.split('<source id="')[1].split('"')[0]
+        quote = "Teamleiterin im Urlaub vertreten"
+        added = {
+            "station": "p1",
+            "ref": "n",
+            "text": "Teamleitung im Urlaub vertreten",
+            "evidence": [{"source": source, "quote": quote}],
+        }
+        return {
+            "added_facts": [added], "heard": "Du hast die Teamleitung vertreten.", "follow_up": "",
+            "verdicts": [{"requirement": "r1", "status": "yes", "facts": ["n"], "note": "Vertretung"}],
+        }  # fmt: skip
+
+    @staticmethod
+    def cv(_: Call) -> dict[str, Any]:
+        return {
+            "angle": "",
+            "headline": {"text": "Kundenberaterin mit Erfahrung in der Anleitung", "facts": ["p1"]},
+            "summary": {"text": "Seit 2019 im Kundenservice der Rheinstrom AG.", "facts": ["p1"]},
+            "stations": [
+                {
+                    "station": "p1", "title": "",
+                    "lines": [
+                        {"text": "Rund 40 Reklamationen am Tag bearbeitet", "facts": ["f2"], "weight": 3},
+                        {"text": "Drei Auszubildende angeleitet", "facts": ["f3"], "weight": 2},
+                    ],
+                },
+                {"station": "p5", "title": "", "lines": [{"text": "Kasse und Beratung", "facts": ["f6"], "weight": 1}]},
+            ],
+            "skills": [{"label": "Werkzeuge", "items": [{"name": "Zendesk", "facts": ["f4"]}, {"name": "SAP IS-U", "facts": ["f2"]}, {"name": "Salesforce", "facts": []}]}], "languages": [], "certificates": [],
+        }  # fmt: skip
+
+    @staticmethod
+    def letter(_: Call) -> dict[str, Any]:
+        return {
+            "subject": "Bewerbung als Teamleitung Kundenservice, LB-7",
+            "salutation": "Hallo Lars Overbeck,",
+            "paragraphs": [
+                {"text": "rund 40 Reklamationen am Tag bearbeite ich bei der Rheinstrom AG.", "facts": ["f2"]},
+                {"text": "Bei Lichtblau möchte ich ein Team führen.", "facts": ["motivation"]},
+            ],
+        }  # fmt: skip
 
 
-@pytest.fixture(scope="session", autouse=True)
-def docker_environment():
-    if REAL_AUTH_LANE:
-        # The real-auth stack is external to this fixture: never `down -v`,
-        # build or recreate anything (it would also be the WRONG project).
-        _wait_for_api()
-        yield
-        return
-    if os.getenv("CI"):
-        # In CI the workflow manages Docker; just wait for the API.
-        _wait_for_api()
-        yield
-        return
-    _docker_compose("down", "-v")  # wipe volumes for a clean DB every run
-    _docker_compose("build")
-    _docker_compose("up", "-d", "--force-recreate")
-    _wait_for_api()
-    _docker_compose("exec", "backend", "python", "-m", "alembic", "upgrade", "head")
-    yield
-    # Containers intentionally left running after tests.
-    # Run `docker compose down` manually to stop.
+@pytest.fixture
+def llm(monkeypatch: pytest.MonkeyPatch) -> Script:
+    script = Script()
+
+    def connect(*args: Any) -> Script:
+        script._on_usage = args[-1]
+        return script
+
+    monkeypatch.setattr(service, "connect", connect)
+    return script
 
 
-@pytest.fixture(scope="session")
-def api():
-    return API_BASE
+@pytest.fixture
+def config(tmp_path: Path) -> Config:
+    return Config(tmp_path, provider="custom", model="scripted")
 
 
-# ---------------------------------------------------------------------------
-# Real-auth lane only (APPLIRE_E2E_AUTH=1) — the harness lane never uses these.
-# ---------------------------------------------------------------------------
+class Client(TestClient):
+    """A browser on the same machine, with shorthands for what every flow needs."""
+
+    def finish(self, task: str) -> dict[str, Any]:
+        last = ""
+        with self.stream("GET", f"/api/tasks/{task}") as response:
+            for line in response.iter_lines():
+                last = line.removeprefix("data: ") or last
+        return json.loads(last)
+
+    def ok(self, method: str, path: str, **more: Any) -> Any:
+        response = self.request(method, "/api" + path, **more)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def with_profile(self) -> str:
+        person = self.ok("POST", "/people", json={"name": ""})["id"]
+        files = [("files", ("cv.txt", CV_TEXT.encode()))]
+        view = self.finish(self.ok("POST", f"/people/{person}/files", files=files)["task"])
+        assert view["state"] == "done", view
+        return person
+
+    def with_application(self) -> tuple[str, str]:
+        person = self.with_profile()
+        app = self.ok("POST", f"/people/{person}/applications", data={"text": AD_TEXT})
+        view = self.finish(app["task"])
+        assert view["state"] == "done", view
+        return person, app["id"]
+
+    def with_documents(self) -> tuple[str, str]:
+        person, app = self.with_application()
+        view = self.finish(self.ok("POST", f"/applications/{app}/write")["task"])
+        assert view["state"] == "done", view
+        return person, app
 
 
-def _setup_code_from_logs() -> str:
-    """The most recent setup code printed by the real-auth stack's backend.
-
-    The code rotates on every boot until the instance is claimed (MD-1), so the
-    LAST one in the log is the valid one. ``APPLIRE_E2E_SETUP_CODE`` overrides.
-    """
-    given = os.environ.get("APPLIRE_E2E_SETUP_CODE")
-    if given:
-        return given
-    out = subprocess.run(
-        ["docker", "compose", *shlex.split(REAL_AUTH_COMPOSE_ARGS), "logs", "--no-color", "backend"],
-        cwd=PROJECT_ROOT,
-        env=_DOCKER_ENV,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    codes = _SETUP_CODE_RE.findall(out)
-    if not codes:
-        raise RuntimeError(
-            "real-auth lane: no setup code in the backend log "
-            f"(docker compose {REAL_AUTH_COMPOSE_ARGS} logs backend)"
-        )
-    return codes[-1]
-
-
-def _signed_in_session(email: str, password: str) -> requests.Session:
-    """A session that sends the Origin a browser on API_BASE would send.
-
-    The backend refuses unsafe cookie requests without a same-origin Origin
-    (ADR-091 cl. 12); behind nginx the Host it compares with includes the port.
-    """
-    s = requests.Session()
-    s.headers["Origin"] = API_BASE
-    r = s.post(f"{API_BASE}/api/auth/login", json={"email": email, "password": password}, timeout=30)
-    if r.status_code != 204:
-        raise RuntimeError(f"real-auth lane: login as {email} -> {r.status_code} {r.text[:300]}")
-    return s
-
-
-@pytest.fixture(scope="session")
-def auth_session() -> requests.Session:
-    """The instance admin, signed in through the real login (real-auth lane only).
-
-    First use on a fresh stack claims the instance (``POST /api/setup`` with the
-    code from the backend log — the same path an operator takes); afterwards it
-    signs in with ``APPLIRE_E2E_ADMIN_EMAIL`` / ``APPLIRE_E2E_ADMIN_PASSWORD``.
-    The session carries the ``applire_session`` cookie and an ``Origin`` header.
-    """
-    if not REAL_AUTH_LANE:
-        pytest.skip("real-auth lane only (APPLIRE_E2E_AUTH=1 against docker-compose.ci-auth.yml)")
-    state = requests.get(f"{API_BASE}/api/auth/state", timeout=10)
-    state.raise_for_status()
-    body = state.json()
-    if body.get("harness"):
-        raise RuntimeError("real-auth lane: the stack serves the NoAuth harness (AUTH_HARNESS is set)")
-    if body.get("setup_required"):
-        s = requests.Session()
-        s.headers["Origin"] = API_BASE
-        r = s.post(
-            f"{API_BASE}/api/setup",
-            json={
-                "setup_token": _setup_code_from_logs(),
-                "email": REAL_AUTH_ADMIN_EMAIL,
-                "password": REAL_AUTH_ADMIN_PASSWORD,
-            },
-            timeout=60,
-        )
-        if r.status_code != 204:
-            raise RuntimeError(f"real-auth lane: setup -> {r.status_code} {r.text[:300]}")
-    else:
-        s = _signed_in_session(REAL_AUTH_ADMIN_EMAIL, REAL_AUTH_ADMIN_PASSWORD)
-    me = s.get(f"{API_BASE}/api/auth/me", timeout=10)
-    if me.status_code != 200 or str(me.json().get("email", "")).lower() != REAL_AUTH_ADMIN_EMAIL.lower():
-        raise RuntimeError(f"real-auth lane: /api/auth/me -> {me.status_code} {me.text[:300]}")
-    return s
-
-
-# ---------------------------------------------------------------------------
-# Import through the async job (ruling V-4 = A, Hazelnut build 2): the sync
-# doors POST /api/profile/upload and POST /api/profile/import answer 410 Gone.
-# ---------------------------------------------------------------------------
-
-
-def import_via_job(
-    api_base: str,
-    filename: str,
-    content: bytes,
-    content_type: str,
-    *,
-    source: str | None = None,
-    session: requests.Session | None = None,
-    timeout: float = 600.0,
-    poll_interval: float = 2.0,
-) -> requests.Response:
-    """Submit a file to ``POST /api/profile/import-jobs`` and poll until it settles.
-
-    Returns the FINAL poll response (status 200). ``.json()["status"]`` is
-    ``ready`` (``["result"]`` holds the CVUploadResponse) or ``failed``
-    (``["error_code"]``). A LinkedIn PDF or JSON export passes
-    ``source="linkedin"``; a ZIP needs no hint. Raises on a non-202 submit or a
-    timeout, so a caller asserting on the result never sees a half-run job.
-    """
-    http = session or requests
-    params = {"source": source} if source else None
-    r = http.post(
-        f"{api_base}/api/profile/import-jobs",
-        files={"file": (filename, content, content_type)},
-        params=params,
-        timeout=60,
-    )
-    if r.status_code != 202:
-        raise AssertionError(f"POST /api/profile/import-jobs -> {r.status_code} {r.text[:300]}")
-    import_id = r.json()["import_id"]
-    deadline = time.monotonic() + timeout
-    while True:
-        poll = http.get(f"{api_base}/api/profile/import-jobs/{import_id}", timeout=30)
-        if poll.status_code != 200:
-            raise AssertionError(f"GET import-jobs/{import_id} -> {poll.status_code} {poll.text[:300]}")
-        if poll.json().get("status") in ("ready", "failed"):
-            return poll
-        if time.monotonic() > deadline:
-            raise AssertionError(f"import job {import_id} did not settle within {timeout:.0f}s")
-        time.sleep(poll_interval)
-
-
-def import_result_via_job(api_base: str, filename: str, content: bytes, content_type: str, **kw) -> dict:
-    """``import_via_job`` that requires ``ready`` and returns the CVUploadResponse dict."""
-    poll = import_via_job(api_base, filename, content, content_type, **kw)
-    body = poll.json()
-    if body.get("status") != "ready":
-        raise AssertionError(f"import job failed: {body.get('error_code')} {str(body)[:300]}")
-    return body["result"]
-
-
-@pytest.fixture(scope="session")
-def import_job():
-    """The submit-and-poll helpers for live-stack tests (V-4 = A).
-
-    ``import_job.run(api, name, bytes, mime, source=...)`` → final poll response;
-    ``import_job.result(...)`` → the ready CVUploadResponse dict;
-    ``import_job.linkedin_json(api, export_dict)`` → the ready result of a
-    LinkedIn JSON export (the retired ``linkedin_json`` form field).
-    """
-    import json as _json
-    from types import SimpleNamespace
-
-    def _linkedin_json(api_base: str, export: dict, **kw) -> dict:
-        return import_result_via_job(
-            api_base,
-            "linkedin-export.json",
-            _json.dumps(export).encode("utf-8"),
-            "application/json",
-            source="linkedin",
-            **kw,
-        )
-
-    return SimpleNamespace(run=import_via_job, result=import_result_via_job, linkedin_json=_linkedin_json)
+@pytest.fixture
+def client(config: Config, llm: Script) -> Iterator[Client]:
+    with Client(create_app(config)) as client:
+        yield client

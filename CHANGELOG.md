@@ -6,6 +6,41 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.1] – 2026-12-29
+
+The first full release of the new Applire. Everything under 0.50.0 belongs to it, including the upgrade notes.
+
+- **CV and letter download one by one** for portals that ask for separate files. "Download" now lets you choose: CV, letter, or everything in one PDF.
+- **A station in the CV stays on one page.** Applire first sets the page a little tighter or looser, then moves the whole station overleaf. Only one that would leave a big hole or cost a page is split, with at least two lines on either side.
+- **An application marked as sent gets a stamp** on its first page in the preview, with the date. The files stay clean.
+- **The Mac app is for Apple chips only** (M1 or newer). On a Mac with an Intel chip, Applire runs with Docker or Python.
+- **Feedback is a plain mail.** The report that could go with it is gone from the menu for now.
+
+## [0.50.0] – 2026-12-29 (pre-release)
+
+Applire starts over. Same purpose, new program: nothing of 0.48 is left in the code except the experience with it. The version before stays available on the branch [`0.x`](https://github.com/Applire/Applire/tree/0.x).
+
+### Upgrade notes
+- **This is not an update of an existing installation.** An installation of 0.48 or older keeps running as it is, but `docker compose pull` brings it nothing new: the images `applire-backend`, `applire-frontend` and `applire-nginx` end with 0.48, the new one is `ghcr.io/applire/applire`.
+- **Data is not carried over.** Set up 0.50 in a new folder and give it your CVs again. Your old installation and its database are not touched.
+- **Not carried over:** user accounts and administration, and all settings in `.env`. The MCP server is a new one: agents need a new key and find other tools ([docs/MCP.md](docs/MCP.md)).
+
+### New
+- **Every line has its evidence.** CVs, letters and skills cite what they rest on, down to the sentence in your own file. What has no evidence does not reach the paper.
+- **Several old CVs become one profile.** What agrees is joined with every detail kept. If two entries look like the same thing but differ, you are asked once. Columns in a PDF are read one after the other, and an answer that contradicts your old CVs corrects them.
+- **One question at a time** instead of scores, gap lists and warnings. Answers are kept for every later application.
+- **One program instead of several services.** `applire` starts everything, on a laptop or a server.
+- **An app for Mac and Windows.** Download, double click, done: no terminal, no Python. It is not signed yet, the [README](README.md#as-an-app-for-mac-and-windows) says how to open it.
+- **Documents in the company's colours**, four templates for CV and letter, PDF, Word and plain text, checked by reading the finished PDF back.
+- **Say what should be different.** A wish changes the page, or you hear why it did not. What you mention about yourself is kept for the next application.
+- **Feedback in the menu** opens a mail to us. If you want, it also makes a report of what happened, without your name and contact details, for you to look into and attach. The mail then says that you consent to our reading it. Applire sends nothing itself. In a terminal, `applire report` does the same for all profiles.
+- **Agents (MCP)** can add jobs, ask the questions, have documents written and changed. What they note about you counts once you have confirmed it. Claude Desktop connects through a `command` that Applire shows.
+- **Mistakes in the profile are quick to fix.** Skills, languages and certificates can be edited and added, and two entries joined. An agent can prepare corrections: you see before and after, with words that are not yours underlined, and accept or decline.
+- **A job page that lets no program in** is no dead end: the application says what went wrong and takes the text of the ad or another link.
+- **Several people** can have a profile on one instance.
+- **Your choice of model**, including one on your own computer. Whole applications have been written over OpenRouter, Anthropic, OpenAI, Mistral and Requesty. Ollama and an address of your own carry a small "Beta": they should work, but have not been tried enough. With Ollama, Applire asks for the room a long text needs, whatever Ollama is set to.
+- **Word of new versions**, if you allow it. Applire then asks GitHub once a day and links the right download.
+
 ## [0.48.0-beta] – 2026-12-26 (Sorbet, interim release)
 
 ### The document page: edit where you read (Sorbet; ADR-050, ADR-081 and ADR-107 amended 2026-12-25; #892)

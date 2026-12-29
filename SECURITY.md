@@ -1,92 +1,19 @@
-# Security Policy
+# Security
 
-## Supported Versions
+Please report vulnerabilities to **kontakt@applire.de**, not in a public issue. Say what happens, how to reproduce it and what it could lead to. You get an answer within 48 hours, and we aim for a fix within 14 days if it is critical. Fixes go into the latest release only.
 
-We provide security fixes for the latest released version only.
+## What protects a CV here
 
-| Version | Supported |
-| ------- | --------- |
-| Latest release (today a 0.x beta, no SLA) | ✅ |
-| Any older release | ❌ |
+**Who can reach it.** Without a password Applire answers only on the computer it runs on: it refuses to listen on any other address, and refuses requests that arrive under a foreign host name (DNS rebinding). With `APPLIRE_PASSWORD` it can be a server. Then everyone who knows the password sees every profile on it: it is meant for a person, a couple or a small counselling office, not for strangers. Put HTTPS in front of it.
 
-**From 1.0.0 on**, security fixes go to the **latest 1.x minor release only**: once
-1.3.0 is out, a fix ships as 1.3.x, not as 1.2.x. The 0.x betas are not supported
-once 1.0.0 is released. Updating within 1.x is `docker compose pull && docker compose up -d`;
-the [1.x stability promise](docs/versioning.md) is what makes that update safe to take.
+**What an agent can do.** An agent gets its own key, for one profile, made and revoked under Profile. Only a fingerprint of the key is stored. With it an agent can read that person's career, applications and documents (not their phone number, street or date of birth, except inside a finished file), add jobs, and have documents written and changed. It cannot confirm facts, delete anything, see other people or reach the settings. It can cause costs with your model provider, up to 40 paid requests a day. What the agent's own provider does with what it reads is between you and them.
 
-## Reporting a Vulnerability
+**What other websites can do.** Nothing: state-changing requests from other origins are refused, the session cookie is `HttpOnly` and `SameSite`, and the content security policy allows no foreign scripts, fonts or images.
 
-**Do not report security vulnerabilities through public GitHub issues.**
+**What leaves the computer.** The text of your files, your answers and the job ad go to the model provider you chose, and nowhere else. With Ollama nothing leaves at all. When you paste a link, Applire fetches that page. No telemetry. If you allow it, Applire asks GitHub once a day for the newest release. The request says nothing about you or your installation, but GitHub sees the IP address it comes from.
 
-Please email: **kontakt@applire.de**
+**What is stored.** One SQLite file in the data folder, and your API key in it, both readable for your user account. They are not encrypted, so use disk encryption as for any other private file. A journal of the last 500 steps (what was asked, what the model answered, what failed) is in there too. Deleting a profile deletes its files, applications, documents and journal. `applire report` in a terminal writes journal and documents into a file for finding a fault, without your name, contact details and keys. It stays on your computer: Applire never sends it. "Feedback" in the menu opens your own mail program with the version, your system and the model filled in, and nothing about you.
 
-Include in your report:
-- A description of the vulnerability
-- Steps to reproduce it
-- Potential impact
-- Suggested mitigation (optional)
+**Links to job ads.** Only public addresses on the usual ports are fetched, and every redirect is checked again. The name is looked up once for the check and once for the request, so someone who controls a domain could in theory answer differently the second time. The page would be shown to you, not to them.
 
-We will acknowledge your report within **48 hours** and aim to release a fix within **14 days** for critical issues.
-
-Public disclosure is coordinated after a fix is available (coordinated disclosure).
-
-## Scope
-
-In scope:
-- `Applire-Core` backend (FastAPI, Python)
-- `Applire-Core` frontend (Next.js)
-- Authentication and session handling (local accounts, OIDC sign-in, sessions, personal tokens, invite and reset links, the first-run setup code)
-- **Per-user isolation:** reading or changing another person's data through any door (REST, MCP, signed document links, background work), or an administrator reaching account content. A foreign id must answer exactly like a missing one (404) — a report that shows a difference, or any cross-user read or write, is in scope and valued
-- The SSRF guard on job-posting URL fetches
-- File upload and processing paths
-- LLM prompt injection vectors
-
-Out of scope:
-- Third-party services (OpenRouter, Mistral AI, etc.)
-- Vulnerabilities in dependencies without a proof-of-concept exploit
-- Spam or social engineering
-
-## Prompt injection — our position
-
-A job posting is the one input Applire processes that the user did not write: it
-comes from an arbitrary URL or a paste. We treat it, and everything derived from
-it, as untrusted.
-
-**What we do.** Every point where posting text or a posting-derived string enters
-a model prompt marks it structurally as third-party content that is data and not
-instructions, from one shared helper (`backend/applire/services/untrusted_text.py`).
-MCP tool results that carry such text include an `untrusted_content` object
-naming the fields, so an agent consuming our output can apply its own rules; the
-agent guide explains it. A small corpus of hostile postings with benign twins
-(`tests/files/injection_corpus/`) is run against a real model to measure what
-the marking buys.
-
-**What we do not claim.** The marking does not *prevent* injection, and we do not
-filter, sanitise or classify posting text — deciding whether a sentence is an
-attack is a judgement we deliberately keep out of the deterministic layer. What
-bounds the damage is an architectural invariant, stated here so a report can be
-aimed at it: **Applire's internal LLM is tool-less.** It has `complete` and
-`parse_json` and nothing else — no function calling, no shell, no network, no
-database. Model output is parsed into Pydantic models and written through a
-parameterised ORM, and no secrets or other users' data are in the prompt context.
-A report showing that invariant broken is far more valuable to us than one
-showing that a model can be talked into odd prose.
-
-**Agent channel.** Applire is agent-ready: an AI agent may drive it over MCP.
-That agent's own injection hardening is its vendor's responsibility, not ours —
-ours is the channel: never hand a stranger's text to an agent dressed as trusted
-output.
-
-**Uploaded CV text** is a different trust class: it is the user's own document,
-written by the person whose account it is uploaded to. We do not currently treat it as
-adversarial input, and we say so rather than implying coverage we do not have.
-
-## Accounts, tokens and the test harness
-
-Sign-in is always on. Passwords are stored hashed (scrypt); sessions, personal tokens and
-invite/reset links are stored as hashes and shown once. A state-changing request that carries a
-cookie is origin-checked; a bearer token is not cookie-borne and is exempt. The legacy
-no-login mode survives only as a **test harness** (`AUTH_HARNESS`) that the backend refuses to
-start unless the database is a throwaway test database — a report showing the harness reachable
-on a real install is in scope. The operator of an instance is whoever runs the server; the
-one-time setup code in the backend log is how that person claims it.
+**Instructions hidden in a job ad.** An ad is a stranger's text. It is marked as such in every prompt, but no marking prevents a model from being talked into odd prose. What limits the damage: the model has no tools, no network and no access to other profiles, its replies are parsed into fixed shapes, and claims it cannot back with your own words do not reach the paper.

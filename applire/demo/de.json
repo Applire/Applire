@@ -1,0 +1,1519 @@
+{
+ "person": {
+  "name": "Miriam Aksoy",
+  "profile": {
+   "contact": {
+    "name": "Miriam Aksoy",
+    "email": "miriam.aksoy@example.org",
+    "phone": "0176 5550147",
+    "street": "Kaiserstr. 112",
+    "city": "44135 Dortmund",
+    "links": [],
+    "birth_date": "",
+    "birth_place": "",
+    "nationality": ""
+   },
+   "stations": [
+    {
+     "id": "p1",
+     "kind": "work",
+     "title": "Sachbearbeiterin Kundenservice",
+     "aliases": [
+      "stellv. Teamleitung"
+     ],
+     "organisation": "Stadtwerke-Service Ruhr GmbH",
+     "location": "Dortmund",
+     "start": "2021-01",
+     "end": "now",
+     "context": "",
+     "facts": [
+      {
+       "id": "f2",
+       "text": "Seit 03/2023 stellvertretende Teamleitung",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "seit 03/2023 stellv. Teamleitung"
+        }
+       ]
+      },
+      {
+       "id": "f3",
+       "text": "Bearbeitung von Kundenanfragen per Telefon, E-Mail und Brief",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "Bearbeitung von Kundenanfragen per Telefon, E-Mail und Brief"
+        }
+       ]
+      },
+      {
+       "id": "f4",
+       "text": "Reklamationsbearbeitung",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "- Reklamationsbearbeitung"
+        }
+       ]
+      },
+      {
+       "id": "f5",
+       "text": "Einarbeitung neuer Kollegen",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "Einarbeitung neuer Kollegen"
+        }
+       ]
+      },
+      {
+       "id": "f6",
+       "text": "Vertretung der Teamleitung bei Urlaub und Krankheit",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "Vertretung der Teamleitung bei Urlaub und Krankheit"
+        }
+       ]
+      },
+      {
+       "id": "f7",
+       "text": "Dienstplanung",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "- Dienstplanung"
+        }
+       ]
+      },
+      {
+       "id": "f32",
+       "text": "Erstellung des wöchentlichen Excel-Berichts zu Erreichbarkeit, offenen Vorgängen und Bearbeitungszeit",
+       "evidence": [
+        {
+         "source": "q3",
+         "quote": "Ich mache aber den wöchentlichen Excel-Bericht zur Erreichbarkeit"
+        }
+       ]
+      },
+      {
+       "id": "f33",
+       "text": "Während der vier Monate alleiniger Führung des Teams im Winter 2024/25 Steigerung der Erreichbarkeit von 71 auf 83 Prozent durch anders verteilte Pausen und eine feste Rückruf-Stunde",
+       "evidence": [
+        {
+         "source": "q3",
+         "quote": "Als ich das Team allein geführt habe"
+        },
+        {
+         "source": "q3",
+         "quote": "ist die Erreichbarkeit von 71 auf 83 Prozent gestiegen"
+        },
+        {
+         "source": "q3",
+         "quote": "durch anders verteilte Pausen und eine feste Rückruf-Stunde"
+        },
+        {
+         "source": "q7",
+         "quote": "Das waren vier Monate, im Winter 2024/25."
+        }
+       ]
+      },
+      {
+       "id": "f35",
+       "text": "Team mit 14 Personen",
+       "evidence": [
+        {
+         "source": "q4",
+         "quote": "Unser Team hat 14 Leute."
+        }
+       ]
+      },
+      {
+       "id": "f36",
+       "text": "Rückkehrgespräche nach Krankheit geführt",
+       "evidence": [
+        {
+         "source": "q4",
+         "quote": "Ich habe Rückkehrgespräche nach Krankheit"
+        }
+       ]
+      },
+      {
+       "id": "f37",
+       "text": "Feedbackgespräche nach Anrufen geführt",
+       "evidence": [
+        {
+         "source": "q4",
+         "quote": "Feedbackgespräche nach Anrufen geführt"
+        }
+       ]
+      },
+      {
+       "id": "f39",
+       "text": "Key-Userin bei der Einführung von Genesys 2022, System getestet",
+       "evidence": [
+        {
+         "source": "q5",
+         "quote": "2022 wurde bei uns Genesys eingeführt"
+        },
+        {
+         "source": "q5",
+         "quote": "Ich war Key-Userin, habe das System getestet"
+        }
+       ]
+      },
+      {
+       "id": "f40",
+       "text": "20 Kolleginnen und Kollegen zu Genesys geschult (Einführung 2022)",
+       "evidence": [
+        {
+         "source": "q5",
+         "quote": "und 20 Kolleginnen und Kollegen geschult"
+        }
+       ]
+      },
+      {
+       "id": "f41",
+       "text": "Tägliche Arbeit mit SAP IS-U, zum Beispiel für Abschläge, Umzüge und Rechnungskorrekturen",
+       "evidence": [
+        {
+         "source": "q6",
+         "quote": "ich nutze SAP IS-U täglich, zum Beispiel für Abschläge, Umzüge und Rechnungskorrekturen"
+        }
+       ]
+      },
+      {
+       "id": "f42",
+       "text": "Abstimmung mit den Kolleginnen und Kollegen der Abrechnung bei Fragen zur Abrechnung",
+       "evidence": [
+        {
+         "source": "q6",
+         "quote": "Bei Fragen zur Abrechnung stimme ich mich auch mit den Kolleginnen"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p8",
+     "kind": "work",
+     "title": "Mitarbeiterin Kundendienst",
+     "aliases": [],
+     "organisation": "Möbelhaus Krone",
+     "location": "Bochum",
+     "start": "2015-08",
+     "end": "2020-12",
+     "context": "Möbelhaus",
+     "facts": [
+      {
+       "id": "f9",
+       "text": "Ansprechpartnerin für Reklamationen und deren Annahme (ca. 40 pro Tag)",
+       "evidence": [
+        {
+         "source": "q1",
+         "quote": "Ansprechpartnerin für Reklamationen (ca. 40 pro Tag)"
+        },
+        {
+         "source": "q2",
+         "quote": "Annahme von Reklamationen"
+        }
+       ]
+      },
+      {
+       "id": "f10",
+       "text": "Koordination von 6 Montageteams, einschließlich Terminplanung für Monteure",
+       "evidence": [
+        {
+         "source": "q1",
+         "quote": "Koordination von 6 Montageteams"
+        },
+        {
+         "source": "q2",
+         "quote": "Terminplanung für Monteure"
+        }
+       ]
+      },
+      {
+       "id": "f11",
+       "text": "Pflege der Kundendatenbank",
+       "evidence": [
+        {
+         "source": "q1",
+         "quote": "Pflege der Kundendatenbank"
+        }
+       ]
+      },
+      {
+       "id": "f12",
+       "text": "Einführung einer Liste mit häufigen Mängeln, dadurch weniger Rückfragen bei den Herstellern",
+       "evidence": [
+        {
+         "source": "q1",
+         "quote": "Einführung einer Liste mit häufigen Mängeln, dadurch weniger Rückfragen"
+        }
+       ]
+      },
+      {
+       "id": "f13",
+       "text": "Betreuung der Auszubildenden im Kundendienst",
+       "evidence": [
+        {
+         "source": "q1",
+         "quote": "Betreuung der Auszubildenden im Kundendienst"
+        }
+       ]
+      },
+      {
+       "id": "f14",
+       "text": "Kasse",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "Terminplanung für Monteure\n - Kasse"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p15",
+     "kind": "education",
+     "title": "Ausbildung zur Kauffrau im Einzelhandel",
+     "aliases": [
+      "Ausbildung Kauffrau im Einzelhandel"
+     ],
+     "organisation": "Möbelhaus Krone",
+     "location": "Bochum",
+     "start": "2012-08",
+     "end": "2015-06",
+     "context": "",
+     "facts": [
+      {
+       "id": "f16",
+       "text": "Abschlussnote der Ausbildung: 2",
+       "evidence": [
+        {
+         "source": "q2",
+         "quote": "Abschlussnote: 2"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p17",
+     "kind": "education",
+     "title": "Fachhochschulreife",
+     "aliases": [],
+     "organisation": "Anne-Frank-Gesamtschule",
+     "location": "Dortmund",
+     "start": "",
+     "end": "2012",
+     "context": "",
+     "facts": []
+    },
+    {
+     "id": "p18",
+     "kind": "volunteer",
+     "title": "Vorlesepatin",
+     "aliases": [],
+     "organisation": "Stadtbibliothek Dortmund",
+     "location": "Dortmund",
+     "start": "",
+     "end": "",
+     "context": "",
+     "facts": [
+      {
+       "id": "f19",
+       "text": "Ehrenamtliche Vorlesepatin in der Stadtbibliothek Dortmund",
+       "evidence": [
+        {
+         "source": "q1",
+         "quote": "Vorlesepatin in der Stadtbibliothek Dortmund"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "p20",
+     "kind": "volunteer",
+     "title": "Übersetzungshilfe Türkisch",
+     "aliases": [],
+     "organisation": "Sozialdienst",
+     "location": "",
+     "start": "",
+     "end": "",
+     "context": "",
+     "facts": [
+      {
+       "id": "f21",
+       "text": "Ehrenamtliche Übersetzungshilfe Türkisch beim Sozialdienst",
+       "evidence": [
+        {
+         "source": "q1",
+         "quote": "Übersetzungshilfe Türkisch beim Sozialdienst"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "general": [
+    {
+     "id": "f22",
+     "text": "Führerschein Klasse B",
+     "evidence": [
+      {
+       "source": "q2",
+       "quote": "Führerschein Klasse B"
+      }
+     ]
+    }
+   ],
+   "skills": [
+    {
+     "id": "k23",
+     "name": "MS Office",
+     "group": "IT-Kenntnisse",
+     "evidence": [
+      {
+       "source": "q2",
+       "quote": "MS Office, SAP IS-U, Genesys"
+      }
+     ]
+    },
+    {
+     "id": "k24",
+     "name": "SAP IS-U",
+     "group": "IT-Kenntnisse",
+     "evidence": [
+      {
+       "source": "q2",
+       "quote": "MS Office, SAP IS-U, Genesys"
+      }
+     ]
+    },
+    {
+     "id": "k25",
+     "name": "Genesys",
+     "group": "IT-Kenntnisse",
+     "evidence": [
+      {
+       "source": "q2",
+       "quote": "MS Office, SAP IS-U, Genesys"
+      }
+     ]
+    },
+    {
+     "id": "k26",
+     "name": "Kundenservice",
+     "group": "Fachgebiete",
+     "evidence": [
+      {
+       "source": "q2",
+       "quote": "Sachbearbeiterin Kundenservice"
+      }
+     ]
+    },
+    {
+     "id": "k27",
+     "name": "Reklamationsbearbeitung",
+     "group": "Fachgebiete",
+     "evidence": [
+      {
+       "source": "q2",
+       "quote": "- Reklamationsbearbeitung"
+      }
+     ]
+    },
+    {
+     "id": "k28",
+     "name": "Dienstplanung",
+     "group": "Fachgebiete",
+     "evidence": [
+      {
+       "source": "q2",
+       "quote": "- Dienstplanung"
+      }
+     ]
+    },
+    {
+     "id": "k34",
+     "name": "Excel",
+     "group": "IT-Kenntnisse",
+     "evidence": [
+      {
+       "source": "q3",
+       "quote": "den wöchentlichen Excel-Bericht"
+      }
+     ]
+    }
+   ],
+   "languages": [
+    {
+     "id": "s29",
+     "name": "Deutsch",
+     "level": "Muttersprache"
+    },
+    {
+     "id": "s30",
+     "name": "Türkisch",
+     "level": "Muttersprache"
+    },
+    {
+     "id": "s31",
+     "name": "Englisch",
+     "level": "B1"
+    }
+   ],
+   "certificates": [],
+   "limits": [
+    {
+     "id": "n38",
+     "text": "Jahresgespräche nicht selbst geführt (bei Stadtwerke-Service Ruhr macht sie die Bereichsleiterin)",
+     "source": "q4"
+    }
+   ],
+   "conflicts": [],
+   "next_id": 43
+  },
+  "has_photo": false,
+  "created": "2026-12-27T08:26:06+00:00",
+  "updated": "2026-12-27T08:27:30+00:00"
+ },
+ "sources": [
+  {
+   "id": "q1",
+   "kind": "file",
+   "name": "Lebenslauf 2020.txt",
+   "text": "Miriam Aksoy - Bewerbung als Sachbearbeiterin Kundenservice (2020)\n\n2015 bis 2020 Möbelhaus Krone Bochum, Kundendienst\nAnsprechpartnerin für Reklamationen (ca. 40 pro Tag), Koordination von 6 Montageteams, Pflege der Kundendatenbank. Einführung einer Liste mit häufigen Mängeln, dadurch weniger Rückfragen bei den Herstellern. Betreuung der Auszubildenden im Kundendienst.\n\n2012 bis 2015 Ausbildung Kauffrau im Einzelhandel\n\nEhrenamt: Vorlesepatin in der Stadtbibliothek Dortmund, Übersetzungshilfe Türkisch beim Sozialdienst",
+   "created": "2026-12-27T08:26:06+00:00"
+  },
+  {
+   "id": "q2",
+   "kind": "file",
+   "name": "Lebenslauf aktuell.txt",
+   "text": "Lebenslauf\n\nMiriam Aksoy\nKaiserstr. 112, 44135 Dortmund\nTel. 0176 5550147\nmiriam.aksoy@example.org\n\nBerufserfahrung\n\n01/2021 - heute Stadtwerke-Service Ruhr GmbH, Dortmund\n Sachbearbeiterin Kundenservice, seit 03/2023 stellv. Teamleitung\n - Bearbeitung von Kundenanfragen per Telefon, E-Mail und Brief\n - Reklamationsbearbeitung\n - Einarbeitung neuer Kollegen\n - Vertretung der Teamleitung bei Urlaub und Krankheit\n - Dienstplanung\n\n08/2015 - 12/2020 Möbelhaus Krone, Bochum\n Mitarbeiterin Kundendienst\n - Annahme von Reklamationen\n - Terminplanung für Monteure\n - Kasse\n\n08/2012 - 06/2015 Ausbildung zur Kauffrau im Einzelhandel, Möbelhaus Krone, Bochum\n Abschlussnote: 2\n\n2012 Fachhochschulreife, Anne-Frank-Gesamtschule Dortmund\n\nKenntnisse\nMS Office, SAP IS-U, Genesys\nDeutsch, Türkisch (Muttersprachen), Englisch (B1)\nFührerschein Klasse B",
+   "created": "2026-12-27T08:26:06+00:00"
+  },
+  {
+   "id": "q3",
+   "kind": "answer",
+   "name": "Gibt es bei euch Zielwerte, etwa für Antwortzeiten oder Erreichbarkeit? Was hast du selbst damit zu tun?",
+   "text": "Konkrete Zielwerte weiß ich gerade nicht mehr. Ich mache aber den wöchentlichen Excel-Bericht zur Erreichbarkeit, zu offenen Vorgängen und zur Bearbeitungszeit. Als ich das Team allein geführt habe, ist die Erreichbarkeit von 71 auf 83 Prozent gestiegen – durch anders verteilte Pausen und eine feste Rückruf-Stunde.",
+   "created": "2026-12-27T08:26:48+00:00"
+  },
+  {
+   "id": "q4",
+   "kind": "answer",
+   "name": "Welche Gespräche hast du schon selbst mit Kolleginnen oder Kollegen geführt, zum Beispiel Feedback oder Konflikte? Und wie groß war das Team?",
+   "text": "Unser Team hat 14 Leute. Ich habe Rückkehrgespräche nach Krankheit und Feedbackgespräche nach Anrufen geführt. Jahresgespräche hat bei uns die Bereichsleiterin gemacht; zu Konfliktgesprächen kann ich nichts sagen.",
+   "created": "2026-12-27T08:26:58+00:00"
+  },
+  {
+   "id": "q5",
+   "kind": "answer",
+   "name": "Wurde bei einem deiner Jobs mal ein neues System oder Tool eingeführt? Was war dabei dein Part?",
+   "text": "Ja, 2022 wurde bei uns Genesys eingeführt. Ich war Key-Userin, habe das System getestet und 20 Kolleginnen und Kollegen geschult.",
+   "created": "2026-12-27T08:27:07+00:00"
+  },
+  {
+   "id": "q6",
+   "kind": "answer",
+   "name": "Wofür nutzt du SAP IS-U im Alltag? Klärst du damit zum Beispiel auch Rechnungsfragen oder Fälle mit der Abrechnung?",
+   "text": "Ja, ich nutze SAP IS-U täglich, zum Beispiel für Abschläge, Umzüge und Rechnungskorrekturen. Bei Fragen zur Abrechnung stimme ich mich auch mit den Kolleginnen und Kollegen dort ab.",
+   "created": "2026-12-27T08:27:15+00:00"
+  },
+  {
+   "id": "q7",
+   "kind": "answer",
+   "name": "Wie lange hast du das Kundenservice-Team allein geführt, als die Erreichbarkeit von 71 auf 83 Prozent gestiegen ist?",
+   "text": "Das waren vier Monate, im Winter 2024/25.",
+   "created": "2026-12-27T08:27:26+00:00"
+  }
+ ],
+ "applications": [
+  {
+   "status": "draft",
+   "job": {
+    "title": "Referent Kundenkommunikation",
+    "company": "Verkehrsbetriebe Emscher-Lippe GmbH",
+    "company_address": "",
+    "website": "",
+    "location": "Gelsenkirchen",
+    "language": "de",
+    "formal": true,
+    "reference": "2026-41",
+    "contact": {
+     "name": "Stefan Brandt",
+     "salutation": "Herr",
+     "email": ""
+    },
+    "essence": "Die Person soll den Fahrgästen verständlich und souverän erklären, warum es hakt, auch in heiklen Beschwerdefällen, und aus Beschwerden Verbesserungen ableiten.",
+    "requirements": [
+     {
+      "id": "r1",
+      "label": "Schwierige Beschwerden",
+      "text": "Schwierige Beschwerden sicher beantworten, auch wenn Presse oder Politik mitlesen.",
+      "quote": "Sie beantworten schwierige Beschwerden, auch wenn Presse oder Politik mitlesen",
+      "must": true,
+      "keywords": [
+       "Beschwerden"
+      ]
+     },
+     {
+      "id": "r2",
+      "label": "Verständliche Texte",
+      "text": "Verständliche Texte zu Störungen, Bauarbeiten und Tarifänderungen schreiben.",
+      "quote": "Sie schreiben verständliche Texte für Störungen, Bauarbeiten und Tarifänderungen",
+      "must": true,
+      "keywords": [
+       "Störungen",
+       "Bauarbeiten",
+       "Tarifänderungen"
+      ]
+     },
+     {
+      "id": "r3",
+      "label": "Sicheres Deutsch",
+      "text": "Sicheres und freundliches Deutsch in Wort und Schrift.",
+      "quote": "Sicheres, freundliches Deutsch in Wort und Schrift",
+      "must": true,
+      "keywords": [
+       "Deutsch"
+      ]
+     },
+     {
+      "id": "r4",
+      "label": "Erfahrung mit Kunden",
+      "text": "Mehrere Jahre Erfahrung im Umgang mit Kundinnen und Kunden, gern in einem kommunalen Unternehmen.",
+      "quote": "Mehrere Jahre Erfahrung im Umgang mit Kundinnen und Kunden, gern in einem kommunalen Unternehmen",
+      "must": true,
+      "keywords": [
+       "kommunalen Unternehmen"
+      ]
+     },
+     {
+      "id": "r5",
+      "label": "Kaufmännische Ausbildung/Studium",
+      "text": "Eine kaufmännische Ausbildung oder ein Studium.",
+      "quote": "Kaufmännische Ausbildung oder Studium",
+      "must": true,
+      "keywords": []
+     },
+     {
+      "id": "r6",
+      "label": "Ticketsystem",
+      "text": "Erfahrung in der Arbeit mit einem Ticketsystem.",
+      "quote": "Erfahrung mit einem Ticketsystem",
+      "must": true,
+      "keywords": [
+       "Ticketsystem"
+      ]
+     },
+     {
+      "id": "r7",
+      "label": "Beschwerdeauswertung",
+      "text": "Beschwerden auswerten und den Fachabteilungen Verbesserungen vorschlagen.",
+      "quote": "Sie werten Beschwerden aus und schlagen den Fachabteilungen Verbesserungen vor",
+      "must": true,
+      "keywords": []
+     },
+     {
+      "id": "r8",
+      "label": "Schulungen im Kundencenter",
+      "text": "Die Kolleginnen und Kollegen im Kundencenter schulen.",
+      "quote": "Sie schulen die Kolleginnen und Kollegen im Kundencenter",
+      "must": true,
+      "keywords": [
+       "Kundencenter"
+      ]
+     },
+     {
+      "id": "r9",
+      "label": "Türkisch oder Arabisch",
+      "text": "Türkisch- oder Arabischkenntnisse sind von Vorteil.",
+      "quote": "Türkisch oder Arabisch ist ein Plus",
+      "must": false,
+      "keywords": []
+     }
+    ],
+    "hooks": [
+     "Nahverkehr für 310.000 Fahrgäste täglich",
+     "Verständliche Texte bei Störungen",
+     "Verbesserungen in Fachabteilungen anstoßen",
+     "Kundencenter durch Schulungen stärken",
+     "Vergütung nach TV-N, EG 10"
+    ],
+    "asks_salary": true,
+    "asks_start": false
+   },
+   "job_text": "Referent Kundenkommunikation (m/w/d)\n\nVerkehrsbetriebe Emscher-Lippe GmbH, Gelsenkirchen\n\nMit 900 Beschäftigten bringen wir jeden Tag 310.000 Fahrgäste ans Ziel. Wenn es irgendwo hakt, wollen sie wissen, warum. Dafür suchen wir Sie.\n\nIhre Aufgaben\n- Sie beantworten schwierige Beschwerden, auch wenn Presse oder Politik mitlesen.\n- Sie schreiben verständliche Texte für Störungen, Bauarbeiten und Tarifänderungen.\n- Sie werten Beschwerden aus und schlagen den Fachabteilungen Verbesserungen vor.\n- Sie schulen die Kolleginnen und Kollegen im Kundencenter.\n\nIhr Profil\n- Kaufmännische Ausbildung oder Studium\n- Mehrere Jahre Erfahrung im Umgang mit Kundinnen und Kunden, gern in einem kommunalen Unternehmen\n- Sicheres, freundliches Deutsch in Wort und Schrift\n- Erfahrung mit einem Ticketsystem\n- Türkisch oder Arabisch ist ein Plus\n\nWir zahlen nach TV-N, Entgeltgruppe 10. Bewerben Sie sich mit Ihrer Gehaltsvorstellung bei Herrn Stefan Brandt, Kennziffer 2026-41.",
+   "url": "",
+   "language": "",
+   "match": {
+    "summary": "Du bringst viel Reklamationserfahrung, Schulungspraxis und Türkisch mit, und deine bessere Erreichbarkeit im Winter 2024/25 zeigt, dass du Dinge wirklich veränderst. Fragen wird man sich, ob du auch für die Öffentlichkeit schreiben und heikle Fälle mit Presse oder Politik souverän beantworten kannst.",
+    "verdicts": [
+     {
+      "requirement": "r1",
+      "status": "partly",
+      "facts": [
+       "f9",
+       "f4",
+       "k27"
+      ],
+      "note": "Viel Reklamationserfahrung, aber Fälle mit Presse oder Politik fehlen."
+     },
+     {
+      "requirement": "r2",
+      "status": "partly",
+      "facts": [
+       "f3"
+      ],
+      "note": "Du schreibst an Kunden; Texte für viele Leser fehlen."
+     },
+     {
+      "requirement": "r3",
+      "status": "yes",
+      "facts": [
+       "s29",
+       "f3"
+      ],
+      "note": "Muttersprache, und du schreibst Kunden per E-Mail und Brief."
+     },
+     {
+      "requirement": "r4",
+      "status": "yes",
+      "facts": [
+       "f3",
+       "f9",
+       "f4",
+       "k26"
+      ],
+      "note": "Viele Jahre Kundenkontakt, auch beim Stadtwerke-Service."
+     },
+     {
+      "requirement": "r5",
+      "status": "yes",
+      "facts": [
+       "f16"
+      ],
+      "note": "Deine Ausbildung zur Kauffrau im Einzelhandel passt."
+     },
+     {
+      "requirement": "r6",
+      "status": "open",
+      "facts": [
+       "f32",
+       "k25",
+       "k24"
+      ],
+      "note": "Genesys und SAP stehen da, ein Ticketsystem nicht ausdrücklich."
+     },
+     {
+      "requirement": "r7",
+      "status": "partly",
+      "facts": [
+       "f12",
+       "f32",
+       "f33",
+       "f42"
+      ],
+      "note": "Gute Ansätze; Vorschläge an Fachabteilungen sind noch nicht sichtbar."
+     },
+     {
+      "requirement": "r8",
+      "status": "yes",
+      "facts": [
+       "f40",
+       "f5",
+       "f37",
+       "f39"
+      ],
+      "note": "20 Leute zu Genesys geschult, dazu Einarbeitung und Feedback."
+     },
+     {
+      "requirement": "r9",
+      "status": "yes",
+      "facts": [
+       "s30",
+       "f21"
+      ],
+      "note": "Türkisch als Muttersprache, auch ehrenamtlich im Einsatz."
+     }
+    ],
+    "questions": [
+     {
+      "id": "a1",
+      "kind": "gap",
+      "text": "Hattest du mal eine Beschwerde, die besonders heikel war, weil etwa Geschäftsführung, Anwalt, Verbraucherzentrale, Presse oder Politik im Spiel waren? Was war dein Part dabei?",
+      "requirements": [
+       "r1"
+      ],
+      "starters": [
+       "Bei den Stadtwerken",
+       "Als Teamleitungs-Vertretung",
+       "Im Möbelhaus Krone"
+      ],
+      "state": "open",
+      "answer": "",
+      "heard": ""
+     },
+     {
+      "id": "a2",
+      "kind": "gap",
+      "text": "Hast du schon Texte geschrieben, die viele Leute lesen oder die das ganze Team nutzt, zum Beispiel Briefvorlagen, Website-Hinweise oder Ansagen? Worum ging es?",
+      "requirements": [
+       "r2",
+       "r3"
+      ],
+      "starters": [
+       "Bei Preisänderungen",
+       "Bei Störungen",
+       "Bei der Genesys-Einführung"
+      ],
+      "state": "open",
+      "answer": "",
+      "heard": ""
+     },
+     {
+      "id": "a3",
+      "kind": "gap",
+      "text": "Ist dir bei Reklamationen mal ein wiederkehrendes Problem aufgefallen, das du an eine andere Abteilung oder die Leitung weitergegeben hast? Was hat sich danach geändert?",
+      "requirements": [
+       "r7"
+      ],
+      "starters": [
+       "Abstimmung mit Abrechnung",
+       "Beim Wochenbericht",
+       "Mängelliste bei Krone"
+      ],
+      "state": "open",
+      "answer": "",
+      "heard": ""
+     },
+     {
+      "id": "a4",
+      "kind": "gap",
+      "text": "Womit erfasst und verfolgt ihr bei den Stadtwerken offene Kundenanliegen? Arbeitest du selbst damit?",
+      "requirements": [
+       "r6"
+      ],
+      "starters": [
+       "Offene Vorgänge im Wochenbericht",
+       "In SAP IS-U",
+       "Rund um Genesys"
+      ],
+      "state": "open",
+      "answer": "",
+      "heard": ""
+     },
+     {
+      "id": "a5",
+      "kind": "motivation",
+      "text": "",
+      "requirements": [],
+      "starters": [
+       "Nahverkehr für 310.000 Fahrgäste täglich",
+       "Verständliche Texte bei Störungen",
+       "Verbesserungen in Fachabteilungen anstoßen",
+       "Kundencenter durch Schulungen stärken",
+       "Vergütung nach TV-N, EG 10"
+      ],
+      "state": "open",
+      "answer": "",
+      "heard": ""
+     },
+     {
+      "id": "a6",
+      "kind": "terms",
+      "text": "",
+      "requirements": [],
+      "starters": [],
+      "state": "open",
+      "answer": "",
+      "heard": ""
+     }
+    ]
+   },
+   "motivation": "",
+   "terms": "",
+   "cv": null,
+   "letter": null,
+   "style": {
+    "template": "klar",
+    "accent": "#a4262c",
+    "palette": [
+     "#a4262c"
+    ],
+    "font": "",
+    "photo": true
+   },
+   "attachments": [],
+   "note": "",
+   "created": "2026-12-27T08:28:29+00:00",
+   "updated": "2026-12-27T08:28:51+00:00",
+   "sent": ""
+  },
+  {
+   "status": "draft",
+   "job": {
+    "title": "Teamleitung Kundenservice",
+    "company": "Lichtblau Energie eG",
+    "company_address": "",
+    "website": "",
+    "location": "Münster",
+    "language": "de",
+    "formal": false,
+    "reference": "",
+    "contact": {
+     "name": "Lars Overbeck",
+     "salutation": "Herr",
+     "email": ""
+    },
+    "essence": "Gesucht wird eine Führungskraft, die das elfköpfige Kundenservice-Team steuert, Anfragen verlässlich innerhalb von 24 Stunden beantworten lässt und die Abläufe verbessert, auch beim Start des neuen Kundenportals.",
+    "requirements": [
+     {
+      "id": "r1",
+      "label": "Führungserfahrung",
+      "text": "Erste Führungserfahrung, auch als Stellvertretung, um ein Team von 11 Personen zu führen und in schwierigen Situationen da zu sein.",
+      "quote": "Erste Führungserfahrung, gern auch als Stellvertretung",
+      "must": true,
+      "keywords": [
+       "Führungserfahrung",
+       "Stellvertretung"
+      ]
+     },
+     {
+      "id": "r2",
+      "label": "Kundenservice-Erfahrung",
+      "text": "Mehrere Jahre Erfahrung im Kundenservice.",
+      "quote": "Eine kaufmännische Ausbildung und mehrere Jahre im Kundenservice",
+      "must": true,
+      "keywords": [
+       "Kundenservice"
+      ]
+     },
+     {
+      "id": "r3",
+      "label": "Abrechnungssystem",
+      "text": "Kenntnisse in einem Abrechnungssystem wie SAP IS-U oder powercloud.",
+      "quote": "Du kennst dich mit einem Abrechnungssystem wie SAP IS-U oder powercloud aus",
+      "must": true,
+      "keywords": [
+       "Abrechnungssystem"
+      ]
+     },
+     {
+      "id": "r4",
+      "label": "Kennzahlen und Servicelevel",
+      "text": "Die wichtigsten Kennzahlen im Blick behalten und sicherstellen, dass Anfragen innerhalb von 24 Stunden beantwortet werden.",
+      "quote": "Du sorgst dafür, dass Anfragen innerhalb von 24 Stunden beantwortet sind, und behältst die wichtigsten Kennzahlen im Blick",
+      "must": true,
+      "keywords": [
+       "Kennzahlen"
+      ]
+     },
+     {
+      "id": "r5",
+      "label": "Beschwerden",
+      "text": "Beschwerden und schwierige Fälle ruhig und souverän lösen.",
+      "quote": "Ein ruhiges Händchen bei Beschwerden",
+      "must": true,
+      "keywords": [
+       "Beschwerden"
+      ]
+     },
+     {
+      "id": "r6",
+      "label": "Kaufmännische Ausbildung",
+      "text": "Eine abgeschlossene kaufmännische Ausbildung.",
+      "quote": "Eine kaufmännische Ausbildung",
+      "must": true,
+      "keywords": [
+       "kaufmännische Ausbildung"
+      ]
+     },
+     {
+      "id": "r7",
+      "label": "Prozessverbesserung",
+      "text": "Abläufe gemeinsam mit IT und Abrechnung verbessern.",
+      "quote": "Du verbesserst Abläufe gemeinsam mit IT und Abrechnung",
+      "must": true,
+      "keywords": [
+       "Abrechnung"
+      ]
+     },
+     {
+      "id": "r8",
+      "label": "Personalentwicklung und Schichtplanung",
+      "text": "Schichten planen, Mitarbeitergespräche führen und neue Mitarbeitende in den ersten Monaten begleiten.",
+      "quote": "Du führst Mitarbeitergespräche und begleitest neue Leute in den ersten Monaten",
+      "must": true,
+      "keywords": [
+       "Mitarbeitergespräche"
+      ]
+     },
+     {
+      "id": "r9",
+      "label": "Softwareeinführung",
+      "text": "Idealerweise Erfahrung mit der Einführung neuer Software, etwa für das neue Kundenportal.",
+      "quote": "Schön wäre Erfahrung mit der Einführung neuer Software",
+      "must": false,
+      "keywords": [
+       "Einführung neuer Software",
+       "Kundenportal"
+      ]
+     },
+     {
+      "id": "r10",
+      "label": "Energiewirtschaft",
+      "text": "Idealerweise Erfahrung in der Energiewirtschaft.",
+      "quote": "am liebsten in der Energiewirtschaft",
+      "must": false,
+      "keywords": [
+       "Energiewirtschaft"
+      ]
+     }
+    ],
+    "hooks": [
+     "Energiegenossenschaft mit 38.000 Kunden",
+     "Kundenservice statt Callcenter",
+     "Start des neuen Kundenportals mitgestalten",
+     "Genossenschaftsanteile nach der Probezeit"
+    ],
+    "asks_salary": false,
+    "asks_start": false
+   },
+   "job_text": "Teamleitung Kundenservice (w/m/d) in Vollzeit\n\nLichtblau Energie eG – Münster\n\nWir sind eine Energiegenossenschaft mit 38.000 Kundinnen und Kunden und 85 Beschäftigten. Unser Kundenservice ist kein Callcenter: Bei uns löst die Person, die ans Telefon geht, das Problem auch selbst.\n\nDas machst du bei uns\nDu führst ein Team von 11 Kolleginnen und Kollegen, planst Schichten und bist da, wenn es schwierig wird. Du sorgst dafür, dass Anfragen innerhalb von 24 Stunden beantwortet sind, und behältst die wichtigsten Kennzahlen im Blick. Du verbesserst Abläufe gemeinsam mit IT und Abrechnung, zum Beispiel beim Start unseres neuen Kundenportals im Herbst. Du führst Mitarbeitergespräche und begleitest neue Leute in den ersten Monaten.\n\nDas bringst du mit\nEine kaufmännische Ausbildung und mehrere Jahre im Kundenservice, am liebsten in der Energiewirtschaft. Erste Führungserfahrung, gern auch als Stellvertretung. Ein ruhiges Händchen bei Beschwerden. Du kennst dich mit einem Abrechnungssystem wie SAP IS-U oder powercloud aus. Zahlen schrecken dich nicht ab. Schön wäre Erfahrung mit der Einführung neuer Software.\n\nDas bekommst du\nGleitzeit, 30 Tage Urlaub, Jobrad, Genossenschaftsanteile nach der Probezeit.\n\nSchick uns deinen Lebenslauf und ein paar Zeilen, warum du zu uns willst. Ansprechpartner ist Lars Overbeck.",
+   "url": "",
+   "language": "",
+   "match": {
+    "summary": "Du bringst viel Kundenservice, echte Stärke bei Reklamationen und schon Führung als Stellvertretung mit, das passt richtig gut. Fragen wird sich Lichtblau vor allem, ob du ein Team auch über Kennzahlen und Gespräche steuern kannst.",
+    "verdicts": [
+     {
+      "requirement": "r1",
+      "status": "yes",
+      "facts": [
+       "f2",
+       "f6",
+       "f13"
+      ],
+      "note": "Du bist seit 03/2023 stellvertretende Teamleitung."
+     },
+     {
+      "requirement": "r2",
+      "status": "yes",
+      "facts": [
+       "f3",
+       "f9",
+       "f4",
+       "k26"
+      ],
+      "note": "Viele Jahre Kundenservice, klar belegt."
+     },
+     {
+      "requirement": "r3",
+      "status": "yes",
+      "facts": [
+       "f41",
+       "k24"
+      ],
+      "note": "Tägliche Nutzung von SAP IS-U, unter anderem für Abschläge und Rechnungskorrekturen."
+     },
+     {
+      "requirement": "r4",
+      "status": "yes",
+      "facts": [
+       "f32",
+       "f33",
+       "k34"
+      ],
+      "note": "Wöchentliches Kennzahlen-Reporting und verbesserte Erreichbarkeit belegt; eine 24-Stunden-Vorgabe wird nicht genannt."
+     },
+     {
+      "requirement": "r5",
+      "status": "yes",
+      "facts": [
+       "f9",
+       "f4",
+       "k27"
+      ],
+      "note": "Reklamationen kennst du sehr gut, auch in hoher Zahl."
+     },
+     {
+      "requirement": "r6",
+      "status": "yes",
+      "facts": [
+       "f16"
+      ],
+      "note": "Kauffrau im Einzelhandel, mit Note 2 abgeschlossen."
+     },
+     {
+      "requirement": "r7",
+      "status": "partly",
+      "facts": [
+       "f42",
+       "f39"
+      ],
+      "note": "Abstimmung mit der Abrechnung bei Fragen und Test eines neuen Systems belegt, eine gemeinsame Verbesserung von Abläufen mit IT und Abrechnung noch nicht."
+     },
+     {
+      "requirement": "r8",
+      "status": "yes",
+      "facts": [
+       "f7",
+       "f5",
+       "f36",
+       "f37"
+      ],
+      "note": "Dienstplanung, Einarbeitung neuer Kollegen sowie Rückkehr- und Feedbackgespräche belegt; Jahresgespräche führte die Bereichsleiterin."
+     },
+     {
+      "requirement": "r9",
+      "status": "yes",
+      "facts": [
+       "f39",
+       "f40"
+      ],
+      "note": "Key-Userin bei der Einführung von Genesys 2022, mit Systemtest und Schulung von 20 Personen."
+     },
+     {
+      "requirement": "r10",
+      "status": "yes",
+      "facts": [
+       "f41",
+       "k24"
+      ],
+      "note": "Tätigkeit bei Stadtwerke-Service Ruhr mit täglicher Arbeit an Abschlägen, Umzügen und Rechnungskorrekturen in SAP IS-U."
+     }
+    ],
+    "questions": [
+     {
+      "id": "a1",
+      "kind": "gap",
+      "text": "Gibt es bei euch Zielwerte, etwa für Antwortzeiten oder Erreichbarkeit? Was hast du selbst damit zu tun?",
+      "requirements": [
+       "r4"
+      ],
+      "starters": [
+       "Als stellvertretende Teamleitung",
+       "Auswertungen aus Genesys",
+       "Reklamationen bei Krone"
+      ],
+      "state": "answered",
+      "answer": "Konkrete Zielwerte weiß ich gerade nicht mehr. Ich mache aber den wöchentlichen Excel-Bericht zur Erreichbarkeit, zu offenen Vorgängen und zur Bearbeitungszeit. Als ich das Team allein geführt habe, ist die Erreichbarkeit von 71 auf 83 Prozent gestiegen – durch anders verteilte Pausen und eine feste Rückruf-Stunde.",
+      "heard": "Du machst den wöchentlichen Excel-Bericht, und als du das Team allein geführt hast, stieg die Erreichbarkeit von 71 auf 83 Prozent."
+     },
+     {
+      "id": "a2",
+      "kind": "gap",
+      "text": "Welche Gespräche hast du schon selbst mit Kolleginnen oder Kollegen geführt, zum Beispiel Feedback oder Konflikte? Und wie groß war das Team?",
+      "requirements": [
+       "r8",
+       "r1"
+      ],
+      "starters": [
+       "Bei Urlaubsvertretung",
+       "Einarbeitung neuer Kollegen",
+       "Azubis bei Krone"
+      ],
+      "state": "answered",
+      "answer": "Unser Team hat 14 Leute. Ich habe Rückkehrgespräche nach Krankheit und Feedbackgespräche nach Anrufen geführt. Jahresgespräche hat bei uns die Bereichsleiterin gemacht; zu Konfliktgesprächen kann ich nichts sagen.",
+      "heard": "Du hast in eurem 14-köpfigen Team Rückkehrgespräche nach Krankheit und Feedbackgespräche nach Anrufen geführt, die Jahresgespräche aber nicht."
+     },
+     {
+      "id": "a3",
+      "kind": "gap",
+      "text": "Wurde bei einem deiner Jobs mal ein neues System oder Tool eingeführt? Was war dabei dein Part?",
+      "requirements": [
+       "r9",
+       "r7"
+      ],
+      "starters": [
+       "Bei den Stadtwerken",
+       "Genesys oder SAP",
+       "Kundendatenbank bei Krone"
+      ],
+      "state": "answered",
+      "answer": "Ja, 2022 wurde bei uns Genesys eingeführt. Ich war Key-Userin, habe das System getestet und 20 Kolleginnen und Kollegen geschult.",
+      "heard": "Du warst 2022 Key-Userin bei der Einführung von Genesys, hast das System getestet und 20 Leute geschult."
+     },
+     {
+      "id": "a4",
+      "kind": "detail",
+      "text": "Wofür nutzt du SAP IS-U im Alltag? Klärst du damit zum Beispiel auch Rechnungsfragen oder Fälle mit der Abrechnung?",
+      "requirements": [
+       "r3",
+       "r7",
+       "r10"
+      ],
+      "starters": [
+       "Kundenanfragen am Telefon",
+       "Reklamationen zu Rechnungen",
+       "Abstimmung mit Abrechnung"
+      ],
+      "state": "answered",
+      "answer": "Ja, ich nutze SAP IS-U täglich, zum Beispiel für Abschläge, Umzüge und Rechnungskorrekturen. Bei Fragen zur Abrechnung stimme ich mich auch mit den Kolleginnen und Kollegen dort ab.",
+      "heard": "Du arbeitest täglich mit SAP IS-U, etwa für Abschläge, Umzüge und Rechnungskorrekturen, und stimmst dich bei Abrechnungsfragen mit der Abrechnung ab."
+     },
+     {
+      "id": "a5",
+      "kind": "practical",
+      "text": "Die Stelle ist in Münster, du wohnst in Dortmund. Wäre Pendeln für dich machbar, oder würdest du umziehen?",
+      "requirements": [],
+      "starters": [],
+      "state": "answered",
+      "answer": "Pendeln wäre für mich machbar, mit dem Zug sind es ungefähr 50 Minuten. Einen Umzug habe ich bisher nicht geplant.",
+      "heard": ""
+     },
+     {
+      "id": "a1+",
+      "kind": "detail",
+      "text": "Wie lange hast du das Kundenservice-Team allein geführt, als die Erreichbarkeit von 71 auf 83 Prozent gestiegen ist?",
+      "requirements": [
+       "r4"
+      ],
+      "starters": [],
+      "state": "answered",
+      "answer": "Das waren vier Monate, im Winter 2024/25.",
+      "heard": "Du hast das Team im Winter 2024/25 vier Monate lang allein geführt."
+     },
+     {
+      "id": "a6",
+      "kind": "motivation",
+      "text": "",
+      "requirements": [],
+      "starters": [
+       "Energiegenossenschaft mit 38.000 Kunden",
+       "Kundenservice statt Callcenter",
+       "Start des neuen Kundenportals mitgestalten",
+       "Genossenschaftsanteile nach der Probezeit"
+      ],
+      "state": "answered",
+      "answer": "Ich finde gut, dass die Genossenschaft ihren Kunden gehört. Und ich würde gern endlich richtig Teamleiterin sein, statt nur die Vertretung zu übernehmen.",
+      "heard": ""
+     }
+    ]
+   },
+   "motivation": "Ich finde gut, dass die Genossenschaft ihren Kunden gehört. Und ich würde gern endlich richtig Teamleiterin sein, statt nur die Vertretung zu übernehmen.",
+   "terms": "Die Stelle ist in Münster, du wohnst in Dortmund. Wäre Pendeln für dich machbar, oder würdest du umziehen? Pendeln wäre für mich machbar, mit dem Zug sind es ungefähr 50 Minuten. Einen Umzug habe ich bisher nicht geplant.",
+   "cv": {
+    "language": "de",
+    "angle": "Miriam Aksoy führt als Stellvertreterin bereits ein Kundenservice-Team, hat in vier Monaten alleiniger Führung die Erreichbarkeit messbar gesteigert und arbeitet täglich mit SAP IS-U.",
+    "headline": {
+     "id": "l12",
+     "text": "Stellvertretende Teamleiterin im Kundenservice",
+     "facts": [
+      "p1",
+      "f2"
+     ],
+     "weight": 2,
+     "by": "ai"
+    },
+    "summary": {
+     "id": "l13",
+     "text": "Seit 2015 im Kundenservice, seit März 2023 stellvertretende Teamleiterin in einem Team mit 14 Personen. Im Winter 2024/25 das Team vier Monate allein geführt und die Erreichbarkeit von 71 auf 83 % gesteigert. Tägliche Arbeit mit SAP IS-U, Key-Userin bei der Einführung von Genesys 2022.",
+     "facts": [
+      "f9",
+      "f2",
+      "f35",
+      "f33",
+      "f41",
+      "f39"
+     ],
+     "weight": 2,
+     "by": "ai"
+    },
+    "stations": [
+     {
+      "station": "p1",
+      "title": "Sachbearbeiterin Kundenservice, stellv. Teamleitung",
+      "lines": [
+       {
+        "id": "l1",
+        "text": "Erreichbarkeit in vier Monaten alleiniger Teamführung (Winter 2024/25) von 71 auf 83 % gesteigert, durch neu verteilte Pausen und eine feste Rückruf-Stunde",
+        "facts": [
+         "f33"
+        ],
+        "weight": 3,
+        "by": "ai"
+       },
+       {
+        "id": "l2",
+        "text": "Vertretung der Teamleitung bei Urlaub und Krankheit (Team mit 14 Personen), Dienstplanung und Einarbeitung neuer Kolleginnen und Kollegen",
+        "facts": [
+         "f2",
+         "f6",
+         "f35",
+         "f7",
+         "f5"
+        ],
+        "weight": 3,
+        "by": "ai"
+       },
+       {
+        "id": "l3",
+        "text": "Rückkehrgespräche nach Krankheit und Feedbackgespräche nach Anrufen geführt",
+        "facts": [
+         "f36",
+         "f37"
+        ],
+        "weight": 3,
+        "by": "ai"
+       },
+       {
+        "id": "l4",
+        "text": "Wöchentlichen Excel-Bericht zu Erreichbarkeit, offenen Vorgängen und Bearbeitungszeit erstellt",
+        "facts": [
+         "f32"
+        ],
+        "weight": 3,
+        "by": "ai"
+       },
+       {
+        "id": "l5",
+        "text": "Kundenanfragen und Reklamationen bearbeitet, täglich mit SAP IS-U gearbeitet (z. B. Abschläge, Umzüge, Rechnungskorrekturen) und Rückfragen mit der Abrechnung geklärt",
+        "facts": [
+         "f3",
+         "f4",
+         "f41",
+         "f42"
+        ],
+        "weight": 3,
+        "by": "ai"
+       },
+       {
+        "id": "l6",
+        "text": "Als Key-Userin bei der Einführung von Genesys 2022 das System getestet und 20 Kolleginnen und Kollegen geschult",
+        "facts": [
+         "f39",
+         "f40"
+        ],
+        "weight": 3,
+        "by": "ai"
+       }
+      ]
+     },
+     {
+      "station": "p8",
+      "title": "Mitarbeiterin Kundendienst",
+      "lines": [
+       {
+        "id": "l7",
+        "text": "Als Ansprechpartnerin für Reklamationen ca. 40 Fälle pro Tag angenommen",
+        "facts": [
+         "f9"
+        ],
+        "weight": 3,
+        "by": "ai"
+       },
+       {
+        "id": "l8",
+        "text": "Sechs Montageteams koordiniert, einschließlich Terminplanung für die Monteure",
+        "facts": [
+         "f10"
+        ],
+        "weight": 2,
+        "by": "ai"
+       },
+       {
+        "id": "l9",
+        "text": "Liste häufiger Mängel eingeführt und so Rückfragen bei den Herstellern verringert",
+        "facts": [
+         "f12"
+        ],
+        "weight": 2,
+        "by": "ai"
+       },
+       {
+        "id": "l10",
+        "text": "Auszubildende im Kundendienst betreut",
+        "facts": [
+         "f13"
+        ],
+        "weight": 2,
+        "by": "ai"
+       }
+      ]
+     },
+     {
+      "station": "p15",
+      "title": "Ausbildung zur Kauffrau im Einzelhandel",
+      "lines": [
+       {
+        "id": "l11",
+        "text": "Abschlussnote 2",
+        "facts": [
+         "f16"
+        ],
+        "weight": 2,
+        "by": "ai"
+       }
+      ]
+     }
+    ],
+    "skills": [
+     {
+      "id": "l14",
+      "label": "Teamführung",
+      "items": [
+       "Stellvertretende Teamleitung",
+       "Dienstplanung",
+       "Feedback- und Rückkehrgespräche",
+       "Einarbeitung"
+      ],
+      "facts": [
+       "f2",
+       "f6",
+       "f7",
+       "k28",
+       "f36",
+       "f37",
+       "f5"
+      ],
+      "by": "ai"
+     },
+     {
+      "id": "l15",
+      "label": "Kundenservice",
+      "items": [
+       "Beschwerden und Reklamationen",
+       "Kennzahlenbericht",
+       "Einführung neuer Software"
+      ],
+      "facts": [
+       "f4",
+       "f9",
+       "k27",
+       "f32",
+       "f39",
+       "f40"
+      ],
+      "by": "ai"
+     },
+     {
+      "id": "l16",
+      "label": "Systeme",
+      "items": [
+       "SAP IS-U",
+       "Genesys",
+       "Excel"
+      ],
+      "facts": [
+       "f41",
+       "k24",
+       "f39",
+       "k25",
+       "f32",
+       "k34",
+       "k23"
+      ],
+      "by": "ai"
+     }
+    ],
+    "languages": [
+     {
+      "id": "s29",
+      "name": "Deutsch",
+      "level": "Muttersprache"
+     },
+     {
+      "id": "s30",
+      "name": "Türkisch",
+      "level": "Muttersprache"
+     },
+     {
+      "id": "s31",
+      "name": "Englisch",
+      "level": "B1"
+     }
+    ],
+    "certificates": []
+   },
+   "letter": {
+    "language": "de",
+    "subject": {
+     "id": "l1",
+     "text": "Bewerbung als Teamleitung Kundenservice",
+     "facts": [],
+     "weight": 2,
+     "by": "ai"
+    },
+    "salutation": {
+     "id": "l2",
+     "text": "Hallo Lars Overbeck,",
+     "facts": [],
+     "weight": 2,
+     "by": "ai"
+    },
+    "paragraphs": [
+     {
+      "id": "l3",
+      "text": "im Winter 2024/25 habe ich unser Kundenservice-Team mit 14 Personen vier Monate lang allein geführt. In dieser Zeit ist die Erreichbarkeit von 71 auf 83 % gestiegen. Erreicht habe ich das, indem ich die Pausen anders verteilt und eine feste Rückruf-Stunde eingerichtet habe.",
+      "facts": [
+       "f33",
+       "f35"
+      ],
+      "weight": 2,
+      "by": "ai"
+     },
+     {
+      "id": "l4",
+      "text": "Seit März 2023 bin ich bei der Stadtwerke-Service Ruhr stellvertretende Teamleiterin. Ich plane die Dienste, arbeite neue Kolleginnen und Kollegen ein und habe Feedbackgespräche nach Anrufen sowie Rückkehrgespräche geführt. Für den wöchentlichen Bericht werte ich in Excel Erreichbarkeit, offene Vorgänge und Bearbeitungszeit aus. Reklamationen bearbeite ich auch heute. Vorher war ich im Möbelhaus Krone Ansprechpartnerin dafür und habe rund 40 am Tag angenommen. Dort habe ich auch meine Ausbildung zur Kauffrau im Einzelhandel abgeschlossen.",
+      "facts": [
+       "f2",
+       "f7",
+       "f5",
+       "f36",
+       "f37",
+       "f32",
+       "f4",
+       "f9"
+      ],
+      "weight": 2,
+      "by": "ai"
+     },
+     {
+      "id": "l5",
+      "text": "Euer Kundenportal startet im Herbst. Eine Softwareeinführung kenne ich aus der Praxis: Bei der Einführung von Genesys 2022 war ich Key-Userin, habe das System getestet und 20 Kolleginnen und Kollegen geschult. In SAP IS-U arbeite ich täglich, zum Beispiel bei Abschlägen, Umzügen und Rechnungskorrekturen. Fragen zur Abrechnung stimme ich mit den Kolleginnen und Kollegen aus der Abrechnung ab.",
+      "facts": [
+       "f39",
+       "f40",
+       "f41",
+       "f42"
+      ],
+      "weight": 2,
+      "by": "ai"
+     },
+     {
+      "id": "l6",
+      "text": "Mir gefällt, dass Lichtblau als Genossenschaft den eigenen Kundinnen und Kunden gehört. Nach der Stellvertretung will ich jetzt als Teamleiterin die volle Verantwortung für ein Team übernehmen, und das bei euch. Das Pendeln von Dortmund nach Münster ist für mich machbar, mit dem Zug sind es ungefähr 50 Minuten. Ich freue mich darauf, euch im Gespräch kennenzulernen.",
+      "facts": [
+       "motivation"
+      ],
+      "weight": 2,
+      "by": "ai"
+     }
+    ],
+    "closing": "Viele Grüße"
+   },
+   "style": {
+    "template": "klar",
+    "accent": "#1f7a4d",
+    "palette": [
+     "#1f7a4d"
+    ],
+    "font": "",
+    "photo": true
+   },
+   "attachments": [],
+   "note": "",
+   "created": "2026-12-27T08:26:24+00:00",
+   "updated": "2026-12-27T08:28:29+00:00",
+   "sent": ""
+  }
+ ]
+}

@@ -1,0 +1,28 @@
+Jonas Reuter – KI & Softwareentwicklung
+
+Darmstadt, jonas.reuter@example.org, github.com/jreuter-example
+
+Kurzprofil
+Softwareentwickler und Teamleiter mit Schwerpunkt auf angewandter KI. Ich bringe Sprachmodelle dorthin, wo sie im Laboralltag Arbeit abnehmen.
+
+Stationen
+
+Hessenlab Diagnostics GmbH – Teamleiter Softwareentwicklung (seit 06/2019)
+– Konzeption und Umsetzung eines internen Assistenten für die Suche in 14.000 SOPs und Validierungsdokumenten (RAG, Python, Azure OpenAI, PostgreSQL/pgvector)
+– Der Assistent wird von rund 250 Kolleginnen und Kollegen genutzt, durchschnittliche Suchzeit laut interner Umfrage von 15 auf 3 Minuten gesunken
+– Bildklassifikation zur Erkennung von Pipettierfehlern (PyTorch), Prototyp 2023, seit 2024 in 2 Geräten im Feld
+– Leitlinie für den Einsatz generativer KI im Unternehmen mitverfasst
+– Team: 10 Personen
+
+Hessenlab Diagnostics GmbH – Softwareentwickler (2014–2019)
+– Auswertesoftware in C#/.NET und Python, Signalverarbeitung mit NumPy
+
+Weiterbildung
+Deep Learning Specialization (Coursera), 2020
+Azure AI Engineer Associate, Microsoft, 2024
+
+Studium
+Diplom Informatik, TU Darmstadt; Diplomarbeit: „Mustererkennung in Massenspektrometriedaten mit Support Vector Machines“
+
+Vorträge
+„RAG im regulierten Umfeld – was der Auditor wissen will“, Entwicklertag Rhein-Main 2024

@@ -1,91 +1,14 @@
-# Environment — never commit secrets
-.env
-.env.*
-!.env.example
-!.env.*.example
-!.env.ci
-!.env.ci-auth
-
-# Python
 __pycache__/
-*.py[cod]
-*.pyo
-.venv/
-venv/
+*.pyc
+.venv
 dist/
-build/
-*.egg-info/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-htmlcov/
-.coverage
-
-# Alembic — keep migrations, ignore generated artefacts
-backend/alembic/__pycache__/
-
-# Node / Next.js
+/build/
 node_modules/
-.next/
-out/
-frontend/.next/
-frontend/out/
-frontend/node_modules/
-
-# Docker
-postgres-data/
-
-# Uploaded files and generated assets — never commit user data or build artefacts
-backend/data/uploads/
-backend/data/static/
-data/uploads/
-data/static/
-
-# Developer-only LLM debug logs (full prompt/response content incl. PII) — never commit
-backend/logs/
-logs/
-
-# OS
+/applire/static/
+/data/
+.env
+.pytest_cache/
+.ruff_cache/
+/web/test-results/
+/bench/out/
 .DS_Store
-Thumbs.db
-
-# Local SQLite test scratch DBs
-*.db
-
-# IDE
-.idea/
-.vscode/
-*.swp
-
-# Claude Code
-.claude/
-CLAUDE.md
-
-# Internal documentation — tracked for project ownership
-Documents/
-
-# Test results and reports
-test-results/
-**/test-results/
-playwright-report/
-**/playwright-report/
-
-.superpowers/
-docs/superpowers/
-.worktrees/
-
-# Editor configs (not project code)
-/.kilo/
-
-# Internal sprint plans
-/plans/
-
-# Session state
-/.remember/
-
-# Playwright MCP output (collects PDFs with real CV content — never commit)
-.playwright-mcp/
-**/.playwright-mcp/
-
-# E066 quality bench: judge answer cache (local, never committed)
-.quality-bench-judge-cache/

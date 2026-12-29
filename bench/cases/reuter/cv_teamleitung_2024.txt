@@ -1,0 +1,34 @@
+JONAS REUTER
+Lindenstraße 18, 64283 Darmstadt | 0151 5550182 | jonas.reuter@example.org
+geb. 14.03.1984 in Fulda
+
+BERUFSERFAHRUNG
+
+06/2019 – heute
+Teamleiter Softwareentwicklung, Hessenlab Diagnostics GmbH, Darmstadt
+Hersteller von Laborautomation und Diagnostiksoftware, ca. 900 Mitarbeitende
+• Fachliche und disziplinarische Führung eines Teams von 8 Entwicklern
+• Einführung von Scrum, Verkürzung des Release-Zyklus von 12 auf 3 Wochen
+• Einstellung von 5 Mitarbeitenden, Aufbau eines Mentoring-Programms
+• Budgetverantwortung für externe Dienstleister (400.000 € p.a.)
+• Abstimmung mit Produktmanagement und Qualitätssicherung
+
+09/2014 – 05/2019
+Softwareentwickler, Hessenlab Diagnostics GmbH, Darmstadt
+• Entwicklung der Auswertesoftware für Laborgeräte in C# und Python
+• Technischer Ansprechpartner für 3 Pilotkunden
+
+10/2011 – 08/2014
+Junior-Softwareentwickler, Brückner IT-Services, Frankfurt
+• Webanwendungen in Java
+
+AUSBILDUNG
+10/2005 – 09/2011  Diplom-Informatiker, Technische Universität Darmstadt, Note 1,9
+06/2003  Abitur, Freiherr-vom-Stein-Schule Fulda
+
+SPRACHEN
+Deutsch Muttersprache, Englisch verhandlungssicher
+
+SONSTIGES
+Ausbildereignungsprüfung (AEVO), IHK Darmstadt, 2021
+Ehrenamtlicher Trainer E-Jugend Handball

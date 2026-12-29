@@ -1,0 +1,54 @@
+# What the record must look like after the import. See bench/README.md.
+
+[[one]]
+what = "senior engineer"
+find = "Senior Quality Engineer"
+kind = "work"
+keep = ["2020-08"]
+
+[[one]]
+what = "engineer"
+find = "^Quality Engineer"
+kind = "work"
+keep = ["2017-07", "2020-07"]
+
+[[one]]
+what = "suppliers"
+find = "\\b34\\b"
+keep = ["34"]
+
+[[one]]
+what = "PPM"
+find = "\\b410\\b"
+keep = ["410", "95"]
+
+[[one]]
+what = "audits"
+find = "\\b11\\b"
+keep = ["11"]
+
+[[one]]
+what = "inspectors"
+find = "inspectors"
+keep = ["4"]
+
+[[one]]
+what = "digital records"
+find = "digital inspection"
+keep = ["2 hours"]
+
+[[one]]
+what = "certificate: green belt"
+find = "Green Belt"
+kind = "certificate"
+keep = ["ASQ", "2021"]
+
+[[one]]
+what = "certificate: auditor"
+find = "IATF 16949.*Auditor"
+kind = "certificate"
+keep = ["TÜV SÜD", "2019"]
+
+[[apart]]
+what = "green belt and auditor"
+both = ["Green Belt", "TÜV|2019|IATF"]

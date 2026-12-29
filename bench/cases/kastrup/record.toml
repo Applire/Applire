@@ -1,0 +1,175 @@
+# What the record must look like after the import. See bench/README.md.
+# `find` recognises an entry, `keep` is what must not get lost, `ask` allows an open question.
+
+[[one]]
+what = "job at the clinic kitchens"
+find = "Klinikküchen Emsland"
+kind = "work"
+keep = ["2020-02"]
+ask = true
+
+[[one]]
+what = "job at the hotel"
+find = "Tidenhof"
+kind = "work"
+keep = ["2016-04", "2020-01"]
+
+[[one]]
+what = "job at the inn"
+find = "Alte Schleuse"
+kind = "work"
+keep = ["2012-08", "2016-03"]
+
+[[one]]
+what = "recipe collections, one project told in two languages with other numbers"
+find = "(?=.*(rezept|recipe|menu|speisepl))(?=.*(\\b40\\b|\\b52\\b))"
+keep = ["\\b40\\b", "\\b52\\b", "\\b13\\b"]
+ask = true
+
+[[one]]
+what = "food waste and Restlos, a task and a station of its own"
+find = "Restlos|28 ?(%|percent|prozent)|quarter|Viertel|Tablett|weighed|gewogen"
+kind = "any"
+place = true # several facts are fine, but at one place
+keep = ["28", "Restlos", "2022", "2023", "\\b8\\b", "Oldenburg"]
+ask = true
+
+[[one]]
+what = "how much less waste"
+find = "28 ?(%|percent|prozent)|quarter|Viertel"
+keep = ["28"]
+ask = true
+
+[[one]]
+what = "team of 34"
+find = "^(?!.*(Hygien|hygien)).*(?<![.,])\\b34\\b"
+keep = ["34"]
+
+[[one]]
+what = "food budget"
+find = "3[.,]1 ?(Mio|million|m\\b)"
+keep = ["3[.,]1"]
+
+[[one]]
+what = "meals a day"
+find = "2[.,]600"
+keep = ["2[.,]600"]
+
+[[one]]
+what = "ordering on tablets"
+find = "\\b22\\b"
+keep = ["22"]
+
+[[one]]
+what = "banquets"
+find = "\\b220\\b"
+keep = ["220"]
+
+[[one]]
+what = "three apprentices"
+find = "\\b(3|drei|three)\\b.*(Köch|Azubi|Auszubild|chef|apprentice)"
+keep = ["\\b(3|drei|three)\\b", "bestanden|passed"]
+
+[[one]]
+what = "cheaper meals"
+find = "0[.,]34"
+keep = ["0[.,]34"]
+
+[[one]]
+what = "organic share"
+find = "\\b30 ?%"
+keep = ["30", "2024"]
+
+[[one]]
+what = "dysphagia menus"
+find = "dyspha|schluck"
+keep = ["dyspha|schluck"]
+
+[[one]]
+what = "second care home"
+find = "\\b140\\b"
+keep = ["140", "Birkenweg"]
+
+[[one]]
+what = "sick leave"
+find = "\\b11\\b"
+keep = ["\\b7\\b"]
+
+[[one]]
+what = "regional suppliers"
+find = "\\b12\\b.*(suppl|liefer)"
+keep = ["50"]
+
+[[one]]
+what = "helping at the festival"
+find = "Matjes"
+kind = "any"
+place = true
+keep = ["Matjes"]
+
+[[one]]
+what = "course for young carers"
+find = "young carers|junge Pflegende"
+kind = "any"
+place = true
+keep = ["2021"]
+
+[[one]]
+what = "certificate: diet"
+find = "Diät|dietetic"
+kind = "certificate"
+keep = ["Verband der Köche", "2021"]
+
+[[one]]
+what = "certificate: hygiene"
+find = "Hygien|hygiene"
+kind = "certificate"
+keep = ["TÜV Rheinland", "2023"]
+
+[[one]]
+what = "certificate: allergens"
+find = "Allergenmanagement"
+kind = "certificate"
+keep = ["DEHOGA", "2018"]
+
+[[one]]
+what = "certificate: software course"
+find = "Anwenderschulung|Kochwerk"
+kind = "certificate"
+keep = ["2022"]
+
+[[one]]
+what = "certificate: trainer"
+find = "Ausbildereignung|AEVO"
+kind = "certificate"
+keep = ["2017"]
+
+# No single entry may match both.
+[[apart]]
+what = "diet and hygiene certificate"
+both = ["Diät|dietetic", "Hygien|TÜV|2023"]
+
+[[apart]]
+what = "hygiene and diet certificate"
+both = ["Hygien", "Verband der Köche|Hannover|2021"]
+
+[[apart]]
+what = "software course and allergens"
+both = ["Kochwerk|Anwenderschulung", "Allergen|DEHOGA|2018"]
+
+[[apart]]
+what = "recipes and purchasing"
+both = ["0[.,]34", "\\b52\\b|\\b40\\b"]
+
+# What the person says later, and what may no longer be in the record then.
+[[said]]
+question = "Hast du schon Rezepte aus mehreren Häusern zusammengeführt?"
+answer = "Ja, wobei das noch nicht fertig ist. Die 40 Ordner sind durchgesehen, aber erst die Hälfte ist abgetippt, und seit Frühjahr 2025 ruht das Ganze."
+about = "(?=.*(rezept|recipe|menu|speisepl))(?=.*(\\b40\\b|\\b52\\b))"
+must = "pausier|paused|on hold|ruh|noch nicht|unterbrochen|not yet|half|Hälfte"
+
+[[said]]
+question = "Wie hast du Lebensmittelabfälle gesenkt?"
+answer = "Mit dem Projekt Restlos, wobei die 28 Prozent nur für die 8 Stationen gelten, auf denen wir gemessen haben, nicht fürs ganze Haus."
+about = "28 ?(%|percent|prozent)"
+must = "\\b8\\b"

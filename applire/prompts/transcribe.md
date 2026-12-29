@@ -1,0 +1,1 @@
+Transcribe these pages completely and exactly, in reading order. Keep the line structure: headings, dates, bullet points. Finish one column before starting the next. Do not summarise, correct or comment. If a word is illegible, write [?].
