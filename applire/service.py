@@ -32,6 +32,7 @@ from .models import (
     Letter,
     Line,
     Person,
+    Profile,
     Question,
     Source,
     Style,
@@ -98,6 +99,7 @@ class Applire:
         self._editing = threading.RLock()  # the browser's requests run in threads of their own
         self._person_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._listening: defaultdict[str, set[str]] = defaultdict(set)
+        self._removed: dict[str, tuple[Profile, str]] = {}  # the last removal, so it can be undone
         self._handouts: dict[str, tuple[str, str, str, float]] = {}
         self._recover()
 
@@ -269,6 +271,21 @@ class Applire:
         return not missed
 
     # --- CVs in ---
+
+    def remove(self, person_id: str, thing_id: str) -> None:
+        with self.editing_person(person_id) as person:
+            before = person.profile.model_copy(deep=True)
+            if not record.remove(person.profile, thing_id):
+                raise NotFound(thing_id)
+            self._removed[person_id] = (before, person.profile.model_dump_json())
+
+    def restore(self, person_id: str) -> None:
+        """Take back the last removal, as long as nothing else has happened to the profile since."""
+        with self.editing_person(person_id) as person:
+            before, after = self._removed.pop(person_id, (None, ""))
+            if before is None or person.profile.model_dump_json() != after:
+                raise Refused("nothing_to_undo")
+            person.profile = before
 
     def import_files(self, person_id: str, files: list[tuple[str, bytes]]) -> Task:
         self.person(person_id)

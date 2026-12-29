@@ -99,7 +99,7 @@ test("from old files to a sent application @phone", async ({ page }) => {
   await page.getByRole("button", { name: "Lebenslauf" }).click();
 
   await page.getByRole("button", { name: "Prüfen" }).click();
-  await expect(page.getByText("1 Zeile stammt von dir, alles andere hat einen Beleg.")).toBeVisible();
+  await expect(page.getByText("1 Zeile stammt von dir, sonst nichts ohne Beleg gefunden.")).toBeVisible();
   await page.getByRole("button", { name: "Schließen" }).click();
 
   // Portals want them one by one, whichever of the two is being looked at.
@@ -153,7 +153,9 @@ test("an ad that cannot be opened says so and takes the text instead @phone", as
   await noSideScroll(page);
 
   await card.click();
-  await page.getByLabel("Diese Adresse kann ich nicht öffnen.").fill(AD);
+  const field = page.getByLabel("Diese Adresse kann ich nicht öffnen.");
+  await expect(field).toHaveValue(/jobs\.invalid/); // a typo can be put right
+  await field.fill(AD);
   await page.getByRole("button", { name: "Anzeige lesen" }).click();
   await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
 });
@@ -173,6 +175,27 @@ test("a wish, a new look and a step back", async ({ page }) => {
   await page.getByRole("button", { name: "Aussehen" }).click();
   await page.getByRole("button", { name: "Kante" }).click();
   await expect(picture).not.toHaveAttribute("src", before ?? "");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".tray")).toHaveCount(0);
+});
+
+test("another person above the letter: the greeting is brought up, and the change can be undone", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /Teamleitung Kundenservice/ }).first().click();
+  await page.getByRole("button", { name: "Anschreiben" }).click();
+  const change = async (text: string) => {
+    await page.locator(".paper").getByRole("button", { name: /^Lichtblau Energie eG/ }).click();
+    await page.getByLabel("Text der Zeile").fill(text);
+    await page.getByRole("button", { name: "Übernehmen" }).click();
+  };
+  const address = page.locator(".paper").getByRole("button", { name: /^Lichtblau Energie eG/ });
+  await change("Lichtblau Energie eG\nHerr Lars Overbeck");
+  await expect(address).toHaveAccessibleName(/Lars Overbeck/);
+  await expect(page.getByText("Passt die Anrede noch?")).toHaveCount(0);
+  await change("Lichtblau Energie eG\nFrau Julia Brandt");
+  await expect(page.getByText("Passt die Anrede noch?")).toBeVisible();
+  await page.locator(".toast").getByRole("button", { name: "Rückgängig" }).click();
+  await expect(address).toHaveAccessibleName(/Lars Overbeck/);
 });
 
 test("typing is not lost when a follow-up arrives or another line is clicked", async ({ page }) => {
@@ -188,6 +211,10 @@ test("typing is not lost when a follow-up arrives or another line is clicked", a
   await page.locator(".mark.partly").first().click();
   await page.locator(".note").getByRole("button", { name: "Antworten" }).click();
   await expect(page.getByRole("heading", { name: "Hast du schon ein Team vertreten?" })).toBeVisible();
+  await page.locator(".mark.open").first().click();
+  await page.locator(".note").getByRole("button", { name: "Antworten" }).click();
+  await expect(page.getByRole("textbox")).toHaveValue("Ich tippe gerade");
+  await page.reload();
   await page.locator(".mark.open").first().click();
   await page.locator(".note").getByRole("button", { name: "Antworten" }).click();
   await expect(page.getByRole("textbox")).toHaveValue("Ich tippe gerade");
@@ -328,6 +355,46 @@ test("mistakes in the profile are put right by hand @phone", async ({ page }) =>
   await page.getByRole("button", { name: "Zusammenlegen" }).click();
   await expect(page.locator(".station")).toHaveCount(1);
   await expect(page.locator(".station")).toContainText("Kasse und Beratung");
+});
+
+test("what is removed can be taken back, and an unreadable date is not swallowed @phone", async ({ page }) => {
+  await freshProfile(page);
+  const stations = page.locator(".station");
+  const before = await stations.count();
+  await stations.first().getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Entfernen", exact: true }).click();
+  await expect(stations).toHaveCount(before - 1);
+  await page.getByRole("button", { name: "Rückgängig" }).click();
+  await expect(stations).toHaveCount(before);
+
+  await stations.first().getByRole("button", { name: "Menü" }).click();
+  await page.getByRole("button", { name: "Ändern", exact: true }).click();
+  await page.getByLabel("Beginn").fill("irgendwann");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(page.getByRole("status")).toContainText("Dieses Datum verstehe ich nicht");
+  await page.getByLabel("Beginn").fill("Mai 2019");
+  await page.getByRole("button", { name: "Speichern" }).click();
+  await expect(stations.first()).toContainText("05/2019");
+});
+
+test("a broken file among good ones is still named afterwards", async ({ page }) => {
+  await page.goto("/new");
+  await page.locator("input[type=file]").setInputFiles([
+    { name: "cv.txt", mimeType: "text/plain", buffer: Buffer.from(CV) },
+    { name: "kaputt.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 broken") },
+  ]);
+  await expect(page.getByRole("link", { name: "Weiter zur Stelle" })).toBeVisible();
+  await expect(page.getByText("Nicht lesbar: kaputt.pdf")).toBeVisible();
+});
+
+test("a link to something deleted leads home", async ({ page }) => {
+  await freshProfile(page);
+  await page.goto("/p/unknown");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.goto("/a/unknown");
+  await expect(page.getByRole("alert")).toContainText("Das gibt es nicht mehr.");
+  await page.getByRole("alert").getByRole("link").click();
+  await expect(page.getByRole("textbox")).toBeVisible();
 });
 
 test("feedback is a mail of one's own @phone", async ({ page }) => {

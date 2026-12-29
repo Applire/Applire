@@ -2,15 +2,15 @@
 
 [English](README.md)
 
-**Bewerbungen, die auch im Gespräch halten.** Du gibst Applire deine alten Lebensläufe und eine Stellenanzeige. Applire fragt nach, was fehlt, und schreibt Lebenslauf und Anschreiben für genau diese Stelle. Jede Zeile hat einen Beleg.
+**Bewerbungen, zu denen du im Gespräch stehen kannst.** Du gibst Applire deine alten Lebensläufe und eine Stellenanzeige. Applire fragt nach, was fehlt, und schreibt Lebenslauf und Anschreiben für genau diese Stelle. Du siehst zu jeder Zeile, worauf sie beruht.
 
 ![Die Anzeige, markiert, daneben eine Frage](docs/images/de-talk.png)
 
-**Ein Profil statt fünf Versionen.** Leg alle Lebensläufe ab, die du hast, deutsch oder englisch, PDF, Word oder abfotografiert. Applire macht daraus ein Profil. Wo sie sich widersprechen, fragt es dich einmal.
+**Alle Lebensläufe in einem Profil.** Leg alle Lebensläufe ab, die du hast, deutsch oder englisch, PDF, Word oder abfotografiert. Applire macht daraus ein Profil. Wo sie sich widersprechen, fragt es dich einmal.
 
-**Ein Gespräch statt einer Mängelliste.** Applire markiert in der Anzeige, was du schon belegst, und fragt nach dem Rest, eine Frage nach der anderen. Was du erzählst, bleibt für die nächste Bewerbung. Was du nicht kannst, sagst du mit einem Klick, und es taucht nirgends auf.
+**Applire fragt nach.** Es markiert in der Anzeige, was du schon belegst, und fragt nach dem Rest, eine Frage nach der anderen. Was du erzählst, bleibt für die nächste Bewerbung. Was du nicht kannst, sagst du mit einem Klick, und es kommt nicht in deine Unterlagen.
 
-**Nichts Erfundenes.** Klick auf eine Zeile, und du siehst, worauf sie beruht: den Satz aus deinem Lebenslauf oder deine eigene Antwort. Zeilen ohne Beleg schaffen es nicht aufs Papier.
+**Nichts Erfundenes.** Klick auf eine Zeile, und du siehst, worauf sie beruht: den Satz aus deinem Lebenslauf oder deine eigene Antwort. Findet Applire keinen Beleg, berichtigt oder streicht es die Zeile.
 
 ![Eine Zeile im Lebenslauf mit ihrem Beleg](docs/images/de-documents.png)
 
@@ -19,6 +19,8 @@
 Applire ist noch eine Beta. Es gibt Version 0.48 und älter weiterhin auf dem Branch [`0.x`](https://github.com/Applire/Applire/tree/0.x). Wer sie nutzt, liest vor dem Wechsel die [Hinweise zum Umstieg](CHANGELOG.md).
 
 ## Loslegen
+
+Zum Schreiben braucht Applire einen KI-Dienst. Bei den meisten legst du ein Konto an und zahlst nach Verbrauch, [wenige Cent bis einen halben Dollar](#welche-ki) je Bewerbung. Das Beispiel geht ohne.
 
 ### Als App für Mac und Windows
 
@@ -36,15 +38,21 @@ Applire öffnet sich im Browser. Es läuft weiter, wenn du die Seite schließt, 
 
 ### Unter Linux, auf einem Server oder einem Mac mit Intel-Chip
 
-**Mit Docker**, in einem neuen Ordner:
+**Mit Docker**, in einem neuen Ordner. Der zweite Befehl denkt sich ein Passwort aus und zeigt es dir. Applire fragt im Browser danach. Du kannst in der Datei `.env` auch ein eigenes eintragen, mit mindestens zehn Zeichen.
 
 ```bash
 curl -LO https://github.com/Applire/Applire/releases/latest/download/docker-compose.yml
 ```
 
 ```bash
-APPLIRE_PASSWORD='mindestens zehn Zeichen' docker compose up -d
+echo "APPLIRE_PASSWORD=$(openssl rand -hex 8)" > .env && cat .env
 ```
+
+```bash
+docker compose up -d
+```
+
+Nach ein paar Sekunden findest du Applire unter <http://localhost:8484>. `docker compose stop` hält es an. Für eine neue Version führ den ersten und den letzten Befehl noch einmal aus.
 
 **Mit Python** über [uv](https://docs.astral.sh/uv/), das auch gleich das passende Python holt:
 
@@ -56,13 +64,13 @@ uv tool install https://github.com/Applire/Applire/releases/download/v0.50.2/app
 applire
 ```
 
-Für eine neue Version führ dieselben Befehle noch einmal aus. Deine Daten bleiben. Wie du Applire aus dem Quellcode baust, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
+Applire öffnet sich im Browser. Lass das Terminal offen, Strg+C beendet Applire. Kennt das Terminal den Befehl `applire` nicht, führ `uv tool update-shell` aus und öffne ein neues. Für eine neue Version schau wieder hier vorbei: Der erste Befehl nennt sie dann.
 
-Dann öffne <http://localhost:8484>. Mit „Erst mal ein Beispiel ansehen“ kannst du dich umsehen, bevor du etwas einrichtest.
+Bei beiden Wegen bleiben deine Daten beim Aktualisieren erhalten. Wie du Applire aus dem Quellcode baust, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Welche KI?
 
-Applire braucht ein Sprachmodell. Du wählst den Anbieter in der App und trägst dort deinen Schlüssel ein: OpenRouter, Anthropic, OpenAI, Mistral (EU), Requesty (EU), Ollama auf deinem eigenen Rechner oder jeder andere Dienst mit OpenAI-kompatibler Schnittstelle.
+Applire braucht ein Sprachmodell. Du wählst den Anbieter in der App und trägst dort deinen Schlüssel ein, eine Art Passwort, das du vom Anbieter bekommst: OpenRouter, Anthropic, OpenAI, Mistral (EU), Requesty (EU), Ollama auf deinem eigenen Rechner oder jeder andere Dienst mit OpenAI-kompatibler Schnittstelle.
 
 Gemessen im Dezember 2026 mit drei erfundenen Personen ([so geht das](bench/README.md)). Die Kosten gelten für eine ganze Bewerbung, vom Einlesen der Lebensläufe bis zum Anschreiben:
 
@@ -72,7 +80,7 @@ Gemessen im Dezember 2026 mit drei erfundenen Personen ([so geht das](bench/READ
 | GPT-6.1 Terra | 0,08 bis 0,13 $ | knapp dahinter |
 | GPT-6.2 Sol | nicht gemessen, pro Wort doppelt so teuer wie Terra | in zwei Läufen nichts Erfundenes gefunden |
 | Claude Haiku 5.5 | 0,03 bis 0,05 $ | erstaunlich nah dran, lies das Ergebnis etwas genauer |
-| Mistral 5 Flash | rund 0,02 $ | brauchbare Unterlagen in drei bis fünf Minuten, übertreibt gelegentlich einen Satz |
+| Mistral 5 Flash | rund 0,02 $ | brauchbare Unterlagen in drei bis fünf Minuten, übertreibt gelegentlich |
 | Mistral Medium 3.5 | nicht gemessen | sehr schnell, gab aber in beiden Läufen eine Dauer falsch an |
 | Mistral Large 4 | rund 0,25 $ | zwölf Minuten für eine Bewerbung, und es übertreibt |
 
@@ -82,13 +90,13 @@ Modelle auf dem eigenen Rechner haben wir nicht gemessen. Rechne bei kleinen mit
 
 Applire spricht MCP. Dein Agent kann Stellen anlegen, dir die offenen Fragen im Chat stellen und Unterlagen schreiben lassen. Verbinde ihn im Profil unter „Agenten“, Applire zeigt dir dort, was du bei ihm einfügst.
 
-Dein Agent überbringt deine Worte, er ist nie ihre Quelle: Was er über dich notiert, zählt erst, wenn du es in Applire bestätigt hast. Mehr dazu in [docs/MCP.md](docs/MCP.md).
+Was dein Agent über dich notiert, zählt erst, wenn du es in Applire bestätigt hast. Mehr dazu in [docs/MCP.md](docs/MCP.md).
 
 ## Deine Daten
 
-Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleibt alles bei dir. Keine Statistik. Wenn du es erlaubst, fragt Applire einmal am Tag bei GitHub nach einer neueren Version; GitHub sieht dabei deine IP-Adresse. Mehr dazu in [SECURITY.md](SECURITY.md).
+Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleiben sie bei dir. Applire öffnet den Link zu einer Anzeige, den du ihm gibst, und für die Farben die Website der Firma. Beide sehen deine IP-Adresse, aber nicht deine Unterlagen. Keine Statistik. Wenn du es erlaubst, fragt Applire einmal am Tag bei GitHub nach einer neueren Version; GitHub sieht dabei deine IP-Adresse. Mehr dazu in [SECURITY.md](SECURITY.md).
 
-PDF- und Word-Dateien tragen in ihren Metadaten den Hinweis, dass KI beim Schreiben geholfen hat. So verlangt es Artikel 50 der EU-KI-Verordnung von Programmen wie diesem. Auf der Seite selbst steht nichts.
+PDF- und Word-Dateien sind in ihren Metadaten als KI-generiert gekennzeichnet. So verlangt es Artikel 50 der EU-KI-Verordnung von Programmen wie diesem. Auf der Seite selbst steht nichts.
 
 ## Auf einem Server
 
@@ -109,10 +117,16 @@ Es gibt ein Passwort für alle. Wer es kennt, sieht alle Profile. Das passt für
 | `APPLIRE_PROVIDER`, `APPLIRE_API_KEY`, `APPLIRE_MODEL`, `APPLIRE_BASE_URL` | legen das Modell fest, statt es in der App zu wählen |
 | `APPLIRE_HOST`, `APPLIRE_PORT` | Adresse und Port, normalerweise `127.0.0.1` und `8484` |
 
-**Sicherung:** Halte Applire an und kopiere den Datenordner. Applire nennt ihn dir beim Start. Mit Docker:
+**Sicherung:** Beende Applire und kopiere den Datenordner, unter Linux `~/.local/share/applire`. Mit Docker, im Ordner mit der `docker-compose.yml`:
 
 ```bash
-docker compose stop && docker compose cp applire:/data ./sicherung && docker compose start
+docker compose stop && docker compose run --rm -T --entrypoint tar applire -c -C /data . > applire-backup.tar && docker compose start
+```
+
+So spielst du die Sicherung zurück. Das ersetzt alles, was jetzt da ist:
+
+```bash
+docker compose stop && docker compose run --rm -T --entrypoint sh applire -c 'rm -rf /data/* && tar -x -C /data' < applire-backup.tar && docker compose start
 ```
 
 ## Mitmachen

@@ -555,15 +555,36 @@ def apply_patch(profile: Profile, patch: Patch, sources: list[Source]) -> Applie
     return _Reader(profile, sources).run(patch)
 
 
+_MONTHS = (
+    "jan",
+    "feb",
+    "mär mar",
+    "apr",
+    "mai may",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "okt oct",
+    "nov",
+    "dez dec",
+)
+
+
 def clean_date(value: str) -> str:
+    """2019-03, 03/2019, 1.3.2019, März 2019 or March 2019 as 2019-03. Empty if it is none of them."""
     value = value.strip()
     if value.casefold() in ("now", "heute", "present", "today", "aktuell", "ongoing"):
         return "now"
     if match := re.fullmatch(r"(\d{4})(?:-(\d{1,2}))?(?:-\d{1,2})?", value):
         year, month = match.groups()
         return f"{year}-{int(month):02d}" if month and 1 <= int(month) <= 12 else year
-    if match := re.fullmatch(r"(\d{1,2})[./](\d{4})", value):
-        return f"{match[2]}-{int(match[1]):02d}"
+    if match := re.fullmatch(r"(?:\d{1,2}\.\s?)?(\d{1,2})[./]\s?(\d{4})", value):
+        return f"{match[2]}-{int(match[1]):02d}" if 1 <= int(match[1]) <= 12 else ""
+    if match := re.fullmatch(r"(?:\d{1,2}\.?\s)?([^\W\d]{3,9})\.?\s(\d{4})", value):
+        start = match[1].casefold()[:3]
+        month = next((n for n, names in enumerate(_MONTHS, 1) if start in names.split()), 0)
+        return f"{match[2]}-{month:02d}" if month else ""
     return ""
 
 

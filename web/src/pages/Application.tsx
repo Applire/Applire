@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { type Application, api, type Status, siteOf } from "../api";
 import { Documents } from "../application/Documents";
@@ -20,6 +20,7 @@ export function ApplicationPage({ id }: { id: string }) {
   const [tab, setTab] = useState<"talk" | "docs" | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [reply, setReply] = useState("");
+  const asked = useRef(false);
 
   const task = useTask(app?.task ?? "", (end) => {
     void reload();
@@ -42,12 +43,16 @@ export function ApplicationPage({ id }: { id: string }) {
   if (!app) return error ? <Lost error={error} reload={reload} /> : null;
 
   const shown = tab ?? (written ? "docs" : "talk");
-  const write = (only?: "cv" | "letter") =>
-    attempt(async () => {
+  const write = async (only?: "cv" | "letter") => {
+    if (asked.current) return; // the second click of a double click
+    asked.current = true;
+    await attempt(async () => {
       const { task } = await api.post<{ task: string }>(`/applications/${id}/write${only ? `?only=${only}` : ""}`);
       setData({ ...app, task });
       setTab("docs");
     });
+    asked.current = false;
+  };
 
   return (
     <div style={{ "--accent": app.style.accent } as CSSProperties}>

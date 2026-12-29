@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Link } from "wouter";
 import { api, follow, Problem, type State, type TaskView } from "../api";
 import { useWords } from "../i18n";
 
@@ -91,6 +92,7 @@ export function Lost({ error, reload }: { error: unknown; reload: () => Promise<
   const t = useWords();
   const explain = useExplain();
   const offline = error instanceof Problem && error.code === "offline";
+  const gone = error instanceof Problem && error.code === "not_found"; // asking again brings nothing back
   useEffect(() => {
     if (!offline) return;
     const timer = window.setInterval(() => void reload(), 3000);
@@ -100,9 +102,15 @@ export function Lost({ error, reload }: { error: unknown; reload: () => Promise<
     <main className="page narrow stack" role="alert">
       <p>{explain(error)}</p>
       <div>
-        <button type="button" className="button" onClick={() => void reload()}>
-          {t.app.again}
-        </button>
+        {gone ? (
+          <Link href="/" className="button">
+            {t.job.home}
+          </Link>
+        ) : (
+          <button type="button" className="button" onClick={() => void reload()}>
+            {t.app.again}
+          </button>
+        )}
       </div>
     </main>
   );
