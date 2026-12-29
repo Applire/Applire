@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **Words with a hyphen stay on one line in the CV.** At the end of a line, software read "Key-User" as "KeyUser" and could miss it. Only words too wide for their column are still broken.
+
 ## [0.50.2] – 2026-12-29
 
 - **Word of pre-releases**, if you want it: a second switch in the settings, under the one for new versions. It is off unless you turn it on.

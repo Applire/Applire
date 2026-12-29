@@ -29,6 +29,7 @@
 
 #let aside = place(top + left, dx: -column - 0.95cm + pad-x, block(width: column - 1.75 * pad-x, {
   set text(size: size(9.4))
+  widest.update(4cm)
   show heading: it => block(sticky: true, above: gap(17), below: gap(6),
     text(size: size(10.4), weight: 600, fill: accent-text, it.body))
   if d.doc == "cv" and d.photo { photo(3.3cm, radius: 3pt); v(gap(2)) }
@@ -54,6 +55,7 @@
       }
     }
   }
+  widest.update(9cm)
 }))
 
 #text(size: size(25), weight: 600, tracking: -0.2pt, d.name)

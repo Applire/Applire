@@ -35,6 +35,9 @@
   [#metadata((page: at.page, y: at.y / 1pt)) <end>]
 }
 
+/// What is wider than this may be broken at its hyphens after all, or it would run off the page.
+#let widest = state("widest", 9cm)
+
 #let base(font, body-size, leading, body) = {
   set document(title: d.title, author: d.name)
   set text(font: font, size: size(body-size), fill: ink, lang: d.lang, hyphenate: d.doc != "cv",
@@ -43,15 +46,24 @@
     linebreaks: "optimized")
   set block(spacing: 0pt)
   set strong(delta: 200)
-  // Software that searches a CV does not find a word that a hyphen cut in two.
-  if d.doc == "cv" { body } else {
+  // Software that searches a CV does not find a word that a hyphen cut in two. That includes the
+  // hyphens people write: at the end of a line, "Key-User" is read as "KeyUser".
+  if d.doc == "cv" {
+    show regex("\S*\w-(\w\S*| \w+)"): it => context {
+      if measure(it).width < widest.get() { box(it) } else { it }
+    }
+    body
+  } else {
     show regex(d.protected): set text(hyphenate: false)
     body
   }
 }
 
 /// For a narrow column: only what would not fit on a line may be broken.
-#let narrow(content) = text(hyphenate: content.contains(regex("\w{24}")), content)
+#let narrow(content) = {
+  show regex("\w{24,}"): set text(hyphenate: true)
+  content
+}
 
 /// Text that must not be broken: names, addresses, labels.
 #let whole(body) = text(hyphenate: false, body)
