@@ -6,6 +6,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **The letter opens with what the job is about.** It first settles what somebody in this job will be judged by, and proves that in its first paragraph. What else impresses comes after it.
+- **Questions use words you know.** Norms and methods from the ad are no longer asked for by name alone, but by what one does there.
+- **A title can stand in the profile in two languages**, such as "Computer System Developer" and "Fachinformatiker". Applire uses the one that fits the CV, and may ask for it instead of guessing the name of a qualification.
+- **Nobody gets better at a language on the way into the CV.** The level is at most the one in the profile, and the levels from LinkedIn are put into plain words.
+- **No search terms in brackets** at the end of a line.
+
 ## [0.50.3] – 2026-12-29
 
 - **Words with a hyphen stay on one line in the CV.** At the end of a line, software read "Key-User" as "KeyUser" and could miss it. Only words too wide for their column are still broken.

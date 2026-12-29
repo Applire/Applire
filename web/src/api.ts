@@ -56,6 +56,7 @@ export interface Station {
   id: string;
   kind: StationKind;
   title: string;
+  aliases: string[]; // the same title in other languages or words
   organisation: string;
   location: string;
   start: string;

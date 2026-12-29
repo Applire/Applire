@@ -411,6 +411,7 @@ function StationView({ station, person, change, remove }: { station: Station; pe
           <div className="row between" style={{ alignItems: "start" }}>
             <div>
               <h3>{station.title}</h3>
+              {station.aliases.length > 0 && <p className="soft small">{station.aliases.join("; ")}</p>}
               <p className="soft">{[station.organisation, station.location].filter(Boolean).join(", ")}</p>
             </div>
             <Menu label={t.app.menu} trigger={<Dots />}>
@@ -441,20 +442,20 @@ function StationView({ station, person, change, remove }: { station: Station; pe
   );
 }
 
-const STATION = ["title", "organisation", "location", "start", "end"] as const;
+const STATION = ["title", "aliases", "organisation", "location", "start", "end"] as const;
 
-function StationForm({ station, onSave, onCancel }: { station: Station; onSave: (values: Record<string, string>) => void; onCancel: () => void }) {
+function StationForm({ station, onSave, onCancel }: { station: Station; onSave: (values: Record<string, string | string[]>) => void; onCancel: () => void }) {
   const t = useWords();
   const locale = useLocale();
   const [values, setValues] = useState(() =>
-    Object.fromEntries(STATION.map((name) => [name, name === "start" || name === "end" ? shortDate(station[name], locale) : station[name]])),
+    Object.fromEntries(STATION.map((name) => [name, name === "aliases" ? station.aliases.join("; ") : name === "start" || name === "end" ? shortDate(station[name], locale) : station[name]])),
   );
   return (
     <form
       className="stack-s"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(values);
+        onSave({ ...values, aliases: values.aliases.split(";").map((x) => x.trim()).filter(Boolean) });
       }}
     >
       {STATION.map((name) => (

@@ -125,6 +125,7 @@ export const de = {
       birth_date: "Geburtsdatum",
       birth_place: "Geburtsort",
       title: "Bezeichnung",
+      aliases: "In anderer Sprache",
       organisation: "Arbeitgeber oder Einrichtung",
       location: "Ort",
       start: "Beginn",

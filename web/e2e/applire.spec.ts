@@ -373,8 +373,10 @@ test("what is removed can be taken back, and an unreadable date is not swallowed
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(page.getByRole("status")).toContainText("Dieses Datum verstehe ich nicht");
   await page.getByLabel("Beginn").fill("Mai 2019");
+  await page.getByLabel("In anderer Sprache").fill("Customer Advisor; Service Agent");
   await page.getByRole("button", { name: "Speichern" }).click();
   await expect(stations.first()).toContainText("05/2019");
+  await expect(stations.first()).toContainText("Customer Advisor; Service Agent");
 });
 
 test("a broken file among good ones is still named afterwards", async ({ page }) => {

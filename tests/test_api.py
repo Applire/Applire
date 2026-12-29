@@ -225,7 +225,10 @@ def test_profile_can_be_edited_and_deleted(client: Client) -> None:
     client.ok(
         "PATCH",
         f"{base}/record",
-        json={"id": station["id"], "values": {"title": "Beraterin", "start": "04/2019"}},
+        json={
+            "id": station["id"],
+            "values": {"title": "Beraterin", "start": "04/2019", "aliases": ["Advisor"]},
+        },
     )
     client.ok(
         "POST", f"{base}/facts", json={"station": station["id"], "text": "Dienstpläne geschrieben"}
@@ -234,6 +237,7 @@ def test_profile_can_be_edited_and_deleted(client: Client) -> None:
     client.ok("PATCH", f"{base}/contact", json={"name": "Lena Brandt-Kaya"})
     changed = client.ok("GET", base)
     top = changed["profile"]["stations"][0]
+    assert top["aliases"] == ["Advisor"]
     assert (top["title"], top["start"], changed["name"]) == (
         "Beraterin",
         "2019-04",

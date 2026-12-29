@@ -37,6 +37,7 @@ from applire.models import (
     Evidence,
     Fact,
     Job,
+    LanguageSkill,
     Letter,
     Limit,
     Line,
@@ -62,7 +63,7 @@ from applire.record import (
     resolve,
 )
 from applire.render import _line, _phone, _place, lay_out, to_pdf
-from applire.write import Brief, review, settle, skill_holds, write_cv, write_letter
+from applire.write import Brief, _level, review, settle, skill_holds, write_cv, write_letter
 
 from .conftest import CV_TEXT, Client, Script
 
@@ -256,6 +257,42 @@ async def test_the_proofreader_hears_what_the_letter_was_to_be_built_on() -> Non
     await write_letter(llm, mine, None)
     remarks = next(c.user for c in llm.calls if c.task == "proof").split("<remarks>")[1]
     assert plan in remarks and "“Verantwortung übernehmen”" in remarks
+
+
+async def test_the_proofreader_hears_what_the_letter_has_to_prove_first() -> None:
+    llm = Script()
+    core = "ein Team führen und Rückstände abbauen"
+    llm.replies["letter"] = lambda call: Script.letter(call) | {"core": core}
+    await write_letter(llm, brief(), None)
+    remarks = next(c.user for c in llm.calls if c.task == "proof").split("<remarks>")[1]
+    assert core in remarks
+
+
+@pytest.mark.parametrize(
+    ("own", "written", "language", "shown"),
+    [
+        ("Professional Working", "Verhandlungssicher im Beruf", "de", "Fließend"),
+        ("Full professional proficiency", "Sehr gut", "de", "Verhandlungssicher"),
+        ("Native or Bilingual", "Native speaker", "en", "Native"),
+        ("fluent", "Verhandlungssicher", "de", "fluent"),
+        ("B2", "C1", "de", "B2"),
+        ("B2", "Gut (B2)", "de", "Gut (B2)"),
+        ("Muttersprache", "Native", "en", "Native"),
+        ("good", "Gut", "de", "Gut"),
+        ("good", "", "de", "good"),
+    ],
+)
+def test_nobody_gets_better_at_a_language(
+    own: str, written: str, language: str, shown: str
+) -> None:
+    speaks = LanguageSkill(id="s1", name="Englisch", level=own)
+    assert _level(written, speaks, replace(brief(), language=language)) == shown
+
+
+def test_a_search_term_hung_on_in_brackets_is_noticed() -> None:
+    texts = ("Team geführt (People Leadership)", "Agent gebaut (Python, RAG)", "In Teilzeit (80 %)")
+    said = [review(paper(t, ["f1"]), brief()) for t in texts]
+    assert [any("search term" in r.text for r in x) for x in said] == [True, False, False]
 
 
 def test_a_summary_says_how_long_if_it_rests_on_years() -> None:
