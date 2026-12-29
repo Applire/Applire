@@ -20,12 +20,11 @@
 #show heading.where(level: 1): it => block(sticky: true, above: gap(17), below: gap(6),
   text(size: size(12.5), weight: 600, fill: accent-text, it.body))
 #let entry(e) = {
-  block(sticky: has(e.lines), above: gap(11.5), below: 0pt, {
+  station(e, gap(11.5), {
     grid(columns: (1fr, auto), column-gutter: 1em,
       strong(e.title), text(size: size(9.2), fill: soft, e.dates))
     if e.place != "" { v(gap(6.2)); text(fill: soft, e.place) }
-  })
-  bullets(e.lines)
+  }, bullets)
 }
 
 #let aside = place(top + left, dx: -column - 0.95cm + pad-x, block(width: column - 1.75 * pad-x, {

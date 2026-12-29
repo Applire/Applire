@@ -32,12 +32,11 @@
 )
 
 #let entry(e) = {
-  block(sticky: has(e.lines), above: gap(11.5), below: 0pt, grid(
+  station(e, gap(11.5), grid(
     columns: (dates-width, 1fr), column-gutter: gutter,
     text(size: size(9.4), fill: soft, e.dates),
     [#strong(e.title)#if e.place != "" [\ #text(fill: soft, e.place)]],
-  ))
-  pad(left: dates-width + gutter, bullets(e.lines))
+  ), lines => pad(left: dates-width + gutter, bullets(lines)))
 }
 
 #let row(id, label, body) = item(id, grid(
