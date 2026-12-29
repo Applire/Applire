@@ -11,7 +11,7 @@ from typing import Any
 import httpx2
 import pytest
 
-from applire import update
+from applire import __version__, update
 from applire.store import Store
 from applire.update import PAGES, Release, newer, offer
 
@@ -143,3 +143,9 @@ def test_the_answer_is_kept_and_the_language_stays(client: Client) -> None:
     assert client.ok("GET", "/update") == {"newer": None}
     beta = {p["id"]: p["beta"] for p in state["providers"]}
     assert not beta["mistral"] and beta["ollama"]
+
+
+@pytest.mark.parametrize("readme", ["README.md", "README.de.md"])
+def test_the_readme_installs_this_version(readme: str) -> None:
+    text = (Path(__file__).parent.parent / readme).read_text("utf-8")
+    assert f"/v{__version__}/applire-{__version__}-py3-none-any.whl" in text

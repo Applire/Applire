@@ -24,7 +24,7 @@ Applire ist noch eine Beta. Es gibt Version 0.48 und älter weiterhin auf dem Br
 
 Lade unter [Releases](https://github.com/Applire/Applire/releases) bei „Assets“ die Datei für deinen Rechner herunter.
 
-- **Mac:** Öffne die Datei und zieh Applire in den Ordner „Programme“. Das geht ab macOS 13 und mit Apple-Chip (M1 oder neuer). Mit Intel-Chip nimm Docker oder Python, wie unten beschrieben.
+- **Mac:** Öffne die Datei und zieh Applire in den Ordner „Programme“. Das geht ab macOS 13 und mit Apple-Chip (M1 oder neuer). Mit Intel-Chip mach bei [Docker oder Python](#unter-linux-auf-einem-server-oder-einem-mac-mit-intel-chip) weiter.
 - **Windows:** Öffne die Datei und folge der Installation.
 
 **Beim ersten Mal und nach jeder neuen Version zögert dein System.** Applire hat noch kein bezahltes Zertifikat von Apple oder Microsoft, deshalb kennen sie den Absender nicht. Mach nur weiter, wenn die Datei von der Seite oben stammt.
@@ -34,25 +34,29 @@ Lade unter [Releases](https://github.com/Applire/Applire/releases) bei „Assets
 
 Applire öffnet sich im Browser. Es läuft weiter, wenn du die Seite schließt, und ein erneutes Öffnen der App bringt dich zurück. Beenden kannst du es im Menü oben rechts. Deine Daten liegen nicht in der App: Wenn du sie aktualisierst oder löschst, bleiben sie, wo sie sind (`~/.local/share/applire` auf dem Mac, `%LOCALAPPDATA%\applire` unter Windows). Beende Applire auf dem Mac, bevor du es ersetzt.
 
-### Mit einem Terminal
+### Unter Linux, auf einem Server oder einem Mac mit Intel-Chip
 
-Lade dieses Repository herunter und öffne darin ein Terminal.
+**Mit Docker**, in einem neuen Ordner:
 
-**Mit Docker:**
+```bash
+curl -LO https://github.com/Applire/Applire/releases/latest/download/docker-compose.yml
+```
 
 ```bash
 APPLIRE_PASSWORD='mindestens zehn Zeichen' docker compose up -d
 ```
 
-**Ohne Docker** brauchst du [uv](https://docs.astral.sh/uv/) und [Node.js](https://nodejs.org) ab Version 22:
+**Mit Python** über [uv](https://docs.astral.sh/uv/), das auch gleich das passende Python holt:
 
 ```bash
-uv tool install .
+uv tool install https://github.com/Applire/Applire/releases/download/v0.50.2/applire-0.50.2-py3-none-any.whl
 ```
 
 ```bash
 applire
 ```
+
+Für eine neue Version führ dieselben Befehle noch einmal aus. Deine Daten bleiben. Wie du Applire aus dem Quellcode baust, steht in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Dann öffne <http://localhost:8484>. Mit „Erst mal ein Beispiel ansehen“ kannst du dich umsehen, bevor du etwas einrichtest.
 

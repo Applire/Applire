@@ -24,7 +24,7 @@ Applire is still a beta. Version 0.48 and older remain available on the branch [
 
 Download the file for your computer from the [releases](https://github.com/Applire/Applire/releases), under "Assets".
 
-- **Mac:** Open the file and drag Applire into Applications. This needs macOS 13 and an Apple chip (M1 or newer). With an Intel chip, use Docker or Python as described below.
+- **Mac:** Open the file and drag Applire into Applications. This needs macOS 13 and an Apple chip (M1 or newer). With an Intel chip, go on to [Docker or Python](#on-linux-a-server-or-a-mac-with-an-intel-chip).
 - **Windows:** Open the file and follow the installer.
 
 **The first time, and again with every new version, your system will hesitate.** Applire does not carry a paid certificate from Apple or Microsoft yet, so they do not know who made it. Only go on if the file comes from the page above.
@@ -34,25 +34,29 @@ Download the file for your computer from the [releases](https://github.com/Appli
 
 Applire opens in your browser. It keeps running when you close the page, and opening the app again takes you back. To quit, use the menu at the top right. Your data is not in the app: updating or deleting it leaves your data where it is (`~/.local/share/applire` on a Mac, `%LOCALAPPDATA%\applire` on Windows). Quit Applire before you replace it on a Mac.
 
-### With a terminal
+### On Linux, a server or a Mac with an Intel chip
 
-Download this repository and open a terminal in it.
+**With Docker**, in a new folder:
 
-**With Docker:**
+```bash
+curl -LO https://github.com/Applire/Applire/releases/latest/download/docker-compose.yml
+```
 
 ```bash
 APPLIRE_PASSWORD='at least ten characters' docker compose up -d
 ```
 
-**Without Docker** you need [uv](https://docs.astral.sh/uv/) and [Node.js](https://nodejs.org) 22 or newer:
+**With Python**, using [uv](https://docs.astral.sh/uv/), which also gets the right Python:
 
 ```bash
-uv tool install .
+uv tool install https://github.com/Applire/Applire/releases/download/v0.50.2/applire-0.50.2-py3-none-any.whl
 ```
 
 ```bash
 applire
 ```
+
+For a new version, run the same commands again. Your data stays. To build Applire from its source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Then open <http://localhost:8484>. "Look at an example first" lets you look around before you set anything up.
 
