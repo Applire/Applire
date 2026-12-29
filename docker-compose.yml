@@ -16,7 +16,7 @@ services:
       # Optional: fix the model for everyone who uses this server, instead of choosing it in the app.
       # APPLIRE_PROVIDER: mistral
       # APPLIRE_API_KEY: ${APPLIRE_API_KEY}
-      # APPLIRE_MODEL: mistral-large-latest
+      # APPLIRE_MODEL: mistral-5-flash
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

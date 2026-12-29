@@ -1,0 +1,79 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Builds the app for one kind of computer, installs it on a clean one and uses it there.
+# desktop.yml calls this for pull requests, release-app.yml for releases.
+#
+# The packages are not signed. Certificates would come in as secrets: for the Mac in
+# desktop/applire.spec, followed by notarytool for the .dmg, for Windows in desktop/windows.iss.
+name: app
+
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      name: { type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 30
+    env:
+      UV_PYTHON_PREFERENCE: only-managed # it runs on older systems than the one built on
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with: { python-version: "3.13" }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: uv sync --locked --group desktop
+      - run: npm ci && npm run build
+        working-directory: web
+      - run: uv run --no-sync python desktop/licences.py build/licences
+      - run: uv run --no-sync pyinstaller --noconfirm desktop/applire.spec
+      - run: echo "VERSION=$(uv run --no-sync python -c 'import applire; print(applire.__version__)')" >> "$GITHUB_ENV"
+
+      - name: Put it into a .dmg
+        if: runner.os == 'macOS'
+        run: |
+          codesign --verify --deep --strict dist/Applire.app
+          mkdir dist/dmg && ditto dist/Applire.app dist/dmg/Applire.app && ln -s /Applications dist/dmg/
+          # Now and then the runner still holds the disk image it has just written.
+          for _ in 1 2 3; do
+            hdiutil create -volname Applire -srcfolder dist/dmg -ov -format UDZO \
+              "dist/Applire-$VERSION-${{ inputs.name }}.dmg" && break
+            sleep 5
+          done
+      - name: It asks for the macOS that its libraries need
+        if: runner.os == 'macOS'
+        run: |
+          needed=$(find dist/Applire.app -type f \( -name '*.so' -o -name '*.dylib' -o -perm +111 \) -print0 |
+            xargs -0 -n1 vtool -show-build 2>/dev/null |
+            awk '/minos/ {print $2} /VERSION_MIN/ {old=1} old && /^ *version/ {print $2; old=0}' | sort -V | tail -1)
+          asked=$(plutil -extract LSMinimumSystemVersion raw dist/Applire.app/Contents/Info.plist)
+          echo "needed $needed, asked $asked"
+          test "$needed" = "$asked"
+
+      - name: Put it into an installer
+        if: runner.os == 'Windows'
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$iscc" ] || choco install innosetup --yes --no-progress
+          MSYS2_ARG_CONV_EXCL='*' "$iscc" /Qp "/DVersion=$VERSION" 'desktop\windows.iss'
+
+      - run: ls -l dist
+      - name: Install it and use it
+        run: uv run --no-sync python desktop/try_it.py dist/Applire-$VERSION-${{ inputs.name }}.* build/seen
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "seen-${{ inputs.name }}", path: build/seen, retention-days: 7 }
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/Applire-*-${{ inputs.name }}.*
+          archive: false # the file itself, not a zip around it
+          if-no-files-found: error

@@ -1,0 +1,34 @@
+# Copyright (C) 2026 Tobias Rosenbaum
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# One app for a release, attached as soon as it is ready. Called once per kind of computer, so that
+# none of them waits for another.
+name: release-app
+
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      name: { type: string, required: true }
+
+jobs:
+  app:
+    uses: ./.github/workflows/app.yml
+    permissions:
+      contents: read
+    with:
+      os: ${{ inputs.os }}
+      name: ${{ inputs.name }}
+
+  attach:
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { path: dist, pattern: "Applire-*-${{ inputs.name }}.*", merge-multiple: true }
+      - run: gh release upload "$TAG" dist/Applire-* --clobber --repo "$GITHUB_REPOSITORY"
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          GH_TOKEN: ${{ github.token }}
