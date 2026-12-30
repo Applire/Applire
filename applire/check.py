@@ -109,6 +109,58 @@ def whose(text: str, said: str) -> str:
     return ""
 
 
+# --- How high is a job title? ----------------------------------------------------------------------
+
+_RANK = re.compile(
+    r"\b(?:head|lead|director|chief|c[etfio]o|principal|vp|president|partner)\b"
+    r"|manager(?:in)?\b|leit(?:er|ung|end)|führer|führung|chef|vorstand|vorständ|direktor|prokurist|meister",
+    re.IGNORECASE,
+)
+_TOP = re.compile(
+    r"\b(?:(?<!in-)(?<!in )chief|c[etfio]o|managing director|(?<!vice )(?<!vice-)president)\b"
+    r"|geschäftsführ|vorstand|vorständ",
+    re.IGNORECASE,
+)
+_BELOW = re.compile(  # before the rank: "Deputy Head", but not "Leiter Interim Management"
+    r"vertret|\bvize|\bdeputy\b|\bvice[ -](?!president)|\bacting\b|\binterim|\bassist|\bsous",
+    re.IGNORECASE,
+)
+_BELOW_ANYWHERE = re.compile(
+    r"stellv|\bstv\b|kommissar|\bi\.\s?V\b|(?:leitungs|führungs)assist"
+    r"|\b(?:vertretungsweise|(?:in |zur |als )?vertretung|deputy|acting|interim\w*|assistant)\W*$",
+    re.IGNORECASE,
+)
+_ONLY_BELOW = re.compile(
+    r"\W*(?:stellv\w*|stv|kommissarisch\w*|i\.\s?V|vertretungsweise|(?:in |zur |als )?vertretung|deputy|acting"
+    r"|ad interim|interim\w*|assistant)\W*",
+    re.IGNORECASE,
+)
+
+
+def rank(title: str) -> int:
+    """0 for no rank, 1 for a deputy, an assistant or a senior, 2 for who leads, 3 for the very top.
+
+    Of several titles in one, "Kundenberaterin, stellv. Teamleitung", the highest counts. What only
+    says deputy, as in "Teamleiter (stellv.)", belongs to the title before it.
+    """
+    parts: list[str] = []
+    for part in re.split(r"[,;/|&()\n]|(?<!-) und |(?<!-) and ", title):
+        if parts and _ONLY_BELOW.fullmatch(part):
+            parts[-1] += f" {part.strip()}"
+        elif part.strip():
+            parts.append(part)
+
+    def one(part: str) -> int:
+        if lead := _RANK.search(part) or _TOP.search(part):
+            below = _BELOW.search(part)
+            if (below and below.start() < lead.start()) or _BELOW_ANYWHERE.search(part):
+                return 1
+            return 3 if _TOP.search(part) else 2
+        return int(bool(re.search(r"\bsenior", part, re.IGNORECASE)))
+
+    return max(map(one, parts), default=0)
+
+
 def disagree(a: str, b: str) -> bool:
     """Two accounts of one thing that cannot both be told without asking.
 

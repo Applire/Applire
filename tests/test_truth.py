@@ -22,6 +22,7 @@ from applire.check import (
     examine,
     mentions,
     numbers,
+    rank,
     repeated,
     unknown_terms,
 )
@@ -54,16 +55,18 @@ from applire.models import (
 )
 from applire.record import (
     Patch,
+    Said,
     apply_patch,
     career_months,
     change,
     clean_date,
     find,
+    merge,
     quote_holds,
     resolve,
 )
 from applire.render import _line, _phone, _place, lay_out, to_pdf
-from applire.write import Brief, _level, review, settle, skill_holds, write_cv, write_letter
+from applire.write import Brief, _level, _title, review, settle, skill_holds, write_cv, write_letter
 
 from .conftest import CV_TEXT, Client, Script
 
@@ -784,3 +787,103 @@ def test_two_figures_of_the_plant_become_one_fact() -> None:
     done = apply_patch(profile, Patch.model_validate({"added_facts": facts}), [source])
     assert [f.text for f in profile.stations[0].facts].count(said) == 1
     assert done.refs["a"] == done.refs["b"] and not done.dropped
+
+
+# --- Titles: another name for a job is not a higher one --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("own", "offered", "on_paper"),
+    [
+        ("Stellvertretende Stationsleitung", "Deputy Head Nurse", True),
+        ("Stellvertretende Stationsleitung", "Stationsleitung", False),
+        ("Stellvertretende Stationsleitung", "Head Nurse", False),
+        ("Sachbearbeiterin, seit 2023 stellv. Teamleitung", "Case Worker, Deputy Team Lead", True),
+        ("Sachbearbeiterin, seit 2023 stellv. Teamleitung", "Team Lead", False),
+        ("Assistentin der Geschäftsführung", "Executive Assistant", True),
+        ("Assistentin der Geschäftsführung", "Assistant to the Managing Director", True),
+        ("Assistentin der Geschäftsführung", "Geschäftsführerin", False),
+        ("Teamleiterin", "Vorständin", False),
+        ("Teamleiterin", "Team Lead", True),
+        ("Bereichsleiter Einkauf", "Director of Purchasing", True),
+        ("Geschäftsführer", "Managing Director", True),
+        ("Vice President Sales", "Vertriebsleiterin", True),
+        ("Sous Chef", "Stellvertretende Küchenchefin", True),
+        ("Sous Chef", "Head Chef", False),
+        ("Küchenleiterin", "Head of Kitchen", True),
+        ("Senior Developer", "Senior Softwareentwickler", True),
+        ("Softwareentwickler", "Senior Developer", False),
+        ("Industriemeisterin Metall", "Master Craftswoman, Metal", True),
+    ],
+)
+def test_a_deputy_stays_a_deputy(own: str, offered: str, on_paper: bool) -> None:
+    assert _title(offered, Station(id="s1", title=own)) == (offered if on_paper else own)
+
+
+@pytest.mark.parametrize(
+    ("title", "level"),
+    [
+        ("Stationsleitung (stellvertretend)", 1),
+        ("Teamleiter (stellv.)", 1),
+        ("Teamleitung, stellvertretend", 1),
+        ("Leiterin (kommissarisch)", 1),
+        ("Head of Sales (acting)", 1),
+        ("Teamleiter i.V.", 1),
+        ("Teamleiter (i. V.)", 1),
+        ("Kundenberaterin, stellv. Teamleitung", 1),
+        ("Stellvertretende Team- und Schichtleitung", 1),
+        ("Geschäftsleitungsassistentin", 1),
+        ("Interim Manager", 1),
+        ("Leiter Interim Management", 2),
+        ("Leiterin Vertretungsplanung", 2),
+        ("Teamleiterin und stellv. Bereichsleiterin", 2),
+        ("Vice President Sales", 2),
+        ("Geschäftsführer (interim)", 1),
+        ("Kundenberaterin (Vertretung)", 0),
+        ("", 0),
+    ],
+)
+def test_how_high_a_title_is(title: str, level: int) -> None:
+    assert rank(title) == level
+
+
+def ward() -> Profile:
+    title = "Stellvertretende Stationsleitung"
+    return Profile(stations=[Station(id="p1", title=title, organisation="Klinik Heidesee")])
+
+
+@pytest.mark.parametrize(
+    ("said", "alias", "stored", "asked"),
+    [
+        ("Auf Englisch steht da Head Nurse", "Head Nurse", False, True),
+        ("Die Station leite ich seit Mai", "Stationsleitung", False, True),
+        ("Ich mache da nur die Urlaubsplanung", "Head Nurse", False, False),
+        ("Auf Englisch heißt das Deputy Head Nurse", "Deputy Head Nurse", True, False),
+    ],
+)
+def test_a_higher_title_in_an_answer_is_asked_about(
+    said: str, alias: str, stored: bool, asked: bool
+) -> None:
+    profile = ward()
+    patch = Said.model_validate({"refined_stations": [{"id": "p1", "aliases": [alias]}]})
+    source = Source(id="q1", person="x", kind="answer", text=said)
+    apply_patch(profile, patch, [source])
+    apply_patch(profile, patch, [source])
+    assert (profile.stations[0].aliases == [alias]) is stored
+    assert len(profile.conflicts) == asked, "once, however often it is said"
+    if asked:
+        (question,) = profile.conflicts
+        assert "Klinik Heidesee" in question.question
+        assert _title(alias, profile.stations[0]) == profile.stations[0].title
+        assert resolve(profile, question.id, alias)
+        assert _title(alias, profile.stations[0]) == alias
+
+
+def test_one_job_under_two_titles_does_not_promote() -> None:
+    profile = ward()
+    profile.stations.append(Station(id="p2", title="Head Nurse", organisation="Klinik Heidesee"))
+    profile.next_id = 5
+    assert merge(profile, "p2", "p1", ui="en")
+    assert not profile.stations[0].aliases
+    assert [o.value for o in profile.conflicts[0].options][1] == "Head Nurse"
+    assert profile.conflicts[0].question.startswith("Which is your correct job title at")

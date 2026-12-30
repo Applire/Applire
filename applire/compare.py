@@ -313,7 +313,7 @@ class _Sorter:
     ) -> None:
         if self._settled(gone.id, kept.id):
             return
-        if fits and merge(self.profile, gone.id, kept.id, text):
+        if fits and merge(self.profile, gone.id, kept.id, text, self.ui):
             self.done.joined += 1
         elif not fits:
             self._question(gone.id, kept.id, question or self._wording(gone, kept), text)
