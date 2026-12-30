@@ -223,7 +223,7 @@ export const de = {
     fonts: { sans: "Source Sans", plex: "IBM Plex", serif: "Source Serif" },
     photo: "Mit Foto",
     language: "Sprache",
-    rewrite: "Neu schreiben",
+    rewrite: "Dokumente neu schreiben",
     enclose: "Beilegen",
     readable: "So kommt es bei Software an:",
     unreadable: {

@@ -210,7 +210,7 @@ export const en: Words = {
     fonts: { sans: "Source Sans", plex: "IBM Plex", serif: "Source Serif" },
     photo: "With photo",
     language: "Language",
-    rewrite: "Write again",
+    rewrite: "Rewrite documents",
     enclose: "Enclose",
     readable: "This is what software reads:",
     unreadable: {

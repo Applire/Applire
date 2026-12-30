@@ -152,12 +152,16 @@ class Yardstick:
 
 def _terms(text: str) -> set[str]:
     """Names of tools, norms and systems: anything with a capital inside, or all capitals."""
-    found = (t.strip(".,-/") for t in re.findall(r"\w[\w.+#/-]*[\w+#]", text))
-    return {
+    found = [t.strip(".,-/") for t in re.findall(r"\w[\w.+#/-]*[\w+#]", text)]
+    names = {
         t
         for t in found
         if re.search(r"[a-zäöüß\d][A-ZÄÖÜ]|^[A-ZÄÖÜ][A-ZÄÖÜ\d./+-]+$|[a-zA-Z][#+]+$", t)
+        or re.fullmatch(r"[a-z]{3,}\d+", t)  # auth0
     }
+    # In "SCRUM-Einführung" the name is SCRUM. Shorter ones, as in "IT-Leitung", are mostly words.
+    rest = (part for t in found if t not in names for part in t.split("-") if "-" in t)
+    return names | {part for part in rest if re.fullmatch(r"[A-ZÄÖÜ][A-ZÄÖÜ\d]{3,}", part)}
 
 
 def _contains(haystack: str, term: str) -> bool:
@@ -206,7 +210,7 @@ _SMALL = {"und", "von", "für", "in", "der", "die", "das", "and", "of", "for", "
 
 
 # The same thing in the other language, not a new claim.
-_TRANSLATED = {"KI": "AI", "AI": "KI"}
+_TRANSLATED = {"KI": "AI", "AI": "KI", "DSGVO": "GDPR", "GDPR": "DSGVO"}
 
 
 def unknown_terms(text: str, support: str) -> list[str]:
