@@ -22,6 +22,7 @@ from applire.check import (
     examine,
     mentions,
     numbers,
+    rank,
     repeated,
     unknown_terms,
 )
@@ -771,6 +772,33 @@ def test_no_line_ends_between_a_number_and_its_unit() -> None:
 )
 def test_a_deputy_stays_a_deputy(own: str, offered: str, on_paper: bool) -> None:
     assert _title(offered, Station(id="s1", title=own)) == (offered if on_paper else own)
+
+
+@pytest.mark.parametrize(
+    ("title", "level"),
+    [
+        ("Stationsleitung (stellvertretend)", 1),
+        ("Teamleiter (stellv.)", 1),
+        ("Teamleitung, stellvertretend", 1),
+        ("Leiterin (kommissarisch)", 1),
+        ("Head of Sales (acting)", 1),
+        ("Teamleiter i.V.", 1),
+        ("Teamleiter (i. V.)", 1),
+        ("Kundenberaterin, stellv. Teamleitung", 1),
+        ("Stellvertretende Team- und Schichtleitung", 1),
+        ("Geschäftsleitungsassistentin", 1),
+        ("Interim Manager", 1),
+        ("Leiter Interim Management", 2),
+        ("Leiterin Vertretungsplanung", 2),
+        ("Teamleiterin und stellv. Bereichsleiterin", 2),
+        ("Vice President Sales", 2),
+        ("Geschäftsführer (interim)", 1),
+        ("Kundenberaterin (Vertretung)", 0),
+        ("", 0),
+    ],
+)
+def test_how_high_a_title_is(title: str, level: int) -> None:
+    assert rank(title) == level
 
 
 def ward() -> Profile:

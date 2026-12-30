@@ -90,9 +90,18 @@ _TOP = re.compile(
     r"|geschäftsführ|vorstand|vorständ",
     re.IGNORECASE,
 )
-_BELOW = re.compile(
-    r"stellv|\bstv\b|vertret|\bvize|\bdeputy\b|\bvice[ -](?!president)|\bacting\b|\binterim|kommissar"
-    r"|\bassist|\bsous",
+_BELOW = re.compile(  # before the rank: "Deputy Head", but not "Leiter Interim Management"
+    r"vertret|\bvize|\bdeputy\b|\bvice[ -](?!president)|\bacting\b|\binterim|\bassist|\bsous",
+    re.IGNORECASE,
+)
+_BELOW_ANYWHERE = re.compile(
+    r"stellv|\bstv\b|kommissar|\bi\.\s?V\b|(?:leitungs|führungs)assist"
+    r"|\b(?:vertretungsweise|(?:in |zur |als )?vertretung|deputy|acting|interim\w*|assistant)\W*$",
+    re.IGNORECASE,
+)
+_ONLY_BELOW = re.compile(
+    r"\W*(?:stellv\w*|stv|kommissarisch\w*|i\.\s?V|vertretungsweise|(?:in |zur |als )?vertretung|deputy|acting"
+    r"|ad interim|interim\w*|assistant)\W*",
     re.IGNORECASE,
 )
 
@@ -100,15 +109,25 @@ _BELOW = re.compile(
 def rank(title: str) -> int:
     """0 for no rank, 1 for a deputy, an assistant or a senior, 2 for who leads, 3 for the very top.
 
-    Of several titles in one, "Kundenberaterin, stellv. Teamleitung", the highest counts.
+    Of several titles in one, "Kundenberaterin, stellv. Teamleitung", the highest counts. What only
+    says deputy, as in "Teamleiter (stellv.)", belongs to the title before it.
     """
+    parts: list[str] = []
+    for part in re.split(r"[,;/|&()\n]|(?<!-) und |(?<!-) and ", title):
+        if parts and _ONLY_BELOW.fullmatch(part):
+            parts[-1] += f" {part.strip()}"
+        elif part.strip():
+            parts.append(part)
 
     def one(part: str) -> int:
-        if _RANK.search(part) or _TOP.search(part):
-            return 1 if _BELOW.search(part) else 3 if _TOP.search(part) else 2
+        if lead := _RANK.search(part) or _TOP.search(part):
+            below = _BELOW.search(part)
+            if (below and below.start() < lead.start()) or _BELOW_ANYWHERE.search(part):
+                return 1
+            return 3 if _TOP.search(part) else 2
         return int(bool(re.search(r"\bsenior", part, re.IGNORECASE)))
 
-    return max(map(one, re.split(r"[,;/|&()\n]| und | and ", title)))
+    return max(map(one, parts), default=0)
 
 
 def disagree(a: str, b: str) -> bool:
