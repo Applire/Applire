@@ -34,7 +34,7 @@ from .models import (
     Wish,
 )
 from .prompts import LANGUAGE_NAMES, prompt
-from .record import clean_date, find, merge, shown_text
+from .record import add_titles, claims, clean_date, find, merge, promotes, shown_text
 from .render import recipient
 from .talk import known_ids
 from .write import (
@@ -102,9 +102,10 @@ async def revise(
 ) -> Revision:
     """`current` gives the record as it is at that moment. Nothing is awaited after the last call."""
     refused: list[str] = []
+    before = "\n".join(w.wish for w in earlier if not w.via)
     for last in (False, True):
         out = await _ask(llm, brief, doc, wish, earlier, refused)
-        result = attempt(doc, current(), out, brief, wish, source, careful=last)
+        result = attempt(doc, current(), out, brief, wish, source, last, before)
         refused = result.refused
         if not refused:
             break
@@ -174,18 +175,25 @@ def attempt(
     wish: Wish,
     source: Source,
     careful: bool = False,
+    before: str = "",
 ) -> Revision:
     """The changes on copies of document and record. `careful`: with refusals left, remove nothing."""
-    result = _attempt(doc, profile, out, brief, wish, source)
+    result = _attempt(doc, profile, out, brief, wish, source, before)
     if careful and result.refused:
         out = out.model_copy(update={"edits": [e for e in out.edits if e.text.strip()]})
-        result = _attempt(doc, profile, out, brief, wish, source)
+        result = _attempt(doc, profile, out, brief, wish, source, before)
         result.refused = result.refused or ["removing"]
     return result
 
 
 def _attempt(
-    doc: Doc, profile: Profile, out: RevisionOut, brief: Brief, wish: Wish, source: Source
+    doc: Doc,
+    profile: Profile,
+    out: RevisionOut,
+    brief: Brief,
+    wish: Wish,
+    source: Source,
+    before: str,
 ) -> Revision:
     result = Revision(doc.model_copy(deep=True), profile.model_copy(deep=True), out.reply)
     edits, additions = list(out.edits), list(out.additions)
@@ -194,7 +202,9 @@ def _attempt(
     if wish.via:
         edits, additions = _without_hearsay(result, edits, additions)
     else:
-        result.learned = [i for n in out.learned if (i := _take_in(result, n, source))]
+        said = f"{before}\n{source.text}"
+        learned = [_take_in(result, n, source, said, brief.ui) for n in out.learned]
+        result.learned = [i for i in learned if i]
     for change in [*edits, *additions]:
         change.facts = [i for f in change.facts for i in (result.learned if f == "told" else [f])]
     if isinstance(result.doc, CV):
@@ -242,13 +252,16 @@ def _without_hearsay(
 # --- What the wish says about the person ---------------------------------------------------------
 
 
-def _take_in(result: Revision, news: NewsOut, source: Source) -> str:
-    """Into the record, if the person really said it. Returns the id under which it is there."""
+def _take_in(result: Revision, news: NewsOut, source: Source, said: str, ui: str) -> str:
+    """Into the record, if the person really said it. Returns the id under which it is there.
+
+    `said` is this wish and those before it: "Call me team lead", and then "Yes, since May".
+    """
     profile, text = result.profile, news.text.strip()
     if not text:
         return ""
     if news.kind == "same":
-        return _unite(result, news.about, text)
+        return _unite(result, news.about, text, ui)
     thing = find(profile, news.about)
     before = " ".join(str(v) for v in thing.model_dump().values()) if thing else ""
     names = unknown_terms(f"{text} {news.level}", f"{source.text} {shown_text(profile)}")
@@ -261,7 +274,12 @@ def _take_in(result: Revision, news: NewsOut, source: Source) -> str:
             result.refused.append(f"“{text}”: say in `about` which station this is")
             return ""
         if news.kind == "title":
-            thing.aliases = list(dict.fromkeys([*thing.aliases, text]))
+            if promotes(text, thing) and not claims(said, text):
+                result.refused.append(
+                    f"“{text}” is a higher rank than the record shows, and the person did not say so"
+                )
+                return ""
+            add_titles(profile, thing, [text], ui, ask=False)
         elif value := clean_date(text):
             setattr(thing, news.kind, value)
         return thing.id
@@ -297,9 +315,9 @@ def _take_in(result: Revision, news: NewsOut, source: Source) -> str:
     return profile.certificates[-1].id
 
 
-def _unite(result: Revision, gone: str, kept: str) -> str:
+def _unite(result: Revision, gone: str, kept: str, ui: str) -> str:
     """The person says that two entries are one piece of work."""
-    if not merge(result.profile, gone, kept):
+    if not merge(result.profile, gone, kept, ui=ui):
         result.refused.append(f"{gone} and {kept} cannot be put together")
         return ""
     doc = result.doc

@@ -78,6 +78,39 @@ def unfinished(text: str) -> bool:
     return bool(UNFINISHED.search(text))
 
 
+# --- How high is a job title? ----------------------------------------------------------------------
+
+_RANK = re.compile(
+    r"\b(?:head|lead|director|chief|c[etfio]o|principal|vp|president|partner)\b"
+    r"|manager(?:in)?\b|leit(?:er|ung|end)|führer|führung|chef|vorstand|vorständ|direktor|prokurist|meister",
+    re.IGNORECASE,
+)
+_TOP = re.compile(
+    r"\b(?:(?<!in-)(?<!in )chief|c[etfio]o|managing director|(?<!vice )(?<!vice-)president)\b"
+    r"|geschäftsführ|vorstand|vorständ",
+    re.IGNORECASE,
+)
+_BELOW = re.compile(
+    r"stellv|\bstv\b|vertret|\bvize|\bdeputy\b|\bvice[ -](?!president)|\bacting\b|\binterim|kommissar"
+    r"|\bassist|\bsous",
+    re.IGNORECASE,
+)
+
+
+def rank(title: str) -> int:
+    """0 for no rank, 1 for a deputy, an assistant or a senior, 2 for who leads, 3 for the very top.
+
+    Of several titles in one, "Kundenberaterin, stellv. Teamleitung", the highest counts.
+    """
+
+    def one(part: str) -> int:
+        if _RANK.search(part) or _TOP.search(part):
+            return 1 if _BELOW.search(part) else 3 if _TOP.search(part) else 2
+        return int(bool(re.search(r"\bsenior", part, re.IGNORECASE)))
+
+    return max(map(one, re.split(r"[,;/|&()\n]| und | and ", title)))
+
+
 def disagree(a: str, b: str) -> bool:
     """Two accounts of one thing that cannot both be told without asking.
 
