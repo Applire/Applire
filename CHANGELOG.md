@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- **A skill you limited is no longer added on its own.** If you said "no line management, only professional guidance", Applire itself put "people management" among the skills when the ad asked for it. It stopped doing that, and the last check now sees your words next to the skill.
+- **Applire takes more care with a skill you limited.** If you said "no line management, only professional guidance", it could still add "people management" to your skills because the ad asked for it. It no longer does so when it has found that you meet that point only in part or not at all. If such a skill is in the CV anyway, the last check is reminded of what you said.
 
 ## [0.50.5] – 2026-12-30
 
