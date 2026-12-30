@@ -94,7 +94,7 @@ Was dein Agent über dich notiert, zählt erst, wenn du es in Applire bestätigt
 
 ## Deine Daten
 
-Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleiben sie bei dir. Applire öffnet den Link zu einer Anzeige, den du ihm gibst, und für die Farben die Website der Firma. Beide sehen deine IP-Adresse, aber nicht deine Unterlagen. Keine Statistik. Wenn du es erlaubst, fragt Applire einmal am Tag bei GitHub nach einer neueren Version; GitHub sieht dabei deine IP-Adresse. Mehr dazu in [SECURITY.md](SECURITY.md).
+Alles liegt in einer Datei auf dem Rechner, auf dem Applire läuft. Der Text deiner Unterlagen, deine Antworten und die Anzeige gehen an den Anbieter, den du gewählt hast, sonst nirgendwohin. Mit Ollama bleiben sie bei dir. Applire öffnet den Link zu einer Anzeige, den du ihm gibst, und für die Farben die Website der Firma. Beide sehen deine IP-Adresse, aber nicht deine Unterlagen. Keine Statistik. Wenn du es erlaubst, fragt Applire bei GitHub nach einer neueren Version, einmal am Tag und wenn du die Einstellungen öffnest; GitHub sieht dabei deine IP-Adresse. Mehr dazu in [SECURITY.md](SECURITY.md).
 
 PDF- und Word-Dateien sind in ihren Metadaten als KI-generiert gekennzeichnet. So verlangt es Artikel 50 der EU-KI-Verordnung von Programmen wie diesem. Auf der Seite selbst steht nichts.
 

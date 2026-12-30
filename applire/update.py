@@ -1,6 +1,7 @@
 # Copyright (C) 2026 Tobias Rosenbaum
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Is there a newer Applire? Asked once a day, only if the person allowed it.
+"""Is there a newer Applire? Asked once a day and when the settings are opened,
+only if the person allowed it.
 
 GitHub learns the address the question comes from, as with every visit to a page, and nothing else.
 """
@@ -20,7 +21,7 @@ from .store import Store
 LATEST = "https://api.github.com/repos/Applire/Applire/releases/latest"  # no pre-releases
 RECENT = "https://api.github.com/repos/Applire/Applire/releases?per_page=10"  # with them
 PAGES = "https://github.com/Applire/Applire/releases/"
-DAY = 24 * 3600
+MINUTE, HOUR, DAY = 60, 3600, 24 * 3600
 
 
 class Asset(BaseModel):
@@ -80,14 +81,17 @@ def choose(store: Store, updates: str) -> None:
 
 
 async def newer(
-    store: Store, as_app: bool, client: httpx2.AsyncClient | None = None
+    store: Store, as_app: bool, client: httpx2.AsyncClient | None = None, now: bool = False
 ) -> Update | None:
-    """Never a reason to bother anyone: if GitHub does not answer, tomorrow is another day."""
+    """Never a reason to bother anyone: if GitHub does not answer, there is a next hour.
+
+    now is for somebody who is looking at the version. They should not get yesterday's answer.
+    """
     updates = store.setting("updates")
     if updates not in ("on", "early"):
         return None
     seen = store.setting("release") or {}
-    if not 0 <= time.time() - seen.get("asked", 0) < DAY:
+    if not 0 <= time.time() - seen.get("asked", 0) < (MINUTE if now else DAY):
         seen = {"asked": time.time(), "found": seen.get("found")}
         store.set_setting("release", seen)  # first, so that two open pages ask once
         own = client or httpx2.AsyncClient(timeout=8, headers={"User-Agent": "Applire"})
@@ -103,7 +107,8 @@ async def newer(
                 seen["found"] = found.model_dump()
                 store.set_setting("release", seen)
         except (httpx2.HTTPError, ValidationError):
-            pass
+            if store.setting("updates") == updates:
+                store.set_setting("release", {**seen, "asked": time.time() - DAY + HOUR})
         finally:
             if client is None:
                 await own.aclose()
