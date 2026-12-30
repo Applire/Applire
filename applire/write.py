@@ -710,11 +710,17 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
         remarks += _in_brackets(doc, brief)
         remarks += _other_words(doc, brief)
         remarks += _how_long(doc, brief.profile)
+        remarks += _bare_skills(doc, brief)
         for word in _unsaid(doc, brief):
             row, there = _row_for(doc, word, brief.profile)
             skill = _skill_called(word, brief.profile)
             where = f" ({skill.id})" if skill else ""
             text = f"the ad asks for “{word}”, the record has it{where}, this page does not say so"
+            if _in_part(word, brief):
+                text = (
+                    f"the person meets “{word}” only in part and has said where it ends. If a line can say"
+                    " how far it goes, say it there, never as a bare skill"
+                )
             if there:
                 text = f"has “{word}” under another name; call it what the ad calls it, only once"
             remarks.append(Remark(row.id if row else doc.summary.id, text))
@@ -856,13 +862,47 @@ def _other_words(doc: CV, brief: Brief) -> list[Remark]:
     return remarks
 
 
+def _in_part(word: str, brief: Brief) -> bool:
+    """The ad asks for it, the person has less than that and has said where it ends."""
+    states = {
+        v.status
+        for r in brief.job.requirements
+        if any(word in alternatives(k) for k in r.keywords) and (v := brief.match.verdict(r.id))
+    }
+    return bool(brief.profile.limits and states & {"partly", "no"} and "yes" not in states)
+
+
+def _bare_skills(doc: CV, brief: Brief) -> list[Remark]:
+    """ "IFRS" in a row of skills, from someone who said it was one course."""
+    asked = [
+        x for r in brief.job.requirements for k in r.keywords for x in alternatives(k)
+        if _in_part(x, brief)
+    ]  # fmt: skip
+    remarks = []
+    for row in doc.skills:
+        for item in row.items:
+            said = [x.text for x in brief.profile.limits if mentions(x.text, item)]
+            if said or any(mentions(item, x) for x in asked):
+                limits = "; ".join(said or [x.text for x in brief.profile.limits])
+                remarks.append(
+                    Remark(
+                        row.id,
+                        f"“{item}” stands here without a limit. The person said: “{limits}”. If that is"
+                        " about this skill, take it out of the row, unless its name itself says how"
+                        " far it goes",
+                    )
+                )
+    return remarks
+
+
 def _name_skills(doc: CV, brief: Brief) -> None:
     """A tool the ad asks for and the person has must not be missing because a model forgot it."""
     ruled_out = bare(" ".join(x.text for x in brief.profile.limits))
     for word in _unsaid(doc, brief):
         row, there = _row_for(doc, word, brief.profile)
         skill = _skill_called(word, brief.profile)
-        if row and skill and not there and bare(word) not in ruled_out:
+        known = bare(word) not in ruled_out and not _in_part(word, brief)
+        if row and skill and not there and known:
             row.items.append(skill.name)
             row.facts.append(skill.id)
 

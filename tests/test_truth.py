@@ -738,3 +738,45 @@ def test_everyday_words_are_no_search_terms() -> None:
 def test_no_line_ends_between_a_number_and_its_unit() -> None:
     shown = _line(Line(id="l1", text="Um 60 % gesenkt, z. B. bei 3 Mio. € p. a. Einkauf"))["text"]
     assert shown == "Um 60\u00a0% gesenkt, z.\u00a0B. bei 3\u00a0Mio.\u00a0€ p.\u00a0a. Einkauf"
+
+
+# --- Skills with a limit ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("status", "limit", "named"),
+    [
+        ("partly", "Nur fachliche Anleitung, keine Personalverantwortung", False),
+        ("no", "Nur fachliche Anleitung, keine Personalverantwortung", False),
+        ("yes", "Kein Vergaberecht", True),
+        ("open", "Kein Vergaberecht", True),
+        ("partly", "", True),
+    ],
+)
+async def test_a_limited_skill_is_not_added_by_the_program(
+    status: Any, limit: str, named: bool
+) -> None:
+    known = brief()
+    known.job.requirements[0].keywords = ["Mitarbeiterführung"]
+    known.match.verdicts = [Verdict(requirement="r1", status=status, facts=["f1"])]
+    known.profile.skills.append(Skill(id="k9", name="Mitarbeiterführung"))
+    if limit:
+        known.profile.limits.append(Limit(id="x1", text=limit))
+    llm = Script()
+    row = {"label": "Tools", "items": [{"name": "Zendesk", "facts": ["f2"]}]}
+    llm.replies["cv"] = lambda call: Script.cv(call) | {"skills": [row]}
+    cv = await write_cv(llm, known)
+    assert ("Mitarbeiterführung" in cv.skills[0].items) is named
+    remarks = next(c.user for c in llm.calls if c.task == "proof").split("<remarks>")[1]
+    assert ("never as a bare skill" in remarks) is not named
+
+
+def test_the_last_reader_hears_about_a_skill_without_its_limit() -> None:
+    known = brief()
+    known.profile.skills += [Skill(id="k8", name="IFRS"), Skill(id="k9", name="Zendesk")]
+    known.profile.limits.append(Limit(id="x1", text="IFRS nur aus einem Kurs"))
+    cv = paper("Kunden beraten", ["f1"])
+    cv.skills = [SkillGroup(id="l9", label="Wissen", items=["IFRS", "Zendesk"], facts=["k8", "k9"])]
+    said = [r for r in review(cv, known) if "without a limit" in r.text]
+    assert [r.line for r in said] == ["l9"] and "nur aus einem Kurs" in said[0].text
+    assert not said[0].hard, "a program cannot tell what a limit is about"

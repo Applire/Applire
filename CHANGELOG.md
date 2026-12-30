@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **A skill you limited is no longer added on its own.** If you said "no line management, only professional guidance", Applire itself put "people management" among the skills when the ad asked for it. It stopped doing that, and the last check now sees your words next to the skill.
+
 ## [0.50.5] – 2026-12-30
 
 - **"Different opening"** is offered for the letter: one click, and it starts with something else you did.
