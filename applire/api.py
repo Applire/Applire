@@ -289,8 +289,8 @@ def create_app(
         return {"ok": True}
 
     @app.get("/api/update")
-    async def newer_version() -> dict[str, Any]:
-        found = await update.newer(store, as_app=leave is not None)
+    async def newer_version(now: bool = False) -> dict[str, Any]:
+        found = await update.newer(store, as_app=leave is not None, now=now)
         return {"newer": found.model_dump() if found else None}
 
     @app.post("/api/quit")

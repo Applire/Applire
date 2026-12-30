@@ -437,8 +437,10 @@ test("an unreachable Applire says so and comes back by itself", async ({ page })
 
 test("a newer version is offered to whoever wants to know", async ({ page }) => {
   let asked = 0;
-  await page.route("**/api/update", (route) => {
+  const looked: string[] = [];
+  await page.route("**/api/update*", (route) => {
     asked += 1;
+    looked.push(new URL(route.request().url()).search);
     return route.fulfill({ json: { newer: { version: "99.0.1", url: "https://github.com/Applire/Applire/releases/tag/v99.0.1" } } });
   });
   await page.goto("/settings");
@@ -450,10 +452,14 @@ test("a newer version is offered to whoever wants to know", async ({ page }) => 
   await expect(page.getByRole("link", { name: "Applire 99.0.1 herunterladen" })).toHaveAttribute("href", /releases\/tag\/v99/);
   const early = page.getByRole("checkbox", { name: "Auch Vorabversionen zum Ausprobieren" });
   await expect(early).not.toBeChecked();
+  expect(new Set(looked)).toEqual(new Set(["?now=true"])); // whoever looks here wants to know now
   const before = asked;
   await early.click();
   await expect(early).toBeChecked();
   await expect.poll(() => asked).toBeGreaterThan(before);
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Applire 99.0.1 herunterladen" })).toBeVisible();
+  await page.goto("/settings");
   await wants.click();
   await expect(early).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Applire 99.0.1 herunterladen" })).toHaveCount(0);

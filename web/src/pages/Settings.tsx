@@ -52,14 +52,15 @@ export function DemoButton({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** One line on the first page: may Applire look, and if so, what did it find? */
-export function NewVersion() {
+/** One line: may Applire look for new versions, and if so, what did it find? In the settings it looks right now. */
+export function NewVersion({ ask = false, now = false }: { ask?: boolean; now?: boolean }) {
   const t = useWords();
   const { state, refresh, attempt } = useShared();
-  const { data, reload } = useData<{ newer: { version: string; url: string } | null }>("/update");
+  const { data, reload } = useData<{ newer: { version: string; url: string } | null }>(now ? "/update?now=true" : "/update");
   // biome-ignore lint: a new answer is the reason to look again
   useEffect(() => void reload(), [state.updates, reload]);
   if (state.updates === "") {
+    if (!ask) return null;
     const answer = (updates: "on" | "off") => attempt(() => api.put("/settings", { updates })).then(refresh);
     return (
       <div className="row wrap small">
@@ -128,7 +129,7 @@ export function SettingsPage() {
             <input type="checkbox" checked={state.updates === "early"} onChange={(e) => updates(e.target.checked ? "early" : "on")} />
           </label>
         )}
-        {looks && <NewVersion />}
+        {looks && <NewVersion now />}
       </section>
       <footer className="row between small soft">
         <a href="https://github.com/Applire/Applire">GitHub</a>

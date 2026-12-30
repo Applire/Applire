@@ -71,6 +71,33 @@ async def test_nobody_is_asked_without_permission_and_then_once_a_day(
     monkeypatch.setattr(update.time, "time", lambda: later)
     # An answer that makes no sense changes nothing, and neither does none.
     assert await newer(store, True, answering(503)) == found
+    # It is asked again after an hour, not on every page until then.
+    assert await newer(store, True, answering(release("99.0.2"))) == found
+    monkeypatch.setattr(update.time, "time", lambda: later + update.HOUR + 1)
+    found = await newer(store, True, answering(release("99.0.2")))
+    assert found and found.version == "99.0.2"
+    store.close()
+
+
+async def test_who_opens_the_settings_does_not_get_yesterdays_answer(
+    tmp_path: Path, github: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked, answering = github
+    store = Store(tmp_path / "applire.db")
+    assert await newer(store, True, answering(release("99.0.1")), now=True) is None
+    assert not asked  # not without permission, not even then
+
+    update.choose(store, "on")
+    assert await newer(store, True, answering(release(update.__version__))) is None
+    later = update.time.time() + update.MINUTE + 1
+    monkeypatch.setattr(update.time, "time", lambda: later)
+    new = answering(release("99.0.1"))
+    assert await newer(store, True, new) is None
+    for _ in range(3):  # the page may ask more than once
+        found = await newer(store, True, new, now=True)
+        assert found and found.version == "99.0.1"
+    assert len(asked) == 2
+    assert await newer(store, True, new) == found  # and the start page knows it too
     store.close()
 
 

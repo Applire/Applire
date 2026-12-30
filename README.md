@@ -94,7 +94,7 @@ What your agent notes about you counts once you have confirmed it in Applire. Mo
 
 ## Your data
 
-Everything is in one file on the computer Applire runs on. The text of your documents, your answers and the ad go to the provider you chose, and nowhere else. With Ollama they stay with you. Applire opens the link to an ad you give it, and the website of the company for its colours; both see your IP address, not your documents. No statistics. If you allow it, Applire asks GitHub once a day whether there is a newer version; GitHub then sees your IP address. More in [SECURITY.md](SECURITY.md).
+Everything is in one file on the computer Applire runs on. The text of your documents, your answers and the ad go to the provider you chose, and nowhere else. With Ollama they stay with you. Applire opens the link to an ad you give it, and the website of the company for its colours; both see your IP address, not your documents. No statistics. If you allow it, Applire asks GitHub once a day, and when you open the settings, whether there is a newer version; GitHub then sees your IP address. More in [SECURITY.md](SECURITY.md).
 
 PDF and Word files are marked as AI-generated in their metadata. Article 50 of the EU AI Act asks this of programs like this one. Nothing shows on the page itself.
 

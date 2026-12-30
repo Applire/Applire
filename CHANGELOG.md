@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **New versions show up sooner.** Opening the settings looks for one right away. The start page now names it even if no application is open, and if GitHub does not answer, Applire asks again after an hour instead of a day.
+
 ## [0.50.4] – 2026-12-29
 
 - **The letter opens with what the job is about.** It first settles what somebody in this job will be judged by, and proves that in its first paragraph. What else impresses comes after it.

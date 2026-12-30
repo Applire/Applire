@@ -247,7 +247,7 @@ function Desk({ person }: { person: PersonCard }) {
             <Link href={`/p/${person.id}/profile`}>{t.home.clarify(open)}</Link>
           </p>
         )}
-        {active.length > 0 && <NewVersion />}
+        <NewVersion ask={active.length > 0} />
       </section>
       {active.length > 0 && <Cards cards={active} />}
       {older.length > 0 && (
