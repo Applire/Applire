@@ -204,7 +204,7 @@ export const de = {
     look: "Aussehen",
     check: "Prüfen",
     ask: "Sag, was anders sein soll",
-    ideas: { cv: ["Kürzer", "Mehr Führung", "Mehr Zahlen"], letter: ["Kürzer", "Persönlicher", "Nüchterner"] },
+    ideas: { cv: ["Kürzer", "Mehr Führung", "Mehr Zahlen"], letter: ["Anders beginnen", "Kürzer", "Persönlicher", "Nüchterner"] },
     send: "Ändern",
     undo: "Rückgängig",
     greeting: "Passt die Anrede noch?",

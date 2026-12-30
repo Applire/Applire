@@ -191,7 +191,7 @@ export const en: Words = {
     look: "Look",
     check: "Check",
     ask: "Say what should be different",
-    ideas: { cv: ["Shorter", "More leadership", "More numbers"], letter: ["Shorter", "More personal", "More sober"] },
+    ideas: { cv: ["Shorter", "More leadership", "More numbers"], letter: ["Different opening", "Shorter", "More personal", "More sober"] },
     send: "Change",
     greeting: "Does the greeting still fit?",
     undo: "Undo",
