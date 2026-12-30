@@ -567,7 +567,7 @@ def apply_patch(profile: Profile, patch: Patch, sources: list[Source], ui: str =
 
 _WHICH_TITLE = {
     "de": "Welche Bezeichnung stimmt für deine Stelle{}?",
-    "en": "Which title is right for your job{}?",
+    "en": "Which is your correct job title{}?",
 }
 
 

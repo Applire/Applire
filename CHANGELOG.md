@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- **A deputy stays a deputy.** "Stellvertretende Stationsleitung" no longer turns into "Stationsleitung" or "Head Nurse" on the CV. If you name a higher title in an answer, or join two entries with different ranks, Applire asks which one is right instead of storing it as another name.
+- **A deputy stays a deputy.** "Stellvertretende Stationsleitung" no longer turns into "Stationsleitung" or "Head Nurse" on the CV. If you name a higher title in an answer, or join an entry with one that has a higher title, Applire asks which one is right.
 
 ## [0.50.5] – 2026-12-30
 

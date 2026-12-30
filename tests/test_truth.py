@@ -812,4 +812,4 @@ def test_one_job_under_two_titles_does_not_promote() -> None:
     assert merge(profile, "p2", "p1", ui="en")
     assert not profile.stations[0].aliases
     assert [o.value for o in profile.conflicts[0].options][1] == "Head Nurse"
-    assert profile.conflicts[0].question.startswith("Which title")
+    assert profile.conflicts[0].question.startswith("Which is your correct job title at")
