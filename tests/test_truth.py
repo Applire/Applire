@@ -197,6 +197,13 @@ def test_names_are_looked_up_one_by_one_and_as_words() -> None:
     assert unknown_terms("FMEA/GAMP erstellt", record) == ["FMEA/GAMP"]
     assert unknown_terms("PM für zwei Teams", record) == ["PM"]
     assert not unknown_terms("KI-Agenten entworfen", "Designed AI agents")
+    # A known word beside it does not make a name known.
+    assert unknown_terms("SCRUM-Einführung, auth0", "Einführung einer Software") == [
+        "SCRUM",
+        "auth0",
+    ]
+    assert not unknown_terms("SCRUM-Einführung, auth0", "Introduced SCRUM and auth0")
+    assert not unknown_terms("DSGVO-konform, IT-Leitung", "GDPR-compliant")
 
 
 @pytest.mark.parametrize(
@@ -730,4 +737,4 @@ def test_everyday_words_are_no_search_terms() -> None:
 
 def test_no_line_ends_between_a_number_and_its_unit() -> None:
     shown = _line(Line(id="l1", text="Um 60 % gesenkt, z. B. bei 3 Mio. € p. a. Einkauf"))["text"]
-    assert shown == "Um 60\u00a0% gesenkt, z.\u00a0B. bei 3\u00a0Mio. € p.\u00a0a. Einkauf"
+    assert shown == "Um 60\u00a0% gesenkt, z.\u00a0B. bei 3\u00a0Mio.\u00a0€ p.\u00a0a. Einkauf"

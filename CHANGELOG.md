@@ -6,6 +6,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **"Rewrite documents"** is what the button is called now, because it always writes both, CV and letter.
+- **Names inside compounds are checked too.** "SCRUM-Einführung" or "auth0" needs evidence like any other name; a known word beside it is not enough.
+- "2 Mio. €" is no longer torn apart at the end of a line.
 - **New versions show up sooner.** Opening the settings looks for one right away. The start page now names it even if no application is open, and if GitHub does not answer, Applire asks again after an hour instead of a day.
 
 ## [0.50.4] – 2026-12-29

@@ -130,7 +130,8 @@ def period(start: str, end: str, language: str) -> str:
 # A number stays with its unit: no line ends in "83" with the next one starting in "%".
 # Nor does one end in "z." with the next one starting in "B."
 _UNIT = re.compile(
-    r"(?<=\d) (?=[%€$£]|(?:Mio|Mrd|Tsd|Millionen|Uhr|km|kg)\b)|(?<=\b[a-z]\.) (?=\w\.)"
+    r"(?<=\d) (?=[%€$£]|(?:Mio|Mrd|Tsd|Millionen|Uhr|km|kg)\b)"
+    r"|(?<=Mio\.|Mrd\.|Tsd\.) (?=[€$£])|(?<=\b[a-z]\.) (?=\w\.)"
 )
 
 
