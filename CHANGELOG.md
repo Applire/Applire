@@ -6,6 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **"Different opening"** is offered for the letter: one click, and it starts with something else you did.
 - **"Rewrite documents"** is what the button is called now, because it always writes both, CV and letter.
 - **Names inside compounds are checked too.** "SCRUM-Einführung" or "auth0" needs evidence like any other name; a known word beside it is not enough.
 - "2 Mio. €" is no longer torn apart at the end of a line.
