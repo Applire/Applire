@@ -26,6 +26,7 @@ from .check import (
     examine,
     mentions,
     numbers,
+    rank,
     repeated,
     unknown_terms,
 )
@@ -319,17 +320,9 @@ def skill_holds(name: str, facts: list[str], profile: Profile) -> bool:
     return not unknown_terms(name, shown_text(profile) + " " + quotes)
 
 
-_RANK = re.compile(
-    r"\b(?:head|lead|director|chief|c[etfio]o|senior|manager|principal|vp|president|partner)\b"
-    r"|leit(?:er|ung)|führer|führung|chef|vorstand|direktor|prokurist|meister",
-    re.IGNORECASE,
-)
-
-
 def _title(title: str, station: Station) -> str:
     """The person's own title, or a translation of it. Nobody is promoted on paper."""
-    own = " ".join([station.title, *station.aliases])
-    if not title.strip() or (_RANK.search(title) and not _RANK.search(own)):
+    if not title.strip() or rank(title) > max(map(rank, [station.title, *station.aliases])):
         return station.title
     return title.strip()
 

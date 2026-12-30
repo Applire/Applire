@@ -228,7 +228,7 @@ class Applire:
 
     def merge(self, person_id: str, gone: str, kept: str) -> None:
         with self.editing_person(person_id) as person:
-            if not record.merge(person.profile, gone, kept):
+            if not record.merge(person.profile, gone, kept, ui=self.ui):
                 raise NotFound(gone)
 
     def suggest(self, person_id: str, new: Suggestion) -> list[Suggestion]:
@@ -350,7 +350,7 @@ class Applire:
                 self.store.delete_source(person_id, source.id)
             raise
         with self.editing_person(person_id) as person:
-            done = record.apply_patch(person.profile, patch, sources)
+            done = record.apply_patch(person.profile, patch, sources, self.ui)
             person.name = person.name or person.profile.contact.name
             task.tell(added={"stations": done.stations, "facts": done.facts})
         await self._compare(llm, person_id)
@@ -587,7 +587,7 @@ class Applire:
             profile = self.person(app.person).profile
             heard = await talk.listen(llm, profile, app.job, question, source, self.ui)
             with self.editing_person(app.person) as person:
-                done = record.apply_patch(person.profile, heard, [source])
+                done = record.apply_patch(person.profile, heard, [source], self.ui)
             with self.editing(app_id) as app:
                 current = self._question(app, question.id)
                 current.state, current.heard = "answered", heard.heard

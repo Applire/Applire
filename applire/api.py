@@ -506,7 +506,7 @@ def create_app(
     @app.post("/api/people/{person_id}/conflicts")
     def settle(person_id: str, body: Resolution) -> dict[str, Any]:
         with applire.editing_person(person_id) as person:
-            if not record.resolve(person.profile, body.conflict, body.value):
+            if not record.resolve(person.profile, body.conflict, body.value, applire.ui):
                 raise NotFound(body.conflict)
         return person_view(applire.person(person_id))
 
