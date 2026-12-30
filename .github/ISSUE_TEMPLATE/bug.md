@@ -1,6 +1,7 @@
 ---
 name: Bug / Fehler
 about: Something does not work / Etwas funktioniert nicht
+labels: bug
 ---
 
 <!-- Please no real CVs in here. / Bitte keine echten Lebensläufe hier einfügen. -->

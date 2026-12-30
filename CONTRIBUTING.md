@@ -2,6 +2,8 @@
 
 Bug reports, ideas and pull requests are welcome, in German or English. By opening a pull request you agree to the [Contributor License Agreement](CLA.md). Security problems go to the address in [SECURITY.md](SECURITY.md), not into an issue.
 
+One bug or idea per issue. What the next version is about is in the [milestones](https://github.com/Applire/Applire/milestones).
+
 **Something went wrong?** `applire report` in a terminal puts what happened into a zip file: wishes, answers, documents and their earlier versions, without your name, contact details and keys. It still holds your career, so look into it and give it only to people you trust. Never attach it to an issue. Describe there what you did and what you expected.
 
 **Never put a real CV into an issue, a test or a pull request.** Invent a person instead. `bench/cases` has a few.
