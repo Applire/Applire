@@ -709,9 +709,9 @@ def review(doc: Doc, brief: Brief) -> list[Remark]:
             skill = _skill_called(word, brief.profile)
             where = f" ({skill.id})" if skill else ""
             text = f"the ad asks for “{word}”, the record has it{where}, this page does not say so"
-            if _in_part(word, brief):
+            if said := _narrowed(word, brief):
                 text = (
-                    f"the person meets “{word}” only in part and has said where it ends. If a line can say"
+                    f"the person meets “{word}” only in part and said: “{'; '.join(said)}”. If a line can say"
                     " how far it goes, say it there, never as a bare skill"
                 )
             if there:
@@ -855,34 +855,63 @@ def _other_words(doc: CV, brief: Brief) -> list[Remark]:
     return remarks
 
 
-def _in_part(word: str, brief: Brief) -> bool:
-    """The ad asks for it, the person has less than that and has said where it ends."""
-    states = {
-        v.status
+_GENERIC = re.compile(
+    r"management|erfahrung\w*|experience\w*|kenntnis\w*|knowledge|projekt\w*|projects?|arbeit\w*|bereich\w*"
+    r"|bisher|eigene\w*|keine\w*|never|without|nicht|worked|working|gemacht",
+    re.IGNORECASE,
+)
+
+
+def _stems(text: str) -> set[str]:
+    """What a text is about, roughly: the beginnings of its longer words, and norms such as 45001."""
+    words = re.findall(r"[^\W_]{5,}|\d{4,}", text.casefold())
+    return {w[:6] for w in words if not _GENERIC.fullmatch(w)}
+
+
+def _narrowed(word: str, brief: Brief) -> list[str]:
+    """What the person said against this term of the ad, if they meet the requirement only in part.
+
+    A limit counts if it names the term. It also counts if no fact shows the term in use, and the
+    limit is about the same thing as the requirement or the facts that were found for it.
+    """
+    asked = [
+        (r, v)
         for r in brief.job.requirements
         if any(word in alternatives(k) for k in r.keywords) and (v := brief.match.verdict(r.id))
-    }
-    return bool(brief.profile.limits and states & {"partly", "no"} and "yes" not in states)
+    ]
+    if any(v.status == "yes" for _, v in asked):
+        return []
+    facts = {i: fact.text for i, (fact, _) in brief.profile.facts().items()}
+    used = any(mentions(text, word) for text in facts.values())
+    about = _stems(word)
+    for r, v in asked:
+        if v.status in ("partly", "no"):
+            about |= _stems(" ".join([r.text, *(facts.get(i, "") for i in v.facts)]))
+    if not any(v.status in ("partly", "no") for _, v in asked):
+        return []
+    return [
+        x.text
+        for x in brief.profile.limits
+        if mentions(x.text, word) or (not used and about & _stems(x.text))
+    ]
 
 
 def _bare_skills(doc: CV, brief: Brief) -> list[Remark]:
     """ "IFRS" in a row of skills, from someone who said it was one course."""
-    asked = [
-        x for r in brief.job.requirements for k in r.keywords for x in alternatives(k)
-        if _in_part(x, brief)
-    ]  # fmt: skip
+    asked = {x for r in brief.job.requirements for k in r.keywords for x in alternatives(k)}
+    narrowed = {x: said for x in sorted(asked) if (said := _narrowed(x, brief))}
     remarks = []
     for row in doc.skills:
         for item in row.items:
             said = [x.text for x in brief.profile.limits if mentions(x.text, item)]
-            if said or any(mentions(item, x) for x in asked):
-                limits = "; ".join(said or [x.text for x in brief.profile.limits])
+            said += [t for x, texts in narrowed.items() if mentions(item, x) for t in texts]
+            if said:
                 remarks.append(
                     Remark(
                         row.id,
-                        f"“{item}” stands here without a limit. The person said: “{limits}”. If that is"
-                        " about this skill, take it out of the row, unless its name itself says how"
-                        " far it goes",
+                        f"“{item}” stands here without a limit. The person said:"
+                        f" “{'; '.join(dict.fromkeys(said))}”. If that is about this skill, take it out"
+                        " of the row, unless its name itself says how far it goes",
                     )
                 )
     return remarks
@@ -894,7 +923,7 @@ def _name_skills(doc: CV, brief: Brief) -> None:
     for word in _unsaid(doc, brief):
         row, there = _row_for(doc, word, brief.profile)
         skill = _skill_called(word, brief.profile)
-        known = bare(word) not in ruled_out and not _in_part(word, brief)
+        known = bare(word) not in ruled_out and not _narrowed(word, brief)
         if row and skill and not there and known:
             row.items.append(skill.name)
             row.facts.append(skill.id)

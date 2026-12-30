@@ -753,6 +753,8 @@ def test_no_line_ends_between_a_number_and_its_unit() -> None:
         ("no", "Nur fachliche Anleitung, keine Personalverantwortung", False),
         ("yes", "Kein Vergaberecht", True),
         ("open", "Kein Vergaberecht", True),
+        ("partly", "Kein Vergaberecht", True),
+        ("partly", "Mitarbeiterführung nur in Vertretung", False),
         ("partly", "", True),
     ],
 )
@@ -761,6 +763,7 @@ async def test_a_limited_skill_is_not_added_by_the_program(
 ) -> None:
     known = brief()
     known.job.requirements[0].keywords = ["Mitarbeiterführung"]
+    known.job.requirements[0].text = "Personalverantwortung für ein Team"
     known.match.verdicts = [Verdict(requirement="r1", status=status, facts=["f1"])]
     known.profile.skills.append(Skill(id="k9", name="Mitarbeiterführung"))
     if limit:
@@ -772,6 +775,25 @@ async def test_a_limited_skill_is_not_added_by_the_program(
     assert ("Mitarbeiterführung" in cv.skills[0].items) is named
     remarks = next(c.user for c in llm.calls if c.task == "proof").split("<remarks>")[1]
     assert ("never as a bare skill" in remarks) is not named
+
+
+async def test_a_limit_about_something_else_takes_nothing_away() -> None:
+    known = brief()
+    known.job.requirements[0] = Requirement(
+        id="r1", label="", text="TOGAF und ArchiMate", keywords=["TOGAF", "ArchiMate"]
+    )
+    known.match.verdicts = [Verdict(requirement="r1", status="partly", facts=["f9"])]
+    known.profile.stations[0].facts.append(Fact(id="f9", text="TOGAF im Unternehmen eingeführt"))
+    known.profile.skills.append(Skill(id="k9", name="TOGAF"))
+    known.profile.limits.append(Limit(id="x1", text="Kein Vergaberecht"))
+    llm = Script()
+    row = {"label": "Tools", "items": [{"name": "Zendesk", "facts": ["f2"]}]}
+    llm.replies["cv"] = lambda call: Script.cv(call) | {"skills": [row]}
+    cv = await write_cv(llm, known)
+    assert "TOGAF" in cv.skills[0].items
+    remarks = next(c.user for c in llm.calls if c.task == "proof").split("<remarks>")[1]
+    assert "Vergaberecht" not in remarks
+    assert not [r for r in review(cv, known) if "Vergaberecht" in r.text]
 
 
 def test_the_last_reader_hears_about_a_skill_without_its_limit() -> None:
