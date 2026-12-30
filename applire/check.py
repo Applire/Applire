@@ -78,6 +78,37 @@ def unfinished(text: str) -> bool:
     return bool(UNFINISHED.search(text))
 
 
+# --- Whose figure is it? ---------------------------------------------------------------------------
+
+_OTHERS = re.compile(
+    r"\w*(?:team|abteilung|firma|unternehmen|betrieb|standort|konzern|kolleg|vorgänger|instandhaltung)\w*"
+    r"|\b(?:\w*werk(?:s|es)?|bereich(?:s|es)?|chef(?:in)?|\w+schicht|plant|company|department|site|division"
+    r"|colleagues?|predecessor|boss|manager|maintenance)\b",
+    re.IGNORECASE,
+)
+_BY_ITSELF = re.compile(
+    r"\b(?:sank|sanken|gesunken|stieg|stiegen|gestiegen|fiel|fielen|gefallen|wuchs|gewachsen|runter|ging"
+    r"|went|fell|dropped|rose|grew|sunk|fallen|risen|grown|increased|decreased)\b",
+    re.IGNORECASE,
+)
+_SELF = re.compile(r"\b(?:ich|i)\b", re.IGNORECASE)
+
+
+def whose(text: str, said: str) -> str:
+    """The sentence a figure comes from, if it was someone else's and the text no longer says so.
+
+    "The team cut lead time from 9 to 4 days" must not become "Cut lead time from 9 to 4 days".
+    A sentence with an "I" in it is left to the model. "" if nothing got lost.
+    """
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", said):
+        if not numbers(text) & numbers(sentence) or _SELF.search(sentence):
+            continue
+        for sign in (_OTHERS, _BY_ITSELF):
+            if sign.search(sentence) and not (_OTHERS.search(text) or _BY_ITSELF.search(text)):
+                return sentence.strip()
+    return ""
+
+
 def disagree(a: str, b: str) -> bool:
     """Two accounts of one thing that cannot both be told without asking.
 

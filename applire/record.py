@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .check import numbers, unfinished, unknown_terms
+from .check import numbers, unfinished, unknown_terms, whose
 from .llm import LLM, Call
 from .models import (
     Certificate,
@@ -322,11 +322,22 @@ class _Reader:
         if not text or not evidence or _plain(out.text) in self.removed:
             self.done.dropped.append(out.text)
             return None
+        if sentence := self.whose(text, evidence):
+            text = sentence
+            twin = next((i for i, (f, _) in self.profile.facts().items() if f.text == text), "")
+            if twin:  # two figures in one sentence
+                self.done.refs[out.ref] = twin
+                return None
         fact = Fact(id=self.profile.new_id("f"), text=text, evidence=evidence)
         if out.ref:
             self.done.refs[out.ref] = fact.id
         self.done.facts += 1
         return fact
+
+    def whose(self, text: str, evidence: list[Evidence]) -> str:
+        """In an answer people tell what the team or the plant achieved. It stays theirs."""
+        said = "\n".join(dict.fromkeys(self.texts[e.source] for e in evidence))
+        return "" if self.files_only else whose(text, said)
 
     def twin(self, out: StationOut) -> Station | None:
         """The same station under another name, in case the model missed that we have it."""
@@ -399,7 +410,8 @@ class _Reader:
             if self.files_only and unfinished(fact.text) and not unfinished(out.text):
                 continue  # an old file does not finish what the person said is on hold
             if fresh <= known and numbers(fact.text) <= numbers(out.text):
-                fact.text = out.text.strip()
+                sentence = self.whose(out.text, evidence) if fresh else ""
+                fact.text = f"{fact.text}; {sentence}" if sentence else out.text.strip()
                 fact.evidence += [e for e in evidence if e not in fact.evidence]
 
     def simple(self, patch: Patch) -> None:

@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **What the team or the plant achieved stays theirs.** If you say in an answer that "the team cut lead time from 9 to 4 days", the profile says so too. Some models left out "the team", and it read like your own result.
+
 ## [0.50.5] – 2026-12-30
 
 - **"Different opening"** is offered for the letter: one click, and it starts with something else you did.
