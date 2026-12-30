@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-- **What the team or the plant achieved stays theirs.** If you say in an answer that "the team cut lead time from 9 to 4 days", the profile says so too. Some models left out "the team", and it read like your own result.
+- **A figure the team or the plant reached stays theirs.** If you say in an answer that "the team cut lead time from 9 to 4 days", the profile keeps "the team". Until now it could get lost, and the result looked like yours alone.
 
 ## [0.50.5] – 2026-12-30
 
