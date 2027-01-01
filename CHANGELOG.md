@@ -6,6 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **Applire takes more care with a skill you limited.** If you said "no line management, only professional guidance", it could still add "people management" to your skills because the ad asked for it. It no longer does so when you meet that point only in part or not at all and what you said is about it. If such a skill is in the CV anyway, the last check is reminded of what you said.
 - **A figure the team or the plant reached stays theirs.** If you say in an answer that "the team cut lead time from 9 to 4 days", the profile keeps "the team". Until now it could get lost, and the result looked like yours alone.
 - **A deputy stays a deputy.** "Stellvertretende Stationsleitung" no longer turns into "Stationsleitung" or "Head Nurse" on the CV. If you name a higher title in an answer, or join an entry with one that has a higher title, Applire asks which one is right.
 
