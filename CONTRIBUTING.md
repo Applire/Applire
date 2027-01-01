@@ -56,5 +56,5 @@ None of these talk to a real model: `tests/conftest.py` has a scripted one. If y
 - **Say less.** Testers told us the old Applire buried them in text and warnings. `web/test/words.test.ts` holds a word budget for the whole interface. If you hit it, cut something.
 - **One question at a time.** No scores, no traffic lights, no checklists for people who are already nervous.
 - **Two languages, always.** Every text exists in German and English.
-- **Versions.** Everything before 1.0.0 is a beta (`0.x.y-beta`). 1.0.0 comes when the documents hold up with outside testers, not on a date.
+- **Versions.** Everything before 1.0.0 is a beta, whatever its number says. 1.0.0 comes when the documents hold up with outside testers, not on a date.
 - **Conventional commits** (`feat:`, `fix:`, `docs:` …), and an SPDX header in every source file.
