@@ -8,6 +8,7 @@ import io
 import zipfile
 from typing import Any
 
+import docx
 import pypdfium2 as pdfium
 import pytest
 from pypdf import PdfReader, PdfWriter
@@ -81,6 +82,38 @@ def test_from_ad_to_download(client: Client, llm: Script) -> None:
     assert report["readable"] and report["own"] == 0
     assert {t["word"]: t["state"] for t in report["terms"]}["SAP IS-U"] == "lacking"
     assert not report["other_language"]
+
+
+@pytest.mark.parametrize(
+    ("language", "line"),
+    [("de", "Anlagen: Lebenslauf, Zeugnisse"), ("en", "Enclosures: CV, certificates")],
+)
+def test_a_letter_lists_enclosures_only_with_certificates(
+    client: Client, language: str, line: str
+) -> None:
+    person, app = client.with_documents()
+
+    def endings() -> list[str]:
+        base = f"/api/applications/{app}/download/letter"
+        word = docx.Document(io.BytesIO(client.get(f"{base}.docx").content))
+        texts = (
+            pdf_text(client.get(f"{base}.pdf").content),
+            "\n".join(p.text for p in word.paragraphs),
+        )
+        return [t.strip().splitlines()[-1].strip() for t in texts]
+
+    # The language of the letter is its own. Writing it again is what changes it.
+    client.ok("PATCH", f"/applications/{app}", json={"language": language})
+    client.finish(client.ok("POST", f"/applications/{app}/write")["task"])
+    assert endings() == ["Lena Brandt"] * 2
+    certificate = PdfWriter()
+    certificate.add_blank_page(595, 842)
+    content = io.BytesIO()
+    certificate.write(content)
+    files = {"file": ("Zeugnis.pdf", content.getvalue())}
+    added = client.ok("POST", f"/people/{person}/attachments", files=files)["id"]
+    client.ok("PATCH", f"/applications/{app}", json={"attachments": [added]})
+    assert endings() == [line] * 2
 
 
 def test_the_address_of_the_employer_can_be_written_by_hand(client: Client) -> None:
