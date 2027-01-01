@@ -134,6 +134,17 @@ test("from old files to a sent application @phone", async ({ page }) => {
   await expect(page.getByText("Hat Applire dir geholfen?")).toHaveCount(0);
   await page.getByRole("link", { name: "Zur Übersicht" }).click();
   await expect(page.locator(".stamp").first()).toContainText("Verschickt");
+  // Every stamp is one line on its card. "Eingeladen" once took its looks from a whole page.
+  for (const status of ["Eingeladen", "Zusage!", "Abgeschlossen"]) {
+    await page.locator("a", { has: page.locator(".stamp") }).first().click();
+    await page.getByRole("button", { name: "Menü" }).click();
+    await page.getByRole("button", { name: status, exact: true }).click();
+    await expect(page.locator(".paper .stamp")).toContainText(status);
+    await page.getByRole("link", { name: "Zur Übersicht" }).click();
+    const stamp = page.locator(".stamp").first();
+    await expect(stamp).toContainText(status);
+    expect((await stamp.boundingBox())?.height, status).toBeLessThan(70);
+  }
 });
 
 test("an ad that cannot be opened says so and takes the text instead @phone", async ({ page }) => {
