@@ -31,6 +31,22 @@ class Unreachable(Exception):
         self.code = code
 
 
+def web_address(typed: str) -> str:
+    """What someone pasted as the address of a page. Only http and https may become a link."""
+    url = typed.strip()
+    if url and "://" not in url:
+        url = f"https://{url}"
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname or "", parts.port
+    except ValueError as error:
+        raise Unreachable("bad_url") from error
+    fits = parts.scheme in ("http", "https") and "." in host and not re.search(r"\s", url)
+    if url and (not fits or len(url) > 4000):
+        raise Unreachable("bad_url")
+    return url
+
+
 async def _check_public(url: str) -> None:
     """Refuse anything that is not a public web address: no localhost, no home network."""
     parts = urlsplit(url)

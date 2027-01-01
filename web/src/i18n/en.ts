@@ -98,7 +98,7 @@ export const en: Words = {
     more: "Add more",
     sources: "Documents",
     attachments: "Certificates",
-    attachmentsLead: "PDFs to enclose with applications.",
+    attachmentsLead: "PDFs for applications.",
     add: "Add",
     photo: "Add a photo",
     newPhoto: "Another photo",
@@ -172,7 +172,8 @@ export const en: Words = {
     done: "That’s all I need.",
     delete: "Delete application",
     deleteSure: "This application will be deleted for good.",
-    openAd: "Ad on the web",
+    openAd: "Job ad",
+    linkAd: "Add link to ad",
     via: (recruiter: string) => `via ${recruiter}`,
   },
   docs: {

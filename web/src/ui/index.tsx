@@ -15,11 +15,11 @@ import { useWords } from "../i18n";
 
 // --- What the whole app knows ---------------------------------------------------------------
 
-interface Shared {
+export interface Shared {
   state: State;
   refresh: () => Promise<void>;
-  /** Show a short message, optionally with one thing to do about it. */
-  say: (text: string, action?: { label: string; run: () => void }) => void;
+  /** Show a short message, optionally with one thing to do about it and a page to look at first. */
+  say: (text: string, action?: { label: string; run: () => void }, link?: { label: string; href: string }) => void;
   /** Run something the person asked for and explain it if it fails. */
   attempt: <T>(work: () => Promise<T>) => Promise<T | undefined>;
   /** End the program itself. Only the desktop app can. */

@@ -116,6 +116,27 @@ def test_a_letter_lists_enclosures_only_with_certificates(
     assert endings() == [line] * 2
 
 
+def test_the_address_of_the_ad_can_be_added_later(client: Client) -> None:
+    _, app = client.with_application()
+    path = f"/applications/{app}"
+    assert client.ok("GET", path)["url"] == ""
+    for typed, kept in [
+        (" https://jobs.example.org/a?id=7 ", "https://jobs.example.org/a?id=7"),
+        ("www.example.org/a", "https://www.example.org/a"),
+        ("", ""),
+        ("http://example.org:8080/a", "http://example.org:8080/a"),
+    ]:
+        assert client.ok("PATCH", path, json={"url": typed})["url"] == kept
+    for typed in (
+        "javascript:alert(1)", "javascript://example.org/%0aalert(1)", "data:text/html,x", "file:///etc",
+        "ftp://example.org", "example", "zwei Wörter.de", "https://[", "https://example.org:x",
+    ):  # fmt: skip
+        answer = client.patch(f"/api{path}", json={"url": typed, "note": "x"})
+        assert (answer.status_code, answer.json()["error"]) == (409, "bad_url"), typed
+    view = client.ok("GET", path)
+    assert (view["url"], view["note"]) == ("http://example.org:8080/a", "")
+
+
 def test_the_address_of_the_employer_can_be_written_by_hand(client: Client) -> None:
     _, app = client.with_documents()
     base = f"/applications/{app}/letter"

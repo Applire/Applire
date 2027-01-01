@@ -183,6 +183,7 @@ textarea { resize: none; field-sizing: content; line-height: 1.5; }
 }
 .toast.high { bottom: 7.4rem; }
 .toast button { flex: none; color: var(--marker); border: 0; background: none; font-weight: 700; cursor: pointer; }
+.toast a { flex: none; padding-block: 0.65rem; margin-block: -0.65rem; font-weight: 650; }
 dialog { border: 0; border-radius: 4px; padding: 1.8rem; max-width: 27rem; box-shadow: var(--lift-more); }
 dialog::backdrop { background: rgb(8 14 54 / 0.6); }
 
@@ -275,6 +276,10 @@ dialog::backdrop { background: rgb(8 14 54 / 0.6); }
 
 .job-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.3rem; padding: 1.3rem var(--side) 1.8rem; }
 .job-top h1 { font-size: 1.5rem; font-weight: 750; font-stretch: 88%; line-height: 1.15; letter-spacing: -0.01em; }
+.place { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1rem; }
+.place form { flex: 0 1 30rem; margin-top: 0.4rem; }
+.place .input { min-height: 2.75rem; }
+.ad-link { padding-block: 0.65rem; margin-block: -0.35rem; font-weight: 650; } /* a finger has to hit it */
 .job-top .home { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-left: -0.5rem; }
 .job-top .home svg { width: 1.75rem; }
 .job-top nav { display: flex; align-items: center; gap: 1.6rem; }

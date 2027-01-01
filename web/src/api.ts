@@ -270,6 +270,16 @@ export function siteOf(url: string): string {
   }
 }
 
+/** The address of an ad as a link. Anything but a web page is none, wherever it came from. */
+export function adLink(url: string): string {
+  try {
+    const { protocol, href } = new URL(url.includes("://") ? url : `https://${url}`);
+    return protocol === "https:" || protocol === "http:" ? href : "";
+  } catch {
+    return "";
+  }
+}
+
 /** An error with a code that `errors` in the word list can explain. */
 export class Problem extends Error {
   constructor(
