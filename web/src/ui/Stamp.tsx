@@ -9,5 +9,5 @@ export function Stamp({ status, sent, fresh = false }: Pick<Application, "status
   const t = useWords();
   const locale = useLocale();
   const when = status === "sent" && sent ? ` ${dayMonth(sent, locale)}` : "";
-  return <span className={`stamp ${status} ${fresh ? "fresh" : ""}`}>{`${t.home.status[status]}${when}`}</span>;
+  return <span className={`stamp is-${status} ${fresh ? "fresh" : ""}`}>{`${t.home.status[status]}${when}`}</span>;
 }

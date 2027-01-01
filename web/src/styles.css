@@ -231,9 +231,9 @@ dialog::backdrop { background: rgb(8 14 54 / 0.6); }
   align-self: flex-end; margin-top: auto; padding: 0.3rem 0.75rem 0.2rem; border: 3px solid currentColor; border-radius: 5px; color: var(--blue);
   font: 800 1.06rem/1.15 var(--display); font-stretch: 80%; letter-spacing: 0.04em; text-transform: uppercase; rotate: -5deg;
 }
-.stamp.talk { color: #0b7a4b; rotate: -7deg; }
-.stamp.offer { color: #0b7a4b; rotate: -3deg; font-size: 1.3rem; }
-.stamp.closed { color: #5b6485; rotate: 3deg; }
+.stamp.is-talk { color: #0b7a4b; rotate: -7deg; }
+.stamp.is-offer { color: #0b7a4b; rotate: -3deg; font-size: 1.3rem; }
+.stamp.is-closed { color: #5b6485; rotate: 3deg; }
 .older .card { min-height: 9rem; padding-block: 1.3rem 1rem; opacity: 0.86; }
 
 /* --- Profile --- */

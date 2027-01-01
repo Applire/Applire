@@ -10,6 +10,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **A new version is shown once its file is there.** The apps for Mac and Windows are added a few minutes after a release. Until then, the notice led to a page without them. Now the app tells you only when its file is there. Docker and Python are not affected.
 - **No third page if two are enough.** With ten or more stations, the CV could run on to a third page although it fitted on two. No line is lost by this, but type and spacing can be a little tighter.
 - **One click back to the job ad.** The link is now next to the company instead of in the menu. It comes up again after a download, until you mark the application as sent. If the ad came as text or as a file, you can add the link yourself.
+- **The stamp "Invited" is a stamp again.** It was drawn far too large, with one letter below the other.
 
 ## [0.50.6] – 2027-01-01
 
