@@ -196,6 +196,14 @@ def test_nobody_is_promoted_without_saying_so(desk: Desk) -> None:
     assert desk.cv.stations[0].title == station.title
 
 
+def test_a_higher_title_nobody_said_is_not_learned(desk: Desk) -> None:
+    station = desk.cv.stations[0]
+    learned = {"learned": [news("title", "Head of Service", station.station)]}
+    desk.wish("Übersetz meine Berufsbezeichnung", learned, {})
+    assert "higher rank" in desk.asked[1]
+    assert not desk.record.stations[0].aliases
+
+
 def twice(desk: Desk) -> tuple[str, str]:
     """The same work, once in the job and once as a project under another name."""
     quote = [Evidence(source="q1", quote="Reklamationen")]

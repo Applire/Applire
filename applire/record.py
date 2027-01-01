@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from .check import numbers, unfinished, unknown_terms
+from .check import LED, numbers, rank, unfinished, unknown_terms
 from .llm import LLM, Call
 from .models import (
     Certificate,
@@ -289,8 +289,8 @@ class Applied:
 class _Reader:
     """Applies a patch to a profile, one checked piece at a time."""
 
-    def __init__(self, profile: Profile, sources: list[Source]) -> None:
-        self.profile = profile
+    def __init__(self, profile: Profile, sources: list[Source], ui: str) -> None:
+        self.profile, self.ui = profile, ui
         self.texts = {s.id: s.text for s in sources}
         self.files_only = all(s.kind == "file" for s in sources)
         self.removed = {_plain(x) for x in _removed(profile, sources)}
@@ -367,7 +367,7 @@ class _Reader:
                 more = Station(id="", **out.model_dump(exclude={"id"}))
                 more.start, more.end = clean_date(out.start), clean_date(out.end)
                 _fill(station, more)
-                station.aliases = list(dict.fromkeys([*station.aliases, *out.aliases]))
+                self.titles(station, out.aliases)
         known = {_plain(s.name): s.id for s in profile.skills}
         for out in patch.skills:
             key = _plain(out.name)
@@ -386,6 +386,14 @@ class _Reader:
         for out in patch.conflicts:
             self.conflict(out)
         return self.done
+
+    def titles(self, station: Station, names: list[str]) -> None:
+        """Another name for the same job. A higher one is asked about, if the person spoke of it."""
+        if not self.files_only:
+            said = "\n".join(self.texts.values())
+            self.done.dropped += [x for x in names if promotes(x, station) and not claims(said, x)]
+            names = [x for x in names if x not in self.done.dropped]
+        add_titles(self.profile, station, names, self.ui, ask=not self.files_only)
 
     def refine(self, refined: list[RefinedFactOut]) -> None:
         facts = self.profile.facts()
@@ -551,8 +559,51 @@ def dropped(before: str, value: str, said: str) -> list[str]:
     return [f"{n:g}" for n in lost] + unknown_terms(before, f"{value} {said}")
 
 
-def apply_patch(profile: Profile, patch: Patch, sources: list[Source]) -> Applied:
-    return _Reader(profile, sources).run(patch)
+def apply_patch(profile: Profile, patch: Patch, sources: list[Source], ui: str = "de") -> Applied:
+    return _Reader(profile, sources, ui).run(patch)
+
+
+# --- Titles ------------------------------------------------------------------------------------------
+
+_WHICH_TITLE = {
+    "de": "Welche Bezeichnung stimmt für deine Stelle{}?",
+    "en": "Which is your correct job title{}?",
+}
+
+
+def promotes(title: str, station: Station) -> bool:
+    return rank(title) > max(map(rank, [station.title, *station.aliases]))
+
+
+def claims(said: str, title: str) -> bool:
+    """Do these words speak of a rank this high? "I have led the team since May" does."""
+    leads = LED.search(said) or re.search(r"\b(?:ich leite|leite ich|i lead|i run)\b", said, re.I)
+    return quote_holds(title, said) or max(rank(said), 2 * bool(leads)) >= rank(title)
+
+
+def add_titles(
+    profile: Profile, station: Station, names: Iterable[str], ui: str, ask: bool = True
+) -> None:
+    """More names for one job. With `ask`, a higher rank becomes a question: it is not a translation."""
+    for name in dict.fromkeys(x.strip() for x in names):
+        if not name or name == station.title or name in station.aliases:
+            continue
+        if not (ask and station.title and promotes(name, station)):
+            station.aliases.append(name)
+        elif not any(
+            c.target == station.id and name in [o.value for o in c.options]
+            for c in profile.conflicts
+        ):
+            place = f" bei {station.organisation}" if ui == "de" else f" at {station.organisation}"
+            profile.conflicts.append(
+                Conflict(
+                    id=profile.new_id("w"),
+                    target=station.id,
+                    field="title",
+                    question=_WHICH_TITLE[ui].format(place if station.organisation else ""),
+                    options=[ConflictOption(value=station.title), ConflictOption(value=name)],
+                )
+            )
 
 
 _MONTHS = (
@@ -749,7 +800,7 @@ def _head(station: Station, home: Station | None) -> str:
     return ", ".join(x for x in (place, station.title, period, station.context) if x)
 
 
-def merge(profile: Profile, gone_id: str, kept_id: str, text: str = "") -> bool:
+def merge(profile: Profile, gone_id: str, kept_id: str, text: str = "", ui: str = "de") -> bool:
     """Two entries are one: what the first one knows moves to where the second is."""
     gone, kept = find(profile, gone_id), find(profile, kept_id)
     facts = profile.facts()
@@ -761,11 +812,7 @@ def merge(profile: Profile, gone_id: str, kept_id: str, text: str = "") -> bool:
         known = {_plain(f.text) for f in place}
         moved = [f for f in gone.facts if _plain(f.text) not in known]
         if isinstance(kept, Station) and kept.kind == gone.kind:
-            kept.aliases = [
-                x
-                for x in dict.fromkeys([*kept.aliases, gone.title, *gone.aliases])
-                if x and x != kept.title
-            ]
+            add_titles(profile, kept, [gone.title, *gone.aliases], ui)
             _fill(kept, gone)
         else:  # the project keeps its name and time, now as part of the job
             named = kept if isinstance(kept, Fact) else next(iter(moved), None)
@@ -811,7 +858,7 @@ def _others(conflict: Conflict) -> list[str]:
     return [o.value for o in conflict.options if o.value] if conflict.field == "same" else []
 
 
-def resolve(profile: Profile, conflict_id: str, value: str) -> bool:
+def resolve(profile: Profile, conflict_id: str, value: str, ui: str = "de") -> bool:
     conflict = next((c for c in profile.conflicts if c.id == conflict_id), None)
     if conflict is None:
         return False
@@ -819,8 +866,8 @@ def resolve(profile: Profile, conflict_id: str, value: str) -> bool:
         if find(profile, conflict.target) is None or find(profile, value) is None:
             return False
         for twin in conflict.twins:  # first, so that the name of the project is added only once
-            merge(profile, twin.gone, twin.kept, twin.text)
-        if not merge(profile, conflict.target, value, conflict.text):
+            merge(profile, twin.gone, twin.kept, twin.text, ui)
+        if not merge(profile, conflict.target, value, conflict.text, ui):
             return False
     elif conflict.field == "same":
         profile.apart += [[conflict.target, other] for other in _others(conflict)]
