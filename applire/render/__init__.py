@@ -251,9 +251,12 @@ def letter_data(letter: Letter, app: Application, profile: Profile, day: date) -
 
 
 def enclosures(language: str, attachments: int) -> list[str]:
-    if language == "de":
-        return ["Anlagen: Lebenslauf, Zeugnisse" if attachments else "Anlage: Lebenslauf"]
-    return ["Enclosures: CV, certificates" if attachments else "Enclosure: CV"]
+    """Only for certificates: that the CV comes with the letter, everybody can see."""
+    if not attachments:
+        return []
+    return [
+        "Anlagen: Lebenslauf, Zeugnisse" if language == "de" else "Enclosures: CV, certificates"
+    ]
 
 
 # --- Setting ----------------------------------------------------------------------------------------

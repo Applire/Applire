@@ -6,6 +6,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **No more "Enclosure: CV" under the letter.** The CV comes with it anyway. Only if you enclose certificates does the letter still list what comes with it.
+
 ## [0.50.6] – 2027-01-01
 
 - **Applire takes more care with a skill you limited.** If you said "no line management, only professional guidance", it could still add "people management" to your skills because the ad asked for it. It no longer does so when you meet that point only in part or not at all and what you said is about it. If such a skill is in the CV anyway, the last check is reminded of what you said.
