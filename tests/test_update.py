@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,69 @@ async def test_who_opens_the_settings_does_not_get_yesterdays_answer(
     store.close()
 
 
+async def test_a_version_shows_up_with_its_file_and_not_before(
+    tmp_path: Path, github: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked, answering = github
+    monkeypatch.setattr(update.platform, "system", lambda: "Windows")
+    start = update.time.time()
+    clock = [start]
+    monkeypatch.setattr(update.time, "time", lambda: clock[0])
+    bare = release("99.0.2") | {
+        "assets": [],
+        "published_at": datetime.fromtimestamp(start - 60, UTC).isoformat(),
+    }
+    # Somebody who already knows of an earlier version does not lose it meanwhile.
+    for known in (None, "99.0.1"):
+        clock[0] = start
+        store = Store(tmp_path / f"{known}.db")
+        store.set_setting("updates", "on")
+        if known:
+            await newer(store, True, answering(release(known)))
+            store.set_setting("release", store.setting("release") | {"asked": 0})
+        found = await newer(store, True, answering(bare))
+        assert (found and found.version) == known
+        before = len(asked)
+        clock[0] += 2 * update.MINUTE
+        await newer(store, True, answering(release("99.0.2")))
+        assert len(asked) == before  # soon, but not with every page
+        clock[0] += 4 * update.MINUTE
+        found = await newer(store, True, answering(release("99.0.2")))
+        assert found and found.url.endswith("/v99.0.2/Applire-Windows.exe")
+        clock[0] += update.HOUR
+        assert await newer(store, True, answering(503)) == found
+        assert len(asked) == before + 1  # and from here on once a day again
+        store.close()
+
+
+async def test_a_file_that_never_comes_is_not_asked_for_all_day(
+    tmp_path: Path, github: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked, answering = github
+    monkeypatch.setattr(update.platform, "system", lambda: "Windows")
+    start = update.time.time()
+    clock = [start]
+    monkeypatch.setattr(update.time, "time", lambda: clock[0])
+    published = datetime.fromtimestamp(start, UTC).isoformat()
+    bare = release("99.0.2") | {"assets": [], "published_at": published}
+    store = Store(tmp_path / "applire.db")
+    update.choose(store, "early")
+    client = answering([bare, release("99.0.1")])
+    while clock[0] < start + 7 * update.DAY:
+        found = await newer(store, True, client)
+        assert found and found.version == "99.0.1"  # the newest one that can be had
+        clock[0] += update.MINUTE
+    assert len(asked) < 20
+    store.close()
+
+    # Without an app there is no file to wait for.
+    store = Store(tmp_path / "terminal.db")
+    update.choose(store, "on")
+    found = await newer(store, False, answering(bare))
+    assert found and found.url == bare["html_url"]
+    store.close()
+
+
 async def test_pre_releases_only_for_who_wants_them_and_a_new_choice_looks_at_once(
     tmp_path: Path, github: Any
 ) -> None:
@@ -145,8 +209,10 @@ def test_the_download_fits_the_computer(
     # Whoever runs it in a container or a terminal reads how on the page of the release.
     page = offer(new, as_app=False)
     assert page and page.url == new.html_url
+    # A release is public before its files are. Who needs one waits, for everyone else it is there.
     new.assets = []
-    assert offer(new, as_app=True) == page
+    assert offer(new, as_app=True) == (None if ending in FILES else page)
+    assert offer(new, as_app=False) == page
 
 
 def test_only_newer_versions_from_our_own_page_are_offered(

@@ -11,6 +11,7 @@ from __future__ import annotations
 import platform
 import re
 import time
+from datetime import datetime
 
 import httpx2
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -32,6 +33,7 @@ class Asset(BaseModel):
 class Release(BaseModel):
     tag_name: str
     html_url: str
+    published_at: datetime | None = None
     assets: list[Asset] = []
 
 
@@ -49,28 +51,45 @@ def _number(version: str) -> tuple[int, ...]:
     return tuple(map(int, found.groups())) if found else ()
 
 
-def _file_for_this_computer(names: list[str]) -> str:
-    """The app as it is called in the release, or nothing."""
+def _wanted(as_app: bool) -> str:
+    """What the app for this computer is called in a release, or nothing if there is none."""
     system = platform.system()
-    if system == "Darwin" and platform.machine() != "arm64":
+    if not as_app or (system == "Darwin" and platform.machine() != "arm64"):
         return ""  # 0.50.0 was the last app for Macs with an Intel chip
-    wanted = {
-        "Windows": r"-Windows\.exe$",
-        "Darwin": r"-Mac-Apple-Silicon\.dmg$",
-    }.get(system)
-    return next((n for n in names if wanted and re.search(wanted, n)), "")
+    return {"Windows": r"-Windows\.exe$", "Darwin": r"-Mac-Apple-Silicon\.dmg$"}.get(system, "")
+
+
+def _file(release: Release, wanted: str) -> str:
+    return next(
+        (a.browser_download_url for a in release.assets if wanted and re.search(wanted, a.name)), ""
+    )
+
+
+def _incomplete(release: Release, as_app: bool) -> bool:
+    """A release is public some minutes before its apps are. Until then it is not for an app."""
+    wanted = _wanted(as_app)
+    return _newer(release) and bool(wanted) and not _file(release, wanted)
+
+
+def _newer(release: Release) -> bool:
+    return _number(release.tag_name) > _number(__version__)
 
 
 def offer(release: Release, as_app: bool) -> Update | None:
-    """What to show, if this release is newer than what is running."""
-    if _number(release.tag_name) <= _number(__version__):
+    """What to show, if this release is newer than what is running and can be had."""
+    if not _newer(release) or _incomplete(release, as_app):
         return None
-    files = {a.name: a.browser_download_url for a in release.assets}
-    # The files arrive some minutes after the release. Until then its page has to do.
-    url = files.get(_file_for_this_computer(list(files)) if as_app else "", release.html_url)
+    url = _file(release, _wanted(as_app)) or release.html_url
     if not url.startswith(PAGES):
         return None
     return Update(version=release.tag_name.removeprefix("v"), url=url)
+
+
+def _patience(release: Release) -> float:
+    """When to look again for a missing file: soon if the release is new, daily if it stays away."""
+    published = release.published_at
+    age = time.time() - published.timestamp() if published else HOUR
+    return min(DAY, max(5 * MINUTE, age))
 
 
 def choose(store: Store, updates: str) -> None:
@@ -91,7 +110,8 @@ async def newer(
     if updates not in ("on", "early"):
         return None
     seen = store.setting("release") or {}
-    if not 0 <= time.time() - seen.get("asked", 0) < (MINUTE if now else DAY):
+    wait = MINUTE if now else seen.get("wait", DAY)
+    if not 0 <= time.time() - seen.get("asked", 0) < wait:
         seen = {"asked": time.time(), "found": seen.get("found")}
         store.set_setting("release", seen)  # first, so that two open pages ask once
         own = client or httpx2.AsyncClient(timeout=8, headers={"User-Agent": "Applire"})
@@ -100,16 +120,19 @@ async def newer(
             answer.raise_for_status()
             if updates == "early":
                 recent = _RELEASES.validate_json(answer.content)
-                found = max(recent, key=lambda r: _number(r.tag_name), default=None)
             else:
-                found = Release.model_validate_json(answer.content)
-            if found and store.setting("updates") == updates:  # not changed in the meantime
-                seen["found"] = found.model_dump()
-                store.set_setting("release", seen)
+                recent = [Release.model_validate_json(answer.content)]
+            recent.sort(key=lambda r: _number(r.tag_name), reverse=True)
+            if recent and _incomplete(recent[0], as_app):
+                seen["wait"] = _patience(recent[0])
+            # Until its file is there, the version before it stays on offer.
+            if found := next((r for r in recent if not _incomplete(r, as_app)), None):
+                seen["found"] = found.model_dump(mode="json")
         except (httpx2.HTTPError, ValidationError):
-            if store.setting("updates") == updates:
-                store.set_setting("release", {**seen, "asked": time.time() - DAY + HOUR})
+            seen["wait"] = HOUR
         finally:
             if client is None:
                 await own.aclose()
+        if store.setting("updates") == updates:  # not changed in the meantime
+            store.set_setting("release", seen)
     return offer(Release.model_validate(seen["found"]), as_app) if seen["found"] else None
