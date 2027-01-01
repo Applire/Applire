@@ -6,6 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- **A figure the team or the plant reached stays theirs.** If you say in an answer that "the team cut lead time from 9 to 4 days", the profile keeps "the team". Until now it could get lost, and the result looked like yours alone.
 - **A deputy stays a deputy.** "Stellvertretende Stationsleitung" no longer turns into "Stationsleitung" or "Head Nurse" on the CV. If you name a higher title in an answer, or join an entry with one that has a higher title, Applire asks which one is right.
 
 ## [0.50.5] – 2026-12-30

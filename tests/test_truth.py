@@ -743,6 +743,52 @@ def test_no_line_ends_between_a_number_and_its_unit() -> None:
     assert shown == "Um 60\u00a0% gesenkt, z.\u00a0B. bei 3\u00a0Mio.\u00a0€ p.\u00a0a. Einkauf"
 
 
+# --- Whose figure is it? ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("said", "text", "kept"),
+    [
+        ("In meiner Zeit sank die Quote von 900 auf 400 ppm.", "Quote von 900 auf 400 ppm gesenkt", False),
+        ("The team cut lead time from 9 to 4 days.", "Durchlaufzeit von 9 auf 4 Tage verkürzt", False),
+        ("Das Werk hat 12 % Energie gespart.", "12 % Energie gespart", False),
+        ("Das Werk hat 12 % Energie gespart.", "Das Werk sparte 12 % Energie", True),
+        ("The team cut lead time from 9 to 4 days.", "Als Team die Durchlaufzeit von 9 auf 4 Tage verkürzt", True),
+        ("Mit meinem Team hab ich die Quote von 4 auf 1 % gesenkt.", "Quote von 4 auf 1 % gesenkt", True),
+        ("I brought scrap down from 5 to 2 percent.", "Ausschuss von 5 auf 2 % gesenkt", True),
+        ("Ich hab den Plan umgebaut, danach hatten wir 25 % weniger Überstunden.", "Plan umgebaut, danach 25 % weniger Überstunden", True),
+        ("Durchlaufzeit von 11 auf 7 Tage verkürzt", "Durchlaufzeit von 11 auf 7 Tage verkürzt", True),
+        ("Das Werk hat gespart. Ich hab 14 Leute eingearbeitet.", "14 Leute eingearbeitet", True),
+    ],
+)  # fmt: skip
+def test_a_figure_stays_with_those_who_reached_it(said: str, text: str, kept: bool) -> None:
+    profile = person()
+    source = Source(id="q9", person="x", kind="answer", text=said)
+    quote = [{"source": "q9", "quote": said}]
+    patch = {"added_facts": [{"station": "s1", "text": text, "evidence": quote}]}
+    apply_patch(profile, Patch.model_validate(patch), [source])
+    assert profile.stations[0].facts[-1].text == (text if kept else said)
+
+    refined = person()
+    before = refined.stations[0].facts[1].text = "Abläufe betreut"
+    patch = {"refined_facts": [{"id": "f2", "text": text, "evidence": quote}]}
+    apply_patch(refined, Patch.model_validate(patch), [source])
+    assert refined.stations[0].facts[1].text == (text if kept else f"{before}; {said}")
+
+
+def test_two_figures_of_the_plant_become_one_fact() -> None:
+    said = "The plant won back 2 customers and saved 300k in transport."
+    source = Source(id="q9", person="x", kind="answer", text=said)
+    facts = [
+        {"ref": ref, "station": "s1", "text": text, "evidence": [{"source": "q9", "quote": said}]}
+        for ref, text in (("a", "Won back 2 customers"), ("b", "Saved 300k in transport"))
+    ]
+    profile = person()
+    done = apply_patch(profile, Patch.model_validate({"added_facts": facts}), [source])
+    assert [f.text for f in profile.stations[0].facts].count(said) == 1
+    assert done.refs["a"] == done.refs["b"] and not done.dropped
+
+
 # --- Titles: another name for a job is not a higher one --------------------------------------------
 
 
