@@ -57,7 +57,7 @@ Nach ein paar Sekunden findest du Applire unter <http://localhost:8484>. `docker
 **Mit Python** über [uv](https://docs.astral.sh/uv/), das auch gleich das passende Python holt:
 
 ```bash
-uv tool install https://github.com/Applire/Applire/releases/download/v0.50.6/applire-0.50.6-py3-none-any.whl
+uv tool install https://github.com/Applire/Applire/releases/download/v0.50.7/applire-0.50.7-py3-none-any.whl
 ```
 
 ```bash
