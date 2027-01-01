@@ -185,7 +185,8 @@ export const de = {
     done: "Mehr brauche ich nicht.",
     delete: "Bewerbung löschen",
     deleteSure: "Diese Bewerbung wird endgültig gelöscht.",
-    openAd: "Anzeige im Netz",
+    openAd: "Zur Anzeige",
+    linkAd: "Link zur Anzeige ergänzen",
     via: (recruiter: string) => `über ${recruiter}`,
   },
   docs: {

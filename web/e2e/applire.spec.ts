@@ -160,6 +160,56 @@ test("an ad that cannot be opened says so and takes the text instead @phone", as
   await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
 });
 
+test("one click leads from an application back to the ad @phone", async ({ page, context }) => {
+  await context.route("https://jobs.example.org/**", (route) => route.fulfill({ contentType: "text/html", body: "<h1>Stelle 7</h1>" }));
+  await freshProfile(page);
+  await page.getByRole("link", { name: "Weiter zur Stelle" }).click();
+  await page.getByRole("textbox").fill(AD); // as text, so nobody knows the page yet
+  await page.getByRole("button", { name: "Anzeige lesen" }).click();
+  await expect(page.getByRole("heading", { name: "Hast du schon mit SAP IS-U gearbeitet?" })).toBeVisible();
+
+  const link = page.getByRole("link", { name: "Zur Anzeige" });
+  const field = page.getByLabel("Link zur Anzeige ergänzen");
+  const add = async (address: string) => {
+    await page.getByRole("button", { name: "Link zur Anzeige ergänzen" }).click();
+    await field.fill(address);
+    await field.press("Enter");
+  };
+  await add("javascript://jobs.example.org/%0aalert(1)");
+  await expect(page.getByRole("status")).toContainText("Diese Adresse kann ich nicht öffnen.");
+  await expect(field).toHaveValue(/^javascript/); // it can be put right
+  await noSideScroll(page);
+  await field.press("Escape");
+  await add("jobs.example.org/falsch");
+  await expect(link).toBeVisible();
+  await page.getByRole("button", { name: "Rückgängig" }).click();
+  await add("jobs.example.org/stelle?id=7");
+  await expect(link).toHaveAttribute("href", "https://jobs.example.org/stelle?id=7");
+  await page.reload();
+  const opens = async (from: typeof link) => {
+    const tab = page.waitForEvent("popup");
+    await from.click();
+    await expect((await tab).getByRole("heading", { name: "Stelle 7" })).toBeVisible();
+    await (await tab).close();
+  };
+  await opens(link);
+  await page.getByRole("button", { name: "Menü" }).click();
+  await expect(link).toHaveCount(1); // not there a second time
+  await page.keyboard.press("Escape");
+
+  // And again when it is needed: the documents are there, now they have to be handed in.
+  await page.getByRole("button", { name: "Reicht, jetzt schreiben" }).click();
+  await expect(page.locator(".working")).toHaveCount(0);
+  await page.getByRole("button", { name: "Herunterladen" }).click();
+  await page.getByRole("link", { name: "Lebenslauf, PDF" }).click();
+  const toast = page.locator(".toast");
+  await expect(toast).toContainText("Schon verschickt?");
+  await noSideScroll(page);
+  await opens(toast.getByRole("link", { name: "Zur Anzeige" }));
+  await toast.getByRole("button", { name: "Ja, verschickt" }).click();
+  await expect(page.locator(".paper .stamp")).toContainText("Verschickt");
+});
+
 test("a wish, a new look and a step back", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("link", { name: /Teamleitung Kundenservice/ }).first().click();

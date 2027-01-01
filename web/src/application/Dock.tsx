@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Tobias Rosenbaum
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from "react";
-import { type Application, api, type DocName } from "../api";
+import { adLink, type Application, api, type DocName } from "../api";
 import { useWords } from "../i18n";
 import { copy, Menu, useShared } from "../ui";
 import { Cross, Down, Send, Undo } from "../ui/icons";
@@ -98,7 +98,8 @@ function Download({ app, disabled, act }: { app: Application; disabled: boolean;
   const base = `/api/applications/${app.id}/download`;
   const sent = () => act(() => api.patch(`/applications/${app.id}`, { status: "sent" }));
   const offer = () => {
-    if (app.status === "draft") say(t.docs.sentYet, { label: t.docs.sent, run: () => void sent() });
+    const ad = adLink(app.url);
+    if (app.status === "draft") say(t.docs.sentYet, { label: t.docs.sent, run: () => void sent() }, ad ? { label: t.job.openAd, href: ad } : undefined);
   };
   if (disabled) {
     return (

@@ -3,6 +3,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { type Application, api, type Status, siteOf } from "../api";
+import { AdLink } from "../application/AdLink";
 import { Documents } from "../application/Documents";
 import { Talk } from "../application/Talk";
 import { useWords } from "../i18n";
@@ -62,7 +63,10 @@ export function ApplicationPage({ id }: { id: string }) {
         </Link>
         <div className="grow" style={{ flexBasis: "18rem" }}>
           <h1>{app.job.title || task?.live.title || (app.task ? t.home.reading : t.home.unread)}</h1>
-          <p className="soft">{[app.job.client ? t.job.via(app.job.company) : app.job.company || task?.live.company || siteOf(app.url), app.job.location].filter(Boolean).join(", ")}</p>
+          <div className="place">
+            <p className="soft">{[app.job.client ? t.job.via(app.job.company) : app.job.company || task?.live.company || siteOf(app.url), app.job.location].filter(Boolean).join(", ")}</p>
+            <AdLink app={app} setApp={setData} />
+          </div>
         </div>
         <nav>
           <div className="row" role="tablist" style={{ gap: "1.6rem" }}>
@@ -81,11 +85,6 @@ export function ApplicationPage({ id }: { id: string }) {
                 </button>
               ))}
             {written && <hr />}
-            {app.url && (
-              <a href={app.url.includes("://") ? app.url : `https://${app.url}`} target="_blank" rel="noreferrer">
-                {t.job.openAd}
-              </a>
-            )}
             <button type="button" className="danger" onClick={() => setDeleting(true)}>
               {t.job.delete}
             </button>

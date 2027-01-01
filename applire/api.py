@@ -39,6 +39,7 @@ from .models import (
 from .service import Applire, DocName, NotFound, Refused
 from .store import Store
 from .tasks import Task
+from .web import Unreachable, web_address
 from .write import lines_of
 
 STATIC = Path(__file__).parent / "static"
@@ -141,6 +142,7 @@ class ApplicationChange(BaseModel):
     language: Literal["de", "en"] | None = None
     attachments: list[str] | None = None
     company_address: str | None = None
+    url: str | None = None
     style: dict[str, Any] | None = None
 
 
@@ -217,7 +219,8 @@ def create_app(
         return JSONResponse({"error": "not_found"}, 404)
 
     @app.exception_handler(Refused)
-    async def _(_r: Request, error: Refused) -> Response:
+    @app.exception_handler(Unreachable)
+    async def _(_r: Request, error: Refused | Unreachable) -> Response:
         return JSONResponse({"error": error.code}, 409)
 
     @app.exception_handler(LLMError)
@@ -564,6 +567,7 @@ def create_app(
 
     @app.patch("/api/applications/{app_id}")
     def change_application(app_id: str, body: ApplicationChange) -> dict[str, Any]:
+        url = None if body.url is None else web_address(body.url)
         if body.style is not None:
             applire.set_style(app_id, body.style)
         if body.status is not None:
@@ -577,6 +581,8 @@ def create_app(
                 found.attachments = body.attachments
             if body.company_address is not None:
                 found.job.company_address = body.company_address
+            if url is not None:
+                found.url = url
         return app_view(app_id)
 
     @app.delete("/api/applications/{app_id}")

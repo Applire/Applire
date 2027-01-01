@@ -11,10 +11,10 @@ import { Login } from "./pages/Login";
 import { Face, People } from "./pages/People";
 import { ProfilePage } from "./pages/Profile";
 import { SettingsPage, Setup } from "./pages/Settings";
-import { Menu, SharedContext, useExplain, useShared } from "./ui";
+import { Menu, type Shared, SharedContext, useExplain, useShared } from "./ui";
 import { Dots, Logo } from "./ui/icons";
 
-type Toast = { text: string; action?: { label: string; run: () => void } } | null;
+type Toast = { text: string; action?: { label: string; run: () => void }; link?: { label: string; href: string } } | null;
 
 export function App() {
   const [state, setState] = useState<State | null>(null);
@@ -72,11 +72,24 @@ function Inside({ state, refresh, onQuit }: { state: State; refresh: () => Promi
   const timer = useRef(0);
   const explain = useExplain();
 
-  const say = useCallback((text: string, action?: { label: string; run: () => void }) => {
+  const fade = useCallback(() => {
     window.clearTimeout(timer.current);
-    setToast({ text, action });
     timer.current = window.setTimeout(() => setToast(null), 7000);
   }, []);
+  const say = useCallback<Shared["say"]>((text, action, link) => {
+    setToast({ text, action, link });
+    fade();
+  }, [fade]);
+  /** Somebody follows the link to another tab. The question is still there when they come back. */
+  const hold = () => {
+    window.clearTimeout(timer.current);
+    const events = ["focus", "pointerdown"];
+    const back = () => {
+      for (const name of events) window.removeEventListener(name, back);
+      fade();
+    };
+    for (const name of events) window.addEventListener(name, back);
+  };
   const attempt = useCallback(
     async <T,>(work: () => Promise<T>) => {
       try {
@@ -99,6 +112,11 @@ function Inside({ state, refresh, onQuit }: { state: State; refresh: () => Promi
       {toast && (
         <div className={`toast deep-ink ${document.querySelector(".dock") ? "high" : ""}`} role="status">
           <span>{toast.text}</span>
+          {toast.link && (
+            <a href={toast.link.href} target="_blank" rel="noreferrer" onClick={hold}>
+              {toast.link.label}
+            </a>
+          )}
           {toast.action && (
             <button
               type="button"
