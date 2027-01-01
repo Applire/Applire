@@ -65,7 +65,7 @@ from applire.record import (
     quote_holds,
     resolve,
 )
-from applire.render import _line, _phone, _place, lay_out, to_pdf
+from applire.render import _line, _phone, _place, lay_out, to_pdf, trim
 from applire.write import Brief, _level, _title, review, settle, skill_holds, write_cv, write_letter
 
 from .conftest import CV_TEXT, Client, Script
@@ -667,6 +667,31 @@ def test_a_station_stays_on_one_page(template: Any, sizes: tuple[int, ...]) -> N
             assert len(set(pages)) == 1, pages
         else:  # too long for that: at least two lines on either side
             assert min(pages.count(p) for p in set(pages)) >= 2
+
+
+@pytest.mark.parametrize("template", ["klar", "kante", "satz", "seite"])
+def test_many_stations_take_a_third_page_only_for_what_does_not_fit_on_two(template: Any) -> None:
+    known = person()
+    known.stations = [
+        Station(id=f"s{i}", title="Beraterin", organisation=f"Firma {i}", start=f"{2024 - i}-01")
+        for i in range(11)
+    ]
+    text = "Reklamationen am Telefon und per Mail bearbeitet, dazu neue Leute eingearbeitet, "
+    text += "Dienste geplant und jede Woche einen Bericht für die Leitung geschrieben"
+    app = Application(id="a", person="x", style=Style(template=template))
+    for count, pages in ((26, 2), (46, 2), (64, 3)):  # 46 were set on three
+        cv = paper("", [])
+        cv.stations = [CVStation(station=s.id) for s in known.stations]
+        for n in range(count):  # most of them for the latest jobs
+            lines = cv.stations[11 * n * n // count**2].lines
+            lines.append(Line(id=f"l{n}", text=text, weight=2))
+        made = lay_out(cv, app, known)
+        assert len(made.pages) == pages
+        assert {f"l{n}" for n in range(count)} <= {b.id for b in made.boxes}  # none is left out
+        if pages == 2:
+            assert trim(cv.model_copy(deep=True), app, known, None) == cv
+        else:  # what the person added stays, and nothing is squeezed for it
+            assert made.data["scale"] >= 0.96
 
 
 @pytest.mark.parametrize("template", ["klar", "kante", "satz", "seite"])
