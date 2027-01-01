@@ -342,9 +342,10 @@ TIGHTER = [(1.0, 0.88), (0.98, 0.8), (0.96, 0.74), (0.94, 0.68), (0.92, 0.62), (
 LOOSER = [1.3, 1.22, 1.14, 1.07]
 SMALL_GAP, BIG_GAP = 0.08, 0.25  # of a page
 BOTTOM = 0.057  # the margin, about the same in all templates
+CV_PAGES = 2  # what trim makes room for, unless the person asks for something else
 
 
-def _fit(press: _Press, most_pages: int) -> None:
+def _fit(press: _Press, most_pages: int) -> int:
     """Settle on sizes that end a page where a page should end, which is never within a station.
 
     A station that would leave a big hole or cost a page is the exception: it may be split.
@@ -355,7 +356,7 @@ def _fit(press: _Press, most_pages: int) -> None:
         entries[id]["split"] = True
     least, _ = _sizes(press, most_pages)
     if least == 1:
-        return
+        return least
     for id in long:
         entries[id]["split"] = False
     while True:
@@ -369,7 +370,8 @@ def _fit(press: _Press, most_pages: int) -> None:
     if pages > least:
         for id in long:
             entries[id]["split"] = True
-        _sizes(press, most_pages)
+        pages, _ = _sizes(press, most_pages)
+    return pages
 
 
 def _sizes(press: _Press, most_pages: int) -> tuple[int, float]:
@@ -458,19 +460,24 @@ def lay_out(
     style = app.style
     if isinstance(doc, CV):
         data = cv_data(doc, profile)
-        most = doc.pages or (3 if len(profile.stations) > 9 else 2)
+        most = doc.pages or CV_PAGES
+        roomy = 3 if not doc.pages and len(profile.stations) > 9 else most
         shown = photo if style.photo else None
     else:
         data, most, shown = letter_data(doc, app, profile, day or date.today()), 1, None
+        roomy = most
     data = _prepare(data, profile, doc.language, style, shown)
     data["protected"] = _protected(profile, app.job.company)
-    seed = json.dumps(data, sort_keys=True) + style.template + str(most)
+    seed = json.dumps(data, sort_keys=True) + f"{style.template} {most} {roomy}"
     key = sha256(seed.encode() + (shown or b"")).hexdigest()[:20]
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _CACHE[key]
     with _Press(data, style.template, shown) as press:
-        _fit(press, most)
+        # Many stations may take a third page, but only for what does not fit on two. Two pages
+        # that come about by themselves stay as they are, and are not set any smaller.
+        if _fit(press, roomy) > most and roomy > most and _fit(press, most) > most:
+            _fit(press, roomy)
         paper = Paper(press.pages(), press.boxes(), dict(press.data), style.template, shown, key)
     _CACHE[key] = paper
     if len(_CACHE) > 60:
@@ -489,7 +496,9 @@ def to_pdf(paper: Paper) -> bytes:
         return press.pdf()
 
 
-def trim(cv: CV, app: Application, profile: Profile, photo: bytes | None, most: int = 2) -> CV:
+def trim(
+    cv: CV, app: Application, profile: Profile, photo: bytes | None, most: int = CV_PAGES
+) -> CV:
     """If it cannot fit even when set tightly, let go of what matters least, oldest first."""
     style = app.style
     for _ in range(40):
