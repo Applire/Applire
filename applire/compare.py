@@ -313,7 +313,7 @@ class _Sorter:
     ) -> None:
         if self._settled(gone.id, kept.id):
             return
-        if fits and merge(self.profile, gone.id, kept.id, text, self.ui):
+        if fits and merge(self.profile, gone.id, kept.id, text, self.ui, by_person=False):
             self.done.joined += 1
         elif not fits:
             self._question(gone.id, kept.id, question or self._wording(gone, kept), text)
@@ -352,6 +352,7 @@ class _Sorter:
             return
         thing = find(self.profile, out.target)
         known = any((c.target, c.field) == (out.target, out.field) for c in self.profile.conflicts)
+        known = known or (out.field == "title" and out.target in self.profile.titled)
         if thing is None or known or out.field not in type(thing).model_fields:
             return
         dated = out.field in ("start", "end", "date")

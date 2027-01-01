@@ -141,6 +141,8 @@ class Profile(BaseModel):
     removed: list[Removed] = []
     merged: dict[str, str] = {}  # facts that became part of another one; documents still cite them
     apart: list[list[str]] = []  # pairs the person said are two things; never asked again
+    # Stations whose title the person settled, with what they turned down. Old files cannot reopen it.
+    titled: dict[str, list[str]] = {}
     next_id: int = 1
 
     def new_id(self, prefix: str) -> str:

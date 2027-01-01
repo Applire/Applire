@@ -243,12 +243,148 @@ def test_a_later_file_makes_dates_more_precise_but_does_not_change_them() -> Non
         "start": "04/2016",
         "end": "2021-01",
         "location": "Norddeich",
-        "aliases": ["Sous Chef"],
+        "aliases": ["Head of Kitchen"],
     }
     apply_patch(profile, Patch.model_validate({"refined_stations": [more]}), FILES)
     job = profile.stations[0]
     assert (job.start, job.end, job.location) == ("2016-04", "2020", "Norddeich")
-    assert job.aliases == ["Sous Chef"]
+    assert job.aliases == ["Head of Kitchen"]
+
+
+# --- Two titles for one job -------------------------------------------------------------------------
+
+DEPUTY, LEADS = "Stellvertretende Stationsleitung", "Head Nurse"
+
+
+def ward(title: str, *aliases: str, known: str = "") -> dict[str, Any]:
+    """What a model returns for one job, as new or as more about one in the record."""
+    if known:
+        return {"refined_stations": [{"id": known, "aliases": [title, *aliases]}]}
+    return {"new_stations": [{
+        "ref": "a", "kind": "work", "title": title, "aliases": list(aliases),
+        "organisation": "Klinik Heidesee", "start": "2019", "end": "now", "facts": [],
+    }]}  # fmt: skip
+
+
+def old_files(profile: Profile, patch: dict[str, Any], *lines: str) -> None:
+    files = [
+        Source(id=f"q{n}", person="x", name=f"{n}.txt", text=line) for n, line in enumerate(lines)
+    ]
+    apply_patch(profile, Patch.model_validate(patch), files)
+
+
+@pytest.mark.parametrize("together", [True, False], ids=["one import", "two imports"])
+@pytest.mark.parametrize("first", [DEPUTY, LEADS])
+@pytest.mark.parametrize("right", [DEPUTY, LEADS])
+def test_files_that_name_a_deputy_and_a_leader_are_asked_about_once(
+    together: bool, first: str, right: str
+) -> None:
+    profile = Profile()
+    later = LEADS if first == DEPUTY else DEPUTY
+    if together:
+        old_files(profile, ward(first, later), first, later)
+    else:
+        old_files(profile, ward(first), first)
+        old_files(profile, ward(later, known="p1"), later)
+    old_files(profile, ward(later, known="p1"), later)  # the same file again, before the answer
+    (job,), (question,) = profile.stations, profile.conflicts
+    assert (job.title, job.aliases) == (first, [])
+    assert [o.value for o in question.options] == [first, later]
+    assert all(o.source for o in question.options if o.value == later)
+
+    assert resolve(profile, question.id, right)
+    own = {"conflicts": [{"target": "p1", "field": "title", "question": "?", "options": [
+        {"value": x, "source": "q0"} for x in (DEPUTY, LEADS)]}]}  # fmt: skip
+    wrong = LEADS if right == DEPUTY else DEPUTY
+    other = "Stationsleitung" if right == DEPUTY else "Deputy Head Nurse"
+    old_files(profile, ward(wrong, other, known="p1") | own, wrong, other)
+    assert (job.title, job.aliases, profile.conflicts) == (right, [], [])
+
+
+def test_the_answer_also_clears_what_was_stored_beside_the_title() -> None:
+    profile = Profile()
+    names = ("Stationsleitung", LEADS, DEPUTY, "Deputy Head Nurse")
+    patch = ward(*names)
+    patch["conflicts"] = [{"target": "a", "field": "title", "question": "Which?", "options": [
+        {"value": x, "source": "q0"} for x in names[::2]]}]  # fmt: skip
+    old_files(profile, patch, *names)
+    assert profile.stations[0].aliases == [LEADS]
+    (question,) = profile.conflicts  # not one for each name, and none more from the model
+    assert resolve(profile, question.id, DEPUTY)
+    assert profile.stations[0].aliases == []
+
+
+@pytest.mark.parametrize("right", [DEPUTY, LEADS])
+@pytest.mark.parametrize("new_first", [True, False])
+def test_an_entry_joined_after_the_import_does_not_reopen_the_answer(
+    right: str, new_first: bool
+) -> None:
+    profile = Profile()
+    old_files(profile, ward(DEPUTY, LEADS), DEPUTY, LEADS)
+    assert resolve(profile, profile.conflicts[0].id, right)
+    patch = ward(LEADS if right == DEPUTY else DEPUTY)
+    patch["new_stations"][0]["start"] = "2019-04"  # so it is not seen as the same job at once
+    old_files(profile, patch, LEADS, DEPUTY)
+    assert len(profile.stations) == 2
+    gone, kept = ("p1", profile.stations[1].id) if new_first else (profile.stations[1].id, "p1")
+    assert merge(profile, gone, kept, by_person=False)
+    (job,) = profile.stations
+    assert (job.title, job.aliases, profile.conflicts) == (right, [], [])
+    asks = {"target": job.id, "field": "title", "question": "Which?", "options": [
+        {"value": x, "source": "q1"} for x in (DEPUTY, LEADS)]}  # fmt: skip
+    sort_out(profile, Comparison.model_validate({"questions": [asks]}), FILES, "de")
+    assert not profile.conflicts
+
+
+@pytest.mark.parametrize("start", ["2019", "2019-04"])
+def test_the_second_title_can_come_with_an_entry_of_its_own(start: str) -> None:
+    profile, patch = Profile(), ward(LEADS)
+    patch["new_stations"][0]["start"] = start
+    old_files(profile, ward(DEPUTY), DEPUTY)
+    old_files(profile, patch, LEADS)
+    if len(profile.stations) == 2:
+        assert merge(profile, profile.stations[1].id, "p1", by_person=False)
+    (job,), (question,) = profile.stations, profile.conflicts
+    assert (job.title, job.aliases) == (DEPUTY, [])
+    assert [o.value for o in question.options] == [DEPUTY, LEADS]
+
+
+def test_a_title_turned_down_is_gone_even_if_it_was_stored() -> None:
+    profile = Profile()
+    names = ("Senior Nurse", "Deputy Head Nurse", LEADS)
+    old_files(profile, ward(*names), *names)
+    (question,) = profile.conflicts
+    assert [o.value for o in question.options] == list(names)
+    assert resolve(profile, question.id, "Senior Nurse")
+    old_files(profile, ward(*names, known="p1"), *names)
+    assert (profile.stations[0].title, profile.stations[0].aliases) == ("Senior Nurse", [])
+
+
+def test_the_title_of_a_model_is_neither_stored_nor_asked_about() -> None:
+    profile = Profile()
+    names = (DEPUTY, LEADS, "Stationsleitung", "Deputy Head Nurse")
+    old_files(profile, ward(*names), DEPUTY)
+    assert profile.stations[0].aliases == ["Deputy Head Nurse"] and not profile.conflicts
+
+
+@pytest.mark.parametrize(
+    ("title", "other"),
+    [
+        ("Assistentin der Geschäftsführung", "Executive Assistant"),
+        ("Assistentin der Geschäftsführung", "Assistant to the Managing Director"),
+        ("Assistentin der Geschäftsführung", "PA to the CEO"),
+        ("Assistentin des Vorstands", "Vorstandsassistentin"),
+        ("Personalreferentin", "HR Manager"),
+        ("Köchin", "Chef"),
+        ("Seniorberaterin", "Lead Consultant"),
+        ("Softwareentwickler", "Lead Developer"),
+    ],
+)
+def test_two_names_for_one_job_are_kept_without_a_question(title: str, other: str) -> None:
+    for first, later in ((title, other), (other, title)):
+        profile = Profile()
+        old_files(profile, ward(first, later), first, later)
+        assert profile.stations[0].aliases == [later] and not profile.conflicts
 
 
 # --- Run together ----------------------------------------------------------------------------------
