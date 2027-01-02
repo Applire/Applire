@@ -11,6 +11,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **No third page if two are enough.** With ten or more stations, the CV could run on to a third page although it fitted on two. No line is lost by this, but type and spacing can be a little tighter.
 - **One click back to the job ad.** The link is now next to the company instead of in the menu. It comes up again after a download, until you mark the application as sent. If the ad came as text or as a file, you can add the link yourself.
 - **The stamp "Invited" is a stamp again.** It was drawn far too large, with one letter below the other.
+- **Deputy or head? Applire asks.** If your files call the same job "Stellvertretende Stationsleitung" and "Head Nurse", Applire asks which is right instead of keeping both. Once you have answered, later files do not change it.
 
 ## [0.50.6] – 2027-01-01
 

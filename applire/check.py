@@ -161,6 +161,22 @@ def rank(title: str) -> int:
     return max(map(one, parts), default=0)
 
 
+# They work for whoever leads, and their titles name them: "Vorstandsassistentin", "PA to the CEO".
+_FOR_A_LEADER = re.compile(r"assist|sekret|secretar|\bpa\b|referent|\boffice\b", re.IGNORECASE)
+
+
+def at_odds(a: str, b: str) -> bool:
+    """One is the title of a deputy or an assistant, the other of whoever leads. Not both are right."""
+
+    def deputy(title: str) -> bool:
+        return rank(title) == 1 and bool(_RANK.search(title) or _TOP.search(title))
+
+    def leads(title: str) -> bool:
+        return rank(title) > 1 and not _FOR_A_LEADER.search(title)
+
+    return (deputy(a) and leads(b)) or (deputy(b) and leads(a))
+
+
 def disagree(a: str, b: str) -> bool:
     """Two accounts of one thing that cannot both be told without asking.
 
