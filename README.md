@@ -57,7 +57,7 @@ After a few seconds, Applire is at <http://localhost:8484>. `docker compose stop
 **With Python**, using [uv](https://docs.astral.sh/uv/), which also gets the right Python:
 
 ```bash
-uv tool install https://github.com/Applire/Applire/releases/download/v0.50.6/applire-0.50.6-py3-none-any.whl
+uv tool install https://github.com/Applire/Applire/releases/download/v0.50.7/applire-0.50.7-py3-none-any.whl
 ```
 
 ```bash
